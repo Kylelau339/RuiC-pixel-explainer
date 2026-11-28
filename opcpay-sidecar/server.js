@@ -1,0 +1,3616 @@
+#!/usr/bin/env node
+/**
+ * CacheDeep pay sidecar — OPCPay Alipay + Stripe Checkout.
+ * Secrets from /opt/cachedeep/secrets/* only. Never logs key values.
+ * Routes under /api/pay/* (also /pay/* behind api.cachedeep.com).
+ * Stripe webhook also at /api/stripe/webhook (raw body).
+ */
+import http from "node:http";
+import { randomUUID } from "node:crypto";
+import { opcpay, opcpayError } from "opcpay";
+import { bootEnv } from "./lib/env.js";
+import {
+  mintSession,
+  sessionFromRequest,
+  setSessionCookieHeader,
+  clearSessionCookieHeader,
+  payUserIdForApiId,
+  claimedUserMatchesAuth,
+} from "./lib/session.js";
+import {
+  saveIntent,
+  getIntent,
+  settlePaid,
+  listOrders,
+  getCreditBalance,
+  cumulativeTopupUsd,
+  paidCumulativeDeep,
+  recordRedeemOrder,
+  toConsoleOrder,
+  listUnsettledIntentsForUser,
+  CONFIRM_UI_TTL_MS,
+} from "./lib/store.js";
+import { deepFromChargingOption, DEEP_PACKS } from "./lib/finance.js";
+import {
+  stripeStatus,
+  publicStripeStatus,
+  createCheckoutSession,
+  constructWebhookEvent,
+  resolveStripePack,
+} from "./lib/stripe.js";
+import {
+  startSettleRecover,
+  getSettleRecoverStatus,
+} from "./lib/settle-recover.js";
+import {
+  readSiteConfig,
+  mergeSiteConfig,
+  writeSiteConfig,
+  syncNewApiCacheRatio,
+} from "./lib/site-config.js";
+import {
+  readPricing,
+  mergePricing,
+  writePricing,
+  publicPricingPayload,
+  syncNewApiGroupRatio,
+  startPricingWindowSync,
+  runPricingWindowSyncOnce,
+  getPricingWindowSyncStatus,
+} from "./lib/pricing.js";
+import {
+  publicFreeApiPromo,
+  startFreeApiPromoSync,
+  getFreeApiPromoSyncStatus,
+} from "./lib/free-api-promo.js";
+import {
+  readProviders,
+  mergeProviders,
+  publicProvidersPayload,
+  publicProvidersPayloadWithDrain,
+  costVsSellHelper,
+  validateAccountSave,
+  parseCountdownToIso,
+  normalizeAccount,
+} from "./lib/providers.js";
+import {
+  parseOdScreenshot,
+  hasProvidersChatKey,
+} from "./lib/providers-vision.js";
+import {
+  listForUser,
+  listRebatesForUser,
+  activate as activateFreeCard,
+  publicCard,
+  userHasActiveCard,
+  toNewApiUserId,
+  grantForInvitee,
+  inviteEarningsSummary,
+} from "./lib/free-cards.js";
+import {
+  readInviteProgram,
+  mergeInviteProgram,
+} from "./lib/invite-program.js";
+import {
+  bindInvite,
+  publicInviteProgram,
+  buildInviteSummary,
+  inviteFeatureFlags,
+} from "./lib/invite-ladder.js";
+import {
+  countOutboxByStatus,
+  listDueOutbox,
+  retryDeadForInviter,
+} from "./lib/invite-outbox.js";
+import {
+  startFreeCardBilling,
+  getBillingStatus,
+  runFreeCardBillingOnce,
+} from "./lib/free-card-billing.js";
+import {
+  hasNewApiAdmin,
+  newApiBase,
+  listUsers,
+  searchUsers,
+  getUserById,
+  publicUser,
+  updateUserFields,
+  creditNewApiDeep,
+  debitNewApiDeep,
+  manageUserStatus,
+  listRedemptions,
+  createRedemptions,
+  revokeRedemption,
+  listUsersByInviterId,
+  maskEmail,
+  usernameExists,
+} from "./lib/newapi.js";
+import {
+  assertNewAccount,
+  grantWelcomeDeep,
+  grantWelcomeForUsername,
+  hasWelcomeGrant,
+  welcomeDeepAmount,
+  welcomeIdempotencyKey,
+} from "./lib/welcome.js";
+import {
+  lookupSignupInvite,
+  listSignupInvites,
+  upsertSignupInvite,
+  deleteSignupInvite,
+} from "./lib/signup-invite.js";
+import { findGmailCanonicalConflict } from "./lib/gmail-normalize.js";
+import {
+  checkAuthRateLimit,
+  AUTH_RATE,
+} from "./lib/auth-rate-limit.js";
+import {
+  markCaptchaGrant,
+  hasCaptchaGrant,
+} from "./lib/captcha-grant.js";
+import {
+  listPromos,
+  createPromo,
+  revokePromo,
+  grantPromoRedeem,
+} from "./lib/promo.js";
+import {
+  clientIp,
+  countryFromRequest,
+  captchaModeForRequest,
+  isMainlandChina,
+} from "./lib/geo.js";
+import {
+  createSlideChallenge,
+  verifySlideAndMintTicket,
+  verifySlideTicket,
+  getSlideCaptchaStats,
+} from "./lib/slide-captcha.js";
+import {
+  checkOtpCooldown,
+  markOtpSent,
+  cooldownStatus,
+  OTP_COOLDOWN_SEC,
+} from "./lib/otp-cooldown.js";
+import {
+  TURNSTILE_SITEKEY,
+  isLiveSitekey,
+  verifyTurnstile,
+} from "./lib/turnstile.js";
+import {
+  requireAdminSession,
+  fetchSelfAsUser,
+  ADMIN_ROLE_MIN,
+} from "./lib/admin-gate.js";
+import { createOtpCode, sendTransactional } from "./lib/resend-mail.js";
+import {
+  saveEmailChangeChallenge,
+  consumeEmailChangeChallenge,
+} from "./lib/email-change.js";
+import { buildRouteMixReport } from "./lib/route-mix.js";
+import { buildUserUsageReport } from "./lib/user-usage.js";
+import {
+  buildHistory,
+  runAndRecordProbe,
+  startStatusHistoryJob,
+  getStatusHistoryJobStatus,
+  PUBLIC_MODEL as STATUS_PUBLIC_MODEL,
+} from "./lib/status-history.js";
+import {
+  claimDeviceTrial,
+  deviceTrialStatus,
+  trialChat,
+  revokeDeviceTrial,
+  hasTrialUpstream,
+  TRIAL_DEEP,
+  TRIAL_QUOTA,
+  TRIAL_MODEL,
+  CLAIMS_PER_IP_DAY,
+  CLAIMS_PER_SOFT_FP_DAY,
+} from "./lib/ext-trial.js";
+import {
+  bindExtensionAccount,
+  bindAccountStatus,
+  bindChat,
+  revokeBind,
+  extractBindToken,
+  BIND_MODEL,
+  BINDS_PER_USER_DAY,
+  BINDS_PER_IP_DAY,
+} from "./lib/ext-bind.js";
+
+/** Official web origins for extension bind (browser Origin/Referer). */
+const EXT_OFFICIAL_WEB_ORIGINS = new Set([
+  "https://cachedeep.com",
+  "https://www.cachedeep.com",
+]);
+
+/**
+ * API-177: reject cross-site browser calls to privileged ext bind.
+ * Same-origin console bind always sends Origin. Missing Origin (curl/ops) allowed
+ * when Bearer present — rate limits still apply.
+ */
+function requireExtOfficialWebOrigin(req, res) {
+  const origin = String(req.headers.origin || "").trim();
+  if (origin) {
+    if (!EXT_OFFICIAL_WEB_ORIGINS.has(origin)) {
+      send(req, res, 403, {
+        ok: false,
+        error: "ext_origin_forbidden",
+        message: "仅允许从 CacheDeep 官方站点绑定扩展。",
+      });
+      return false;
+    }
+    return true;
+  }
+  const referer = String(req.headers.referer || "").trim();
+  if (referer) {
+    try {
+      const u = new URL(referer);
+      if (!EXT_OFFICIAL_WEB_ORIGINS.has(u.origin)) {
+        send(req, res, 403, {
+          ok: false,
+          error: "ext_origin_forbidden",
+          message: "仅允许从 CacheDeep 官方站点绑定扩展。",
+        });
+        return false;
+      }
+    } catch {
+      send(req, res, 403, { ok: false, error: "ext_origin_forbidden" });
+      return false;
+    }
+  }
+  return true;
+}
+
+const PORT = Number(process.env.PORT || 8790);
+const BIND = process.env.CD_PAY_BIND || "127.0.0.1";
+const POLL_MIN_MS = 15_000;
+
+const envBoot = bootEnv();
+if (!envBoot.hasKey) {
+  console.error(
+    JSON.stringify({
+      level: "error",
+      msg: "opcpay_api_key missing — set in secrets file (name only logged)",
+      opcPath: envBoot.opcPath,
+      loadedOpc: envBoot.loadedOpc,
+    })
+  );
+  process.exit(1);
+}
+if (!envBoot.hasSession) {
+  console.error(
+    JSON.stringify({
+      level: "error",
+      msg: "CD_PAY_SESSION_SECRET missing — set in opcpay-session.env",
+      sessionPath: envBoot.sessionPath,
+    })
+  );
+  process.exit(1);
+}
+
+const pay = new opcpay(); // reads process.env.opcpay_api_key
+
+console.log(
+  JSON.stringify({
+    level: "info",
+    msg: "opcpay-sidecar starting",
+    port: PORT,
+    secretNamesPresent: envBoot.secretNamesPresent,
+    opcEnvLoaded: envBoot.loadedOpc,
+  })
+);
+
+const ALLOWED_ORIGINS = new Set(
+  String(process.env.CD_PAY_CORS || "https://cachedeep.com,https://www.cachedeep.com")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
+);
+
+function corsHeaders(req) {
+  const origin = req?.headers?.origin || "";
+  const allow = ALLOWED_ORIGINS.has(origin)
+    ? origin
+    : [...ALLOWED_ORIGINS][0] || "https://cachedeep.com";
+  return {
+    "Access-Control-Allow-Origin": allow,
+    "Access-Control-Allow-Credentials": "true",
+    "Access-Control-Allow-Headers":
+      "Content-Type, Authorization, Idempotency-Key, X-CD-Admin-Token, X-CD-Device-Id, X-CD-Soft-Fp, X-CD-Ext-Token, X-CD-Bind-Token, New-Api-User",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,OPTIONS",
+    Vary: "Origin",
+  };
+}
+
+/** Public site-config paths (not under /api/pay). */
+function siteConfigPath(pathname) {
+  if (pathname === "/api/site-config" || pathname === "/site-config") return "/";
+  if (pathname.startsWith("/api/site-config/")) {
+    return pathname.slice("/api/site-config".length) || "/";
+  }
+  if (pathname.startsWith("/site-config/")) {
+    return pathname.slice("/site-config".length) || "/";
+  }
+  return null;
+}
+
+/** Live pricing SSOT: GET /api/public/pricing (public), PUT /api/pricing (admin). */
+function publicPricingPath(pathname) {
+  if (
+    pathname === "/api/public/pricing" ||
+    pathname === "/public/pricing"
+  ) {
+    return "/";
+  }
+  if (pathname.startsWith("/api/public/pricing/")) {
+    return pathname.slice("/api/public/pricing".length) || "/";
+  }
+  if (pathname.startsWith("/public/pricing/")) {
+    return pathname.slice("/public/pricing".length) || "/";
+  }
+  return null;
+}
+
+function pricingApiPath(pathname) {
+  if (pathname === "/api/pricing" || pathname === "/pricing") return "/";
+  if (pathname.startsWith("/api/pricing/")) {
+    return pathname.slice("/api/pricing".length) || "/";
+  }
+  if (pathname.startsWith("/pricing/") && !pathname.startsWith("/pricing-")) {
+    return pathname.slice("/pricing".length) || "/";
+  }
+  return null;
+}
+
+/** Provider snapshots: /api/providers* (Admin; site-admin token or New API admin). */
+function providersApiPath(pathname) {
+  if (pathname === "/api/providers" || pathname === "/providers") return "/";
+  if (pathname.startsWith("/api/providers/")) {
+    return pathname.slice("/api/providers".length) || "/";
+  }
+  if (pathname.startsWith("/providers/")) {
+    return pathname.slice("/providers".length) || "/";
+  }
+  return null;
+}
+
+/** Auth helpers: /api/auth/* */
+function authPath(pathname) {
+  if (pathname === "/api/auth" || pathname === "/auth") return "/";
+  if (pathname.startsWith("/api/auth/")) return pathname.slice("/api/auth".length) || "/";
+  if (pathname.startsWith("/auth/")) return pathname.slice("/auth".length) || "/";
+  return null;
+}
+
+/** Public status history: /api/status-history/* */
+function statusHistoryPath(pathname) {
+  if (pathname === "/api/status-history" || pathname === "/status-history") {
+    return "/";
+  }
+  if (pathname.startsWith("/api/status-history/")) {
+    return pathname.slice("/api/status-history".length) || "/";
+  }
+  if (pathname.startsWith("/status-history/")) {
+    return pathname.slice("/status-history".length) || "/";
+  }
+  return null;
+}
+
+/** Admin gate: /api/admin-gate/* */
+function adminGatePath(pathname) {
+  if (pathname === "/api/admin-gate" || pathname === "/admin-gate") return "/";
+  if (pathname.startsWith("/api/admin-gate/")) {
+    return pathname.slice("/api/admin-gate".length) || "/";
+  }
+  if (pathname.startsWith("/admin-gate/")) {
+    return pathname.slice("/admin-gate".length) || "/";
+  }
+  return null;
+}
+
+/** Extension device trial: /api/ext/* */
+function extApiPath(pathname) {
+  if (pathname === "/api/ext" || pathname === "/ext") return "/";
+  if (pathname.startsWith("/api/ext/")) {
+    return pathname.slice("/api/ext".length) || "/";
+  }
+  if (pathname.startsWith("/ext/")) {
+    return pathname.slice("/ext".length) || "/";
+  }
+  return null;
+}
+
+/**
+ * Admin ops APIs under /api/admin/* (not New API stock admin).
+ * Excludes /api/admin-gate which has its own handler.
+ */
+function adminApiPath(pathname) {
+  if (pathname.startsWith("/api/admin-gate")) return null;
+  if (pathname === "/api/admin" || pathname === "/admin") return "/";
+  if (pathname.startsWith("/api/admin/")) {
+    return pathname.slice("/api/admin".length) || "/";
+  }
+  if (pathname.startsWith("/admin/") && !pathname.startsWith("/admin-gate")) {
+    // Avoid colliding with /api/pay/admin/* which is stripped by routePath
+    return null;
+  }
+  return null;
+}
+
+function bearerAndUser(req) {
+  const auth = req.headers.authorization || "";
+  const accessToken = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  const userId =
+    req.headers["new-api-user"] ||
+    req.headers["x-new-api-user"] ||
+    "";
+  return { accessToken, userId: String(userId || "").trim() };
+}
+
+/** Require New API role ≥ 10; returns admin identity or null (response already sent). */
+async function requireAdminOrSend(req, res) {
+  try {
+    const { accessToken, userId } = bearerAndUser(req);
+    return await requireAdminSession({ accessToken, userId });
+  } catch (e) {
+    send(req, res, e.status || 401, {
+      ok: false,
+      error: e.code || e.message || "admin_unauthorized",
+      role: e.role,
+      admin_role_min: ADMIN_ROLE_MIN,
+    });
+    return null;
+  }
+}
+
+/** Match finance orders for a New API user id (cd_uid_N or bare N). */
+function ordersForUser(userId) {
+  const id = String(userId || "").trim();
+  if (!id) return [];
+  const numeric = id.replace(/^cd_uid_/, "");
+  const aliases = new Set([id, numeric, `cd_uid_${numeric}`]);
+  return listOrders().filter((o) => aliases.has(String(o.userId || "")));
+}
+
+/**
+ * Normalize client captcha_kind. Accepts turnstile | puzzle | slide.
+ * @returns {'turnstile'|'puzzle'|''}
+ */
+function normalizeCaptchaKind(raw) {
+  const v = String(raw || "")
+    .trim()
+    .toLowerCase();
+  if (v === "puzzle" || v === "slide") return "puzzle";
+  if (v === "turnstile") return "turnstile";
+  return "";
+}
+
+/**
+ * Verify captcha for auth actions.
+ * Honors body.captcha_kind (turnstile|puzzle) + matching token/ticket.
+ * Geo default only when kind/tokens omitted — never force IP-only widget.
+ */
+async function verifyCaptchaForAuth(req, body = {}) {
+  const ip = clientIp(req);
+  const slideTicket =
+    body.slideTicket || body.captchaTicket || body.slide_ticket || "";
+  const turnstileToken =
+    body.turnstileToken || body["cf-turnstile-response"] || "";
+
+  let kind = normalizeCaptchaKind(
+    body.captcha_kind || body.captchaKind || body.captchaMode
+  );
+  if (!kind) {
+    if (slideTicket && !turnstileToken) kind = "puzzle";
+    else if (turnstileToken && !slideTicket) kind = "turnstile";
+    else kind = captchaModeForRequest(req) === "slide" ? "puzzle" : "turnstile";
+  }
+
+  if (kind === "puzzle") {
+    const ticket = slideTicket || String(body.token || "").trim();
+    if (!ticket) return { ok: false, error: "missing_slide_ticket" };
+    return verifySlideTicket(ticket, { ip });
+  }
+
+  const token = turnstileToken || String(body.token || "").trim();
+  return verifyTurnstile({ token, ip });
+}
+
+async function proxyNewApiVerification(email, turnstile) {
+  const url = new URL(`${newApiBase()}/api/verification`);
+  url.searchParams.set("email", email);
+  if (turnstile) url.searchParams.set("turnstile", turnstile);
+  const res = await fetch(url.toString(), { method: "GET", headers: { Accept: "application/json" } });
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, data, ok: res.ok && data?.success !== false };
+}
+
+async function proxyNewApiReset(email, turnstile) {
+  const url = new URL(`${newApiBase()}/api/reset_password`);
+  url.searchParams.set("email", email);
+  if (turnstile) url.searchParams.set("turnstile", turnstile);
+  const res = await fetch(url.toString(), { method: "GET", headers: { Accept: "application/json" } });
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, data, ok: res.ok && data?.success !== false };
+}
+
+/**
+ * Map New API mail proxy failures to a client-visible status.
+ * New API often returns HTTP 200 + success:false for Resend/domain errors;
+ * treating that as 502 makes Cloudflare replace the JSON with a opaque Bad Gateway page.
+ */
+function authMailProxyStatus(proxied) {
+  const upstream = Number(proxied?.status) || 0;
+  if (upstream >= 400) return upstream;
+  const msg = String(
+    proxied?.data?.message || proxied?.data?.error || ""
+  ).toLowerCase();
+  if (/resend|email|deliver|domain is not verified|smtp/.test(msg)) {
+    return 422;
+  }
+  // Non-transport application failure (validation, unknown user, etc.)
+  if (upstream > 0 && upstream < 400) return 400;
+  return 502;
+}
+
+function requireSiteAdmin(req, res, url) {
+  const token =
+    process.env.CD_SITE_ADMIN_TOKEN ||
+    process.env.CD_PAY_ADMIN_TOKEN ||
+    "";
+  if (!token) {
+    // Dev-open when no token configured (same pattern as /admin/orders).
+    return true;
+  }
+  const auth = req.headers.authorization || "";
+  const bearer = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+  const headerTok = req.headers["x-cd-admin-token"] || "";
+  const q = url.searchParams.get("token") || "";
+  const got = bearer || String(headerTok) || q;
+  if (got !== token) {
+    send(req, res, 401, { error: "admin_unauthorized" });
+    return false;
+  }
+  return true;
+}
+
+/** Site-admin token OR New API admin/root session (Admin UI). */
+async function requireSiteAdminOrSession(req, res, url) {
+  const token =
+    process.env.CD_SITE_ADMIN_TOKEN ||
+    process.env.CD_PAY_ADMIN_TOKEN ||
+    "";
+  if (!token) return true;
+  const auth = req.headers.authorization || "";
+  const bearer = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+  const headerTok = req.headers["x-cd-admin-token"] || "";
+  const q = url.searchParams.get("token") || "";
+  const got = String(headerTok || q || "");
+  if (got && got === token) return true;
+  if (bearer && bearer === token) return true;
+  // Fall through: New API admin session (Bearer is access token, not site token)
+  const me = await requireAdminOrSend(req, res);
+  return Boolean(me);
+}
+
+function send(req, res, status, body, extraHeaders = {}) {
+  const payload = body === null ? "" : JSON.stringify(body);
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    ...corsHeaders(req),
+    ...extraHeaders,
+  });
+  res.end(payload);
+}
+
+function readJson(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      if (!chunks.length) return resolve({});
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      } catch {
+        reject(Object.assign(new Error("invalid JSON"), { status: 400 }));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function readRawBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
+
+/** Normalize path: /api/pay/foo and /pay/foo → /foo */
+function routePath(pathname) {
+  if (pathname.startsWith("/api/pay")) return pathname.slice("/api/pay".length) || "/";
+  if (pathname.startsWith("/pay")) return pathname.slice("/pay".length) || "/";
+  return pathname;
+}
+
+/** Dedicated Stripe webhook paths (outside /api/pay strip). */
+function isStripeWebhookPath(pathname) {
+  return (
+    pathname === "/api/stripe/webhook" ||
+    pathname === "/stripe/webhook" ||
+    pathname === "/api/pay/stripe/webhook" ||
+    pathname === "/pay/stripe/webhook"
+  );
+}
+
+/**
+ * Handle checkout.session.completed → same settle/credit as OPCPay.
+ */
+async function handleStripeWebhook(req, res) {
+  const signature = req.headers["stripe-signature"];
+  if (!signature) {
+    return send(req, res, 400, { error: "missing_stripe_signature" });
+  }
+  let event;
+  try {
+    const raw = await readRawBody(req);
+    event = constructWebhookEvent(raw, signature);
+  } catch (e) {
+    console.error(
+      JSON.stringify({
+        level: "error",
+        msg: "stripe_webhook_verify_failed",
+        detail: e.message,
+        // never log raw body / secrets
+      })
+    );
+    return send(req, res, e.status || 400, {
+      error: "webhook_verify_failed",
+    });
+  }
+
+  if (event.type === "checkout.session.completed") {
+    const session = event.data?.object || {};
+    const meta = session.metadata || {};
+    const userId = String(meta.userId || session.client_reference_id || "").trim();
+    const deep = Number(meta.deep);
+    const packId = String(meta.packId || "").trim() || null;
+    const idempotencyKey =
+      String(meta.idempotencyKey || "").trim() ||
+      `cs_${session.id || event.id}`;
+    if (!userId || !(deep > 0)) {
+      console.error(
+        JSON.stringify({
+          level: "error",
+          msg: "stripe_webhook_missing_meta",
+          hasUserId: Boolean(userId),
+          deepOk: deep > 0,
+          sessionId: session.id || null,
+        })
+      );
+      return send(req, res, 200, {
+        received: true,
+        settled: false,
+        error: "missing_metadata",
+      });
+    }
+    if (session.payment_status && session.payment_status !== "paid") {
+      return send(req, res, 200, {
+        received: true,
+        settled: false,
+        payment_status: session.payment_status,
+      });
+    }
+    const intent = getIntent(userId, idempotencyKey) || {
+      userId,
+      idempotencyKey,
+      deep,
+      packId,
+      rail: "stripe",
+      // Fallback gross matches Checkout markup (deep × 0.1 × 1.03); prefer amount_total.
+      gross: Math.round((deep * 0.1 * 1.03 + Number.EPSILON) * 100) / 100,
+      checkoutSessionId: session.id,
+      createdAt: new Date().toISOString(),
+      status: "STRIPE_CHECKOUT",
+    };
+    if (!intent.settled) {
+      saveIntent({
+        ...intent,
+        deep,
+        packId,
+        rail: "stripe",
+        checkoutSessionId: session.id,
+        status: "STRIPE_PAID_WEBHOOK",
+      });
+    }
+    const settlement = await settlePaid({
+      userId,
+      idempotencyKey,
+      intent: getIntent(userId, idempotencyKey) || intent,
+      rail: "stripe",
+      deep,
+      packId,
+      gross:
+        session.amount_total != null
+          ? Math.round((Number(session.amount_total) / 100 + Number.EPSILON) * 100) /
+            100
+          : undefined,
+      tradeNo: session.payment_intent || session.id,
+      checkoutSessionId: session.id,
+      note: "Stripe Checkout checkout.session.completed",
+    });
+    return send(req, res, 200, {
+      received: true,
+      settled: Boolean(settlement?.ok),
+      already: Boolean(settlement?.credit?.already),
+      deep: settlement?.deep,
+      // no secrets / full session dump
+    });
+  }
+
+  // Acknowledge other events without action
+  return send(req, res, 200, { received: true, type: event.type });
+}
+
+function requireSession(req, res) {
+  const session = sessionFromRequest(req);
+  if (!session?.userId) {
+    send(req, res, 401, {
+      error: "login_required",
+      message: "Establish pay session after console login (POST /api/pay/session).",
+    });
+    return null;
+  }
+  return session;
+}
+
+function mapOpcError(e) {
+  if (e instanceof opcpayError) {
+    return {
+      status: e.status || 502,
+      body: {
+        error: e.message,
+        error_code: e.code,
+        request_id: e.requestId,
+        retryable: e.retryable,
+      },
+    };
+  }
+  return {
+    status: e.status || 500,
+    body: { error: e.message || "internal_error" },
+  };
+}
+
+/**
+ * Annotate live product charging_options with our Deep mapping when resolvable.
+ * Never invent SKUs — only annotate what product() returned.
+ */
+function annotateProduct(product) {
+  const options = Array.isArray(product?.charging_options)
+    ? product.charging_options.map((opt) => {
+        const deep = deepFromChargingOption(opt);
+        const pack = deep != null ? DEEP_PACKS.find((p) => p.deep === deep) : null;
+        return {
+          ...opt,
+          cachedeep: deep != null
+            ? {
+                deep,
+                usdLedger: Math.round(deep * 0.1 * 100) / 100,
+                packId: pack?.id || null,
+                mapped: true,
+              }
+            : { mapped: false, note: "Could not map SKU to Deep pack — do not invent" },
+        };
+      })
+    : [];
+  return {
+    ...product,
+    charging_options: options,
+    cachedeep: {
+      usd_per_deep: 0.1,
+      poll_min_ms: POLL_MIN_MS,
+      page_return_is_not_paid: true,
+      locked_pack_hints: DEEP_PACKS,
+    },
+  };
+}
+
+async function handler(req, res) {
+  const url = new URL(req.url || "/", `http://${req.headers.host}`);
+  const rawPath = url.pathname;
+
+  if (req.method === "OPTIONS") return send(req, res, 204, null);
+
+  // --- Stripe webhook (raw body; before JSON parsers) ---
+  if (req.method === "POST" && isStripeWebhookPath(rawPath)) {
+    return handleStripeWebhook(req, res);
+  }
+
+  // --- Admin gate (New API admin/root only) ---
+  const agPath = adminGatePath(rawPath);
+  if (agPath != null) {
+    try {
+      if (req.method === "GET" && (agPath === "/" || agPath === "/check" || agPath === "/me")) {
+        const { accessToken, userId } = bearerAndUser(req);
+        const me = await requireAdminSession({ accessToken, userId });
+        return send(req, res, 200, me);
+      }
+      return send(req, res, 404, { error: "not_found", path: rawPath });
+    } catch (e) {
+      return send(req, res, e.status || 401, {
+        ok: false,
+        error: e.code || e.message || "admin_unauthorized",
+        role: e.role,
+        admin_role_min: ADMIN_ROLE_MIN,
+      });
+    }
+  }
+
+  // --- Admin ops: route-mix + 命中免計少收 (role ≥ 10) ---
+  const adminPath = adminApiPath(rawPath);
+  if (adminPath != null) {
+    try {
+      if (req.method === "GET" && adminPath === "/route-mix") {
+        const me = await requireAdminOrSend(req, res);
+        if (!me) return;
+        if (!hasNewApiAdmin()) {
+          return send(req, res, 503, { ok: false, error: "no_admin_token" });
+        }
+        const report = await buildRouteMixReport(url.searchParams.get("range") || "24h");
+        return send(req, res, 200, {
+          ...report,
+          admin: { id: me.id, username: me.username, role: me.role },
+        });
+      }
+      return send(req, res, 404, { error: "not_found", path: rawPath });
+    } catch (e) {
+      return send(req, res, e.status || 500, {
+        ok: false,
+        error: e.message || "admin_api_error",
+      });
+    }
+  }
+
+  // --- Legacy New API mail paths (API-164): must not bypass captcha/rate limits ---
+  // Caddy now routes /api/verification* + /api/reset_password* here on cachedeep.com.
+  if (
+    rawPath === "/api/verification" ||
+    rawPath.startsWith("/api/verification/") ||
+    rawPath === "/api/reset_password" ||
+    rawPath.startsWith("/api/reset_password/")
+  ) {
+    try {
+      const isReset =
+        rawPath === "/api/reset_password" ||
+        rawPath.startsWith("/api/reset_password/");
+      let email = "";
+      let body = {};
+      if (req.method === "GET" || req.method === "HEAD") {
+        email = String(url.searchParams.get("email") || "").trim().toLowerCase();
+        body = {
+          turnstileToken: url.searchParams.get("turnstile") || "",
+          captcha_kind: url.searchParams.get("captcha_kind") || "turnstile",
+          slideTicket:
+            url.searchParams.get("slideTicket") ||
+            url.searchParams.get("slide_ticket") ||
+            "",
+        };
+      } else if (req.method === "POST") {
+        body = await readJson(req);
+        email = String(body.to || body.email || "").trim().toLowerCase();
+      } else {
+        return send(req, res, 405, { ok: false, error: "method_not_allowed" });
+      }
+      if (!email || !email.includes("@")) {
+        return send(req, res, 400, { ok: false, error: "invalid_email" });
+      }
+      const ip = clientIp(req);
+      const rl = checkAuthRateLimit("send_code", ip, AUTH_RATE.sendCodeIp);
+      if (!rl.ok) {
+        return send(req, res, 429, {
+          ok: false,
+          success: false,
+          error: "rate_limited",
+          message: "嘗試次數過多，請稍後再試",
+          retryAfterSec: rl.retryAfterSec,
+        });
+      }
+      const kind = isReset ? "password_reset" : "verify_email";
+      // Never allow captcha-free legacy path (even with purpose/skip flags).
+      const captcha = await verifyCaptchaForAuth(req, body);
+      if (!captcha.ok) {
+        return send(req, res, 400, {
+          ok: false,
+          success: false,
+          error: captcha.error || "captcha_failed",
+          message: "請完成人機驗證",
+        });
+      }
+      const cd = checkOtpCooldown(kind, email);
+      if (!cd.ok) {
+        return send(req, res, 429, {
+          ok: false,
+          success: false,
+          error: "otp_cooldown",
+          message: "請稍候再寄驗證碼",
+          retryAfterSec: cd.retryAfterSec,
+          cooldownSec: cd.cooldownSec,
+        });
+      }
+      const proxied = isReset
+        ? await proxyNewApiReset(email, undefined)
+        : await proxyNewApiVerification(email, undefined);
+      if (!proxied.ok) {
+        const status = authMailProxyStatus(proxied);
+        return send(req, res, status, {
+          ok: false,
+          success: false,
+          error: proxied.data?.message || "send_failed",
+          message: proxied.data?.message || "send_failed",
+          upstream: proxied.data,
+        });
+      }
+      markOtpSent(kind, email);
+      if (!isReset) {
+        markOtpSent("resend_verify", email);
+      }
+      markCaptchaGrant(email);
+      return send(req, res, 200, {
+        ok: true,
+        success: true,
+        message: "ok",
+        kind,
+        to: email,
+        cooldownSec: OTP_COOLDOWN_SEC,
+        retryAfterSec: OTP_COOLDOWN_SEC,
+      });
+    } catch (e) {
+      return send(req, res, 500, {
+        ok: false,
+        success: false,
+        error: e.message || "mail_proxy_error",
+      });
+    }
+  }
+
+  // --- Auth: geo captcha + OTP cooldown (+ New API proxy) ---
+  const aPath = authPath(rawPath);
+  if (aPath != null) {
+    try {
+      if (req.method === "GET" && (aPath === "/config" || aPath === "/")) {
+        const country = countryFromRequest(req);
+        const mode = captchaModeForRequest(req);
+        const sitekey = TURNSTILE_SITEKEY;
+        const turnstileLive = isLiveSitekey(sitekey);
+        // Always expose sitekey when live — UI may flip from puzzle → Turnstile on CN.
+        return send(req, res, 200, {
+          ok: true,
+          country: country || null,
+          mainlandChina: isMainlandChina(country),
+          captchaMode: mode,
+          defaultCaptchaKind: mode === "slide" ? "puzzle" : "turnstile",
+          captchaSelectable: true,
+          captchaKinds: ["turnstile", "puzzle"],
+          turnstileSitekey: turnstileLive ? sitekey : null,
+          turnstileLive,
+          slideAvailable: true,
+          puzzleAvailable: true,
+          otpCooldownSec: OTP_COOLDOWN_SEC,
+          resendLive: Boolean(process.env.RESEND_API_KEY),
+          mock: !turnstileLive || !process.env.TURNSTILE_SECRET_KEY,
+        });
+      }
+
+      if (req.method === "GET" && aPath === "/geo") {
+        const country = countryFromRequest(req);
+        return send(req, res, 200, {
+          ok: true,
+          country: country || null,
+          mainlandChina: isMainlandChina(country),
+          captchaMode: captchaModeForRequest(req),
+          ip_present: Boolean(clientIp(req)),
+        });
+      }
+
+      if (req.method === "POST" && aPath === "/slide/challenge") {
+        const ip = clientIp(req);
+        const rl = checkAuthRateLimit("slide_challenge", ip, AUTH_RATE.slideChallengeIp);
+        if (!rl.ok) {
+          return send(req, res, 429, {
+            ok: false,
+            error: "rate_limited",
+            retryAfterSec: rl.retryAfterSec,
+            limit: rl.limit,
+            windowSec: rl.windowSec,
+          });
+        }
+        const ch = createSlideChallenge({ ip });
+        return send(req, res, 200, { ok: true, ...ch });
+      }
+
+      if (req.method === "POST" && aPath === "/slide/verify") {
+        const ip = clientIp(req);
+        const rl = checkAuthRateLimit("slide_verify", ip, AUTH_RATE.slideVerifyIp);
+        if (!rl.ok) {
+          return send(req, res, 429, {
+            ok: false,
+            error: "rate_limited",
+            retryAfterSec: rl.retryAfterSec,
+            limit: rl.limit,
+            windowSec: rl.windowSec,
+          });
+        }
+        const body = await readJson(req);
+        const out = verifySlideAndMintTicket({
+          token: body.token || body.challengeToken || "",
+          offset: body.offset,
+          ip,
+          // Pass through so sealed verifier can reject plaintext gap answers.
+          gap: Object.prototype.hasOwnProperty.call(body, "gap") ? body.gap : undefined,
+        });
+        if (!out.ok) return send(req, res, 400, out);
+        return send(req, res, 200, out);
+      }
+
+      if (req.method === "GET" && aPath === "/cooldown") {
+        const kind = url.searchParams.get("kind") || "verify_email";
+        const email = url.searchParams.get("email") || "";
+        return send(req, res, 200, {
+          ok: true,
+          kind,
+          email: email ? email.toLowerCase() : null,
+          ...cooldownStatus(kind, email),
+        });
+      }
+
+      // Proxied send with captcha + cooldown (signup / resend verify)
+      if (req.method === "POST" && (aPath === "/send-verification" || aPath === "/send-code")) {
+        const body = await readJson(req);
+        const email = String(body.to || body.email || "")
+          .trim()
+          .toLowerCase();
+        if (!email || !email.includes("@")) {
+          return send(req, res, 400, { ok: false, error: "invalid_email" });
+        }
+        const ip = clientIp(req);
+        const rl = checkAuthRateLimit("send_code", ip, AUTH_RATE.sendCodeIp);
+        if (!rl.ok) {
+          return send(req, res, 429, {
+            ok: false,
+            error: "rate_limited",
+            retryAfterSec: rl.retryAfterSec,
+            limit: rl.limit,
+            windowSec: rl.windowSec,
+          });
+        }
+        const kind =
+          body.kind === "password_reset"
+            ? "password_reset"
+            : body.purpose === "resend_verify"
+              ? "resend_verify"
+              : "verify_email";
+        // API-164: never honor client skipCaptcha. Resend may skip only with a
+        // live captcha grant from a prior captcha-gated send for this mailbox.
+        const wantsResendSkip = body.purpose === "resend_verify";
+        const skipCaptcha = wantsResendSkip && hasCaptchaGrant(email);
+        if (!skipCaptcha) {
+          const captcha = await verifyCaptchaForAuth(req, body);
+          if (!captcha.ok) {
+            return send(req, res, 400, {
+              ok: false,
+              error: captcha.error || "captcha_failed",
+            });
+          }
+        }
+        const cd = checkOtpCooldown(kind, email);
+        if (!cd.ok) {
+          return send(req, res, 429, {
+            ok: false,
+            error: "otp_cooldown",
+            retryAfterSec: cd.retryAfterSec,
+            cooldownSec: cd.cooldownSec,
+          });
+        }
+        // Captcha owned by CacheDeep — never require New API Turnstile on this path.
+        const proxied =
+          kind === "password_reset"
+            ? await proxyNewApiReset(email, undefined)
+            : await proxyNewApiVerification(email, undefined);
+        if (!proxied.ok) {
+          const status = authMailProxyStatus(proxied);
+          return send(req, res, status, {
+            ok: false,
+            error: proxied.data?.message || "send_failed",
+            upstream: proxied.data,
+          });
+        }
+        markOtpSent(kind, email);
+        // Also bind cooldown across related kinds for the same mailbox
+        if (kind === "verify_email") markOtpSent("resend_verify", email);
+        if (kind === "resend_verify") markOtpSent("verify_email", email);
+        // Refresh grant so legitimate resend stays captcha-free within window.
+        markCaptchaGrant(email);
+        return send(req, res, 200, {
+          ok: true,
+          kind,
+          to: email,
+          cooldownSec: OTP_COOLDOWN_SEC,
+          retryAfterSec: OTP_COOLDOWN_SEC,
+          upstream: { success: true },
+        });
+      }
+
+      if (req.method === "POST" && aPath === "/send-reset") {
+        const body = await readJson(req);
+        const email = String(body.to || body.email || "")
+          .trim()
+          .toLowerCase();
+        if (!email || !email.includes("@")) {
+          return send(req, res, 400, { ok: false, error: "invalid_email" });
+        }
+        const ip = clientIp(req);
+        const rl = checkAuthRateLimit("send_code", ip, AUTH_RATE.sendCodeIp);
+        if (!rl.ok) {
+          return send(req, res, 429, {
+            ok: false,
+            error: "rate_limited",
+            retryAfterSec: rl.retryAfterSec,
+            limit: rl.limit,
+            windowSec: rl.windowSec,
+          });
+        }
+        const captcha = await verifyCaptchaForAuth(req, body);
+        if (!captcha.ok) {
+          return send(req, res, 400, {
+            ok: false,
+            error: captcha.error || "captcha_failed",
+          });
+        }
+        const cd = checkOtpCooldown("password_reset", email);
+        if (!cd.ok) {
+          return send(req, res, 429, {
+            ok: false,
+            error: "otp_cooldown",
+            retryAfterSec: cd.retryAfterSec,
+            cooldownSec: cd.cooldownSec,
+          });
+        }
+        const proxied = await proxyNewApiReset(email, undefined);
+        if (!proxied.ok) {
+          const status = authMailProxyStatus(proxied);
+          return send(req, res, status, {
+            ok: false,
+            error: proxied.data?.message || "send_failed",
+            upstream: proxied.data,
+          });
+        }
+        markOtpSent("password_reset", email);
+        markCaptchaGrant(email);
+        return send(req, res, 200, {
+          ok: true,
+          kind: "password_reset",
+          to: email,
+          cooldownSec: OTP_COOLDOWN_SEC,
+          retryAfterSec: OTP_COOLDOWN_SEC,
+        });
+      }
+
+      // Authenticated email change — OTP to *new* mailbox, then admin field update.
+      if (req.method === "POST" && aPath === "/email-change/request") {
+        const { accessToken, userId } = bearerAndUser(req);
+        if (!accessToken || !userId) {
+          return send(req, res, 401, { ok: false, error: "unauthorized" });
+        }
+        let self;
+        try {
+          self = await fetchSelfAsUser({ accessToken, userId });
+        } catch (e) {
+          return send(req, res, e.status || 401, {
+            ok: false,
+            error: e.code || "unauthorized",
+          });
+        }
+        const body = await readJson(req);
+        const email = String(body.email || body.to || "")
+          .trim()
+          .toLowerCase();
+        if (!email || !email.includes("@")) {
+          return send(req, res, 400, { ok: false, error: "invalid_email" });
+        }
+        const currentEmail = String(self.email || "")
+          .trim()
+          .toLowerCase();
+        if (currentEmail && email === currentEmail) {
+          return send(req, res, 400, { ok: false, error: "same_email" });
+        }
+        // Soft uniqueness check via admin search (best-effort).
+        if (hasNewApiAdmin()) {
+          try {
+            const found = await searchUsers({
+              keyword: email,
+              page: 1,
+              pageSize: 20,
+            });
+            const clash = (found.items || []).some(
+              (u) =>
+                String(u.email || "")
+                  .trim()
+                  .toLowerCase() === email && Number(u.id) !== Number(self.id)
+            );
+            if (clash) {
+              return send(req, res, 409, { ok: false, error: "email_in_use" });
+            }
+          } catch {
+            /* ignore — confirm path still updates */
+          }
+        }
+        const cd = checkOtpCooldown("email_change", email);
+        if (!cd.ok) {
+          return send(req, res, 429, {
+            ok: false,
+            error: "otp_cooldown",
+            retryAfterSec: cd.retryAfterSec,
+            cooldownSec: cd.cooldownSec,
+          });
+        }
+        const code = createOtpCode();
+        saveEmailChangeChallenge({
+          userId: Number(self.id),
+          email,
+          code,
+        });
+        const mailed = await sendTransactional({
+          kind: "email_change",
+          to: email,
+          code,
+        });
+        if (!mailed.ok) {
+          return send(req, res, 502, {
+            ok: false,
+            error: mailed.error || "send_failed",
+          });
+        }
+        markOtpSent("email_change", email);
+        return send(req, res, 200, {
+          ok: true,
+          kind: "email_change",
+          to: email,
+          cooldownSec: OTP_COOLDOWN_SEC,
+          retryAfterSec: OTP_COOLDOWN_SEC,
+          mock: Boolean(mailed.mock),
+          // Only echo code when Resend is mocked.
+          code: mailed.mock ? mailed.code : undefined,
+        });
+      }
+
+      if (req.method === "POST" && aPath === "/email-change/confirm") {
+        const { accessToken, userId } = bearerAndUser(req);
+        if (!accessToken || !userId) {
+          return send(req, res, 401, { ok: false, error: "unauthorized" });
+        }
+        let self;
+        try {
+          self = await fetchSelfAsUser({ accessToken, userId });
+        } catch (e) {
+          return send(req, res, e.status || 401, {
+            ok: false,
+            error: e.code || "unauthorized",
+          });
+        }
+        const body = await readJson(req);
+        const email = String(body.email || body.to || "")
+          .trim()
+          .toLowerCase();
+        const code = String(body.code || "").trim();
+        const consumed = consumeEmailChangeChallenge({
+          userId: Number(self.id),
+          email,
+          code,
+        });
+        if (!consumed.ok) {
+          const status =
+            consumed.error === "invalid_code"
+              ? 400
+              : consumed.error === "otp_expired"
+                ? 410
+                : 400;
+          return send(req, res, status, {
+            ok: false,
+            error: consumed.error || "invalid_code",
+          });
+        }
+        // Session identity must match challenge user.
+        if (Number(consumed.userId) !== Number(self.id)) {
+          return send(req, res, 403, { ok: false, error: "identity_mismatch" });
+        }
+        if (!hasNewApiAdmin()) {
+          return send(req, res, 503, {
+            ok: false,
+            error: "no_admin_token",
+          });
+        }
+        const previousEmail = String(self.email || "")
+          .trim()
+          .toLowerCase();
+        const updated = await updateUserFields(self.id, {
+          email: consumed.email,
+        });
+        if (!updated.ok) {
+          return send(req, res, 502, {
+            ok: false,
+            error: updated.error || "update_failed",
+          });
+        }
+        if (previousEmail && previousEmail.includes("@") && previousEmail !== consumed.email) {
+          sendTransactional({
+            kind: "email_change_notify",
+            to: previousEmail,
+            oldEmail: previousEmail,
+          }).catch(() => {});
+        }
+        return send(req, res, 200, {
+          ok: true,
+          email: consumed.email,
+          user: updated.user,
+        });
+      }
+
+      // Public username availability (debounce-friendly). Never leaks other users.
+      if (
+        (req.method === "GET" || req.method === "POST") &&
+        (aPath === "/check-username" || aPath === "/username-available")
+      ) {
+        let username = "";
+        if (req.method === "GET") {
+          username = String(url.searchParams.get("username") || "").trim();
+        } else {
+          const body = await readJson(req);
+          username = String(body.username || body.user || "").trim();
+        }
+        const normalized = username.toLowerCase();
+        if (!normalized) {
+          return send(req, res, 400, {
+            ok: false,
+            available: false,
+            reason: "empty",
+            username: "",
+          });
+        }
+        if (!/^[a-z0-9_\-.]{3,32}$/i.test(normalized)) {
+          return send(req, res, 200, {
+            ok: true,
+            available: false,
+            reason: "invalid",
+            username: normalized,
+          });
+        }
+        if (!hasNewApiAdmin()) {
+          return send(req, res, 503, {
+            ok: false,
+            available: false,
+            reason: "check_unavailable",
+            username: normalized,
+          });
+        }
+        try {
+          const taken = await usernameExists(normalized);
+          return send(req, res, 200, {
+            ok: true,
+            available: !taken,
+            reason: taken ? "taken" : "available",
+            username: normalized,
+          });
+        } catch (e) {
+          return send(req, res, 503, {
+            ok: false,
+            available: false,
+            reason: "check_failed",
+            username: normalized,
+            error: e.message || "check_failed",
+          });
+        }
+      }
+
+      // Proxy New API register → idempotent welcome 1.5 Deep (server-side only).
+      if (req.method === "POST" && aPath === "/register") {
+        const body = await readJson(req);
+        const username = String(body.username || "").trim();
+        const password = String(body.password || "");
+        const email = String(body.email || "")
+          .trim()
+          .toLowerCase();
+        const verification_code = String(
+          body.verification_code || body.verificationCode || ""
+        ).trim();
+        if (!username || !password || !email || !verification_code) {
+          return send(req, res, 400, {
+            success: false,
+            ok: false,
+            error: "missing_fields",
+            message: "username, password, email, verification_code required",
+          });
+        }
+        const regIp = clientIp(req);
+        const regRl = checkAuthRateLimit("register", regIp, AUTH_RATE.registerIp);
+        if (!regRl.ok) {
+          return send(req, res, 429, {
+            success: false,
+            ok: false,
+            error: "rate_limited",
+            message: "嘗試次數過多，請稍後再試",
+            retryAfterSec: regRl.retryAfterSec,
+            limit: regRl.limit,
+            windowSec: regRl.windowSec,
+          });
+        }
+        // Gmail + major +alias providers: reject duplicates before create
+        // (welcome grant). Typed email still forwarded to New API for OTP match.
+        if (hasNewApiAdmin()) {
+          try {
+            const clash = await findGmailCanonicalConflict(email);
+            if (clash) {
+              return send(req, res, 409, {
+                success: false,
+                ok: false,
+                error: "email_already_registered",
+                message: "此電郵已註冊",
+                canonical: clash.canonical,
+              });
+            }
+          } catch (e) {
+            return send(req, res, 503, {
+              success: false,
+              ok: false,
+              error: "email_uniqueness_check_failed",
+              message: "暫時無法驗證電郵，請稍後再試",
+              detail: e.message || "gmail_normalize_failed",
+            });
+          }
+        }
+        const turnstile =
+          body.turnstile ||
+          body.turnstileToken ||
+          body["cf-turnstile-response"] ||
+          "";
+        const affRaw = String(body.aff_code || body.affCode || "").trim();
+        const signupInvite = lookupSignupInvite(affRaw);
+        // Special signup invites (e.g. FEIYU6767) are CacheDeep-only — do not
+        // forward to New API aff (those are short per-user codes).
+        const affForUpstream = signupInvite ? undefined : affRaw || undefined;
+        const registerUrl = new URL(`${newApiBase()}/api/user/register`);
+        // Captcha already owned by CacheDeep on OTP send; New API turnstile_check=false.
+        if (turnstile) registerUrl.searchParams.set("turnstile", turnstile);
+        let upstream;
+        try {
+          const resUp = await fetch(registerUrl.toString(), {
+            method: "POST",
+            headers: {
+              Accept: "application/json",
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              username,
+              password,
+              email,
+              verification_code,
+              aff_code: affForUpstream,
+            }),
+          });
+          const data = await resUp.json().catch(() => ({}));
+          upstream = { status: resUp.status, data, ok: resUp.ok && data?.success !== false };
+        } catch (e) {
+          return send(req, res, 502, {
+            success: false,
+            ok: false,
+            error: "register_upstream_error",
+            message: e.message || "register_failed",
+          });
+        }
+        if (!upstream.ok) {
+          const status =
+            upstream.status && upstream.status >= 400 ? upstream.status : 400;
+          return send(req, res, status, {
+            success: false,
+            ok: false,
+            error: upstream.data?.message || upstream.data?.error || "register_failed",
+            message: upstream.data?.message || "register_failed",
+            upstream: upstream.data,
+          });
+        }
+
+        let welcome = null;
+        try {
+          // Special invite replaces default welcome amount (e.g. 5 Deep for FEIYU6767).
+          welcome = await grantWelcomeForUsername(
+            username,
+            signupInvite
+              ? {
+                  deep: signupInvite.deep,
+                  note: `signup:${signupInvite.code}`,
+                }
+              : {}
+          );
+        } catch (e) {
+          welcome = {
+            ok: false,
+            error: e.message || "welcome_grant_failed",
+          };
+        }
+
+        const grantedDeep = signupInvite
+          ? signupInvite.deep
+          : welcomeDeepAmount();
+        return send(req, res, 200, {
+          success: true,
+          ok: true,
+          message: upstream.data?.message || "ok",
+          data: upstream.data?.data ?? null,
+          welcome_deep: grantedDeep,
+          signup_invite: signupInvite
+            ? { code: signupInvite.code, deep: signupInvite.deep }
+            : null,
+          welcome,
+        });
+      }
+
+      // Authenticated retry / claim for welcome trial (idempotent; no double credit).
+      if (req.method === "POST" && aPath === "/welcome-credit") {
+        const session = sessionFromRequest(req);
+        let userId = session?.userId || null;
+        if (!userId) {
+          const { accessToken, userId: hdrUid } = bearerAndUser(req);
+          if (accessToken && hdrUid) {
+            try {
+              const self = await fetchSelfAsUser({
+                accessToken,
+                userId: hdrUid,
+              });
+              userId = self?.id || hdrUid;
+            } catch {
+              return send(req, res, 401, { ok: false, error: "unauthorized" });
+            }
+          }
+        }
+        if (!userId) {
+          return send(req, res, 401, {
+            ok: false,
+            error: "unauthorized",
+            message: "Pay session or New API bearer required",
+          });
+        }
+        const apiId = toNewApiUserId(userId) || String(userId).replace(/^cd_uid_/, "");
+        if (hasWelcomeGrant(apiId)) {
+          return send(req, res, 200, {
+            ok: true,
+            already: true,
+            deep: welcomeDeepAmount(),
+            user_id: Number(apiId) || apiId,
+            idempotency_key: welcomeIdempotencyKey(apiId),
+          });
+        }
+        const gate = await assertNewAccount(apiId);
+        if (!gate.ok) {
+          return send(req, res, 403, {
+            ...gate,
+            welcome_deep: welcomeDeepAmount(),
+          });
+        }
+        const result = await grantWelcomeDeep(apiId);
+        const status = result.ok ? 200 : 502;
+        return send(req, res, status, {
+          ...result,
+          welcome_deep: welcomeDeepAmount(),
+        });
+      }
+
+      return send(req, res, 404, { error: "not_found", path: rawPath });
+    } catch (e) {
+      return send(req, res, e.status || 500, {
+        ok: false,
+        error: e.message || "auth_error",
+      });
+    }
+  }
+
+  // --- Public model status history (uptime day segments) ---
+  const shPath = statusHistoryPath(rawPath);
+  if (shPath != null) {
+    try {
+      if (req.method === "GET" && (shPath === "/" || shPath === "/public")) {
+        const days = url.searchParams.get("days");
+        return send(req, res, 200, buildHistory({ days }));
+      }
+      if (
+        (req.method === "POST" || req.method === "GET") &&
+        (shPath === "/probe" || shPath === "/check")
+      ) {
+        const result = await runAndRecordProbe("live_check");
+        return send(req, res, 200, {
+          ok: true,
+          model: STATUS_PUBLIC_MODEL,
+          sample: result.sample,
+          history: result.history,
+          busy: result.busy || false,
+        });
+      }
+      if (req.method === "GET" && shPath === "/job") {
+        return send(req, res, 200, {
+          ok: true,
+          ...getStatusHistoryJobStatus(),
+        });
+      }
+      return send(req, res, 404, { error: "not_found", path: rawPath });
+    } catch (e) {
+      return send(req, res, e.status || 500, {
+        ok: false,
+        error: e.message || "status_history_error",
+      });
+    }
+  }
+
+  // --- Provider snapshots (OpenDesign screenshot/manual + local drain) ---
+  const provPath = providersApiPath(rawPath);
+  if (provPath != null) {
+    try {
+      if (!(await requireSiteAdminOrSession(req, res, url))) return;
+      if (req.method === "GET" && (provPath === "/" || provPath === "/public")) {
+        const cfg = readProviders();
+        const flashShare = url.searchParams.get("flashShare");
+        const ecoShare = url.searchParams.get("ecoShare");
+        const skipDrain = url.searchParams.get("drain") === "0";
+        const opts = {
+          flashShare: flashShare != null ? Number(flashShare) : undefined,
+          ecoShare: ecoShare != null ? Number(ecoShare) : undefined,
+        };
+        const payload = skipDrain
+          ? publicProvidersPayload(cfg, opts)
+          : await publicProvidersPayloadWithDrain(cfg, opts);
+        return send(req, res, 200, {
+          ...payload,
+          vision_autofill: hasProvidersChatKey(),
+        });
+      }
+      if (req.method === "GET" && provPath === "/helper") {
+        const cfg = readProviders();
+        const numParam = (k) => {
+          const raw = url.searchParams.get(k);
+          if (raw == null || raw === "") return undefined;
+          const n = Number(raw);
+          return Number.isFinite(n) ? n : undefined;
+        };
+        const helper = costVsSellHelper(
+          {
+            flashShare: numParam("flashShare"),
+            ecoShare: numParam("ecoShare"),
+            monthlyCostUsd: numParam("monthlyCostUsd"),
+            codingRemainPct: numParam("codingRemainPct"),
+          },
+          cfg.costModel
+        );
+        return send(req, res, 200, { ok: true, helper, costModel: cfg.costModel });
+      }
+      if (req.method === "POST" && provPath === "/parse-screenshot") {
+        const body = await readJson(req);
+        const result = await parseOdScreenshot({
+          imageBase64: body?.imageBase64 || body?.image || body?.dataUrl,
+          mimeType: body?.mimeType || body?.mime,
+        });
+        if (!result.ok) {
+          return send(req, res, result.status || 502, result);
+        }
+        return send(req, res, 200, result);
+      }
+      if (req.method === "POST" && provPath === "/parse-countdown") {
+        const body = await readJson(req);
+        const iso = parseCountdownToIso(
+          body?.countdownText || body?.text || "",
+          body?.now ? Date.parse(body.now) : Date.now()
+        );
+        if (!iso) {
+          return send(req, res, 400, {
+            ok: false,
+            error: "countdown_unparsed",
+            message: "無法解析倒數（例：6d 1h、6天1小时）",
+          });
+        }
+        return send(req, res, 200, { ok: true, windowResetsAt: iso });
+      }
+      if (req.method === "PUT" && provPath === "/") {
+        const body = await readJson(req);
+        const force = Boolean(body?.force);
+        const now = Date.now();
+        if (body?.account && typeof body.account === "object") {
+          let acc = { ...body.account };
+          if (acc.windowCountdownText && !acc.windowResetsAt) {
+            const iso = parseCountdownToIso(acc.windowCountdownText, now);
+            if (iso) acc.windowResetsAt = iso;
+          }
+          acc = normalizeAccount(acc);
+          const check = validateAccountSave(acc, { force, now });
+          if (!check.ok) {
+            return send(req, res, 400, check);
+          }
+          body.account = acc;
+        }
+        if (Array.isArray(body?.accounts)) {
+          for (const raw of body.accounts) {
+            let acc = { ...raw };
+            if (acc.windowCountdownText && !acc.windowResetsAt) {
+              const iso = parseCountdownToIso(acc.windowCountdownText, now);
+              if (iso) acc.windowResetsAt = iso;
+            }
+            acc = normalizeAccount(acc);
+            const check = validateAccountSave(acc, { force, now });
+            if (!check.ok) {
+              return send(req, res, 400, { ...check, account_id: acc.id });
+            }
+          }
+        }
+        const next = mergeProviders(body || {}, { force, now });
+        const payload = await publicProvidersPayloadWithDrain(next);
+        return send(req, res, 200, {
+          ...payload,
+          saved: true,
+          vision_autofill: hasProvidersChatKey(),
+        });
+      }
+      return send(req, res, 404, { error: "not_found", path: rawPath });
+    } catch (e) {
+      return send(req, res, e.status || 500, {
+        ok: false,
+        error: e.message || "providers_error",
+      });
+    }
+  }
+
+  // --- Live public pricing SSOT (amounts + GroupRatio sync) ---
+  const pubPricePath = publicPricingPath(rawPath);
+  if (pubPricePath != null) {
+    try {
+      if (req.method === "GET" && (pubPricePath === "/" || pubPricePath === "/public")) {
+        const cfg = readPricing();
+        return send(req, res, 200, publicPricingPayload(cfg), {
+          "Cache-Control": "no-store",
+        });
+      }
+      return send(req, res, 404, { error: "not_found", path: rawPath });
+    } catch (e) {
+      return send(req, res, e.status || 500, {
+        error: e.message || "pricing_error",
+      });
+    }
+  }
+
+  const pricePath = pricingApiPath(rawPath);
+  if (pricePath != null) {
+    try {
+      if (req.method === "GET" && (pricePath === "/" || pricePath === "/public")) {
+        const cfg = readPricing();
+        return send(req, res, 200, publicPricingPayload(cfg), {
+          "Cache-Control": "no-store",
+        });
+      }
+      if (req.method === "PUT" && pricePath === "/") {
+        if (!(await requireSiteAdminOrSession(req, res, url))) return;
+        const body = await readJson(req);
+        const forceSync =
+          body?.force_billing_sync === true ||
+          body?.sync === true ||
+          url.searchParams.get("sync") === "1";
+        const prev = readPricing();
+        const next = mergePricing(body || {});
+        const ratioChanged =
+          Number(prev.standard?.group_ratio) !== Number(next.standard?.group_ratio) ||
+          Number(prev.promo?.group_ratio) !== Number(next.promo?.group_ratio);
+        // Sync when ratios change, tier fields were posted, or caller forces it.
+        if (forceSync || ratioChanged || body?.standard || body?.promo) {
+          const sync = await syncNewApiGroupRatio(next);
+          const hooked = {
+            ...next,
+            billing_hook: {
+              ...next.billing_hook,
+              last_sync: new Date().toISOString(),
+              last_error: sync.ok ? null : sync.detail,
+            },
+          };
+          writePricing(hooked);
+          return send(req, res, 200, {
+            ok: true,
+            pricing: publicPricingPayload(hooked),
+            billing_sync: sync,
+          });
+        }
+        return send(req, res, 200, {
+          ok: true,
+          pricing: publicPricingPayload(next),
+          billing_sync: null,
+        });
+      }
+      if (req.method === "POST" && pricePath === "/sync") {
+        if (!(await requireSiteAdminOrSession(req, res, url))) return;
+        const cfg = readPricing();
+        const sync = await syncNewApiGroupRatio(cfg);
+        const hooked = {
+          ...cfg,
+          billing_hook: {
+            ...cfg.billing_hook,
+            last_sync: new Date().toISOString(),
+            last_error: sync.ok ? null : sync.detail,
+            last_window: cfg.active_window,
+          },
+        };
+        writePricing(hooked);
+        return send(req, res, 200, {
+          ok: sync.ok,
+          pricing: publicPricingPayload(hooked),
+          billing_sync: sync,
+        });
+      }
+      if (req.method === "POST" && pricePath === "/window-sync") {
+        if (!(await requireSiteAdminOrSession(req, res, url))) return;
+        const body = await readJson(req).catch(() => ({}));
+        const result = await runPricingWindowSyncOnce({
+          force: body?.force === true || url.searchParams.get("force") === "1",
+        });
+        return send(req, res, 200, {
+          ok: true,
+          ...result,
+          status: getPricingWindowSyncStatus(),
+          pricing: publicPricingPayload(readPricing()),
+        });
+      }
+      if (req.method === "GET" && pricePath === "/window") {
+        const cfg = readPricing();
+        return send(req, res, 200, {
+          active_window: cfg.active_window,
+          active_window_meta: cfg.active_window_meta,
+          standard_group_ratio: cfg.standard.group_ratio,
+          peak: cfg.standard.peak,
+          off_peak: cfg.standard.off_peak,
+          status: getPricingWindowSyncStatus(),
+        }, { "Cache-Control": "no-store" });
+      }
+      return send(req, res, 404, { error: "not_found", path: rawPath });
+    } catch (e) {
+      return send(req, res, e.status || 500, {
+        error: e.message || "pricing_error",
+      });
+    }
+  }
+
+  // --- Extension device trial (1 Deep / device; server ledger) ---
+  const ePath = extApiPath(rawPath);
+  if (ePath != null) {
+    try {
+      if (req.method === "GET" && (ePath === "/" || ePath === "/health")) {
+        return send(req, res, 200, {
+          ok: true,
+          service: "ext-trial",
+          trial_deep: TRIAL_DEEP,
+          trial_quota: TRIAL_QUOTA,
+          model: TRIAL_MODEL,
+          bind_model: BIND_MODEL,
+          bind: true,
+          upstream_configured: hasTrialUpstream(),
+          claims_per_ip_day: CLAIMS_PER_IP_DAY,
+          claims_per_soft_fp_day: CLAIMS_PER_SOFT_FP_DAY,
+          binds_per_user_day: BINDS_PER_USER_DAY,
+          binds_per_ip_day: BINDS_PER_IP_DAY,
+          anti_abuse: "api177",
+        });
+      }
+
+      // --- Account bind (login → opaque cdx_ token; no typed sk- in UI) ---
+      if (req.method === "POST" && ePath === "/bind") {
+        if (!requireExtOfficialWebOrigin(req, res)) return;
+        const body = await readJson(req);
+        const auth = String(req.headers.authorization || "");
+        const accessToken = auth.startsWith("Bearer ")
+          ? auth.slice(7).trim()
+          : String(body.access_token || body.accessToken || "").trim();
+        const userId =
+          req.headers["new-api-user"] ||
+          body.user_id ||
+          body.userId ||
+          "";
+        const result = await bindExtensionAccount({
+          accessToken,
+          userId,
+          device_id:
+            body.device_id ||
+            body.deviceId ||
+            req.headers["x-cd-device-id"] ||
+            "",
+          soft_fp:
+            body.soft_fp || body.softFp || req.headers["x-cd-soft-fp"] || "",
+          ip: clientIp(req),
+        });
+        // Never leak upstream sk in error payloads.
+        if (result && result.api_key) delete result.api_key;
+        return send(req, res, result.ok ? 200 : result.status || 400, result);
+      }
+
+      if (
+        (req.method === "GET" || req.method === "POST") &&
+        (ePath === "/account" || ePath === "/bind/status")
+      ) {
+        let body = {};
+        if (req.method === "POST") {
+          try {
+            body = await readJson(req);
+          } catch {
+            body = {};
+          }
+        }
+        const token = extractBindToken(req, body);
+        const result = bindAccountStatus(token);
+        return send(
+          req,
+          res,
+          result.ok ? 200 : result.need_login ? 401 : 400,
+          result
+        );
+      }
+
+      if (req.method === "POST" && ePath === "/unbind") {
+        const body = await readJson(req);
+        const token = extractBindToken(req, body);
+        const result = revokeBind(token);
+        return send(req, res, result.ok ? 200 : 400, result);
+      }
+
+      if (req.method === "POST" && ePath === "/chat") {
+        const body = await readJson(req);
+        const token = extractBindToken(req, body);
+        const wantStream = Boolean(body.stream);
+        const result = await bindChat({
+          bind_token: token,
+          messages: body.messages,
+          temperature: body.temperature,
+          stream: wantStream,
+          thinking: body.thinking,
+          action: body.action,
+          has_vision: Boolean(body.has_vision || body.hasVision),
+        });
+        if (!result.ok) {
+          return send(req, res, result.status || 400, {
+            ok: false,
+            error: result.error,
+            need_login: Boolean(result.need_login),
+            message: result.message || result.detail || result.error,
+            console_url: "https://cachedeep.com/console/?ext=1",
+          });
+        }
+        if (result.stream && result.upstreamRes) {
+          const up = result.upstreamRes;
+          const cors = corsHeaders(req);
+          res.writeHead(up.status, {
+            "Content-Type":
+              up.headers.get("content-type") || "text/event-stream; charset=utf-8",
+            "Cache-Control": "no-cache, no-transform",
+            Connection: "keep-alive",
+            "Access-Control-Allow-Origin": cors["Access-Control-Allow-Origin"],
+            Vary: "Origin",
+            "X-CD-Public-Model": result.public_model || "deepseek-v4.1-flash",
+            "X-CD-Route": result.route || "",
+          });
+          if (up.body && typeof up.body.getReader === "function") {
+            const reader = up.body.getReader();
+            const pump = async () => {
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                res.write(Buffer.from(value));
+              }
+              res.end();
+            };
+            pump().catch(() => {
+              try {
+                res.end();
+              } catch {
+                /* ignore */
+              }
+            });
+            return;
+          }
+          const text = await up.text();
+          res.end(text);
+          return;
+        }
+        return send(req, res, 200, {
+          ...result.completion,
+          ok: true,
+          account: result.account,
+          spent_deep: result.spent_deep,
+          model: result.public_model || "deepseek-v4.1-flash",
+        });
+      }
+
+      if (req.method === "POST" && ePath === "/trial/claim") {
+        const body = await readJson(req);
+        const deviceId =
+          body.device_id ||
+          body.deviceId ||
+          req.headers["x-cd-device-id"] ||
+          "";
+        const result = claimDeviceTrial({
+          device_id: deviceId,
+          ip: clientIp(req),
+          soft_fp: body.soft_fp || body.softFp || req.headers["x-cd-soft-fp"],
+        });
+        const status = result.ok
+          ? 200
+          : result.error === "ip_claim_rate_limited" ||
+              result.error === "fp_claim_rate_limited"
+            ? 429
+            : 400;
+        return send(req, res, status, result);
+      }
+
+      if (
+        req.method === "GET" &&
+        (ePath === "/trial/status" || ePath === "/trial")
+      ) {
+        const deviceId =
+          url.searchParams.get("device_id") ||
+          req.headers["x-cd-device-id"] ||
+          "";
+        const result = deviceTrialStatus(deviceId);
+        return send(req, res, result.ok === false ? 400 : 200, result);
+      }
+
+      if (req.method === "POST" && ePath === "/trial/status") {
+        const body = await readJson(req);
+        const deviceId =
+          body.device_id ||
+          body.deviceId ||
+          req.headers["x-cd-device-id"] ||
+          "";
+        const result = deviceTrialStatus(deviceId);
+        return send(req, res, result.ok === false ? 400 : 200, result);
+      }
+
+      if (req.method === "POST" && ePath === "/trial/chat") {
+        const body = await readJson(req);
+        const deviceId =
+          body.device_id ||
+          body.deviceId ||
+          req.headers["x-cd-device-id"] ||
+          "";
+        const wantStream = Boolean(body.stream);
+        const result = await trialChat({
+          device_id: deviceId,
+          messages: body.messages,
+          temperature: body.temperature,
+          action: body.action,
+          thinking: body.thinking,
+          stream: wantStream,
+          has_vision: Boolean(body.has_vision || body.hasVision),
+          ip: clientIp(req),
+          soft_fp: body.soft_fp || body.softFp || req.headers["x-cd-soft-fp"],
+        });
+        if (!result.ok) {
+          return send(req, res, result.status || 400, {
+            ok: false,
+            error: result.error,
+            need_login: Boolean(result.need_login),
+            message: result.message || result.detail || result.error,
+            console_url: result.console_url || "https://cachedeep.com/console/",
+            trial: result.remaining_quota != null
+              ? {
+                  remaining_quota: result.remaining_quota,
+                  remaining_deep: result.remaining_deep,
+                  exhausted: result.exhausted,
+                }
+              : undefined,
+            detail: result.detail,
+          });
+        }
+        if (result.stream && result.upstreamRes) {
+          const up = result.upstreamRes;
+          const cors = corsHeaders(req);
+          res.writeHead(up.status, {
+            "Content-Type":
+              up.headers.get("content-type") || "text/event-stream; charset=utf-8",
+            "Cache-Control": "no-cache, no-transform",
+            Connection: "keep-alive",
+            "Access-Control-Allow-Origin": cors["Access-Control-Allow-Origin"],
+            Vary: "Origin",
+            "X-CD-Public-Model": result.public_model || "deepseek-v4.1-flash",
+            "X-CD-Route": result.route || "",
+          });
+          if (up.body && typeof up.body.getReader === "function") {
+            const reader = up.body.getReader();
+            const pump = async () => {
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                res.write(Buffer.from(value));
+              }
+              res.end();
+            };
+            pump().catch(() => {
+              try {
+                res.end();
+              } catch {
+                /* ignore */
+              }
+            });
+            return;
+          }
+          const text = await up.text();
+          res.end(text);
+          return;
+        }
+        // OpenAI-shaped completion + trial envelope for the extension.
+        return send(req, res, 200, {
+          ...result.completion,
+          ok: true,
+          trial: result.trial,
+          need_login: Boolean(result.need_login),
+          model: result.public_model || "deepseek-v4.1-flash",
+        });
+      }
+
+      if (req.method === "POST" && ePath === "/trial/revoke") {
+        // Site-admin token only — rotate/revoke abused devices.
+        if (!requireSiteAdmin(req, res, url)) return;
+        const body = await readJson(req);
+        const result = revokeDeviceTrial(
+          body.device_id || body.deviceId || body.hash || body.ledger_key
+        );
+        return send(req, res, result.ok === false ? 404 : 200, result);
+      }
+
+      return send(req, res, 404, { error: "not_found", path: rawPath });
+    } catch (e) {
+      return send(req, res, e.status || 500, {
+        ok: false,
+        error: e.message || "ext_trial_error",
+      });
+    }
+  }
+
+  // --- Live site config (announcement + cache-hit free promo) ---
+  const scPath = siteConfigPath(rawPath);
+  if (scPath != null) {
+    try {
+      if (req.method === "GET" && (scPath === "/" || scPath === "/public")) {
+        const cfg = readSiteConfig();
+        const freeApi = publicFreeApiPromo();
+        return send(req, res, 200, {
+          announcement: cfg.announcement,
+          promo: {
+            ...cfg.promo,
+            freeApi,
+          },
+          welcome_deep: cfg.welcome_deep ?? welcomeDeepAmount(),
+          updated_at: cfg.updated_at,
+          billing_hook: {
+            option_key: cfg.billing_hook.option_key,
+            model: cfg.billing_hook.model,
+            normal_cache_ratio: cfg.billing_hook.normal_cache_ratio,
+            promo_cache_ratio: cfg.billing_hook.promo_cache_ratio,
+            last_sync: cfg.billing_hook.last_sync,
+            // never expose admin tokens / raw errors with secrets
+            sync_ok: cfg.billing_hook.last_error == null,
+          },
+        });
+      }
+      if (req.method === "PUT" && scPath === "/") {
+        if (!requireSiteAdmin(req, res, url)) return;
+        const body = await readJson(req);
+        const prev = readSiteConfig();
+        const next = mergeSiteConfig(body);
+        let sync = null;
+        if (
+          Boolean(prev.promo?.cacheHitFree) !== Boolean(next.promo?.cacheHitFree) ||
+          body?.promo?.force_billing_sync === true
+        ) {
+          sync = await syncNewApiCacheRatio(next.promo.cacheHitFree);
+          next.billing_hook = {
+            ...next.billing_hook,
+            last_sync: new Date().toISOString(),
+            last_error: sync.ok ? null : sync.detail,
+          };
+          writeSiteConfig(next);
+        }
+        return send(req, res, 200, {
+          ok: true,
+          announcement: next.announcement,
+          promo: next.promo,
+          updated_at: next.updated_at,
+          billing_sync: sync,
+        });
+      }
+      return send(req, res, 404, { error: "not_found", path: rawPath });
+    } catch (e) {
+      return send(req, res, e.status || 500, {
+        error: e.message || "site_config_error",
+      });
+    }
+  }
+
+  const pathname = routePath(rawPath);
+
+  try {
+    if (req.method === "GET" && (pathname === "/" || pathname === "/health")) {
+      const billing = getBillingStatus();
+      const stripe = stripeStatus();
+      return send(req, res, 200, {
+        ok: true,
+        service: "opcpay-sidecar",
+        ext_trial: {
+          configured: hasTrialUpstream(),
+          trial_deep: TRIAL_DEEP,
+          trial_quota: TRIAL_QUOTA,
+          model: TRIAL_MODEL,
+        },
+        poll_min_ms: POLL_MIN_MS,
+        page_return_is_not_paid: true,
+        stripe: {
+          configured: stripe.configured,
+          stripe_ready: Boolean(stripe.stripe_ready ?? stripe.configured),
+        },
+        free_cards: {
+          billing_running: billing.running,
+          admin_token_present: hasNewApiAdmin(),
+          last_billing_at: billing.last_run?.at || null,
+        },
+        free_api_promo: getFreeApiPromoSyncStatus(),
+        settle_recover: getSettleRecoverStatus(),
+      });
+    }
+
+    // --- Stripe Checkout (optional; Coming soon when secrets empty) ---
+    if (req.method === "GET" && pathname === "/stripe/status") {
+      return send(req, res, 200, { ok: true, ...publicStripeStatus() });
+    }
+
+    if (req.method === "POST" && pathname === "/stripe/checkout") {
+      const status = stripeStatus();
+      if (!status.configured) {
+        return send(req, res, 503, {
+          error: "stripe_not_configured",
+          message: "Stripe is coming soon. Please use another payment method.",
+          coming_soon: true,
+          stripe_ready: false,
+        });
+      }
+      const session = requireSession(req, res);
+      if (!session) return;
+      const body = await readJson(req);
+      if (body.user_id || body.userId) {
+        return send(req, res, 400, {
+          error: "user_id_not_allowed",
+          message: "user_id comes from server session only",
+        });
+      }
+      const pack = resolveStripePack(body);
+      if (!pack) {
+        return send(req, res, 400, {
+          error: "invalid_pack",
+          message: "Provide packId or deep matching locked packs 30/50/100/500/1000",
+          packs: status.packs,
+        });
+      }
+      const headerKey = req.headers["idempotency-key"];
+      const idempotencyKey =
+        (typeof headerKey === "string" && headerKey.trim()) ||
+        (typeof body.idempotency_key === "string" && body.idempotency_key.trim()) ||
+        (typeof body.idempotencyKey === "string" && body.idempotencyKey.trim()) ||
+        `stripe_${session.userId}_${pack.id}_${randomUUID()}`;
+
+      const existing = getIntent(session.userId, idempotencyKey);
+      if (existing?.settled) {
+        return send(req, res, 200, {
+          status: "ALREADY_PAID",
+          idempotency_key: idempotencyKey,
+          message: "This Stripe purchase key was already settled",
+        });
+      }
+
+      const created = await createCheckoutSession({
+        userId: session.userId,
+        pack,
+        idempotencyKey,
+        customerEmail: body.email || body.customer_email || undefined,
+      });
+
+      saveIntent({
+        userId: session.userId,
+        idempotencyKey,
+        packId: pack.id,
+        deep: pack.deep,
+        gross: created.usd,
+        rail: "stripe",
+        checkoutSessionId: created.session.id,
+        createdAt: existing?.createdAt || new Date().toISOString(),
+        status: "STRIPE_CHECKOUT",
+      });
+
+      return send(req, res, 200, {
+        ok: true,
+        url: created.session.url,
+        session_id: created.session.id,
+        idempotency_key: idempotencyKey,
+        user_id: session.userId,
+        pack_id: pack.id,
+        deep: pack.deep,
+        usd: created.usd,
+        charge_usd: created.chargeUsd ?? created.usd,
+        ledger_usd: created.ledgerUsd,
+        rail: "stripe",
+        cachedeep: {
+          deep: pack.deep,
+          usd: created.usd,
+          chargeUsd: created.chargeUsd ?? created.usd,
+          ledgerUsd: created.ledgerUsd,
+          packId: pack.id,
+          guidance:
+            "Redirect browser to url (Stripe hosted Checkout). Webhook checkout.session.completed credits wallet — page return is not proof of payment. Charge includes 3% processing cover; Deep credited equals pack Deep.",
+        },
+      });
+    }
+
+    // --- Session (bind cookie to authenticated New API identity only) ---
+    if (req.method === "POST" && pathname === "/session") {
+      const body = await readJson(req);
+      const { accessToken, userId: hdrUid } = bearerAndUser(req);
+      // Body token fallback only when headers omitted (legacy callers); still verified via /self.
+      const tokenIn =
+        accessToken ||
+        String(body.access_token || body.accessToken || "").trim();
+      const hdrOrBodyUid =
+        hdrUid ||
+        String(body.auth_user_id || body.authUserId || "").trim();
+      if (!tokenIn || !hdrOrBodyUid) {
+        return send(req, res, 401, {
+          ok: false,
+          error: "unauthorized",
+          message:
+            "New API Bearer + New-Api-User required to open a pay session",
+        });
+      }
+      let self;
+      try {
+        self = await fetchSelfAsUser({
+          accessToken: tokenIn,
+          userId: hdrOrBodyUid,
+        });
+      } catch (e) {
+        return send(req, res, e.status || 401, {
+          ok: false,
+          error: e.code || "unauthorized",
+          message: e.message || "New API login required",
+        });
+      }
+      const authApiId = String(self?.id ?? "").trim();
+      const userId = payUserIdForApiId(authApiId);
+      if (!userId) {
+        return send(req, res, 401, {
+          ok: false,
+          error: "unauthorized",
+          message: "Authenticated identity missing numeric user id",
+        });
+      }
+
+      // Compatibility: reject mismatched client user_id (never silent body takeover).
+      const claimed = body.user_id ?? body.userId;
+      if (!claimedUserMatchesAuth(claimed, authApiId)) {
+        return send(req, res, 403, {
+          ok: false,
+          error: "user_mismatch",
+          message: "user_id does not match authenticated New API identity",
+        });
+      }
+
+      // Username is display-only and must match self when provided (no ledger aliasing).
+      const username = String(body.username || "").trim();
+      const selfName = String(self.username || "").trim();
+      if (
+        username &&
+        selfName &&
+        username.toLowerCase() !== selfName.toLowerCase()
+      ) {
+        return send(req, res, 403, {
+          ok: false,
+          error: "user_mismatch",
+          message: "username does not match authenticated New API identity",
+        });
+      }
+      // Username-only session minting is removed (ledger key collision: uid_N → cd_uid_N).
+
+      const token = mintSession({
+        userId,
+        username: (selfName || username).toLowerCase() || userId,
+      });
+      const secure = process.env.CD_PAY_COOKIE_SECURE !== "0";
+      return send(
+        req,
+        res,
+        200,
+        {
+          ok: true,
+          user_id: userId,
+          api_user_id: Number(authApiId) || authApiId,
+          poll_min_ms: POLL_MIN_MS,
+          page_return_is_not_paid: true,
+        },
+        { "Set-Cookie": setSessionCookieHeader(token, secure) }
+      );
+    }
+
+    if (req.method === "POST" && pathname === "/session/logout") {
+      const secure = process.env.CD_PAY_COOKIE_SECURE !== "0";
+      return send(
+        req,
+        res,
+        200,
+        { ok: true },
+        { "Set-Cookie": clearSessionCookieHeader(secure) }
+      );
+    }
+
+    if (req.method === "GET" && pathname === "/session") {
+      const session = sessionFromRequest(req);
+      if (!session) return send(req, res, 401, { error: "no_session" });
+      const balance = getCreditBalance(session.userId);
+      return send(req, res, 200, {
+        ok: true,
+        user_id: session.userId,
+        username: session.username,
+        balance_deep: balance.deep,
+        balance_usd: balance.usd,
+        poll_min_ms: POLL_MIN_MS,
+      });
+    }
+
+    // --- Public-ish product (session optional but preferred) ---
+    if (req.method === "GET" && pathname === "/product") {
+      const product = await pay.product();
+      return send(req, res, 200, annotateProduct(product));
+    }
+
+    if (req.method === "GET" && pathname === "/capabilities") {
+      const caps = await pay.capabilities();
+      return send(req, res, 200, caps);
+    }
+
+    // --- Session-required OPCPay wrappers ---
+    if (req.method === "GET" && pathname === "/access") {
+      const session = requireSession(req, res);
+      if (!session) return;
+      const amount = Number(url.searchParams.get("amount") || 1);
+      const access = await pay.access(session.userId, amount);
+      const balance = getCreditBalance(session.userId);
+      return send(req, res, 200, {
+        ...access,
+        user_id: session.userId,
+        cachedeep_ledger: balance,
+        page_return_is_not_paid: true,
+      });
+    }
+
+    if (req.method === "POST" && pathname === "/purchase") {
+      const session = requireSession(req, res);
+      if (!session) return;
+      const body = await readJson(req);
+      // Reject client-supplied user_id
+      if (body.user_id || body.userId) {
+        return send(req, res, 400, {
+          error: "user_id_not_allowed",
+          message: "user_id comes from server session only",
+        });
+      }
+      const skuId = body.sku_id || body.skuId;
+      if (!skuId) return send(req, res, 400, { error: "sku_id_required" });
+
+      const headerKey = req.headers["idempotency-key"];
+      const idempotencyKey =
+        (typeof headerKey === "string" && headerKey.trim()) ||
+        (typeof body.idempotency_key === "string" && body.idempotency_key.trim()) ||
+        (typeof body.idempotencyKey === "string" && body.idempotencyKey.trim()) ||
+        `purchase_${session.userId}_${randomUUID()}`;
+
+      // Load product to bind price/deep from live SKU — never invent
+      const product = await pay.product();
+      const option = (product.charging_options || []).find(
+        (o) => o.sku_id === skuId
+      );
+      if (!option) {
+        return send(req, res, 400, {
+          error: "unknown_sku",
+          message: "sku_id not in live product()",
+        });
+      }
+      const deep = deepFromChargingOption(option);
+      const gross = option.price != null ? Number(option.price) : null;
+
+      const existing = getIntent(session.userId, idempotencyKey);
+      if (existing?.settled) {
+        return send(req, res, 200, {
+          status: "ALREADY_PAID",
+          idempotency_key: idempotencyKey,
+          message: "This purchase key was already settled as PAID",
+          page_return_is_not_paid: true,
+        });
+      }
+
+      const callbackURL =
+        body.callback_url ||
+        body.callbackURL ||
+        "https://cachedeep.com/console?tab=credits&pay=return";
+
+      saveIntent({
+        userId: session.userId,
+        idempotencyKey,
+        skuId,
+        deep,
+        gross,
+        chargingOption: option,
+        callbackURL,
+        createdAt: existing?.createdAt || new Date().toISOString(),
+        status: "INTENT",
+      });
+
+      const purchase = await pay.purchase({
+        userId: session.userId,
+        idempotencyKey,
+        skuId,
+        callbackURL,
+      });
+
+      saveIntent({
+        userId: session.userId,
+        idempotencyKey,
+        skuId,
+        deep,
+        gross,
+        chargingOption: option,
+        callbackURL,
+        purchaseStatus: purchase.status,
+        purchaseUrl: purchase.purchase_url || null,
+        purchaseQrCode: purchase.purchase_qr_code || null,
+        createdAt: existing?.createdAt || new Date().toISOString(),
+        status: purchase.status || "READY",
+      });
+
+      return send(req, res, 200, {
+        ...purchase,
+        purchase_url: purchase.purchase_url || null,
+        purchase_qr_code: purchase.purchase_qr_code || null,
+        idempotency_key: idempotencyKey,
+        user_id: session.userId,
+        sku_id: skuId,
+        cachedeep: {
+          deep,
+          gross_cny: gross,
+          poll_min_ms: POLL_MIN_MS,
+          page_return_is_not_paid: true,
+          guidance:
+            "Show purchase_qr_code in-panel (or open HTTPS QR page). Use purchase_url (alipays://) only as mobile deep-link — never navigate the current tab to it. Returning to callback is NOT payment success. Poll POST /api/pay/transaction/query every ≥15s until PAID/REFUNDED; UNKNOWN means pending confirmation.",
+        },
+      });
+    }
+
+    // Customer: unsettled OPCPay purchases for this session (resume poll after reload).
+    // Age-capped to CONFIRM_UI_TTL_MS (30m) so stale intents do not resurrect「確認中」forever.
+    if (req.method === "GET" && pathname === "/pending-purchases") {
+      const session = requireSession(req, res);
+      if (!session) return;
+      const pending = listUnsettledIntentsForUser(session.userId, {
+        maxAgeMs: CONFIRM_UI_TTL_MS,
+      }).map((i) => {
+        const rail = i.rail === "stripe" ? "stripe" : "opcpay";
+        return {
+          idempotency_key: i.idempotencyKey,
+          sku_id: i.skuId || null,
+          deep: i.deep ?? null,
+          rail,
+          // OPCPay: CNY gross. Stripe: charged USD (deep × 0.1 × 1.03).
+          gross_cny: rail === "opcpay" ? (i.gross ?? null) : null,
+          gross_usd: rail === "stripe" ? (i.gross ?? null) : null,
+          status: i.status || i.purchaseStatus || "READY",
+          created_at: i.createdAt || null,
+          settled: Boolean(i.settled),
+        };
+      });
+      return send(req, res, 200, {
+        ok: true,
+        pending,
+        poll_min_ms: POLL_MIN_MS,
+        confirm_ttl_ms: CONFIRM_UI_TTL_MS,
+        page_return_is_not_paid: true,
+      });
+    }
+
+    if (req.method === "POST" && pathname === "/transaction/query") {
+      const session = requireSession(req, res);
+      if (!session) return;
+      const body = await readJson(req);
+      if (body.user_id || body.userId) {
+        return send(req, res, 400, {
+          error: "user_id_not_allowed",
+          message: "user_id comes from server session only",
+        });
+      }
+      const idempotencyKey =
+        body.idempotency_key || body.idempotencyKey;
+      if (!idempotencyKey) {
+        return send(req, res, 400, { error: "idempotency_key_required" });
+      }
+
+      const intent = getIntent(session.userId, idempotencyKey);
+      const transaction = await pay.transactionQuery({
+        user_id: session.userId,
+        idempotency_key: idempotencyKey,
+      });
+
+      let settlement = null;
+      if (transaction.status === "PAID") {
+        settlement = await settlePaid({
+          userId: session.userId,
+          idempotencyKey,
+          intent,
+          transaction,
+        });
+      }
+
+      return send(req, res, 200, {
+        ...transaction,
+        user_id: session.userId,
+        cachedeep: {
+          poll_min_ms: POLL_MIN_MS,
+          page_return_is_not_paid: true,
+          unknown_is_not_unpaid: true,
+          settlement,
+          intent: intent
+            ? {
+                skuId: intent.skuId,
+                deep: intent.deep,
+                gross: intent.gross,
+                settled: Boolean(intent.settled),
+              }
+            : null,
+        },
+      });
+    }
+
+    if (req.method === "POST" && pathname === "/consume") {
+      const session = requireSession(req, res);
+      if (!session) return;
+      const body = await readJson(req);
+      if (body.user_id || body.userId) {
+        return send(req, res, 400, {
+          error: "user_id_not_allowed",
+          message: "user_id comes from server session only",
+        });
+      }
+      const headerKey = req.headers["idempotency-key"];
+      const idempotencyKey =
+        (typeof headerKey === "string" && headerKey.trim()) ||
+        body.idempotency_key ||
+        body.idempotencyKey;
+      if (!idempotencyKey) {
+        return send(req, res, 400, { error: "idempotency_key_required" });
+      }
+      const amount = Number(body.amount ?? 1);
+      const reason = String(body.reason || "").trim();
+      if (!reason) return send(req, res, 400, { error: "reason_required" });
+
+      // Persist intent key before write
+      saveIntent({
+        userId: session.userId,
+        idempotencyKey,
+        kind: "consume",
+        amount,
+        reason,
+        createdAt: new Date().toISOString(),
+        status: "CONSUME_INTENT",
+      });
+
+      const consumption = await pay.consume({
+        userId: session.userId,
+        idempotencyKey,
+        amount,
+        reason,
+      });
+
+      return send(req, res, 200, {
+        ...consumption,
+        user_id: session.userId,
+        cachedeep: {
+          note: "Only SUCCEEDED + confirmed=true is a successful consume. Retry same idempotency_key on timeout — never mint a new key.",
+        },
+      });
+    }
+
+    // --- Admin finance feed ---
+    if (req.method === "GET" && pathname === "/admin/orders") {
+      // Prefer admin session; fall back to shared token; open when neither configured (dev).
+      const token = process.env.CD_PAY_ADMIN_TOKEN;
+      const { accessToken, userId } = bearerAndUser(req);
+      let authed = false;
+      if (accessToken && userId) {
+        try {
+          await requireAdminSession({ accessToken, userId });
+          authed = true;
+        } catch {
+          /* try shared token */
+        }
+      }
+      if (!authed && token) {
+        const auth = req.headers.authorization || "";
+        const got = auth.startsWith("Bearer ") ? auth.slice(7) : url.searchParams.get("token");
+        if (got !== token) return send(req, res, 401, { error: "admin_unauthorized" });
+        authed = true;
+      }
+      if (!authed && token) {
+        return send(req, res, 401, { error: "admin_unauthorized" });
+      }
+      const userFilter = url.searchParams.get("user_id") || url.searchParams.get("userId");
+      const orders = userFilter ? ordersForUser(userFilter) : listOrders();
+      return send(req, res, 200, {
+        ok: true,
+        orders,
+        source: "opcpay-sidecar",
+        rails: ["opcpay", "stripe"],
+        count: orders.length,
+        user_id: userFilter || undefined,
+      });
+    }
+
+    // --- Admin user ops (New API proxies; role ≥ 10 + server admin token) ---
+    if (req.method === "GET" && pathname === "/admin/users") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      if (!hasNewApiAdmin()) {
+        return send(req, res, 503, { ok: false, error: "no_admin_token" });
+      }
+      const page = Math.max(1, Number(url.searchParams.get("p") || url.searchParams.get("page") || 1));
+      const pageSize = Math.min(
+        100,
+        Math.max(1, Number(url.searchParams.get("page_size") || url.searchParams.get("size") || 20))
+      );
+      const keyword = String(url.searchParams.get("keyword") || url.searchParams.get("q") || "").trim();
+      const group = String(url.searchParams.get("group") || "").trim();
+      const status = url.searchParams.get("status");
+      const role = url.searchParams.get("role");
+      try {
+        const result =
+          keyword || group || status || role
+            ? await searchUsers({
+                keyword,
+                group,
+                status: status != null && status !== "" ? Number(status) : undefined,
+                role: role != null && role !== "" ? Number(role) : undefined,
+                page,
+                pageSize,
+              })
+            : await listUsers({ page, pageSize });
+        return send(req, res, 200, { ok: true, ...result, admin: me.username });
+      } catch (e) {
+        return send(req, res, e.status || 502, {
+          ok: false,
+          error: e.code || e.message || "list_users_failed",
+        });
+      }
+    }
+
+    const userMatch = pathname.match(
+      /^\/admin\/users\/([^/]+)(?:\/(orders|credit|debit|manage|usage))?$/
+    );
+    if (userMatch) {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      if (!hasNewApiAdmin()) {
+        return send(req, res, 503, { ok: false, error: "no_admin_token" });
+      }
+      const targetId = decodeURIComponent(userMatch[1]);
+      const sub = userMatch[2] || "";
+
+      if (req.method === "GET" && sub === "usage") {
+        try {
+          const range = url.searchParams.get("range") || "7d";
+          const report = await buildUserUsageReport(targetId, range);
+          if (!report.ok) {
+            return send(req, res, report.status || 400, report);
+          }
+          return send(req, res, 200, report);
+        } catch (e) {
+          return send(req, res, e.status || 502, {
+            ok: false,
+            error: e.code || e.message || "usage_failed",
+          });
+        }
+      }
+
+      if (req.method === "GET" && !sub) {
+        try {
+          const user = await getUserById(targetId);
+          if (!user) return send(req, res, 404, { ok: false, error: "not_found" });
+          return send(req, res, 200, {
+            ok: true,
+            user: publicUser(user),
+            orders_count: ordersForUser(user.id).length,
+          });
+        } catch (e) {
+          return send(req, res, e.status || 502, {
+            ok: false,
+            error: e.code || e.message || "get_user_failed",
+          });
+        }
+      }
+
+      if (req.method === "GET" && sub === "orders") {
+        try {
+          const user = await getUserById(targetId);
+          if (!user) return send(req, res, 404, { ok: false, error: "not_found" });
+          const orders = ordersForUser(user.id);
+          return send(req, res, 200, {
+            ok: true,
+            user_id: user.id,
+            pay_user_id: `cd_uid_${user.id}`,
+            orders,
+            count: orders.length,
+          });
+        } catch (e) {
+          return send(req, res, e.status || 502, {
+            ok: false,
+            error: e.code || e.message || "orders_failed",
+          });
+        }
+      }
+
+      if (req.method === "PUT" && !sub) {
+        const body = await readJson(req);
+        const result = await updateUserFields(targetId, {
+          email: body.email,
+          group: body.group,
+          display_name: body.display_name ?? body.displayName,
+          username: body.username,
+          quota_deep: body.quota_deep ?? body.deep ?? body.quotaDeep,
+        });
+        if (!result.ok) {
+          return send(req, res, result.status || 400, {
+            ok: false,
+            error: result.error,
+            code: result.code,
+          });
+        }
+        return send(req, res, 200, { ok: true, user: result.user });
+      }
+
+      if (req.method === "POST" && sub === "credit") {
+        const body = await readJson(req);
+        const deep = Number(body.deep ?? body.amount);
+        const note = String(body.note || "admin_credit");
+        const result = await creditNewApiDeep(targetId, deep, note);
+        if (!result.ok) {
+          return send(req, res, result.status || 400, {
+            ok: false,
+            error: result.error,
+            detail: result.detail,
+          });
+        }
+        const user = publicUser(await getUserById(targetId));
+        return send(req, res, 200, { ok: true, credited: result, user });
+      }
+
+      if (req.method === "POST" && sub === "debit") {
+        const body = await readJson(req);
+        const deep = Number(body.deep ?? body.amount);
+        const note = String(body.note || "admin_debit");
+        const result = await debitNewApiDeep(targetId, deep, note);
+        if (!result.ok) {
+          return send(req, res, result.status || 400, {
+            ok: false,
+            error: result.error,
+          });
+        }
+        const user = publicUser(await getUserById(targetId));
+        return send(req, res, 200, { ok: true, debited: result, user });
+      }
+
+      if (req.method === "POST" && sub === "manage") {
+        const body = await readJson(req);
+        let action = String(body.action || "").toLowerCase();
+        if (action === "disable" || body.disable === true) action = "disable";
+        if (action === "enable" || body.enable === true) action = "enable";
+        // Prefer caller's session for step-up proof (password belongs to operator).
+        const { accessToken, userId: opId } = bearerAndUser(req);
+        const result = await manageUserStatus({
+          accessToken,
+          operatorUserId: opId || me.id,
+          targetUserId: targetId,
+          action,
+          password: body.password,
+          code: body.code || body.totp,
+          method: body.method,
+        });
+        if (!result.ok) {
+          const status =
+            result.error === "password_required" || result.error === "code_required"
+              ? 400
+              : result.status || 403;
+          return send(req, res, status, {
+            ok: false,
+            error: result.error,
+            detail: result.detail,
+            needs_proof: true,
+          });
+        }
+        return send(req, res, 200, {
+          ok: true,
+          action: result.action,
+          user: result.user,
+        });
+      }
+
+      return send(req, res, 405, { ok: false, error: "method_not_allowed" });
+    }
+
+    if (req.method === "GET" && pathname === "/balance") {
+      const session = requireSession(req, res);
+      if (!session) return;
+      const balance = getCreditBalance(session.userId);
+      return send(req, res, 200, {
+        user_id: session.userId,
+        deep: balance.deep,
+        usd: balance.usd,
+        usd_per_deep: 0.1,
+      });
+    }
+
+    // --- Console order history (session; includes redeem / OPCPay / Stripe) ---
+    if (req.method === "GET" && pathname === "/orders") {
+      const session = requireSession(req, res);
+      if (!session) return;
+      const orders = ordersForUser(session.userId)
+        .map(toConsoleOrder)
+        .filter(Boolean)
+        .sort((a, b) =>
+          String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
+        );
+      return send(req, res, 200, {
+        ok: true,
+        user_id: session.userId,
+        orders,
+      });
+    }
+
+    if (req.method === "POST" && pathname === "/redeem-record") {
+      const session = requireSession(req, res);
+      if (!session) return;
+      const body = await readJson(req);
+      if (body.user_id || body.userId) {
+        return send(req, res, 400, {
+          error: "user_id_not_allowed",
+          message: "user_id comes from server session only",
+        });
+      }
+      const code = String(body.code || body.key || "").trim();
+      if (!code) return send(req, res, 400, { ok: false, error: "code_required" });
+      const creditUsd = Number(
+        body.credit_usd ?? body.creditUsd ?? body.credit ?? body.deep_usd
+      );
+      const deep = Number(body.deep);
+      const result = recordRedeemOrder({
+        userId: session.userId,
+        code,
+        creditUsd: Number.isFinite(creditUsd) ? creditUsd : 0,
+        deep: Number.isFinite(deep) && deep > 0 ? deep : undefined,
+        quota: body.quota,
+      });
+      if (!result.ok) {
+        return send(req, res, 400, { ok: false, error: result.error });
+      }
+      return send(req, res, 200, {
+        ok: true,
+        already: Boolean(result.already),
+        order: toConsoleOrder(result.order),
+      });
+    }
+
+    // --- Shared promo redeem (session; once per account; max_uses) ---
+    if (req.method === "POST" && pathname === "/redeem") {
+      const session = requireSession(req, res);
+      if (!session) return;
+      const body = await readJson(req);
+      if (body.user_id || body.userId) {
+        return send(req, res, 400, {
+          error: "user_id_not_allowed",
+          message: "user_id comes from server session only",
+        });
+      }
+      const code = String(body.code || body.key || "").trim();
+      if (!code) {
+        return send(req, res, 400, { ok: false, error: "invalid_code" });
+      }
+      const result = await grantPromoRedeem(session.userId, code);
+      if (!result.ok) {
+        const status = result.status || 400;
+        // Never echo used/max/ledger on failure (enumeration / ops leak surface).
+        return send(req, res, status, {
+          ok: false,
+          error: result.error,
+          code: result.code,
+          deep: result.deep,
+          detail: result.detail,
+        });
+      }
+      return send(req, res, 200, {
+        ok: true,
+        already: Boolean(result.already),
+        code: result.code,
+        deep: result.deep,
+        credit: result.credit,
+        deepUsd: result.deepUsd,
+        quota: result.quota,
+        order: result.order ? toConsoleOrder(result.order) : null,
+        // Public redeem: code + deep only — omit used/max from promo row.
+        promo: result.promo
+          ? {
+              code: result.promo.code,
+              deep: result.promo.deep,
+              status: result.promo.status,
+            }
+          : null,
+      });
+    }
+
+    // --- Invite free cards (session) ---
+    if (req.method === "GET" && pathname === "/free-cards") {
+      const session = requireSession(req, res);
+      if (!session) return;
+      const cards = listForUser(session.userId).map(publicCard);
+      const rebates = listRebatesForUser(session.userId);
+      const program = readInviteProgram();
+      return send(req, res, 200, {
+        ok: true,
+        user_id: session.userId,
+        newapi_user_id: toNewApiUserId(session.userId),
+        cards,
+        rebates,
+        active_card: userHasActiveCard(session.userId),
+        program: {
+          activeType: program.activeType,
+          minTopupDeep: program.minTopupDeep,
+          minTopupUsd: program.minTopupUsd,
+          unusedExpiresDays: program.unusedExpiresDays,
+          activeWindowDays: program.activeWindowDays,
+          inviteeBonusDeep: program.inviteeBonusDeep,
+          firstTopupBonusDeep: program.firstTopupBonusDeep,
+        },
+      });
+    }
+
+    // --- Invite ladder summary (console three-slot; OpenAPI frozen) ---
+    if (req.method === "GET" && pathname === "/invite/summary") {
+      const session = sessionFromRequest(req);
+      if (!session?.userId) {
+        return send(req, res, 401, {
+          ok: false,
+          error: { code: "AUTH_REQUIRED", message: "請先登入" },
+        });
+      }
+      const inviterId = toNewApiUserId(session.userId);
+      if (!inviterId) {
+        return send(req, res, 403, {
+          ok: false,
+          error: {
+            code: "FORBIDDEN",
+            message: "權限不足",
+          },
+        });
+      }
+      // Ignore any user_id query — self only
+      const flags = inviteFeatureFlags(readInviteProgram());
+      if (!flags.inviteLadderUiEnabled) {
+        return send(req, res, 503, {
+          ok: false,
+          error: {
+            code: "INVITE_LADDER_DISABLED",
+            message: "邀請功能暫時關閉",
+          },
+        });
+      }
+      let inviteToken = "";
+      try {
+        if (hasNewApiAdmin()) {
+          const user = await getUserById(inviterId);
+          inviteToken = String(user?.aff_code || "").trim();
+        }
+      } catch {
+        /* high-entropy token still minted */
+      }
+      const summary = buildInviteSummary({ inviterId, inviteToken });
+      // OpenAPI: additionalProperties false — only ok + 4 business fields.
+      return send(req, res, 200, summary);
+    }
+
+    // Console retry: re-queue dead outbox for self + re-read summary
+    if (req.method === "POST" && pathname === "/invite/summary/retry") {
+      const session = sessionFromRequest(req);
+      if (!session?.userId) {
+        return send(req, res, 401, {
+          ok: false,
+          error: { code: "AUTH_REQUIRED", message: "請先登入" },
+        });
+      }
+      const inviterId = toNewApiUserId(session.userId);
+      if (!inviterId) {
+        return send(req, res, 403, {
+          ok: false,
+          error: { code: "FORBIDDEN", message: "權限不足" },
+        });
+      }
+      retryDeadForInviter(inviterId);
+      let inviteToken = "";
+      try {
+        if (hasNewApiAdmin()) {
+          const user = await getUserById(inviterId);
+          inviteToken = String(user?.aff_code || "").trim();
+        }
+      } catch {
+        /* empty */
+      }
+      return send(
+        req,
+        res,
+        200,
+        buildInviteSummary({ inviterId, inviteToken })
+      );
+    }
+
+    // --- Invite bind (Kyle D1 pre-first-paid; risk + rate limit) ---
+    if (req.method === "POST" && pathname === "/invite/bind") {
+      const session = sessionFromRequest(req);
+      if (!session?.userId) {
+        return send(req, res, 401, {
+          ok: false,
+          error: { code: "AUTH_REQUIRED", message: "請先登入" },
+        });
+      }
+      const body = await readJson(req);
+      let captchaOk = true;
+      const hasCaptchaFields = Boolean(
+        body?.turnstile ||
+          body?.turnstileToken ||
+          body?.["cf-turnstile-response"] ||
+          body?.slideTicket ||
+          body?.captchaTicket ||
+          body?.captcha_kind ||
+          body?.captchaKind
+      );
+      if (hasCaptchaFields) {
+        const captcha = await verifyCaptchaForAuth(req, body);
+        captchaOk = Boolean(captcha?.ok);
+        if (!captchaOk) {
+          return send(req, res, 400, {
+            ok: false,
+            error: {
+              code: "INVITE_CAPTCHA_FAILED",
+              message: "驗證失敗，請重試",
+            },
+          });
+        }
+      }
+      let inviteeEmail = "";
+      let inviterEmail = "";
+      try {
+        if (hasNewApiAdmin()) {
+          const me = await getUserById(toNewApiUserId(session.userId));
+          inviteeEmail = String(me?.email || "");
+        }
+      } catch {
+        /* optional for risk */
+      }
+      const result = bindInvite({
+        inviteeId: session.userId,
+        body,
+        ip: clientIp(req),
+        deviceId: String(
+          body?.device_id || body?.deviceId || req.headers["x-cd-device-id"] || ""
+        ).trim(),
+        payFingerprint: String(
+          body?.pay_fingerprint || body?.payFingerprint || ""
+        ).trim(),
+        inviteeEmail,
+        inviterEmail,
+        captchaOk,
+        bindSource: "bind_api",
+        clientIdempotencyKey: String(
+          req.headers["idempotency-key"] || ""
+        ).trim() || null,
+      });
+      if (!result.ok) {
+        return send(req, res, result.http || 400, {
+          ok: false,
+          error: result.error,
+        });
+      }
+      // Resolve inviter email after bind for graph only if needed later
+      return send(req, res, 200, {
+        ok: true,
+        status: result.status,
+      });
+    }
+
+    // Outbox observability (admin) — Agent5 / ops
+    if (req.method === "GET" && pathname === "/admin/invite/outbox") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      return send(req, res, 200, {
+        ok: true,
+        counts: countOutboxByStatus(),
+        due: listDueOutbox({ limit: 20 }),
+      });
+    }
+
+    // --- Invitee friend status (session; admin token lists by inviter_id) ---
+    if (req.method === "GET" && pathname === "/invitees") {
+      const session = requireSession(req, res);
+      if (!session) return;
+      const inviterId = toNewApiUserId(session.userId);
+      if (!inviterId) {
+        return send(req, res, 400, {
+          ok: false,
+          error: "invalid_user",
+          message: "Pay session must bind a New API user id",
+        });
+      }
+      if (!hasNewApiAdmin()) {
+        return send(req, res, 503, {
+          ok: false,
+          error: "no_admin_token",
+          invitees: [],
+        });
+      }
+      try {
+        const program = readInviteProgram();
+        const minTopupDeep = Number(program.minTopupDeep) || 50;
+        const minTopupUsd = Number(program.minTopupUsd) || minTopupDeep * 0.1;
+        const users = await listUsersByInviterId(inviterId);
+        const ids = users.map((u) => String(u.id));
+        const earnings = inviteEarningsSummary(inviterId, ids);
+        const invitees = users.map((u) => {
+          const id = String(u.id);
+          const grant = grantForInvitee(id);
+          const paidDeep = paidCumulativeDeep(id);
+          const firstTopupUsd = cumulativeTopupUsd(id);
+          const rewarded = Boolean(grant);
+          const earn = earnings.byInvitee[id] || {
+            earnedDeep: 0,
+            rebateDeep: 0,
+            cardRebateDeep: 0,
+            rewardType: null,
+            cardId: null,
+            cardStatus: null,
+            rewarded: false,
+          };
+          return {
+            id,
+            email: maskEmail(u.email, u.username),
+            username: u.username ? maskEmail("", u.username) : undefined,
+            registered: true,
+            firstTopupUsd,
+            paidCumulativeDeep: paidDeep,
+            rewarded,
+            rewardType: grant?.rewardType || earn.rewardType || null,
+            cardStatus: earn.cardStatus || null,
+            earnedDeep: Number(earn.earnedDeep) || 0,
+            rebateDeep: Number(earn.rebateDeep) || 0,
+            cardRebateDeep: Number(earn.cardRebateDeep) || 0,
+            pendingGrant:
+              !rewarded && paidDeep >= minTopupDeep ? true : false,
+          };
+        });
+        return send(req, res, 200, {
+          ok: true,
+          user_id: session.userId,
+          newapi_user_id: inviterId,
+          invitees,
+          earnings: {
+            totalEarnedDeep: earnings.totalEarnedDeep,
+            cardsHeld: earnings.cardsHeld,
+            cardsActive: earnings.cardsActive,
+            cardsUsed: earnings.cardsUsed,
+          },
+          program: {
+            activeType: program.activeType,
+            minTopupDeep: program.minTopupDeep,
+            minTopupUsd: program.minTopupUsd,
+            inviteeBonusDeep: program.inviteeBonusDeep,
+            firstTopupBonusDeep: program.firstTopupBonusDeep,
+          },
+        });
+      } catch (e) {
+        const status = e.code === "no_admin_token" ? 503 : 502;
+        return send(req, res, status, {
+          ok: false,
+          error: e.code || e.message || "invitees_failed",
+          invitees: [],
+        });
+      }
+    }
+
+    const activateMatch = pathname.match(/^\/free-cards\/([^/]+)\/activate$/);
+    if (req.method === "POST" && activateMatch) {
+      const session = requireSession(req, res);
+      if (!session) return;
+      const cardId = decodeURIComponent(activateMatch[1]);
+      const result = activateFreeCard(cardId, session.userId);
+      if (!result.ok) {
+        const status =
+          result.error === "not_found"
+            ? 404
+            : result.error === "forbidden"
+              ? 403
+              : 400;
+        return send(req, res, status, {
+          error: result.error,
+          card: publicCard(result.card),
+        });
+      }
+      return send(req, res, 200, {
+        ok: true,
+        already: Boolean(result.already),
+        card: publicCard(result.card),
+      });
+    }
+
+    // --- Invite program config ---
+    if (req.method === "GET" && pathname === "/invite-program") {
+      const program = publicInviteProgram();
+      return send(req, res, 200, { ok: true, ...program, program });
+    }
+
+    if (req.method === "PUT" && pathname === "/invite-program") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const body = await readJson(req);
+      mergeInviteProgram(body?.program || body || {});
+      const program = publicInviteProgram();
+      return send(req, res, 200, { ok: true, ...program, program });
+    }
+
+    // --- Admin signup invites (register aff → welcome Deep bonus) ---
+    if (req.method === "GET" && pathname === "/admin/signup-invites") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      return send(req, res, 200, listSignupInvites());
+    }
+
+    if (req.method === "POST" && pathname === "/admin/signup-invites") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const body = await readJson(req);
+      const result = upsertSignupInvite({
+        code: body.code || body.key,
+        deep: body.deep ?? body.quota_deep ?? body.amount,
+        note: body.note,
+      });
+      if (!result.ok) {
+        return send(req, res, result.status || 400, {
+          ok: false,
+          error: result.error,
+        });
+      }
+      return send(req, res, 200, result);
+    }
+
+    {
+      const signupInviteMatch = pathname.match(
+        /^\/admin\/signup-invites\/([^/]+)$/
+      );
+      if (
+        signupInviteMatch &&
+        (req.method === "PUT" || req.method === "PATCH")
+      ) {
+        const me = await requireAdminOrSend(req, res);
+        if (!me) return;
+        const body = await readJson(req);
+        const code = decodeURIComponent(signupInviteMatch[1]);
+        const existing = lookupSignupInvite(code);
+        if (!existing) {
+          return send(req, res, 404, { ok: false, error: "not_found" });
+        }
+        const result = upsertSignupInvite({
+          code,
+          deep: body.deep ?? body.quota_deep ?? body.amount ?? existing.deep,
+          note: body.note != null ? body.note : existing.note,
+        });
+        if (!result.ok) {
+          return send(req, res, result.status || 400, {
+            ok: false,
+            error: result.error,
+          });
+        }
+        return send(req, res, 200, result);
+      }
+
+      if (req.method === "DELETE" && signupInviteMatch) {
+        const me = await requireAdminOrSend(req, res);
+        if (!me) return;
+        const result = deleteSignupInvite(
+          decodeURIComponent(signupInviteMatch[1])
+        );
+        if (!result.ok) {
+          return send(req, res, result.status || 400, {
+            ok: false,
+            error: result.error,
+          });
+        }
+        return send(req, res, 200, result);
+      }
+    }
+
+    // --- Admin shared promos (custom code, once/account, max_uses) ---
+    if (req.method === "GET" && pathname === "/admin/promos") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const result = listPromos();
+      return send(req, res, 200, result);
+    }
+
+    if (req.method === "POST" && pathname === "/admin/promos") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const body = await readJson(req);
+      const result = createPromo({
+        code: body.code || body.key,
+        deep: body.deep ?? body.quota_deep ?? body.amount,
+        max_uses: body.max_uses ?? body.maxUses ?? body.count,
+        name: body.name,
+        note: body.note,
+      });
+      if (!result.ok) {
+        return send(req, res, result.status || 400, {
+          ok: false,
+          error: result.error,
+          promo: result.promo,
+        });
+      }
+      return send(req, res, 200, result);
+    }
+
+    const promoRevokeMatch = pathname.match(
+      /^\/admin\/promos\/([^/]+)\/revoke$/
+    );
+    if (req.method === "POST" && promoRevokeMatch) {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const result = revokePromo(decodeURIComponent(promoRevokeMatch[1]));
+      if (!result.ok) {
+        return send(req, res, result.status || 400, {
+          ok: false,
+          error: result.error,
+        });
+      }
+      return send(req, res, 200, result);
+    }
+
+    // --- Admin redemption codes (Deep face value → New API quota) ---
+    if (req.method === "GET" && pathname === "/admin/redemptions") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      if (!hasNewApiAdmin()) {
+        return send(req, res, 503, { ok: false, error: "no_admin_token" });
+      }
+      try {
+        const page = Math.max(1, Number(url.searchParams.get("p") || 1));
+        const pageSize = Math.min(
+          100,
+          Math.max(1, Number(url.searchParams.get("page_size") || 50))
+        );
+        const result = await listRedemptions({ page, pageSize });
+        return send(req, res, 200, { ok: true, ...result });
+      } catch (e) {
+        return send(req, res, e.status || 502, {
+          ok: false,
+          error: e.code || e.message || "list_redemptions_failed",
+        });
+      }
+    }
+
+    if (req.method === "POST" && pathname === "/admin/redemptions") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      if (!hasNewApiAdmin()) {
+        return send(req, res, 503, { ok: false, error: "no_admin_token" });
+      }
+      const body = await readJson(req);
+      const deep = Number(body.deep ?? body.quota_deep ?? body.amount);
+      const result = await createRedemptions({
+        deep,
+        count: body.count,
+        name: body.name || body.note || body.prefix || "cd",
+        expired_time: body.expired_time,
+      });
+      if (!result.ok) {
+        return send(req, res, result.status || 400, {
+          ok: false,
+          error: result.error,
+          code: result.code,
+        });
+      }
+      return send(req, res, 200, result);
+    }
+
+    const redeemMatch = pathname.match(/^\/admin\/redemptions\/([^/]+)\/revoke$/);
+    if (req.method === "POST" && redeemMatch) {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      if (!hasNewApiAdmin()) {
+        return send(req, res, 503, { ok: false, error: "no_admin_token" });
+      }
+      const result = await revokeRedemption(decodeURIComponent(redeemMatch[1]));
+      if (!result.ok) {
+        return send(req, res, result.status || 400, {
+          ok: false,
+          error: result.error,
+        });
+      }
+      return send(req, res, 200, result);
+    }
+
+    // Admin: trigger one billing tick (ops / smoke)
+    if (req.method === "POST" && pathname === "/admin/free-card-billing/run") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const result = await runFreeCardBillingOnce();
+      return send(req, res, 200, { ok: true, result, status: getBillingStatus() });
+    }
+
+    if (req.method === "GET" && pathname === "/admin/free-card-billing") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      return send(req, res, 200, { ok: true, status: getBillingStatus() });
+    }
+
+    return send(req, res, 404, { error: "not_found", path: pathname });
+  } catch (e) {
+    const mapped = mapOpcError(e);
+    console.error(
+      JSON.stringify({
+        level: "error",
+        msg: mapped.body.error || e.message,
+        code: mapped.body.error_code,
+        status: mapped.status,
+        // never include env / key
+      })
+    );
+    return send(req, res, mapped.status, mapped.body);
+  }
+}
+
+const server = http.createServer((req, res) => {
+  handler(req, res).catch((e) => {
+    console.error(JSON.stringify({ level: "error", msg: e.message }));
+    send(req, res, 500, { error: "internal_error" });
+  });
+});
+
+server.listen(PORT, BIND, () => {
+  console.log(
+    JSON.stringify({
+      level: "info",
+      msg: "listening",
+      bind: `${BIND}:${PORT}`,
+      newapi_admin_token_present: hasNewApiAdmin(),
+    })
+  );
+  startFreeCardBilling();
+  startSettleRecover(pay);
+  startStatusHistoryJob();
+  startPricingWindowSync();
+  // API-134: keep GroupRatio=0 inside free window; restore when it ends.
+  startFreeApiPromoSync({ syncGroupRatio: syncNewApiGroupRatio });
+});

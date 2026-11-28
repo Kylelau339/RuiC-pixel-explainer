@@ -2702,10 +2702,10 @@ function renderUserUsage(data) {
   }
   if (summary) {
     summary.innerHTML = `
-      <dt>請求</dt><dd>${s.requests ?? 0}</dd>
-      <dt>權杖</dt><dd>${Number(s.tokens || 0).toLocaleString("zh-TW")}</dd>
-      <dt>消耗 Deep</dt><dd>${formatDeepShort(s.spent_deep, 4)}</dd>
-      <dt>快取命中／未命中</dt><dd>${s.cache_hit_rows ?? 0} / ${s.cache_miss_rows ?? 0}（權杖命中率 ${hitRate}）</dd>`;
+      <dt>請求</dt><dd>${escapeHtml(String(s.requests ?? 0))}</dd>
+      <dt>權杖</dt><dd>${escapeHtml(Number(s.tokens || 0).toLocaleString("zh-TW"))}</dd>
+      <dt>消耗 Deep</dt><dd>${escapeHtml(formatDeepShort(s.spent_deep, 4))}</dd>
+      <dt>快取命中／未命中</dt><dd>${escapeHtml(String(s.cache_hit_rows ?? 0))} / ${escapeHtml(String(s.cache_miss_rows ?? 0))}（權杖命中率 ${escapeHtml(hitRate)}）</dd>`;
   }
 
   const split = data.route_split || {};
@@ -2718,7 +2718,8 @@ function renderUserUsage(data) {
         key === "eco"
           ? `eco（內部）`
           : `flash（公開 id）`;
-      tr.innerHTML = `<td><span class="cd-route_pill cd-route_pill--${key}">${label}</span><div class="cd-admin_note">${row.model || ""}</div></td><td>${row.requests ?? 0}</td><td>${Number(row.tokens || 0).toLocaleString("zh-TW")}</td><td>${formatDeepShort(row.spent_deep, 4)}</td><td>${row.request_pct ?? 0}%</td>`;
+      const pill = key === "eco" || key === "flash" ? key : "unknown";
+      tr.innerHTML = `<td><span class="cd-route_pill cd-route_pill--${pill}">${label}</span><div class="cd-admin_note">${escapeHtml(String(row.model || ""))}</div></td><td>${escapeHtml(String(row.requests ?? 0))}</td><td>${escapeHtml(Number(row.tokens || 0).toLocaleString("zh-TW"))}</td><td>${escapeHtml(formatDeepShort(row.spent_deep, 4))}</td><td>${escapeHtml(String(row.request_pct ?? 0))}%</td>`;
       splitRows.appendChild(tr);
     }
   }
@@ -2732,7 +2733,7 @@ function renderUserUsage(data) {
   if (empty) empty.hidden = true;
   rows.forEach((r) => {
     const tr = document.createElement("tr");
-    const route = r.route === "eco" ? "eco" : r.route === "flash" ? "flash" : r.route || "—";
+    const route = r.route === "eco" ? "eco" : r.route === "flash" ? "flash" : "unknown";
     const cacheLabel =
       r.cache === "hit"
         ? `hit ${Number(r.cache_tokens || 0).toLocaleString("zh-TW")}`
@@ -2741,7 +2742,7 @@ function renderUserUsage(data) {
       r.latency_s != null && Number.isFinite(Number(r.latency_s))
         ? `${Number(r.latency_s)}s`
         : "—";
-    tr.innerHTML = `<td>${formatUsageWhen(r.when)}</td><td><span class="cd-route_pill cd-route_pill--${route}">${route}</span></td><td>${Number(r.tokens || 0).toLocaleString("zh-TW")}</td><td>${cacheLabel}</td><td>${formatDeepShort(r.deep, 4)}</td><td>${latency}</td>`;
+    tr.innerHTML = `<td>${escapeHtml(formatUsageWhen(r.when))}</td><td><span class="cd-route_pill cd-route_pill--${route}">${route}</span></td><td>${escapeHtml(Number(r.tokens || 0).toLocaleString("zh-TW"))}</td><td>${escapeHtml(cacheLabel)}</td><td>${escapeHtml(formatDeepShort(r.deep, 4))}</td><td>${escapeHtml(latency)}</td>`;
     tbody?.appendChild(tr);
   });
 }
@@ -2781,13 +2782,13 @@ function openUserDrawer(user) {
   const facts = $("#userDrawerFacts");
   if (facts) {
     facts.innerHTML = `
-      <dt>ID</dt><dd>${user.id}</dd>
-      <dt>Email</dt><dd>${user.email || "—"}</dd>
-      <dt>分組</dt><dd>${user.group || "default"}</dd>
-      <dt>餘額</dt><dd>${formatDeepShort(user.deep)}</dd>
-      <dt>已用</dt><dd>${formatDeepShort(user.used_deep)}</dd>
-      <dt>狀態</dt><dd>${user.status_label || user.status}</dd>
-      <dt>角色</dt><dd>${roleLabel(user.role)}</dd>`;
+      <dt>ID</dt><dd>${escapeHtml(String(user.id ?? ""))}</dd>
+      <dt>Email</dt><dd>${escapeHtml(String(user.email || "—"))}</dd>
+      <dt>分組</dt><dd>${escapeHtml(String(user.group || "default"))}</dd>
+      <dt>餘額</dt><dd>${escapeHtml(formatDeepShort(user.deep))}</dd>
+      <dt>已用</dt><dd>${escapeHtml(formatDeepShort(user.used_deep))}</dd>
+      <dt>狀態</dt><dd>${escapeHtml(String(user.status_label || user.status || ""))}</dd>
+      <dt>角色</dt><dd>${escapeHtml(roleLabel(user.role))}</dd>`;
   }
   if ($("#ueEmail")) $("#ueEmail").value = user.email || "";
   if ($("#ueGroup")) $("#ueGroup").value = user.group || "default";

@@ -2079,7 +2079,8 @@ async function handler(req, res) {
         const result = claimDeviceTrial({
           device_id: deviceId,
           ip: clientIp(req),
-          remote_host: req.headers["x-cd-remote-host"],
+          // Caddy injects X-CD-Remote-IP ({remote_host}); never trust client x-cd-remote-host.
+          remote_host: req.headers["x-cd-remote-ip"],
           headers: req.headers,
           user_agent: req.headers["user-agent"],
           accept_language: req.headers["accept-language"],
@@ -2140,7 +2141,8 @@ async function handler(req, res) {
           stream: wantStream,
           has_vision: Boolean(body.has_vision || body.hasVision),
           ip: clientIp(req),
-          remote_host: req.headers["x-cd-remote-host"],
+          // Caddy injects X-CD-Remote-IP ({remote_host}); never trust client x-cd-remote-host.
+          remote_host: req.headers["x-cd-remote-ip"],
           headers: req.headers,
           user_agent: req.headers["user-agent"],
           accept_language: req.headers["accept-language"],

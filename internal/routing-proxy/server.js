@@ -1384,10 +1384,10 @@ async function handleChat(req, res) {
           res.end(JSON.stringify(soft.body));
           return;
         }
+        // Match main chat gate: any ≥400 (402 wallet / 500 get_channel_failed / …)
         if (
-          isRetryableHttpStatus(retryFetched.response.status) ||
+          retryFetched.response.status >= 400 ||
           isCfEdgeTimeoutStatus(retryFetched.response.status) ||
-          isUpstreamWalletExhausted(retryFetched.response.status, "") ||
           retryFetched.buffer
         ) {
           let errBuf =
@@ -1567,14 +1567,14 @@ async function handleChat(req, res) {
                     headers,
                     body: rewriteBody,
                   });
+                  // Only resume into a successful 2xx stream — never pipe 4xx/5xx bodies
                   if (
                     !clientGone &&
                     mid.response &&
                     mid.buffer == null &&
                     mid.response.body &&
-                    !isRetryableHttpStatus(mid.response.status) &&
-                    !isCfEdgeTimeoutStatus(mid.response.status) &&
-                    !isUpstreamWalletExhausted(mid.response.status, "")
+                    mid.response.status >= 200 &&
+                    mid.response.status < 300
                   ) {
                     outHeaders["x-cd-stream-resumed"] = "1";
                     const midReader = mid.response.body.getReader();

@@ -113,6 +113,17 @@ export function markOutboxRetry(id, errorMessage) {
   return markOutboxRetryAt(id, errorMessage, null, { countAttempt: true });
 }
 
+/**
+ * Soft hold: reschedule without advancing attempts toward dead-letter.
+ * Use for pause / no_inviter / pending_risk / in_flight / resolve miss.
+ */
+export function markOutboxHold(id, errorMessage, nextRunAt = null) {
+  const when =
+    nextRunAt ||
+    new Date(Date.now() + Math.min(BASE_BACKOFF_MS * 4, 60_000)).toISOString();
+  return markOutboxRetryAt(id, errorMessage, when, { countAttempt: false });
+}
+
 /** Next UTC midnight ISO string (for daily-cap hold). */
 export function nextUtcMidnightIso(from = new Date()) {
   const d = new Date(

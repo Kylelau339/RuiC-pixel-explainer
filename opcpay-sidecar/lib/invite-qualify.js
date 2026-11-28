@@ -33,6 +33,7 @@ import {
   listDueOutbox,
   markOutboxRetry,
   markOutboxRetryAt,
+  markOutboxHold,
   nextUtcMidnightIso,
   patchOutboxPayload,
 } from "./invite-outbox.js";
@@ -2253,7 +2254,8 @@ export async function processPendingCrossingQualifyOutboxes(opts = {}) {
       // Fresh resolve every scan — payload may have been null at enqueue
       const resolved = await resolveInviterId(p.invitee_id);
       if (resolved && typeof resolved === "object" && resolved.error) {
-        markOutboxRetry(row.id, resolved.error || "resolve_inviter_failed");
+        // Soft hold — do not count toward MAX_ATTEMPTS / dead
+        markOutboxHold(row.id, resolved.error || "resolve_inviter_failed");
         results.push({
           id: row.id,
           ok: false,
@@ -2291,8 +2293,8 @@ export async function processPendingCrossingQualifyOutboxes(opts = {}) {
       }
 
       if (out?.payout_paused) {
-        // Pause: leave crossing pending for resume after rewards re-enabled
-        markOutboxRetry(row.id, out.pause_reason || "payout_paused");
+        // Soft hold until rewards/fuse clear — never dead-letter from pause scans
+        markOutboxHold(row.id, out.pause_reason || "payout_paused");
         results.push({ id: row.id, ok: true, payout_paused: true, out });
         continue;
       }
@@ -2304,7 +2306,8 @@ export async function processPendingCrossingQualifyOutboxes(opts = {}) {
         out?.error === "in_flight" ||
         out?.payout_incomplete
       ) {
-        markOutboxRetry(row.id, out.error || out.reason || "retryable");
+        // Soft hold — schedule without counting toward dead-letter
+        markOutboxHold(row.id, out.error || out.reason || "retryable");
         results.push({ id: row.id, ok: false, retryable: true, out });
         continue;
       }
@@ -2323,10 +2326,12 @@ export async function processPendingCrossingQualifyOutboxes(opts = {}) {
         }
         results.push({ id: row.id, ok: Boolean(out?.ok), out });
       } else {
+        // Hard failure may count toward dead
         markOutboxRetry(row.id, out?.error || "qualify_failed");
         results.push({ id: row.id, ok: false, out });
       }
     } catch (e) {
+      // Unexpected exception: count attempt (may eventually dead)
       markOutboxRetry(row.id, e?.message || "exception");
       results.push({ id: row.id, ok: false, error: e?.message });
     }

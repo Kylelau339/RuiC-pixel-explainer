@@ -1011,4 +1011,46 @@ assert(
   "settle-recover records qualification via crossing drain"
 );
 
+// Round-16: soft holds must not dead-letter after many scans
+writeProgram({ rewardsEnabled: false });
+process.env.CD_INVITE_SMOKE_INVITER_ID = "88";
+const holdObx = enqueueCrossingQualifyOutbox({
+  inviteeId: "980",
+  orderId: "ord_hold_980",
+  paidBeforeDeep: 0,
+  paidAfterDeep: 30,
+  deep: 30,
+  idempotencyKey: `smoke_hold_${Date.now()}`,
+  inviterId: "88",
+});
+mutateInviteLadderLocked((store) => {
+  store.relations["980"] = {
+    id: "rel_smoke_980",
+    invitee_id: "980",
+    inviter_id: "88",
+    status: "active",
+    bound_at: new Date().toISOString(),
+  };
+});
+const { markOutboxHold } = await import("../lib/invite-outbox.js");
+for (let i = 0; i < 12; i++) {
+  markOutboxRetryAt(holdObx.id, "smoke_force_due", new Date(0).toISOString(), {
+    countAttempt: false,
+  });
+  await processPendingCrossingQualifyOutboxes({
+    limit: 5,
+    program: readInviteProgram(),
+  });
+}
+delete process.env.CD_INVITE_SMOKE_INVITER_ID;
+const holdRow = findOutboxByIdempotencyKey(
+  inviteCrossingOutboxKey("980", "ord_hold_980")
+);
+assert(holdRow?.status === "pending", "pause soft-hold stays pending after 12 scans");
+assert(holdRow?.status !== "dead", "pause soft-hold never dead-letters");
+assert(
+  (Number(holdRow?.attempts) || 0) < 8,
+  "soft-hold does not advance attempts toward MAX_ATTEMPTS"
+);
+
 console.log("SMOKE_OK", tmp);

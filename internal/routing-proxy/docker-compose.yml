@@ -25,7 +25,7 @@ services:
       - CD_SSE_KEEPALIVE_MS=10000
       - CD_UPSTREAM_KEEPALIVE_MS=60000
       - CD_UPSTREAM_MAX_SOCKETS=64
-      # API-181: stream bootstrap soft-resume (before client headers)
+      # API-181/212: stream bootstrap soft-resume (SSE headers open before first body byte)
       - CD_STREAM_BOOTSTRAP_RETRIES=2
       # API-192: soft in-flight admit (OD CF 524 under ~20 concurrent)
       - CD_MAX_INFLIGHT=16

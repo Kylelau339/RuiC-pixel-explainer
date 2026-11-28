@@ -1,9 +1,10 @@
 /**
  * Self-hosted slide / puzzle captcha (CN path).
- * Challenge returns background + piece images + opaque HMAC token only.
- * Target (gap) is AES-GCM sealed inside the token — never plaintext in the response.
+ * Challenge returns PNG bg + piece + opaque HMAC token only (no plaintext gap).
+ * Target is AES-GCM sealed inside the token. Failed verifies burn the challenge.
  */
 import crypto from "node:crypto";
+import zlib from "node:zlib";
 
 const DEFAULT_TTL_MS = 60e3; // checklist: 60s
 const TICKET_TTL_MS = 10 * 60e3;
@@ -11,6 +12,7 @@ const TOLERANCE = 3; // percent points
 const BOARD_W = 280;
 const BOARD_H = 140;
 const PIECE = 42;
+const DEV_FALLBACK = "dev-slide-captcha-not-for-prod";
 
 /** One-time challenge + ticket ids (in-memory). */
 const consumedIds = new Map();
@@ -56,12 +58,23 @@ function isConsumed(id) {
   return true;
 }
 
+function secretConfigured() {
+  return Boolean(
+    process.env.CD_SLIDE_CAPTCHA_SECRET ||
+      process.env.CD_PAY_SESSION_SECRET ||
+      process.env.CD_SITE_ADMIN_TOKEN
+  );
+}
+
 function secret() {
+  // Never fall back to the public in-source default for signing in live paths.
+  if (!secretConfigured()) {
+    throw new Error("slide_secret_unconfigured");
+  }
   return (
     process.env.CD_SLIDE_CAPTCHA_SECRET ||
     process.env.CD_PAY_SESSION_SECRET ||
-    process.env.CD_SITE_ADMIN_TOKEN ||
-    "dev-slide-captcha-not-for-prod"
+    process.env.CD_SITE_ADMIN_TOKEN
   );
 }
 
@@ -90,23 +103,23 @@ function sign(payloadObj) {
 }
 
 function verifySigned(token) {
-  const raw = String(token || "");
-  const i = raw.lastIndexOf(".");
-  if (i < 1) return null;
-  const body = raw.slice(0, i);
-  const sig = raw.slice(i + 1);
-  const expect = b64url(crypto.createHmac("sha256", secret()).update(body).digest());
-  const a = Buffer.from(sig);
-  const b = Buffer.from(expect);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
   try {
+    const raw = String(token || "");
+    const i = raw.lastIndexOf(".");
+    if (i < 1) return null;
+    const body = raw.slice(0, i);
+    const sig = raw.slice(i + 1);
+    const expect = b64url(crypto.createHmac("sha256", secret()).update(body).digest());
+    const a = Buffer.from(sig);
+    const b = Buffer.from(expect);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
     return JSON.parse(fromB64url(body).toString("utf8"));
   } catch {
     return null;
   }
 }
 
-/** Seal target so JWT/HMAC body is not readable as plaintext gap. */
+/** Seal target so HMAC body is not readable as plaintext gap. */
 function sealTarget(target) {
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv("aes-256-gcm", aesKey(), iv);
@@ -132,64 +145,126 @@ function unsealTarget(sealed) {
   }
 }
 
-function esc(s) {
-  return String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+function crc32(buf) {
+  let c = ~0;
+  for (let i = 0; i < buf.length; i++) {
+    c ^= buf[i];
+    for (let k = 0; k < 8; k++) c = c & 1 ? (0xedb88320 ^ (c >>> 1)) : c >>> 1;
+  }
+  return ~c >>> 0;
+}
+
+function pngChunk(type, data) {
+  const typeBuf = Buffer.from(type, "ascii");
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
+  return Buffer.concat([len, typeBuf, data, crcBuf]);
+}
+
+/** Encode RGB(+A) pixels to PNG so gap geometry is not plaintext SVG attrs. */
+function encodePngRGBA(width, height, rgba) {
+  const stride = width * 4;
+  const raw = Buffer.alloc((stride + 1) * height);
+  for (let y = 0; y < height; y++) {
+    raw[y * (stride + 1)] = 0; // filter none
+    rgba.copy(raw, y * (stride + 1) + 1, y * stride, y * stride + stride);
+  }
+  const compressed = zlib.deflateSync(raw, { level: 6 });
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 6; // RGBA
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  return Buffer.concat([
+    sig,
+    pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", compressed),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+function roundRectMask(px, py, size, r, cb) {
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const ix = x < r ? r - x : x >= size - r ? x - (size - r - 1) : 0;
+      const iy = y < r ? r - y : y >= size - r ? y - (size - r - 1) : 0;
+      const inCorner =
+        (x < r || x >= size - r) && (y < r || y >= size - r)
+          ? ix * ix + iy * iy <= r * r
+          : true;
+      if (inCorner) cb(px + x, py + y, x, y);
+    }
+  }
 }
 
 /**
- * Build SVG background (with hole) + piece. Gap position is only in the pixels.
+ * Build PNG background (with hole) + piece. Gap exists only as pixels, not markup.
  */
 function buildPuzzleImages(targetPct) {
   const gapX = Math.round((targetPct / 100) * (BOARD_W - PIECE));
   const gapY = Math.round((BOARD_H - PIECE) / 2);
-  const seed = crypto.randomBytes(3).toString("hex");
-  const c1 = `#${seed.slice(0, 2)}6f5c`;
-  const c2 = `#ed${seed.slice(2, 4)}45`;
-  const c3 = `#f3${seed.slice(4, 6)}a6`;
+  const seed = crypto.randomBytes(8);
+  const bg = Buffer.alloc(BOARD_W * BOARD_H * 4);
+  const piece = Buffer.alloc(PIECE * PIECE * 4);
 
-  const pattern = `
-    <defs>
-      <linearGradient id="g${seed}" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stop-color="${esc(c3)}"/>
-        <stop offset="45%" stop-color="${esc(c1)}"/>
-        <stop offset="100%" stop-color="${esc(c2)}"/>
-      </linearGradient>
-      <pattern id="p${seed}" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(-12)">
-        <rect width="14" height="14" fill="url(#g${seed})"/>
-        <rect x="0" y="0" width="1" height="14" fill="rgba(0,0,0,0.08)"/>
-      </pattern>
-      <mask id="m${seed}">
-        <rect width="${BOARD_W}" height="${BOARD_H}" fill="white"/>
-        <rect x="${gapX}" y="${gapY}" width="${PIECE}" height="${PIECE}" rx="10" fill="black"/>
-      </mask>
-    </defs>`;
+  // Soft noise field (not recoverable as a single x= attribute).
+  for (let y = 0; y < BOARD_H; y++) {
+    for (let x = 0; x < BOARD_W; x++) {
+      const i = (y * BOARD_W + x) * 4;
+      const n = seed[(x + y) % seed.length] ^ ((x * 17 + y * 31) & 255);
+      const t = (x / BOARD_W + y / BOARD_H) / 2;
+      bg[i] = Math.min(255, 230 - Math.floor(t * 40) + (n & 15)); // R
+      bg[i + 1] = Math.min(255, 120 + Math.floor(t * 30) + ((n >> 2) & 15)); // G
+      bg[i + 2] = Math.min(255, 90 + Math.floor((1 - t) * 40) + ((n >> 4) & 15)); // B
+      bg[i + 3] = 255;
+      // Diagonal hatch
+      if ((x + y) % 14 === 0) {
+        bg[i] = Math.max(0, bg[i] - 18);
+        bg[i + 1] = Math.max(0, bg[i + 1] - 18);
+        bg[i + 2] = Math.max(0, bg[i + 2] - 18);
+      }
+    }
+  }
 
-  const bgSvg = `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="${BOARD_W}" height="${BOARD_H}" viewBox="0 0 ${BOARD_W} ${BOARD_H}">
-  ${pattern}
-  <rect width="${BOARD_W}" height="${BOARD_H}" fill="url(#p${seed})" mask="url(#m${seed})"/>
-  <rect x="${gapX}" y="${gapY}" width="${PIECE}" height="${PIECE}" rx="10" fill="rgba(0,0,0,0.32)" stroke="rgba(0,0,0,0.4)" stroke-width="1.5"/>
-</svg>`;
+  const r = 10;
+  roundRectMask(gapX, gapY, PIECE, r, (bx, by, lx, ly) => {
+    const bi = (by * BOARD_W + bx) * 4;
+    const pi = (ly * PIECE + lx) * 4;
+    piece[pi] = bg[bi];
+    piece[pi + 1] = bg[bi + 1];
+    piece[pi + 2] = bg[bi + 2];
+    piece[pi + 3] = 255;
+    // Darken hole in bg
+    bg[bi] = Math.floor(bg[bi] * 0.28);
+    bg[bi + 1] = Math.floor(bg[bi + 1] * 0.28);
+    bg[bi + 2] = Math.floor(bg[bi + 2] * 0.28);
+  });
 
-  const pieceSvg = `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="${PIECE}" height="${PIECE}" viewBox="0 0 ${PIECE} ${PIECE}">
-  <defs>
-    <linearGradient id="pg${seed}" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="${esc(c3)}"/>
-      <stop offset="45%" stop-color="${esc(c1)}"/>
-      <stop offset="100%" stop-color="${esc(c2)}"/>
-    </linearGradient>
-    <pattern id="pp${seed}" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(-12) translate(${-gapX} ${-gapY})">
-      <rect width="14" height="14" fill="url(#pg${seed})"/>
-      <rect x="0" y="0" width="1" height="14" fill="rgba(0,0,0,0.08)"/>
-    </pattern>
-  </defs>
-  <rect x="0.75" y="0.75" width="${PIECE - 1.5}" height="${PIECE - 1.5}" rx="10" fill="url(#pp${seed})" stroke="#111" stroke-width="1.5"/>
-</svg>`;
+  // Soft outline on piece
+  for (let y = 0; y < PIECE; y++) {
+    for (let x = 0; x < PIECE; x++) {
+      const edge = x === 0 || y === 0 || x === PIECE - 1 || y === PIECE - 1;
+      if (!edge) continue;
+      const pi = (y * PIECE + x) * 4;
+      if (piece[pi + 3]) {
+        piece[pi] = Math.max(0, piece[pi] - 40);
+        piece[pi + 1] = Math.max(0, piece[pi + 1] - 40);
+        piece[pi + 2] = Math.max(0, piece[pi + 2] - 40);
+      }
+    }
+  }
 
+  const bgPng = encodePngRGBA(BOARD_W, BOARD_H, bg);
+  const piecePng = encodePngRGBA(PIECE, PIECE, piece);
   return {
-    bg: `data:image/svg+xml;base64,${Buffer.from(bgSvg).toString("base64")}`,
-    piece: `data:image/svg+xml;base64,${Buffer.from(pieceSvg).toString("base64")}`,
+    bg: `data:image/png;base64,${bgPng.toString("base64")}`,
+    piece: `data:image/png;base64,${piecePng.toString("base64")}`,
     pieceSize: PIECE,
     boardWidth: BOARD_W,
     boardHeight: BOARD_H,
@@ -197,11 +272,26 @@ function buildPuzzleImages(targetPct) {
   };
 }
 
+function fail(error) {
+  slideStats.verifyFail += 1;
+  slideStats.lastFailAt = Date.now();
+  return { ok: false, error };
+}
+
 /**
  * Create a slide challenge.
- * Public fields: images + opaque token. Never gap / target / seal plaintext.
+ * Public fields: PNG images + opaque token. Never gap / target plaintext.
  */
 export function createSlideChallenge({ ip = "" } = {}) {
+  if (!secretConfigured()) {
+    return {
+      ok: false,
+      error: "slide_secret_unconfigured",
+      // Keep shape for callers that spread into HTTP body.
+      challengeId: null,
+      token: null,
+    };
+  }
   const target = 20 + Math.floor(Math.random() * 60); // 20–79 %
   const now = Date.now();
   const challengeId = `slc_${crypto.randomBytes(8).toString("hex")}`;
@@ -209,7 +299,6 @@ export function createSlideChallenge({ ip = "" } = {}) {
   const token = sign({
     t: "challenge",
     id: challengeId,
-    // sealed target only — clients must not read answer from token body
     seal: sealTarget(target),
     ip: ip || "",
     exp: now + DEFAULT_TTL_MS,
@@ -238,56 +327,44 @@ export function createSlideChallenge({ ip = "" } = {}) {
 
 /**
  * Verify slide offset against sealed challenge token; mint short-lived captcha ticket.
- * Rejects clients that send a plaintext `gap` (old exploit path).
+ * Rejects clients that send a plaintext `gap`. Burns challenge on mismatch (no guess sweeps).
  * @param {{ token: string, offset: number, ip?: string, gap?: unknown }} opts
  */
 export function verifySlideAndMintTicket(opts) {
-  // Explicit reject: known-gap / answer-offset clients must not short-circuit.
+  if (!secretConfigured()) return fail("slide_secret_unconfigured");
   if (opts.gap !== undefined && opts.gap !== null) {
-    slideStats.verifyFail += 1;
-    slideStats.lastFailAt = Date.now();
-    return { ok: false, error: "gap_not_accepted" };
+    return fail("gap_not_accepted");
   }
   const payload = verifySigned(opts.token);
   if (!payload || payload.t !== "challenge") {
-    slideStats.verifyFail += 1;
-    slideStats.lastFailAt = Date.now();
-    return { ok: false, error: "invalid_challenge" };
+    return fail("invalid_challenge");
   }
   if (Date.now() > Number(payload.exp || 0)) {
-    slideStats.verifyFail += 1;
-    slideStats.lastFailAt = Date.now();
-    return { ok: false, error: "challenge_expired" };
+    return fail("challenge_expired");
   }
   if (isConsumed(payload.id)) {
-    slideStats.verifyFail += 1;
-    slideStats.lastFailAt = Date.now();
-    return { ok: false, error: "challenge_reused" };
+    return fail("challenge_reused");
   }
-  // Legacy tokens that still carry plaintext `target` are rejected (force re-challenge).
+  // Legacy tokens that still carry plaintext `target` are rejected.
   if (payload.target !== undefined) {
-    slideStats.verifyFail += 1;
-    slideStats.lastFailAt = Date.now();
-    return { ok: false, error: "legacy_challenge" };
+    markConsumed(payload.id, payload.exp);
+    return fail("legacy_challenge");
   }
   const offset = Number(opts.offset);
   if (!Number.isFinite(offset)) {
-    slideStats.verifyFail += 1;
-    slideStats.lastFailAt = Date.now();
-    return { ok: false, error: "invalid_offset" };
+    markConsumed(payload.id, payload.exp);
+    return fail("invalid_offset");
   }
   const target = unsealTarget(payload.seal);
   if (target == null) {
-    slideStats.verifyFail += 1;
-    slideStats.lastFailAt = Date.now();
-    return { ok: false, error: "invalid_challenge" };
+    markConsumed(payload.id, payload.exp);
+    return fail("invalid_challenge");
   }
   if (Math.abs(offset - target) > TOLERANCE) {
-    slideStats.verifyFail += 1;
-    slideStats.lastFailAt = Date.now();
-    return { ok: false, error: "slide_mismatch" };
+    // Burn on fail so ±3 / 20–79 cannot be swept within TTL.
+    markConsumed(payload.id, payload.exp);
+    return fail("slide_mismatch");
   }
-  // Burn challenge before minting ticket (API-164 one-time).
   markConsumed(payload.id, payload.exp);
   const now = Date.now();
   const ticketId = `tkt_${crypto.randomBytes(8).toString("hex")}`;
@@ -313,6 +390,9 @@ export function verifySlideAndMintTicket(opts) {
  * @param {string} ticket
  */
 export function verifySlideTicket(ticket, { ip = "" } = {}) {
+  if (!secretConfigured()) {
+    return { ok: false, error: "slide_secret_unconfigured" };
+  }
   const payload = verifySigned(ticket);
   if (!payload || payload.t !== "ticket") {
     return { ok: false, error: "invalid_slide_ticket" };
@@ -326,3 +406,6 @@ export function verifySlideTicket(ticket, { ip = "" } = {}) {
   markConsumed(payload.id, payload.exp);
   return { ok: true, mock: false, provider: "slide", id: payload.id, ip: payload.ip || ip };
 }
+
+// Silence unused-const lint for documented default (never used for signing).
+void DEV_FALLBACK;

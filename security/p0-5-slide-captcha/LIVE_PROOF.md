@@ -1,22 +1,27 @@
 # P0 #5 slide captcha — live proof
 
-**When:** 2026-11-28 21:30 Asia/Taipei (UTC+8)  
-**Task:** API-218 / checklist §5  
-**Container:** `cachedeep-opcpay` **healthy** (export `getSlideCaptchaStats` restored)
+**When:** 2026-11-28 21:41 Asia/Taipei (UTC+8)  
+**Task:** API-218 / checklist §5 + Bugbot residuals  
+**Container:** `cachedeep-opcpay` **healthy**
 
-## Challenge response (public)
+## Challenge (public)
 
 `POST https://cachedeep.com/api/auth/slide/challenge`
 
 - Keys: `bg`, `challengeId`, `expiresAt`, `ok`, `piece`, `puzzle`, `token`, `tolerance`
-- **`gap` absent** (`"gap"` not in JSON)
-- `bg` / `piece` are `data:image/svg+xml;base64,…`
-- HMAC token body has **`seal`**, no plaintext **`target`**
+- **`gap` absent**
+- `bg` / `piece` are **`data:image/png;base64,…`** (not SVG — no `x="…"` markup leak)
+- Token body has **`seal`**, no plaintext **`target`**
+- Signing refuses hardcoded in-source default (`slide_secret_unconfigured`)
 
-## Verify with known gap
+## Verify
 
-`POST …/slide/verify` with `{ token, offset: 50, gap: 50 }` → **400** `{"ok":false,"error":"gap_not_accepted"}`
+| Request | Result |
+|---------|--------|
+| `{token, offset, gap:50}` | **400** `gap_not_accepted` |
+| wrong `offset` | **400** `slide_mismatch` **and burns** challenge |
+| same token again | **400** `challenge_reused` |
 
-## Local loopback (VPS)
+## Health
 
-Same: no `gap`; token sealed; gap field rejected.
+`GET /api/pay/health` → **200** `{"ok":true,...}` (local + public)

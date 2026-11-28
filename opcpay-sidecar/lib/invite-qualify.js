@@ -81,6 +81,37 @@ export function inviteRevokeQualKey(qualificationId) {
 }
 
 /**
+ * After resolveInviterId: pick inviter from remote, else local relation, else payload.
+ * Terminal organic only when remote confirms null AND no local active relation AND no payload inviter.
+ * @param {string|number} inviteeId
+ * @param {string|null|{error:string}} resolved
+ * @param {string|null} [payloadInviterId]
+ * @returns {{ kind: "inviter"|"organic"|"transient", inviterId?: string, error?: string, source?: string }}
+ */
+export function pickInviterAfterResolve(inviteeId, resolved, payloadInviterId = null) {
+  if (resolved && typeof resolved === "object" && resolved.error) {
+    return { kind: "transient", error: resolved.error || "resolve_failed" };
+  }
+  if (resolved != null && resolved !== "") {
+    return { kind: "inviter", inviterId: String(resolved), source: "remote" };
+  }
+  // Remote confirmed organic (null) — still prefer local bound relation / payload
+  const invitee = toNewApiUserId(inviteeId) || String(inviteeId || "");
+  const localRel = getRelation(invitee);
+  if (localRel?.status === "active") {
+    const lid = toNewApiUserId(localRel.inviter_id);
+    if (lid && lid !== invitee) {
+      return { kind: "inviter", inviterId: lid, source: "local_relation" };
+    }
+  }
+  const payload = toNewApiUserId(payloadInviterId);
+  if (payload && payload !== invitee) {
+    return { kind: "inviter", inviterId: payload, source: "payload" };
+  }
+  return { kind: "organic" };
+}
+
+/**
  * Persist a crossing snapshot for later qualify (even after intent is PAID).
  * Idempotent on invite_crossing:<invitee>:<orderId>.
  */
@@ -2261,12 +2292,15 @@ export async function processPendingCrossingQualifyOutboxes(opts = {}) {
   for (const row of batch) {
     const p = row.payload || {};
     try {
-      let inviterUserId = p.inviter_id || null;
-      // Fresh resolve every scan — payload may have been null at enqueue
+      // Fresh resolve every scan — then local relation / payload fallback
       const resolved = await resolveInviterId(p.invitee_id);
-      if (resolved && typeof resolved === "object" && resolved.error) {
-        // Transient New API miss — soft hold
-        markOutboxHold(row.id, resolved.error || "resolve_inviter_failed");
+      const picked = pickInviterAfterResolve(
+        p.invitee_id,
+        resolved,
+        p.inviter_id || null
+      );
+      if (picked.kind === "transient") {
+        markOutboxHold(row.id, picked.error || "resolve_inviter_failed");
         results.push({
           id: row.id,
           ok: false,
@@ -2275,8 +2309,8 @@ export async function processPendingCrossingQualifyOutboxes(opts = {}) {
         });
         continue;
       }
-      // Confirmed organic (null) — terminal; clear outbox so it cannot starve due queue
-      if (resolved == null || resolved === "") {
+      if (picked.kind === "organic") {
+        // True organic: remote null + no local relation + no payload inviter
         markOutboxDone(row.id);
         results.push({
           id: row.id,
@@ -2286,8 +2320,8 @@ export async function processPendingCrossingQualifyOutboxes(opts = {}) {
         });
         continue;
       }
-      inviterUserId = String(resolved);
-      if (String(p.inviter_id || "") !== inviterUserId) {
+      const inviterUserId = picked.inviterId;
+      if (String(p.inviter_id || "") !== String(inviterUserId)) {
         patchOutboxPayload(row.id, { inviter_id: inviterUserId });
       }
 

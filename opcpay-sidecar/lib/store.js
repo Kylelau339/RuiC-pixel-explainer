@@ -16,6 +16,7 @@ import {
   enqueueCrossingQualifyOutbox,
   processPendingCrossingQualifyOutboxes,
   markCrossingOutboxDone,
+  pickInviterAfterResolve,
 } from "./invite-qualify.js";
 import { mutateInviteLadderLockedAsync } from "./invite-ladder-store.js";
 import { crossesPaidThreshold } from "./first-topup-bonus.js";
@@ -620,23 +621,29 @@ export async function settlePaid(ctx) {
   if (apiUserId) {
     let inviterUserId = null;
     const resolved = await resolveInviterId(apiUserId);
-    if (resolved && typeof resolved === "object" && resolved.error) {
+    const payloadInviter = crossingOutbox?.payload?.inviter_id || null;
+    const picked = pickInviterAfterResolve(
+      apiUserId,
+      resolved,
+      payloadInviter
+    );
+    if (picked.kind === "transient") {
       inviteGrant = {
         ok: false,
-        error: resolved.error,
+        error: picked.error,
         retryable: true,
         reason: "resolve_inviter_failed",
       };
       inviteLadder = {
         ok: false,
-        error: resolved.error || "resolve_failed",
+        error: picked.error || "resolve_failed",
         retryable: true,
         reason: "resolve_inviter_failed",
         crossing_outbox_id: crossingOutbox?.id || null,
       };
       // Keep crossing outbox pending — never mark done on transient resolve miss
-    } else if (resolved == null || resolved === "") {
-      // Confirmed organic — clear crossing outbox so it cannot starve due queue
+    } else if (picked.kind === "organic") {
+      // True organic: remote null + no local relation + no payload inviter
       markCrossingOutboxDone(apiUserId, order?.id || orderIdPreview);
       inviteGrant = {
         ok: false,
@@ -652,8 +659,8 @@ export async function settlePaid(ctx) {
         crossing_outbox_id: crossingOutbox?.id || null,
       };
     } else {
-      inviterUserId = resolved;
-      // Persist resolved inviter onto crossing outbox for later scanners
+      inviterUserId = picked.inviterId;
+      // Persist inviter onto crossing outbox for later scanners
       if (crossingOutbox?.id && inviterUserId) {
         patchOutboxPayload(crossingOutbox.id, {
           inviter_id: String(inviterUserId),
@@ -681,6 +688,7 @@ export async function settlePaid(ctx) {
       inviteeBonus = inviteLadder?.inviteeGrant || inviteLadder;
       if (inviteLadder) {
         inviteLadder.crossing_outbox_id = crossingOutbox?.id || null;
+        inviteLadder.inviter_source = picked.source || null;
       }
     }
   }

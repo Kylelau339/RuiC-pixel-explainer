@@ -406,16 +406,24 @@ export async function resolveInviterId(inviteeUserId) {
       return String(process.env.CD_INVITE_SMOKE_INVITER_ID);
     }
     const id = String(inviteeUserId || "").replace(/^cd_uid_/, "");
-    const organicIds = String(process.env.CD_INVITE_SMOKE_ORGANIC_IDS || "")
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const idStr = String(inviteeUserId || "");
+    const splitIds = (env) =>
+      String(process.env[env] || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+    const emptyIds = splitIds("CD_INVITE_SMOKE_EMPTY_USER_IDS");
+    if (emptyIds.includes(idStr) || emptyIds.includes(id)) {
+      // Unknown / empty user → soft-hold, never organic
+      return { error: "user_not_found" };
+    }
+    const organicIds = splitIds("CD_INVITE_SMOKE_ORGANIC_IDS");
     if (
       process.env.CD_INVITE_SMOKE_ORGANIC === "1" ||
-      organicIds.includes(String(inviteeUserId)) ||
+      organicIds.includes(idStr) ||
       organicIds.includes(id)
     ) {
-      // Confirmed organic for listed invitees
+      // Known user with inviter_id ≤ 0 (confirmed organic at New API)
       return null;
     }
     // Unconfigured mock resolve — treat as transient (do not fake organic)
@@ -423,7 +431,12 @@ export async function resolveInviterId(inviteeUserId) {
   }
   try {
     const user = await getUserById(inviteeUserId);
-    const inv = Number(user?.inviter_id || 0);
+    // Missing/empty/shape mismatch → transient, NOT organic
+    if (!user || typeof user !== "object") {
+      return { error: "user_not_found" };
+    }
+    // User object present: inviter_id ≤ 0 means confirmed organic
+    const inv = Number(user.inviter_id || 0);
     return inv > 0 ? String(inv) : null;
   } catch (e) {
     return { error: e.message || "resolve_failed" };

@@ -1099,4 +1099,83 @@ assert(
   "organic settle does not clear other soft-held crossing outboxes"
 );
 
+// Round-18a: local relation present + remote inviter_id 0 → still grants
+delete process.env.CD_INVITE_SMOKE_INVITER_ID;
+process.env.CD_INVITE_SMOKE_ORGANIC_IDS = "991"; // remote returns null
+mutateInviteLadderLocked((store) => {
+  store.relations["991"] = {
+    id: "rel_smoke_991",
+    invitee_id: "991",
+    inviter_id: "88",
+    status: "active",
+    bound_at: new Date().toISOString(),
+  };
+});
+writeProgram({ rewardsEnabled: true, dailySuccessCapPerInviter: 50 });
+const localRelKey = `smoke_local_rel_${Date.now()}`;
+saveIntent({
+  userId: "cd_uid_991",
+  idempotencyKey: localRelKey,
+  deep: 30,
+  gross: 3,
+  rail: "opcpay",
+  chargingOption: { price: 3 },
+  status: "PENDING",
+  settled: false,
+});
+const localRelSettle = await settlePaid({
+  userId: "cd_uid_991",
+  idempotencyKey: localRelKey,
+  deep: 30,
+  gross: 3,
+  rail: "opcpay",
+});
+delete process.env.CD_INVITE_SMOKE_ORGANIC_IDS;
+assert(localRelSettle.settled === true, "local-rel settle PAID");
+assert(
+  localRelSettle.inviteLadder?.ok === true &&
+    readInviteLadderStore().qualifications["991"]?.status === "qualified",
+  "local relation + remote 0 still grants dual ladder"
+);
+assert(
+  localRelSettle.inviteLadder?.inviter_source === "local_relation" ||
+    localRelSettle.inviteLadder?.inviter_id === "88" ||
+    localRelSettle.inviteLadder?.inviterGrant?.ok === true,
+  "grant used local relation when remote inviter is 0"
+);
+
+// Round-18c: empty getUserById → soft-hold (not organic done)
+process.env.CD_INVITE_SMOKE_EMPTY_USER_IDS = "992";
+const emptyUserKey = `smoke_empty_user_${Date.now()}`;
+saveIntent({
+  userId: "cd_uid_992",
+  idempotencyKey: emptyUserKey,
+  deep: 30,
+  gross: 3,
+  rail: "opcpay",
+  chargingOption: { price: 3 },
+  status: "PENDING",
+  settled: false,
+});
+const emptyUserSettle = await settlePaid({
+  userId: "cd_uid_992",
+  idempotencyKey: emptyUserKey,
+  deep: 30,
+  gross: 3,
+  rail: "opcpay",
+});
+delete process.env.CD_INVITE_SMOKE_EMPTY_USER_IDS;
+assert(emptyUserSettle.settled === true, "empty-user settle still PAID");
+assert(
+  emptyUserSettle.inviteLadder?.retryable === true &&
+    emptyUserSettle.inviteLadder?.reason === "resolve_inviter_failed",
+  "empty getUserById soft-holds (not terminal organic)"
+);
+assert(
+  findOutboxByIdempotencyKey(
+    inviteCrossingOutboxKey("992", emptyUserSettle.order?.id)
+  )?.status === "pending",
+  "empty user leaves crossing outbox pending"
+);
+
 console.log("SMOKE_OK", tmp);

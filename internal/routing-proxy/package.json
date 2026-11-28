@@ -1,0 +1,14 @@
+{
+  "name": "cachedeep-routing-proxy",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Minimal live routing: public deepseek-v4.1-flash → eco / flash; hide eco from /v1/models",
+  "scripts": {
+    "start": "node server.js",
+    "smoke": "node server.js --smoke"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

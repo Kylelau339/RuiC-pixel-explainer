@@ -1,0 +1,64 @@
+services:
+  routing-proxy:
+    build: .
+    container_name: cachedeep-routing
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8788:8788"
+    environment:
+      - PORT=8788
+      - CD_ROUTE_BIND=0.0.0.0
+      # Shared network with New API (same as opcpay-sidecar)
+      - CD_NEWAPI_BASE=http://new-api:3000
+      - CD_ROUTE_MIX_DIR=/opt/cachedeep/data/route-mix
+      - CD_FREE_API_PROMO_PATH=/opt/cachedeep/config/free-api-promo.json
+      - CD_FREE_API_USAGE_PATH=/opt/cachedeep/data/free-api-usage/ledger.json
+      - CD_NEWAPI_DB_PATH=/opt/cachedeep/new-api/data/one-api.db
+      # API-171: artificial clamp OFF (model full budget). Set positive int to re-enable.
+      - CD_MAX_TOKENS_CAP=off
+      # API-174: retry New API on 502/503/connection flaps (lets multi-OD failover win)
+      - CD_UPSTREAM_RETRIES=2
+      - CD_UPSTREAM_RETRY_MS=450
+      - CD_NO_CHANNEL_RETRY_MS=700
+      # API-180/194: long Cursor/agent streams (no 5m Node kill; SSE idle ping; conn reuse)
+      - CD_CLIENT_KEEPALIVE_MS=120000
+      - CD_SSE_KEEPALIVE_MS=10000
+      - CD_UPSTREAM_KEEPALIVE_MS=60000
+      - CD_UPSTREAM_MAX_SOCKETS=64
+      # API-181: stream bootstrap soft-resume (before client headers)
+      - CD_STREAM_BOOTSTRAP_RETRIES=2
+      # API-192: soft in-flight admit (OD CF 524 under ~20 concurrent)
+      - CD_MAX_INFLIGHT=16
+      - CD_INFLIGHT_WAIT_MS=12000
+      - CD_INFLIGHT_QUEUE_MAX=40
+      - TZ=Asia/Hong_Kong
+      - NODE_OPTIONS=--max-old-space-size=256
+    # API-71: modest Node heap + hard container cap
+    mem_limit: 384m
+    mem_reservation: 64m
+    volumes:
+      - /opt/cachedeep/data/route-mix:/opt/cachedeep/data/route-mix
+      - /opt/cachedeep/data/free-api-usage:/opt/cachedeep/data/free-api-usage
+      - /opt/cachedeep/config:/opt/cachedeep/config:ro
+      - /opt/cachedeep/new-api/data/one-api.db:/opt/cachedeep/new-api/data/one-api.db:ro
+      - /opt/cachedeep/new-api/data/one-api.db-wal:/opt/cachedeep/new-api/data/one-api.db-wal:ro
+      - /opt/cachedeep/new-api/data/one-api.db-shm:/opt/cachedeep/new-api/data/one-api.db-shm:ro
+    networks:
+      - default
+      - new-api-network
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8788/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+networks:
+  new-api-network:
+    external: true
+    name: new-api_new-api-network

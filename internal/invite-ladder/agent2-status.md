@@ -6,7 +6,7 @@ cursor:
 # Agent2 status — Invite pay + ledger (API-201)
 
 **Agent:** bc-eff4535d-4da2-5810-a917-dd5ab61f3e1e  
-**Updated:** 2026-11-28 14:05 Asia/Taipei  
+**Updated:** 2026-11-28 14:10 Asia/Taipei  
 **Status:** READY FOR REVIEW (round-2 Bugbot/security fixes; smoke green)
 
 ## Gate
@@ -75,3 +75,10 @@ Smoke re-run: `SMOKE_OK` (keep-tier + drop-tier + pause-qualifies).
 6. **Bugbot MEDIUM** — revoked/frozen quals terminal (`INVITE_QUAL_ALREADY_REVOKED`); no revive
 
 Smoke re-run: `SMOKE_OK` (resume, fuse honor, terminal revoke, frozen Phase C, stale steal, daily-cap claim release).
+
+## Round-3 Bugbot (`be9a189` follow-up)
+
+1. **HIGH** — no live steal of `claimed`+`pending`; abandon→`failed` after `STALE_CLAIM_MS` (default 120s, `claimed_at` only); steal only `failed` with fresh `owner_token` + clear `last_error_at`; Phase C single-winner via `owner_token`
+2. **MEDIUM** — resume passes `outboxQualifyId` / `findOutboxByIdempotencyKey` + `markOutboxDone` so `syncStateForInviter` leaves syncing
+
+Smoke: `SMOKE_OK` (abandon→steal, resume outbox done + sync ready).

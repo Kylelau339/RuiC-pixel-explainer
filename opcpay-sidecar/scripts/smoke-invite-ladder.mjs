@@ -13,6 +13,7 @@ process.env.CD_INVITE_PROGRAM_PATH = path.join(tmp, "invite-program.json");
 process.env.CD_INVITE_LADDER_PATH = path.join(tmp, "invite-ladder.json");
 process.env.CD_INVITE_OUTBOX_PATH = path.join(tmp, "invite-outbox.json");
 process.env.CD_INVITE_SMOKE_MOCK_CREDIT = "1";
+process.env.CD_INVITE_STALE_CLAIM_MS = "50";
 
 function writeProgram(extra = {}) {
   fs.writeFileSync(
@@ -56,6 +57,10 @@ const {
   readInviteLadderStore,
   mutateInviteLadderLocked,
 } = await import("../lib/invite-ladder-store.js");
+const {
+  findOutboxByIdempotencyKey,
+  syncStateForInviter,
+} = await import("../lib/invite-outbox.js");
 
 function assert(cond, msg) {
   if (!cond) {
@@ -185,11 +190,11 @@ assert(
   "tier_3_at still set after drop (anti-hole)"
 );
 
-// Pause payouts still records qualification
+// Pause payouts still records qualification (fresh inviter for syncState assert)
 writeProgram({ rewardsEnabled: false });
 const paused = await grantInviteLadderOnSettle({
   inviteeUserId: "201",
-  inviterUserId: "55",
+  inviterUserId: "88",
   paidBeforeDeep: 0,
   paidAfterDeep: 30,
   orderId: "ord_smoke_paused",
@@ -204,12 +209,23 @@ assert(
   readInviteLadderStore().qualifications["201"]?.payout_paused === true,
   "payout_paused persisted"
 );
+const pausedOutbox = findOutboxByIdempotencyKey(
+  `${inviteQualifyKey("201")}:evt`
+);
+assert(
+  pausedOutbox?.status === "pending",
+  "paused qualify leaves invite.qualify outbox pending"
+);
+assert(
+  syncStateForInviter("88") === "syncing",
+  "syncState syncing while qualify outbox pending"
+);
 
-// Resume path: re-enable rewards → clear pause + dual grants
+// Resume path: re-enable rewards → clear pause + dual grants + mark outbox done
 writeProgram({ rewardsEnabled: true });
 const resumed = await grantInviteLadderOnSettle({
   inviteeUserId: "201",
-  inviterUserId: "55",
+  inviterUserId: "88",
   paidBeforeDeep: 30,
   paidAfterDeep: 40, // not crossing — hits retry/resume path
   orderId: "ord_smoke_resume",
@@ -221,6 +237,15 @@ assert(
   readInviteLadderStore().qualifications["201"]?.payout_paused !== true,
   "payout_paused cleared on resume"
 );
+assert(
+  findOutboxByIdempotencyKey(`${inviteQualifyKey("201")}:evt`)?.status ===
+    "done",
+  "resume marks invite.qualify outbox done"
+);
+assert(
+  syncStateForInviter("88") === "ready",
+  "syncState ready after resume marks outbox done"
+);
 
 // Retry honors budget fuse — no grant while fused
 mutateInviteLadderLocked((store) => {
@@ -230,7 +255,7 @@ mutateInviteLadderLocked((store) => {
 });
 const fusedRetry = await grantInviteLadderOnSettle({
   inviteeUserId: "201",
-  inviterUserId: "55",
+  inviterUserId: "88",
   paidBeforeDeep: 40,
   paidAfterDeep: 50,
   orderId: "ord_smoke_fuse",
@@ -291,7 +316,7 @@ assert(
   "frozen ledger unchanged"
 );
 
-// Stale in_flight steal (claimed + pending older than STALE_CLAIM_MS)
+// Stale claimed+pending: abandon → failed (no Phase B); next call steals failed
 const staleInvitee = "301";
 const staleKey = inviteSuccessInviteeKey(staleInvitee);
 mutateInviteLadderLocked((store) => {
@@ -301,7 +326,10 @@ mutateInviteLadderLocked((store) => {
     namespace: "invite_success_invitee",
     status: "claimed",
     response_hash: null,
+    owner_token: "old-owner",
     created_at: old,
+    claimed_at: old,
+    last_error_at: null,
     completed_at: null,
   };
   store.ledger.push({
@@ -317,6 +345,23 @@ mutateInviteLadderLocked((store) => {
     updated_at: old,
   });
 });
+const abandoned = await grantLadderReward({
+  userId: staleInvitee,
+  amount: 5,
+  reason: "invite_success_invitee",
+  idempotencyKey: staleKey,
+  relationId: null,
+  qualificationId: null,
+});
+assert(
+  abandoned.ok === false && abandoned.error === "in_flight",
+  "stale pending abandoned this turn (no credit)"
+);
+assert(
+  readInviteLadderStore().ledger.find((l) => l.idempotency_key === staleKey)
+    ?.status === "failed",
+  "stale pending marked failed (abandon)"
+);
 const stolen = await grantLadderReward({
   userId: staleInvitee,
   amount: 5,
@@ -325,12 +370,14 @@ const stolen = await grantLadderReward({
   relationId: null,
   qualificationId: null,
 });
-assert(stolen.ok === true, "stale in_flight claim stolen and posted");
+assert(stolen.ok === true, "failed claim stolen and posted on next settle");
 assert(
   readInviteLadderStore().ledger.find((l) => l.idempotency_key === staleKey)
     ?.status === "posted",
-  "stale pending recovered to posted"
+  "abandoned pending recovered to posted via failed steal"
 );
+// last_error_at must not make a fresh claim look immediately stealable
+assert(STALE_CLAIM_MS <= 1000, "smoke uses short STALE_CLAIM_MS");
 
 // Daily cap deny releases invite_qualify claim (no permanent in_flight)
 writeProgram({ dailySuccessCapPerInviter: 1, rewardsEnabled: true });

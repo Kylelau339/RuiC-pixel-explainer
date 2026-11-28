@@ -97,6 +97,18 @@ export function markOutboxDone(id) {
   return row;
 }
 
+/** Find non-dead outbox row by idempotency key (resume / mark-done helpers). */
+export function findOutboxByIdempotencyKey(key) {
+  const idKey = String(key || "");
+  if (!idKey) return null;
+  const store = readStore();
+  return (
+    store.events.find(
+      (e) => e.idempotency_key === idKey && e.status !== "dead"
+    ) || null
+  );
+}
+
 export function markOutboxRetry(id, errorMessage) {
   const store = readStore();
   const row = store.events.find((e) => e.id === id);

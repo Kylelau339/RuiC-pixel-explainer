@@ -103,16 +103,20 @@ export async function mountSlideCaptcha(el) {
         // Defensive: never trust a server that still leaks gap.
         throw new Error("gap_leaked");
       }
-      const pz = challenge.puzzle || {};
       bg.src = challenge.bg || "";
       piece.src = challenge.piece || "";
-      // Size from PNG natural dimensions once loaded (server no longer advertises hole geometry).
+      // Size/center from PNG — server does not advertise hole geometry.
       const applyGeom = () => {
-        if (bg.naturalHeight) board.style.height = `${bg.naturalHeight}px`;
-        if (pz.pieceY != null) piece.style.top = `${pz.pieceY}px`;
+        if (bg.naturalHeight) {
+          board.style.height = `${bg.naturalHeight}px`;
+          const ph = piece.naturalHeight || 42;
+          piece.style.top = `${Math.max(0, Math.round((bg.naturalHeight - ph) / 2))}px`;
+        }
       };
       if (bg.complete && bg.naturalHeight) applyGeom();
       else bg.addEventListener("load", applyGeom, { once: true });
+      if (piece.complete && piece.naturalHeight) applyGeom();
+      else piece.addEventListener("load", applyGeom, { once: true });
       paint(0);
       status.textContent = "";
       el.dataset.challengeToken = challenge.token || "";

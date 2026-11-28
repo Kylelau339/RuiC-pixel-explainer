@@ -227,32 +227,23 @@ function paintNoisyDarkPatch(bg, px, py, size, r, salt) {
  */
 function buildPuzzleImages(targetPct) {
   const gapX = Math.round((targetPct / 100) * (BOARD_W - PIECE));
-  const gapY =
-    Math.round((BOARD_H - PIECE) / 2) + (crypto.randomBytes(1)[0] % 7) - 3;
-  const seed = crypto.randomBytes(16);
+  // Fixed vertical lane — do not advertise a variable pieceY derived from secret geometry.
+  const gapY = Math.round((BOARD_H - PIECE) / 2);
   const bg = Buffer.alloc(BOARD_W * BOARD_H * 4);
   const piece = Buffer.alloc(PIECE * PIECE * 4);
 
+  // Cryptographic random field — not a closed-form public synthesizer.
+  // Prior seed^linear formula was invertible from non-hole pixels; this is not.
+  const rgb = crypto.randomBytes(BOARD_W * BOARD_H * 3);
   for (let y = 0; y < BOARD_H; y++) {
     for (let x = 0; x < BOARD_W; x++) {
       const i = (y * BOARD_W + x) * 4;
-      const n = seed[(x + y) % seed.length] ^ ((x * 17 + y * 31) & 255);
-      const t = (x / BOARD_W + y / BOARD_H) / 2;
-      bg[i] = Math.min(255, 230 - Math.floor(t * 40) + (n & 15));
-      bg[i + 1] = Math.min(255, 120 + Math.floor(t * 30) + ((n >> 2) & 15));
-      bg[i + 2] = Math.min(255, 90 + Math.floor((1 - t) * 40) + ((n >> 4) & 15));
+      const j = (y * BOARD_W + x) * 3;
+      // Keep mid-brightness so the piece stays human-visible against decoys.
+      bg[i] = 64 + (rgb[j] % 128);
+      bg[i + 1] = 64 + (rgb[j + 1] % 128);
+      bg[i + 2] = 64 + (rgb[j + 2] % 128);
       bg[i + 3] = 255;
-      if ((x + y) % 14 === 0) {
-        bg[i] = Math.max(0, bg[i] - 18);
-        bg[i + 1] = Math.max(0, bg[i + 1] - 18);
-        bg[i + 2] = Math.max(0, bg[i + 2] - 18);
-      }
-      // Speckle so luminance histograms are less separable.
-      if ((n & 63) === 0) {
-        bg[i] = Math.max(0, bg[i] - 40);
-        bg[i + 1] = Math.max(0, bg[i + 1] - 35);
-        bg[i + 2] = Math.max(0, bg[i + 2] - 30);
-      }
     }
   }
 
@@ -300,8 +291,6 @@ function buildPuzzleImages(targetPct) {
   return {
     bg: `data:image/png;base64,${bgPng.toString("base64")}`,
     piece: `data:image/png;base64,${piecePng.toString("base64")}`,
-    // Dimensions come from the PNG itself — avoid advertising exact hole geometry.
-    pieceY: Math.max(0, gapY),
   };
 }
 
@@ -347,7 +336,6 @@ export function createSlideChallenge({ ip = "" } = {}) {
     puzzle: {
       kind: "slide",
       trackWidth: BOARD_W,
-      pieceY: images.pieceY,
       knobSize: 44,
       label_zh: "向右拖動滑塊完成驗證",
       label_en: "Slide to verify",

@@ -1641,7 +1641,17 @@ export async function grantInviteLadderOnSettle(opts) {
     inviterId = toNewApiUserId(localRel.inviter_id) || inviterId;
   }
   if (!inviterId || inviterId === inviteeId) {
-    // Transient until resolve/seed succeeds — never terminal for crossing outbox
+    // Confirmed organic (opts.confirmedOrganic) is terminal; otherwise soft-hold
+    // until resolve/seed succeeds (relation race).
+    if (opts.confirmedOrganic === true) {
+      return {
+        ok: false,
+        error: "INVITE_NOT_ELIGIBLE",
+        reason: "organic",
+        retryable: false,
+        invitee_id: inviteeId,
+      };
+    }
     return {
       ok: false,
       error: "INVITE_NOT_ELIGIBLE",
@@ -1790,12 +1800,13 @@ export async function grantInviteLadderOnSettle(opts) {
   return paid;
 }
 
-function markCrossingOutboxDone(inviteeId, orderId) {
-  if (!inviteeId || !orderId) return;
+export function markCrossingOutboxDone(inviteeId, orderId) {
+  if (!inviteeId || !orderId) return null;
   const row = findOutboxByIdempotencyKey(
     inviteCrossingOutboxKey(inviteeId, orderId)
   );
-  if (row?.status === "pending") markOutboxDone(row.id);
+  if (row?.status === "pending") return markOutboxDone(row.id);
+  return row;
 }
 
 /**
@@ -2254,7 +2265,7 @@ export async function processPendingCrossingQualifyOutboxes(opts = {}) {
       // Fresh resolve every scan — payload may have been null at enqueue
       const resolved = await resolveInviterId(p.invitee_id);
       if (resolved && typeof resolved === "object" && resolved.error) {
-        // Soft hold — do not count toward MAX_ATTEMPTS / dead
+        // Transient New API miss — soft hold
         markOutboxHold(row.id, resolved.error || "resolve_inviter_failed");
         results.push({
           id: row.id,
@@ -2264,11 +2275,20 @@ export async function processPendingCrossingQualifyOutboxes(opts = {}) {
         });
         continue;
       }
-      if (resolved) {
-        inviterUserId = String(resolved);
-        if (String(p.inviter_id || "") !== inviterUserId) {
-          patchOutboxPayload(row.id, { inviter_id: inviterUserId });
-        }
+      // Confirmed organic (null) — terminal; clear outbox so it cannot starve due queue
+      if (resolved == null || resolved === "") {
+        markOutboxDone(row.id);
+        results.push({
+          id: row.id,
+          ok: true,
+          organic: true,
+          reason: "organic",
+        });
+        continue;
+      }
+      inviterUserId = String(resolved);
+      if (String(p.inviter_id || "") !== inviterUserId) {
+        patchOutboxPayload(row.id, { inviter_id: inviterUserId });
       }
 
       const out = await grantInviteLadderOnSettle({
@@ -2279,6 +2299,7 @@ export async function processPendingCrossingQualifyOutboxes(opts = {}) {
         orderId: p.order_id,
         program,
         _fromCrossingOutbox: true,
+        confirmedOrganic: false,
       });
 
       if (out?.error === "INVITE_DAILY_CAP") {
@@ -2296,6 +2317,13 @@ export async function processPendingCrossingQualifyOutboxes(opts = {}) {
         // Soft hold until rewards/fuse clear — never dead-letter from pause scans
         markOutboxHold(row.id, out.pause_reason || "payout_paused");
         results.push({ id: row.id, ok: true, payout_paused: true, out });
+        continue;
+      }
+
+      // Confirmed organic from grant path
+      if (out?.reason === "organic" && out?.retryable === false) {
+        markOutboxDone(row.id);
+        results.push({ id: row.id, ok: true, organic: true, out });
         continue;
       }
 

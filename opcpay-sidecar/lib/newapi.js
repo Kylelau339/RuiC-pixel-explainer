@@ -392,13 +392,34 @@ export async function manageUserStatus(opts) {
 }
 
 /** Resolve inviter New API id for an invitee (0/null if none). */
+/**
+ * Resolve New API inviter for invitee.
+ * @returns {Promise<string|null|{error:string}>}
+ *   - string: inviter id
+ *   - null: confirmed organic (user known, no inviter)
+ *   - {error}: transient lookup failure (retry)
+ */
 export async function resolveInviterId(inviteeUserId) {
-  // Dry smoke: optional fixed inviter without New API admin
-  if (
-    process.env.CD_INVITE_SMOKE_MOCK_CREDIT === "1" &&
-    process.env.CD_INVITE_SMOKE_INVITER_ID
-  ) {
-    return String(process.env.CD_INVITE_SMOKE_INVITER_ID);
+  // Dry smoke hooks (no New API admin required)
+  if (process.env.CD_INVITE_SMOKE_MOCK_CREDIT === "1") {
+    if (process.env.CD_INVITE_SMOKE_INVITER_ID) {
+      return String(process.env.CD_INVITE_SMOKE_INVITER_ID);
+    }
+    const id = String(inviteeUserId || "").replace(/^cd_uid_/, "");
+    const organicIds = String(process.env.CD_INVITE_SMOKE_ORGANIC_IDS || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (
+      process.env.CD_INVITE_SMOKE_ORGANIC === "1" ||
+      organicIds.includes(String(inviteeUserId)) ||
+      organicIds.includes(id)
+    ) {
+      // Confirmed organic for listed invitees
+      return null;
+    }
+    // Unconfigured mock resolve — treat as transient (do not fake organic)
+    return { error: "smoke_resolve_unconfigured" };
   }
   try {
     const user = await getUserById(inviteeUserId);

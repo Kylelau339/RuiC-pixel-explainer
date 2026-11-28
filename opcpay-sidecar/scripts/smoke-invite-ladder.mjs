@@ -1053,4 +1053,50 @@ assert(
   "soft-hold does not advance attempts toward MAX_ATTEMPTS"
 );
 
+// Round-17: confirmed organic ≥30 clears crossing outbox (no infinite soft-hold)
+delete process.env.CD_INVITE_SMOKE_INVITER_ID;
+process.env.CD_INVITE_SMOKE_ORGANIC_IDS = "990";
+writeProgram({ rewardsEnabled: true, dailySuccessCapPerInviter: 50 });
+const organicTermKey = `smoke_organic_term_${Date.now()}`;
+saveIntent({
+  userId: "cd_uid_990",
+  idempotencyKey: organicTermKey,
+  deep: 30,
+  gross: 3,
+  rail: "opcpay",
+  chargingOption: { price: 3 },
+  status: "PENDING",
+  settled: false,
+});
+const organicTerm = await settlePaid({
+  userId: "cd_uid_990",
+  idempotencyKey: organicTermKey,
+  deep: 30,
+  gross: 3,
+  rail: "opcpay",
+});
+delete process.env.CD_INVITE_SMOKE_ORGANIC_IDS;
+assert(organicTerm.ok === true && organicTerm.settled === true, "organic settle PAID");
+assert(
+  organicTerm.inviteLadder?.reason === "organic" &&
+    organicTerm.inviteLadder?.retryable === false,
+  "organic invite ladder is terminal ineligible"
+);
+assert(
+  findOutboxByIdempotencyKey(
+    inviteCrossingOutboxKey("990", organicTerm.order?.id)
+  )?.status === "done",
+  "organic crossing outbox marked done (not pending forever)"
+);
+assert(
+  !readInviteLadderStore().qualifications["990"],
+  "organic does not record invite qualification"
+);
+// Hold row for 980 must still be pending (organic resolve must not starve/clear others)
+assert(
+  findOutboxByIdempotencyKey(inviteCrossingOutboxKey("980", "ord_hold_980"))
+    ?.status === "pending",
+  "organic settle does not clear other soft-held crossing outboxes"
+);
+
 console.log("SMOKE_OK", tmp);

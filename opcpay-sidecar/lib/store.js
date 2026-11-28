@@ -15,6 +15,7 @@ import {
   CREDIT_TIMEOUT_MS,
   enqueueCrossingQualifyOutbox,
   processPendingCrossingQualifyOutboxes,
+  markCrossingOutboxDone,
 } from "./invite-qualify.js";
 import { mutateInviteLadderLockedAsync } from "./invite-ladder-store.js";
 import { crossesPaidThreshold } from "./first-topup-bonus.js";
@@ -634,6 +635,22 @@ export async function settlePaid(ctx) {
         crossing_outbox_id: crossingOutbox?.id || null,
       };
       // Keep crossing outbox pending — never mark done on transient resolve miss
+    } else if (resolved == null || resolved === "") {
+      // Confirmed organic — clear crossing outbox so it cannot starve due queue
+      markCrossingOutboxDone(apiUserId, order?.id || orderIdPreview);
+      inviteGrant = {
+        ok: false,
+        error: "INVITE_NOT_ELIGIBLE",
+        reason: "organic",
+        retryable: false,
+      };
+      inviteLadder = {
+        ok: false,
+        error: "INVITE_NOT_ELIGIBLE",
+        reason: "organic",
+        retryable: false,
+        crossing_outbox_id: crossingOutbox?.id || null,
+      };
     } else {
       inviterUserId = resolved;
       // Persist resolved inviter onto crossing outbox for later scanners
@@ -659,6 +676,7 @@ export async function settlePaid(ctx) {
         paidAfterDeep,
         orderId: order?.id || orderIdPreview,
         program,
+        confirmedOrganic: false,
       });
       inviteeBonus = inviteLadder?.inviteeGrant || inviteLadder;
       if (inviteLadder) {

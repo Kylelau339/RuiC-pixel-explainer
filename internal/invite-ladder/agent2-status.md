@@ -6,7 +6,7 @@ cursor:
 # Agent2 status — Invite pay + ledger (API-201)
 
 **Agent:** bc-eff4535d-4da2-5810-a917-dd5ab61f3e1e  
-**Updated:** 2026-11-28 14:30 Asia/Taipei  
+**Updated:** 2026-11-28 14:40 Asia/Taipei  
 **Status:** READY FOR REVIEW (round-2 Bugbot/security fixes; smoke green)
 
 ## Gate
@@ -94,5 +94,11 @@ Smoke: `SMOKE_OK` (abandon → wait STALE → steal; resume outbox done only whe
 
 1. **HIGH** — abandon never nulls live inflight fence owner; expire→wait STALE→steal; only fence owner moves inflight→done/failed; `credited_keys` idempotent tag skips duplicate New API
 2. **MEDIUM** — terminal revoke/frozen marks `invite.qualify` outbox done (`markQualifyOutboxTerminal`) so sync leaves syncing
+
+Smoke: `SMOKE_OK`.
+
+## Round-6 Bugbot (`880e9b2` follow-up)
+
+**HIGH** structural pre-reserve: before any `creditNewApiDeep`, lock + `credited_keys[tag]={reserved,owner}`; only reservation owner calls New API; success→done / fail→failed; fence `expired` ⇒ original waiter lost (no New API); stealer uses same gate. Smoke: concurrent expire+steal single winner.
 
 Smoke: `SMOKE_OK`.

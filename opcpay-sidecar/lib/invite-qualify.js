@@ -159,21 +159,163 @@ function isStaleClaim(row, now = Date.now()) {
   return isStaleTimestamp(row?.claimed_at || row?.created_at, now);
 }
 
-/** True when New API Deep for this tag was already applied (or fenced done). */
+/** True when New API Deep for this tag was fully applied (done). */
 function isCreditAlreadySpent(store, key) {
   const credited = ensureCreditedKeys(store)[key];
-  if (credited) return true;
+  if (credited?.status === "done") return true;
+  // Legacy boolean / bare objects from older builds
+  if (credited && !credited.status) return true;
   const fence = ensureCreditFences(store)[key];
   return Boolean(fence?.status === "done" || fence?.credit_tag);
 }
 
+/** Active pre-New-API reservation (blocks concurrent Phase B). */
+function getCreditReservation(store, key) {
+  const credited = ensureCreditedKeys(store)[key];
+  if (credited?.status === "reserved") return credited;
+  return null;
+}
+
+/**
+ * Under lock, before ANY creditNewApiDeep:
+ * - done → skip
+ * - reserved by other (fresh) → lost
+ * - reserved by us → go
+ * - else set reserved and go
+ * Also: fence expired → lost (original waiter must not call New API).
+ */
+function reserveCreditForNewApi(store, key, ownerToken) {
+  const credited = ensureCreditedKeys(store);
+  const fences = ensureCreditFences(store);
+  const fence = fences[key];
+  const nowIso = new Date().toISOString();
+
+  // Expired fence: original waiter is disqualified — only a later steal may re-reserve
+  if (fence?.status === "expired") {
+    return { kind: "lost", reason: "fence_expired" };
+  }
+
+  const row = findLedgerByKey(store, key);
+  if (row?.status === "posted" || isCreditAlreadySpent(store, key)) {
+    credited[key] = {
+      status: "done",
+      tag: key,
+      at: nowIso,
+      owner: ownerToken,
+    };
+    fences[key] = {
+      status: "done",
+      owner_token: ownerToken,
+      at: nowIso,
+      credit_tag: key,
+    };
+    return { kind: "skip" };
+  }
+
+  const existing = credited[key];
+  if (existing?.status === "done") {
+    return { kind: "skip" };
+  }
+  if (existing?.status === "reserved") {
+    if (existing.owner === ownerToken) {
+      return { kind: "go" };
+    }
+    if (!isStaleTimestamp(existing.at)) {
+      return { kind: "lost", reason: "reserved_other" };
+    }
+    // Stale reservation from a dead worker — take over
+  }
+  if (existing?.status === "failed" && !isStaleTimestamp(existing.at)) {
+    return { kind: "lost", reason: "credit_failed_fresh" };
+  }
+
+  // Only inflight fence owner may reserve
+  if (
+    fence?.status === "inflight" &&
+    fence.owner_token &&
+    fence.owner_token !== ownerToken
+  ) {
+    return { kind: "lost", reason: "fence_other" };
+  }
+  if (fence?.status === "failed" && fence.owner_token !== ownerToken) {
+    // Must have stolen into new inflight first
+    return { kind: "lost", reason: "fence_failed_other" };
+  }
+
+  credited[key] = {
+    status: "reserved",
+    owner: ownerToken,
+    tag: key,
+    at: nowIso,
+  };
+  return { kind: "go" };
+}
+
+function completeCreditReservation(store, key, ownerToken, { ok }) {
+  const credited = ensureCreditedKeys(store);
+  const fences = ensureCreditFences(store);
+  const nowIso = new Date().toISOString();
+  const cur = credited[key];
+  if (ok) {
+    credited[key] = {
+      status: "done",
+      tag: key,
+      at: nowIso,
+      owner: ownerToken,
+    };
+    const fence = fences[key];
+    if (
+      !fence ||
+      fence.owner_token === ownerToken ||
+      fence.status !== "inflight"
+    ) {
+      fences[key] = {
+        status: "done",
+        owner_token: ownerToken,
+        at: nowIso,
+        credit_tag: key,
+      };
+    }
+    return;
+  }
+  // Fail: clear reservation so a later steal can re-reserve after STALE
+  if (!cur || cur.owner === ownerToken || cur.status === "reserved") {
+    credited[key] = {
+      status: "failed",
+      tag: key,
+      at: nowIso,
+      owner: ownerToken,
+    };
+  }
+  const fence = fences[key];
+  if (fence?.owner_token === ownerToken) {
+    fences[key] = {
+      status: "failed",
+      owner_token: ownerToken,
+      at: nowIso,
+    };
+  }
+}
+
 /**
  * Failed/expired steal gate.
- * Abandoned/expired fences wait a full STALE window after abandon/expire so a
- * live Phase B owner can still finish and mark credited_keys.
+ * Also blocks while a fresh credit reservation is held.
  */
-function isFailedStealReady(claimRow, ledgerRow, fence, now = Date.now()) {
+function isFailedStealReady(
+  claimRow,
+  ledgerRow,
+  fence,
+  store,
+  key,
+  now = Date.now()
+) {
   if (fence?.status === "inflight") return false;
+  if (key && store) {
+    const r = getCreditReservation(store, key);
+    if (r && !isStaleTimestamp(r.at, now)) return false;
+    const c = ensureCreditedKeys(store)[key];
+    if (c?.status === "done") return false;
+  }
   if (fence?.status === "expired") {
     return isStaleTimestamp(fence.expired_at || fence.at, now);
   }
@@ -184,12 +326,13 @@ function isFailedStealReady(claimRow, ledgerRow, fence, now = Date.now()) {
       typeof claimRow.response_hash === "object" &&
       claimRow.response_hash.error === "INVITE_CREDIT_ABANDONED");
   if (abandoned) {
-    return isStaleTimestamp(
-      claimRow?.last_error_at || fence?.at,
-      now
-    );
+    return isStaleTimestamp(claimRow?.last_error_at || fence?.at, now);
   }
-  // Genuine Phase-C failure — Phase B already ended
+  // Genuine Phase-C / credit-reservation failure — re-reserve after STALE on failed
+  if (key && store) {
+    const c = ensureCreditedKeys(store)[key];
+    if (c?.status === "failed" && !isStaleTimestamp(c.at, now)) return false;
+  }
   return true;
 }
 
@@ -584,7 +727,9 @@ export async function grantLadderReward({
         !isFailedStealReady(
           claim.row,
           existing,
-          fences[idempotencyKey]
+          fences[idempotencyKey],
+          store,
+          idempotencyKey
         )
       ) {
         return { kind: "in_flight", ledger: existing, waiting_steal: true };
@@ -599,7 +744,9 @@ export async function grantLadderReward({
           !isFailedStealReady(
             claim.row,
             existing,
-            fences[idempotencyKey]
+            fences[idempotencyKey],
+            store,
+            idempotencyKey
           )
         ) {
           return { kind: "in_flight", ledger: existing, waiting_steal: true };
@@ -706,46 +853,22 @@ export async function grantLadderReward({
     return { ok: false, error: "ledger_missing" };
   }
 
-  // Re-check under lock: credit already spent / we lost fence ownership
-  const skipNewApi = mutateInviteLadderLocked((store) => {
-    if (isCreditAlreadySpent(store, idempotencyKey)) return true;
-    const fences = ensureCreditFences(store);
-    const fence = fences[idempotencyKey];
-    const row = findLedgerByKey(store, idempotencyKey);
-    if (row?.status === "posted") {
-      ensureCreditedKeys(store)[idempotencyKey] = {
-        tag: idempotencyKey,
-        at: new Date().toISOString(),
-      };
-      fences[idempotencyKey] = {
-        status: "done",
-        owner_token: prep.ownerToken,
-        at: new Date().toISOString(),
-        credit_tag: idempotencyKey,
-      };
-      return true;
-    }
-    // Only the inflight owner may call New API
-    if (
-      fence?.status === "inflight" &&
-      fence.owner_token &&
-      fence.owner_token !== prep.ownerToken
-    ) {
-      return "lost";
-    }
-    if (fence?.status === "expired" || fence?.status === "failed") {
-      // We must have stolen into a new inflight before Phase B; otherwise lost
-      if (fence.owner_token !== prep.ownerToken) return "lost";
-    }
-    return false;
-  });
+  // Structural pre-reserve gate (under lock) before ANY creditNewApiDeep
+  const reserveGate = mutateInviteLadderLocked((store) =>
+    reserveCreditForNewApi(store, idempotencyKey, prep.ownerToken)
+  );
 
-  if (skipNewApi === "lost") {
-    return { ok: false, error: "in_flight", ledger: live };
+  if (reserveGate.kind === "lost") {
+    return {
+      ok: false,
+      error: "in_flight",
+      ledger: live,
+      reason: reserveGate.reason,
+    };
   }
 
   let posted;
-  if (skipNewApi === true) {
+  if (reserveGate.kind === "skip") {
     posted = {
       ok: true,
       already: true,
@@ -753,46 +876,16 @@ export async function grantLadderReward({
       newApiCredit: { ok: true, skipped: true },
     };
   } else {
+    // Only reservation owner reaches here
     posted = await postLedgerCredit(storeSnap, live);
   }
 
-  // Phase B.5: only fence owner may move inflight→done/failed; always record credited_keys on success
+  // Phase B.5: finalize reservation (done | failed) under lock
   mutateInviteLadderLocked((store) => {
-    const fences = ensureCreditFences(store);
-    const credited = ensureCreditedKeys(store);
-    const fence = fences[idempotencyKey];
-    const nowIso = new Date().toISOString();
-    const isOwner =
-      fence?.owner_token && fence.owner_token === prep.ownerToken;
-
-    if (posted.ok) {
-      // Idempotent tag: mark spent so any later worker skips New API
-      credited[idempotencyKey] = {
-        tag: idempotencyKey,
-        at: nowIso,
-        by: prep.ownerToken,
-      };
-      if (isOwner || !fence || fence.status !== "inflight") {
-        // Owner (or no competing inflight) may set done
-        fences[idempotencyKey] = {
-          status: "done",
-          owner_token: prep.ownerToken,
-          at: nowIso,
-          credit_tag: idempotencyKey,
-        };
-      } else {
-        // Not owner of current inflight — do NOT clobber newer fence; credited_keys blocks dupes
-      }
-    } else if (posted.error === "INVITE_LEDGER_FROZEN") {
-      /* leave fence */
-    } else if (isOwner) {
-      // Only owner may mark failed
-      fences[idempotencyKey] = {
-        status: "failed",
-        owner_token: prep.ownerToken,
-        at: nowIso,
-      };
-    }
+    if (posted.error === "INVITE_LEDGER_FROZEN") return;
+    completeCreditReservation(store, idempotencyKey, prep.ownerToken, {
+      ok: Boolean(posted.ok),
+    });
   });
 
   // Phase C: persist ledger under lock

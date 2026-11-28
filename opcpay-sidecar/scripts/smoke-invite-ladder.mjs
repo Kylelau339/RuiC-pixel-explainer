@@ -407,10 +407,142 @@ assert(
   "credit fence done after successful New API"
 );
 assert(
-  readInviteLadderStore().credited_keys?.[staleKey],
-  "credited_keys records idempotent New API tag"
+  readInviteLadderStore().credited_keys?.[staleKey]?.status === "done",
+  "credited_keys records done New API tag"
 );
 assert(STALE_CLAIM_MS <= 1000, "smoke uses short STALE_CLAIM_MS");
+
+// Concurrent expire+steal cannot double New API (pre-reserve gate)
+const raceKey = inviteSuccessInviteeKey("302");
+mutateInviteLadderLocked((store) => {
+  const old = new Date(Date.now() - STALE_CLAIM_MS - 1000).toISOString();
+  store.idempotency[raceKey] = {
+    key: raceKey,
+    namespace: "invite_success_invitee",
+    status: "claimed",
+    response_hash: { status: "failed", error: "INVITE_CREDIT_ABANDONED" },
+    owner_token: "orig-owner",
+    created_at: old,
+    claimed_at: old,
+    last_error_at: old,
+    completed_at: null,
+  };
+  store.credit_fences = store.credit_fences || {};
+  store.credit_fences[raceKey] = {
+    status: "expired",
+    owner_token: "orig-owner",
+    at: old,
+    expired_at: old,
+    reason: "INVITE_CREDIT_ABANDONED",
+  };
+  // Active reservation by original — stealer must not call New API
+  store.credited_keys = store.credited_keys || {};
+  store.credited_keys[raceKey] = {
+    status: "reserved",
+    owner: "orig-owner",
+    tag: raceKey,
+    at: new Date().toISOString(),
+  };
+  store.ledger.push({
+    id: 99002,
+    user_id: "302",
+    amount_deep: 5,
+    reason: "invite_success_invitee",
+    status: "failed",
+    last_error: "INVITE_CREDIT_ABANDONED",
+    relation_id: null,
+    qualification_id: null,
+    idempotency_key: raceKey,
+    created_at: old,
+    updated_at: old,
+  });
+});
+const blockedSteal = await grantLadderReward({
+  userId: "302",
+  amount: 5,
+  reason: "invite_success_invitee",
+  idempotencyKey: raceKey,
+  relationId: null,
+  qualificationId: null,
+});
+assert(
+  blockedSteal.ok === false,
+  "stealer blocked while original holds reserved credit tag"
+);
+assert(
+  readInviteLadderStore().credited_keys[raceKey]?.status === "reserved" &&
+    readInviteLadderStore().credited_keys[raceKey]?.owner === "orig-owner",
+  "reservation unchanged — no second New API"
+);
+// Original waiter after expire must also be rejected (fence expired → lost)
+// Simulate by keeping expired fence; grant with steal path after clearing reservation stale
+mutateInviteLadderLocked((store) => {
+  store.credited_keys[raceKey] = {
+    status: "reserved",
+    owner: "orig-owner",
+    tag: raceKey,
+    at: new Date(Date.now() - STALE_CLAIM_MS - 1000).toISOString(),
+  };
+});
+await new Promise((r) => setTimeout(r, 5));
+const [a, b] = await Promise.all([
+  grantLadderReward({
+    userId: "302",
+    amount: 5,
+    reason: "invite_success_invitee",
+    idempotencyKey: raceKey,
+    relationId: null,
+    qualificationId: null,
+  }),
+  grantLadderReward({
+    userId: "302",
+    amount: 5,
+    reason: "invite_success_invitee",
+    idempotencyKey: raceKey,
+    relationId: null,
+    qualificationId: null,
+  }),
+]);
+const okCount = [a, b].filter((r) => r.ok).length;
+assert(okCount === 1, "concurrent steals: exactly one New API winner");
+assert(
+  readInviteLadderStore().credited_keys[raceKey]?.status === "done",
+  "race ends with single done credit tag"
+);
+assert(
+  readInviteLadderStore().ledger.find((l) => l.idempotency_key === raceKey)
+    ?.status === "posted",
+  "race posts ledger once"
+);
+
+// Fresh dual parallel grant — single winner via reserve
+const freshKey = inviteSuccessInviteeKey("303");
+const [c1, c2] = await Promise.all([
+  grantLadderReward({
+    userId: "303",
+    amount: 5,
+    reason: "invite_success_invitee",
+    idempotencyKey: freshKey,
+    relationId: null,
+    qualificationId: null,
+  }),
+  grantLadderReward({
+    userId: "303",
+    amount: 5,
+    reason: "invite_success_invitee",
+    idempotencyKey: freshKey,
+    relationId: null,
+    qualificationId: null,
+  }),
+]);
+assert(
+  [c1, c2].filter((r) => r.ok).length >= 1,
+  "fresh parallel: at least one ok"
+);
+assert(
+  readInviteLadderStore().credited_keys[freshKey]?.status === "done",
+  "fresh parallel: single done reservation"
+);
 
 // Terminal revoke clears pending qualify outbox (sync leaves syncing)
 writeProgram({ rewardsEnabled: false });

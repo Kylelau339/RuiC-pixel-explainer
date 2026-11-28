@@ -31,6 +31,8 @@ import { getRelation, TIER_THRESHOLDS, TIER_REWARDS } from "./invite-ladder.js";
 
 export const SUCCESS_MIN_DEEP = 30;
 export const PER_FRIEND_DEEP = 5;
+/** Steal abandoned in_flight claims after this (crash during New API credit). */
+export const STALE_CLAIM_MS = 30_000;
 
 export function inviteSuccessInviterKey(inviteeId) {
   return `invite_success_inviter:${inviteeId}`;
@@ -107,6 +109,17 @@ function claimIdempotency(store, key) {
   };
   store.idempotency[key] = row;
   return { claimed: true, row };
+}
+
+function isStaleClaim(row, now = Date.now()) {
+  const at = Date.parse(
+    row?.last_error_at || row?.created_at || row?.completed_at || 0
+  );
+  return Number.isFinite(at) && now - at > STALE_CLAIM_MS;
+}
+
+function releaseClaim(store, key) {
+  delete store.idempotency[key];
 }
 
 function completeIdempotency(store, key, response) {
@@ -307,6 +320,15 @@ export async function grantLadderReward({
       });
       return { kind: "already", ledger: existing };
     }
+    if (existing?.status === "frozen" || existing?.status === "reversed") {
+      completeIdempotency(store, idempotencyKey, {
+        ledger_id: existing.id,
+        status: existing.status,
+        amount_deep: existing.amount_deep,
+        reason: existing.reason,
+      });
+      return { kind: "frozen", ledger: existing };
+    }
 
     const claim = claimIdempotency(store, idempotencyKey);
     if (claim.completed) {
@@ -331,17 +353,21 @@ export async function grantLadderReward({
         completed_at: null,
       };
     } else if (claim.in_flight) {
-      // Another worker holds the claim — do not double-credit.
+      // Another worker holds the claim — do not double-credit unless stale/failed.
       if (existing?.status === "posted") {
         return { kind: "already", ledger: existing };
       }
-      if (existing?.status === "failed") {
-        // Prior worker finished with failure (key left claimed for retry) — steal.
+      const canSteal =
+        existing?.status === "failed" ||
+        ((existing?.status === "pending" || !existing) &&
+          isStaleClaim(claim.row));
+      if (canSteal) {
         store.idempotency[idempotencyKey] = {
           ...claim.row,
           status: "claimed",
           response_hash: { status: "retrying" },
           completed_at: null,
+          created_at: new Date().toISOString(),
         };
       } else {
         return { kind: "in_flight", ledger: existing };
@@ -370,6 +396,13 @@ export async function grantLadderReward({
       response: prep.response,
     };
   }
+  if (prep.kind === "frozen") {
+    return {
+      ok: false,
+      error: "INVITE_LEDGER_FROZEN",
+      ledger: prep.ledger,
+    };
+  }
   if (prep.kind === "in_flight") {
     return {
       ok: false,
@@ -388,10 +421,21 @@ export async function grantLadderReward({
   }
   const posted = await postLedgerCredit(storeSnap, live);
 
-  // Phase C: persist result under lock
+  // Phase C: persist result under lock (never unfreeze refunded rows)
+  let phaseCAborted = false;
   mutateInviteLadderLocked((store) => {
     const row = findLedgerByKey(store, idempotencyKey);
     if (!row) return;
+    if (row.status === "frozen" || row.status === "reversed") {
+      phaseCAborted = true;
+      completeIdempotency(store, idempotencyKey, {
+        ledger_id: row.id,
+        status: row.status,
+        amount_deep: row.amount_deep,
+        reason: row.reason,
+      });
+      return;
+    }
     if (posted.ok) {
       setLedgerStatus(row, "posted");
       completeIdempotency(store, idempotencyKey, {
@@ -412,6 +456,15 @@ export async function grantLadderReward({
       });
     }
   });
+
+  if (phaseCAborted) {
+    return {
+      ok: false,
+      error: "INVITE_LEDGER_FROZEN",
+      ledger: live,
+      newApiCredit: posted.newApiCredit,
+    };
+  }
 
   if (posted.ok) addBudgetSpend(Number(amount) || 0);
 
@@ -455,6 +508,22 @@ function ensureQualificationLocked({
   return mutateInviteLadderLocked((store) => {
     const qualifyKey = inviteQualifyKey(inviteeId);
     const existingQual = store.qualifications[inviteeId];
+
+    // Terminal: revoked/frozen must never revive to qualified
+    if (
+      existingQual &&
+      (existingQual.status === "revoked" || existingQual.status === "frozen")
+    ) {
+      return {
+        created: false,
+        already: true,
+        terminal: true,
+        error: "INVITE_QUAL_ALREADY_REVOKED",
+        qualification: existingQual,
+        success_count: countQualifiedSuccesses(store, inviterId),
+      };
+    }
+
     if (existingQual && existingQual.status === "qualified") {
       completeIdempotency(store, qualifyKey, {
         status: "already",
@@ -465,14 +534,37 @@ function ensureQualificationLocked({
         already: true,
         qualification: existingQual,
         success_count: countQualifiedSuccesses(store, inviterId),
-        payout_paused: pausePayout,
-        pause_reason: pauseReason,
+        payout_paused: pausePayout || Boolean(existingQual.payout_paused),
+        pause_reason:
+          pauseReason || existingQual.pause_reason || null,
+      };
+    }
+
+    // Daily cap BEFORE claiming — avoid permanent in_flight on deny
+    const day = utcDay();
+    if (dailySuccessCount(store, inviterId, day) >= dailyCap(program)) {
+      return {
+        created: false,
+        already: false,
+        error: "INVITE_DAILY_CAP",
+        inviter_id: inviterId,
+        day,
+        cap: dailyCap(program),
       };
     }
 
     const claim = claimIdempotency(store, qualifyKey);
     if (claim.in_flight && !existingQual) {
-      return { created: false, already: false, in_flight: true };
+      if (isStaleClaim(claim.row)) {
+        releaseClaim(store, qualifyKey);
+        // fall through to re-claim below
+        const reclaim = claimIdempotency(store, qualifyKey);
+        if (!reclaim.claimed && reclaim.in_flight) {
+          return { created: false, already: false, in_flight: true };
+        }
+      } else {
+        return { created: false, already: false, in_flight: true };
+      }
     }
     if (claim.completed && existingQual?.status === "qualified") {
       return {
@@ -483,8 +575,9 @@ function ensureQualificationLocked({
       };
     }
 
-    const day = utcDay();
+    // Re-check cap after claim (race); release claim on deny
     if (dailySuccessCount(store, inviterId, day) >= dailyCap(program)) {
+      releaseClaim(store, qualifyKey);
       return {
         created: false,
         already: false,
@@ -549,8 +642,18 @@ export async function grantInviteLadderOnSettle(opts) {
       minDeep,
     })
   ) {
-    // Still retry failed payouts for already-qualified invitees on later settles
+    // Still retry / resume paused payouts for already-qualified invitees
     const existing = readInviteLadderStore().qualifications[inviteeId];
+    if (
+      existing?.status === "revoked" ||
+      existing?.status === "frozen"
+    ) {
+      return {
+        ok: false,
+        error: "INVITE_QUAL_ALREADY_REVOKED",
+        qualification: existing,
+      };
+    }
     if (existing?.status === "qualified") {
       return retryFailedPayoutsForQualification(existing, program);
     }
@@ -618,6 +721,13 @@ export async function grantInviteLadderOnSettle(opts) {
   if (ensured.error) {
     return { ok: false, error: ensured.error, ...ensured };
   }
+  if (ensured.terminal) {
+    return {
+      ok: false,
+      error: ensured.error || "INVITE_QUAL_ALREADY_REVOKED",
+      qualification: ensured.qualification,
+    };
+  }
   if (ensured.in_flight) {
     return { ok: false, error: "in_flight", invitee_id: inviteeId };
   }
@@ -643,7 +753,7 @@ export async function grantInviteLadderOnSettle(opts) {
   });
 
   if (pausePayout) {
-    if (outboxQualify?.id) markOutboxDone(outboxQualify.id);
+    // Leave outbox pending so resume/scanner can pay later — do not mark done.
     return {
       ok: true,
       already: Boolean(ensured.already),
@@ -657,16 +767,37 @@ export async function grantInviteLadderOnSettle(opts) {
     };
   }
 
-  // Clear pause flag if we are paying now
-  if (qualification.payout_paused) {
-    mutateInviteLadderLocked((store) => {
-      const q = store.qualifications[inviteeId];
-      if (q) {
-        q.payout_paused = false;
-        q.pause_reason = null;
-      }
-    });
-  }
+  // Paying now — clear pause flags then grant dual + tiers
+  return payQualificationRewards({
+    qualification,
+    inviteeId,
+    inviterId,
+    successCount,
+    program,
+    outboxQualifyId: outboxQualify?.id || null,
+    already: Boolean(ensured.already),
+  });
+}
+
+/**
+ * Full dual +5 + tier payout for a qualified invitee (clears payout_paused).
+ */
+async function payQualificationRewards({
+  qualification,
+  inviteeId,
+  inviterId,
+  successCount,
+  program,
+  outboxQualifyId = null,
+  already = false,
+}) {
+  mutateInviteLadderLocked((store) => {
+    const q = store.qualifications[inviteeId];
+    if (q) {
+      q.payout_paused = false;
+      q.pause_reason = null;
+    }
+  });
 
   const inviterGrant = await grantLadderReward({
     userId: inviterId,
@@ -752,11 +883,12 @@ export async function grantInviteLadderOnSettle(opts) {
     tierResults.push({ tier: t, ...grant });
   }
 
-  if (outboxQualify?.id) markOutboxDone(outboxQualify.id);
+  if (outboxQualifyId) markOutboxDone(outboxQualifyId);
 
   return {
     ok: true,
-    already: Boolean(ensured.already),
+    already: Boolean(already),
+    retried: Boolean(already),
     invitee_id: inviteeId,
     inviter_id: inviterId,
     qualification,
@@ -764,46 +896,68 @@ export async function grantInviteLadderOnSettle(opts) {
     inviterGrant,
     inviteeGrant,
     tiers: tierResults,
-    outbox_event_id: outboxQualify?.id || null,
+    outbox_event_id: outboxQualifyId || null,
   };
 }
 
 async function retryFailedPayoutsForQualification(qualification, program) {
   const inviteeId = String(qualification.invitee_id);
   const inviterId = String(qualification.inviter_id);
-  if (program.rewardsEnabled === false) {
+
+  if (
+    qualification.status === "revoked" ||
+    qualification.status === "frozen"
+  ) {
+    return {
+      ok: false,
+      error: "INVITE_QUAL_ALREADY_REVOKED",
+      qualification,
+    };
+  }
+
+  const dualFace =
+    perFriendDeep(program, "inviter") + perFriendDeep(program, "invitee");
+  const budget = checkBudgetFuse(dualFace);
+  const rewardsOff = program.rewardsEnabled === false;
+  const budgetBlocked = !budget.ok;
+
+  // Re-check fuse + rewards; no grant while fuse/paused conditions still hold
+  if (rewardsOff || budgetBlocked) {
+    // Keep / refresh pause flags
+    mutateInviteLadderLocked((store) => {
+      const q = store.qualifications[inviteeId];
+      if (q && q.status === "qualified") {
+        q.payout_paused = true;
+        q.pause_reason = rewardsOff
+          ? "INVITE_REWARDS_DISABLED"
+          : "INVITE_BUDGET_FUSE";
+      }
+    });
     return {
       ok: true,
       already: true,
       payout_paused: true,
-      pause_reason: "INVITE_REWARDS_DISABLED",
+      pause_reason: rewardsOff
+        ? "INVITE_REWARDS_DISABLED"
+        : "INVITE_BUDGET_FUSE",
       qualification,
+      budget,
     };
   }
-  const inviterGrant = await grantLadderReward({
-    userId: inviterId,
-    amount: perFriendDeep(program, "inviter"),
-    reason: "invite_success_inviter",
-    idempotencyKey: inviteSuccessInviterKey(inviteeId),
-    relationId: qualification.relation_id,
-    qualificationId: qualification.id,
-  });
-  const inviteeGrant = await grantLadderReward({
-    userId: inviteeId,
-    amount: perFriendDeep(program, "invitee"),
-    reason: "invite_success_invitee",
-    idempotencyKey: inviteSuccessInviteeKey(inviteeId),
-    relationId: qualification.relation_id,
-    qualificationId: qualification.id,
-  });
-  return {
-    ok: true,
-    already: true,
-    retried: true,
+
+  // Fuse clear + rewards on — resume full payout (dual + tiers), clear payout_paused
+  const successCount = countQualifiedSuccesses(
+    readInviteLadderStore(),
+    inviterId
+  );
+  return payQualificationRewards({
     qualification,
-    inviterGrant,
-    inviteeGrant,
-  };
+    inviteeId,
+    inviterId,
+    successCount,
+    program,
+    already: true,
+  });
 }
 
 /**

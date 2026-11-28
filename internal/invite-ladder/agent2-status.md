@@ -6,8 +6,8 @@ cursor:
 # Agent2 status — Invite pay + ledger (API-201)
 
 **Agent:** bc-eff4535d-4da2-5810-a917-dd5ab61f3e1e  
-**Updated:** 2026-11-28 13:40 Asia/Taipei  
-**Status:** READY FOR REVIEW (overlay + smoke; no VPS deploy this gate)
+**Updated:** 2026-11-28 14:05 Asia/Taipei  
+**Status:** READY FOR REVIEW (round-2 Bugbot/security fixes; smoke green)
 
 ## Gate
 
@@ -64,3 +64,14 @@ Fixed on branch after PR #9 review:
 5. Refund freeze does not claw still-valid tier rewards via `qualification_id`
 
 Smoke re-run: `SMOKE_OK` (keep-tier + drop-tier + pause-qualifies).
+
+## Round-2 review fixes (head after 3e19f72)
+
+1. **Security MEDIUM** — `retryFailedPayoutsForQualification` re-checks budget fuse + rewards; no grant while fuse/paused; resume clears `payout_paused` and pays dual+tiers via `payQualificationRewards`
+2. **Bugbot HIGH** — stale `claimed`+`pending` steal after `STALE_CLAIM_MS` (30s)
+3. **Bugbot HIGH** — daily cap checked before `invite_qualify` claim; claim released on `INVITE_DAILY_CAP`
+4. **Bugbot MEDIUM** — paused resume complete (fuse re-check, clear pause, tiers)
+5. **Bugbot MEDIUM** — Phase A/C refuse overwrite of `frozen`/`reversed` ledger
+6. **Bugbot MEDIUM** — revoked/frozen quals terminal (`INVITE_QUAL_ALREADY_REVOKED`); no revive
+
+Smoke re-run: `SMOKE_OK` (resume, fuse honor, terminal revoke, frozen Phase C, stale steal, daily-cap claim release).

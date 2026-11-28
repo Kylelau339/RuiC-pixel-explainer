@@ -45,10 +45,17 @@ const { readInviteProgram } = await import("../lib/invite-program.js");
 const {
   grantInviteLadderOnSettle,
   freezeQualificationOnRefund,
+  grantLadderReward,
   inviteSuccessInviterKey,
+  inviteSuccessInviteeKey,
   inviteTierKey,
+  inviteQualifyKey,
+  STALE_CLAIM_MS,
 } = await import("../lib/invite-qualify.js");
-const { readInviteLadderStore } = await import("../lib/invite-ladder-store.js");
+const {
+  readInviteLadderStore,
+  mutateInviteLadderLocked,
+} = await import("../lib/invite-ladder-store.js");
 
 function assert(cond, msg) {
   if (!cond) {
@@ -193,5 +200,173 @@ assert(
   paused.qualification?.status === "qualified",
   "qualification recorded while paused"
 );
+assert(
+  readInviteLadderStore().qualifications["201"]?.payout_paused === true,
+  "payout_paused persisted"
+);
+
+// Resume path: re-enable rewards → clear pause + dual grants
+writeProgram({ rewardsEnabled: true });
+const resumed = await grantInviteLadderOnSettle({
+  inviteeUserId: "201",
+  inviterUserId: "55",
+  paidBeforeDeep: 30,
+  paidAfterDeep: 40, // not crossing — hits retry/resume path
+  orderId: "ord_smoke_resume",
+  program: readInviteProgram(),
+});
+assert(resumed.ok && !resumed.payout_paused, "resume pays when rewards re-enabled");
+assert(resumed.inviterGrant?.ok && resumed.inviteeGrant?.ok, "resume dual +5");
+assert(
+  readInviteLadderStore().qualifications["201"]?.payout_paused !== true,
+  "payout_paused cleared on resume"
+);
+
+// Retry honors budget fuse — no grant while fused
+mutateInviteLadderLocked((store) => {
+  store.budget.fused = true;
+  store.budget.fused_at = new Date().toISOString();
+  store.budget.fuse_reason = "smoke";
+});
+const fusedRetry = await grantInviteLadderOnSettle({
+  inviteeUserId: "201",
+  inviterUserId: "55",
+  paidBeforeDeep: 40,
+  paidAfterDeep: 50,
+  orderId: "ord_smoke_fuse",
+  program: readInviteProgram(),
+});
+assert(
+  fusedRetry.ok && fusedRetry.payout_paused === true,
+  "retry respects budget fuse — no grant"
+);
+assert(
+  fusedRetry.pause_reason === "INVITE_BUDGET_FUSE",
+  "fuse pause reason"
+);
+mutateInviteLadderLocked((store) => {
+  store.budget.fused = false;
+  store.budget.fuse_reason = null;
+});
+
+// Terminal revoked — no revive to qualified
+const revive = await grantInviteLadderOnSettle({
+  inviteeUserId: "101",
+  inviterUserId: "55",
+  paidBeforeDeep: 0,
+  paidAfterDeep: 30,
+  orderId: "ord_smoke_revive",
+  program: readInviteProgram(),
+});
+assert(
+  revive.ok === false && revive.error === "INVITE_QUAL_ALREADY_REVOKED",
+  "revoked qual stays terminal"
+);
+assert(
+  readInviteLadderStore().qualifications["101"]?.status === "revoked",
+  "status remains revoked"
+);
+
+// Phase C must not overwrite frozen ledger
+const frozenKey = inviteSuccessInviterKey("101");
+const frozenBefore = readInviteLadderStore().ledger.find(
+  (l) => l.idempotency_key === frozenKey
+);
+assert(frozenBefore?.status === "frozen", "101 inviter ledger frozen");
+const phaseC = await grantLadderReward({
+  userId: "55",
+  amount: 5,
+  reason: "invite_success_inviter",
+  idempotencyKey: frozenKey,
+  relationId: frozenBefore.relation_id,
+  qualificationId: frozenBefore.qualification_id,
+});
+assert(
+  phaseC.ok === false && phaseC.error === "INVITE_LEDGER_FROZEN",
+  "Phase C refuses frozen overwrite"
+);
+assert(
+  readInviteLadderStore().ledger.find((l) => l.idempotency_key === frozenKey)
+    ?.status === "frozen",
+  "frozen ledger unchanged"
+);
+
+// Stale in_flight steal (claimed + pending older than STALE_CLAIM_MS)
+const staleInvitee = "301";
+const staleKey = inviteSuccessInviteeKey(staleInvitee);
+mutateInviteLadderLocked((store) => {
+  const old = new Date(Date.now() - STALE_CLAIM_MS - 1000).toISOString();
+  store.idempotency[staleKey] = {
+    key: staleKey,
+    namespace: "invite_success_invitee",
+    status: "claimed",
+    response_hash: null,
+    created_at: old,
+    completed_at: null,
+  };
+  store.ledger.push({
+    id: 99001,
+    user_id: staleInvitee,
+    amount_deep: 5,
+    reason: "invite_success_invitee",
+    status: "pending",
+    relation_id: null,
+    qualification_id: null,
+    idempotency_key: staleKey,
+    created_at: old,
+    updated_at: old,
+  });
+});
+const stolen = await grantLadderReward({
+  userId: staleInvitee,
+  amount: 5,
+  reason: "invite_success_invitee",
+  idempotencyKey: staleKey,
+  relationId: null,
+  qualificationId: null,
+});
+assert(stolen.ok === true, "stale in_flight claim stolen and posted");
+assert(
+  readInviteLadderStore().ledger.find((l) => l.idempotency_key === staleKey)
+    ?.status === "posted",
+  "stale pending recovered to posted"
+);
+
+// Daily cap deny releases invite_qualify claim (no permanent in_flight)
+writeProgram({ dailySuccessCapPerInviter: 1, rewardsEnabled: true });
+// inviter 77 has 0; first OK, second hits cap
+const cap1 = await grantInviteLadderOnSettle({
+  inviteeUserId: "401",
+  inviterUserId: "77",
+  paidBeforeDeep: 0,
+  paidAfterDeep: 30,
+  orderId: "ord_cap_1",
+  program: readInviteProgram(),
+});
+assert(cap1.ok, "first under daily cap ok");
+const cap2 = await grantInviteLadderOnSettle({
+  inviteeUserId: "402",
+  inviterUserId: "77",
+  paidBeforeDeep: 0,
+  paidAfterDeep: 30,
+  orderId: "ord_cap_2",
+  program: readInviteProgram(),
+});
+assert(cap2.error === "INVITE_DAILY_CAP", "second hits INVITE_DAILY_CAP");
+assert(
+  !readInviteLadderStore().idempotency[inviteQualifyKey("402")],
+  "invite_qualify claim released on cap deny"
+);
+// Cap raised — previously denied invitee can qualify (claim was released)
+writeProgram({ dailySuccessCapPerInviter: 5, rewardsEnabled: true });
+const capRetry = await grantInviteLadderOnSettle({
+  inviteeUserId: "402",
+  inviterUserId: "77",
+  paidBeforeDeep: 0,
+  paidAfterDeep: 30,
+  orderId: "ord_cap_2b",
+  program: readInviteProgram(),
+});
+assert(capRetry.ok === true, "after claim release, qualify succeeds when cap allows");
 
 console.log("SMOKE_OK", tmp);

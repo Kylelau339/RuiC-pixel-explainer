@@ -1,11 +1,4 @@
-# Minimal server.js wire (do not pull sibling unfinished imports)
-#
-# import {
-#   checkAuthRateLimit,
-#   AUTH_RATE,
-#   checkSendCodeRateLimits,  # ADD
-# } from "./lib/auth-rate-limit.js";
-#
-# Replace the three OTP send sites:
-#   checkAuthRateLimit("send_code", ip, AUTH_RATE.sendCodeIp)
-# → checkSendCodeRateLimits(ip, email)
+# Applied in server.js (API-217):
+# - import checkSendCodeRateLimits from ./lib/auth-rate-limit.js
+# - three OTP send sites call checkSendCodeRateLimits(ip, email)
+# Live VPS matches this wire; no findRedemptionByCode.

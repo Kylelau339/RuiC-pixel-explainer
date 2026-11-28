@@ -316,7 +316,7 @@ assert(
   "frozen ledger unchanged"
 );
 
-// Stale claimed+pending: abandon → failed (no Phase B); next call steals failed
+// Stale claimed+pending: abandon → failed; immediate steal blocked; after STALE steal OK
 const staleInvitee = "301";
 const staleKey = inviteSuccessInviteeKey(staleInvitee);
 mutateInviteLadderLocked((store) => {
@@ -331,6 +331,12 @@ mutateInviteLadderLocked((store) => {
     claimed_at: old,
     last_error_at: null,
     completed_at: null,
+  };
+  store.credit_fences = store.credit_fences || {};
+  store.credit_fences[staleKey] = {
+    status: "inflight",
+    owner_token: "old-owner",
+    at: old, // stale fence — abandon allowed
   };
   store.ledger.push({
     id: 99001,
@@ -354,7 +360,7 @@ const abandoned = await grantLadderReward({
   qualificationId: null,
 });
 assert(
-  abandoned.ok === false && abandoned.error === "in_flight",
+  abandoned.ok === false && abandoned.error === "needs_retry",
   "stale pending abandoned this turn (no credit)"
 );
 assert(
@@ -362,6 +368,19 @@ assert(
     ?.status === "failed",
   "stale pending marked failed (abandon)"
 );
+const tooSoon = await grantLadderReward({
+  userId: staleInvitee,
+  amount: 5,
+  reason: "invite_success_invitee",
+  idempotencyKey: staleKey,
+  relationId: null,
+  qualificationId: null,
+});
+assert(
+  tooSoon.ok === false && tooSoon.error === "in_flight",
+  "abandoned failed steal waits full STALE window"
+);
+await new Promise((r) => setTimeout(r, STALE_CLAIM_MS + 20));
 const stolen = await grantLadderReward({
   userId: staleInvitee,
   amount: 5,
@@ -370,13 +389,16 @@ const stolen = await grantLadderReward({
   relationId: null,
   qualificationId: null,
 });
-assert(stolen.ok === true, "failed claim stolen and posted on next settle");
+assert(stolen.ok === true, "after STALE, failed claim stolen and posted");
 assert(
   readInviteLadderStore().ledger.find((l) => l.idempotency_key === staleKey)
     ?.status === "posted",
-  "abandoned pending recovered to posted via failed steal"
+  "abandoned pending recovered to posted via delayed failed steal"
 );
-// last_error_at must not make a fresh claim look immediately stealable
+assert(
+  readInviteLadderStore().credit_fences?.[staleKey]?.status === "done",
+  "credit fence done after successful New API"
+);
 assert(STALE_CLAIM_MS <= 1000, "smoke uses short STALE_CLAIM_MS");
 
 // Daily cap deny releases invite_qualify claim (no permanent in_flight)

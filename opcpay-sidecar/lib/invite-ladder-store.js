@@ -93,6 +93,8 @@ function emptyStore() {
     tiers: {},
     tier_progress: {},
     idempotency: {},
+    /** New API single-winner fence per reward idempotency key */
+    credit_fences: {},
     dailySuccess: {},
     outbox: [],
     risk_decisions: [],

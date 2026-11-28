@@ -6,7 +6,7 @@ cursor:
 # Agent2 status — Invite pay + ledger (API-201)
 
 **Agent:** bc-eff4535d-4da2-5810-a917-dd5ab61f3e1e  
-**Updated:** 2026-11-28 14:10 Asia/Taipei  
+**Updated:** 2026-11-28 14:20 Asia/Taipei  
 **Status:** READY FOR REVIEW (round-2 Bugbot/security fixes; smoke green)
 
 ## Gate
@@ -82,3 +82,10 @@ Smoke re-run: `SMOKE_OK` (resume, fuse honor, terminal revoke, frozen Phase C, s
 2. **MEDIUM** — resume passes `outboxQualifyId` / `findOutboxByIdempotencyKey` + `markOutboxDone` so `syncStateForInviter` leaves syncing
 
 Smoke: `SMOKE_OK` (abandon→steal, resume outbox done + sync ready).
+
+## Round-4 Bugbot (`47800d2` follow-up)
+
+1. **HIGH** — `credit_fences` single-winner (`inflight`/`done`/`failed`); never concurrent Phase B; abandon waits full STALE from `last_error_at` before failed steal; B.5 marks fence `done` immediately after New API (idempotent tag)
+2. **HIGH** — `payQualificationRewards` only `markOutboxDone` when all grants ok; incomplete leaves outbox pending / syncing for later settle retry
+
+Smoke: `SMOKE_OK` (abandon → wait STALE → steal; resume outbox done only when grants ok).

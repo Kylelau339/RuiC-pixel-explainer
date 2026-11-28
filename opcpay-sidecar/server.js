@@ -30,6 +30,7 @@ import {
   listUnsettledIntentsForUser,
   CONFIRM_UI_TTL_MS,
 } from "./lib/store.js";
+import { requireSafeToken } from "./lib/order-id-validate.js";
 import { deepFromChargingOption, DEEP_PACKS } from "./lib/finance.js";
 import {
   stripeStatus,
@@ -62,6 +63,7 @@ import {
   publicFreeApiPromo,
   startFreeApiPromoSync,
   getFreeApiPromoSyncStatus,
+  publicFreeApiPromoSyncStatus,
 } from "./lib/free-api-promo.js";
 import {
   readProviders,
@@ -121,9 +123,11 @@ import {
   listRedemptions,
   createRedemptions,
   revokeRedemption,
+  findRedemptionByCode,
   listUsersByInviterId,
   maskEmail,
   usernameExists,
+  QUOTA_PER_DEEP,
 } from "./lib/newapi.js";
 import {
   assertNewAccount,
@@ -143,6 +147,7 @@ import { findGmailCanonicalConflict } from "./lib/gmail-normalize.js";
 import {
   checkAuthRateLimit,
   AUTH_RATE,
+  checkSendCodeRateLimits,
 } from "./lib/auth-rate-limit.js";
 import {
   markCaptchaGrant,
@@ -153,6 +158,7 @@ import {
   createPromo,
   revokePromo,
   grantPromoRedeem,
+  getPromo,
 } from "./lib/promo.js";
 import {
   clientIp,
@@ -182,6 +188,16 @@ import {
   fetchSelfAsUser,
   ADMIN_ROLE_MIN,
 } from "./lib/admin-gate.js";
+import {
+  publicPayHealth,
+  resolveRedeemFaceValue,
+  publicExtTrialHealth,
+} from "./lib/public-pay-health.js";
+import {
+  requirePayAdminOrSend as requirePayAdminOrSendLib,
+  requireSiteAdmin as requireSiteAdminLib,
+  requireSiteAdminOrSession as requireSiteAdminOrSessionLib,
+} from "./lib/pay-admin-auth.js";
 import { createOtpCode, sendTransactional } from "./lib/resend-mail.js";
 import {
   saveEmailChangeChallenge,
@@ -192,6 +208,7 @@ import { buildUserUsageReport } from "./lib/user-usage.js";
 import {
   buildHistory,
   runAndRecordProbe,
+  runCachedLiveProbe,
   startStatusHistoryJob,
   getStatusHistoryJobStatus,
   PUBLIC_MODEL as STATUS_PUBLIC_MODEL,
@@ -555,44 +572,19 @@ function authMailProxyStatus(proxied) {
   return 502;
 }
 
+/** API-220: no fail-open, no ?token= (XSS residual). */
 function requireSiteAdmin(req, res, url) {
-  const token =
-    process.env.CD_SITE_ADMIN_TOKEN ||
-    process.env.CD_PAY_ADMIN_TOKEN ||
-    "";
-  if (!token) {
-    // Dev-open when no token configured (same pattern as /admin/orders).
-    return true;
-  }
-  const auth = req.headers.authorization || "";
-  const bearer = auth.startsWith("Bearer ") ? auth.slice(7) : "";
-  const headerTok = req.headers["x-cd-admin-token"] || "";
-  const q = url.searchParams.get("token") || "";
-  const got = bearer || String(headerTok) || q;
-  if (got !== token) {
-    send(req, res, 401, { error: "admin_unauthorized" });
-    return false;
-  }
-  return true;
+  return requireSiteAdminLib(req, res, url, send);
 }
 
 /** Site-admin token OR New API admin/root session (Admin UI). */
 async function requireSiteAdminOrSession(req, res, url) {
-  const token =
-    process.env.CD_SITE_ADMIN_TOKEN ||
-    process.env.CD_PAY_ADMIN_TOKEN ||
-    "";
-  if (!token) return true;
-  const auth = req.headers.authorization || "";
-  const bearer = auth.startsWith("Bearer ") ? auth.slice(7) : "";
-  const headerTok = req.headers["x-cd-admin-token"] || "";
-  const q = url.searchParams.get("token") || "";
-  const got = String(headerTok || q || "");
-  if (got && got === token) return true;
-  if (bearer && bearer === token) return true;
-  // Fall through: New API admin session (Bearer is access token, not site token)
-  const me = await requireAdminOrSend(req, res);
-  return Boolean(me);
+  return requireSiteAdminOrSessionLib(req, res, url, send);
+}
+
+/** Unified pay-admin gate (Bearer role≥10 or deprecated header token). */
+async function requirePayAdminOrSend(req, res, url) {
+  return requirePayAdminOrSendLib(req, res, url, send);
 }
 
 function send(req, res, status, body, extraHeaders = {}) {
@@ -831,6 +823,35 @@ async function handler(req, res) {
     return handleStripeWebhook(req, res);
   }
 
+  // --- P2: /api/user/groups login-gated (commercial ratios; was anonymous) ---
+  if (
+    req.method === "GET" &&
+    (rawPath === "/api/user/groups" || rawPath === "/user/groups")
+  ) {
+    try {
+      const { accessToken, userId } = bearerAndUser(req);
+      await fetchSelfAsUser({ accessToken, userId });
+      const upstream = await fetch(`${newApiBase()}/api/user/groups`, {
+        method: "GET",
+        headers: {
+          Accept: "application/json",
+          Authorization: `Bearer ${accessToken}`,
+          "New-Api-User": String(userId),
+        },
+        cache: "no-store",
+      });
+      const data = await upstream.json().catch(() => ({}));
+      return send(req, res, upstream.status, data);
+    } catch (e) {
+      return send(req, res, e.status || 401, {
+        ok: false,
+        success: false,
+        error: e.code || e.message || "login_required",
+        message: "Login required",
+      });
+    }
+  }
+
   // --- Admin gate (New API admin/root only) ---
   const agPath = adminGatePath(rawPath);
   if (agPath != null) {
@@ -910,7 +931,7 @@ async function handler(req, res) {
         return send(req, res, 400, { ok: false, error: "invalid_email" });
       }
       const ip = clientIp(req);
-      const rl = checkAuthRateLimit("send_code", ip, AUTH_RATE.sendCodeIp);
+      const rl = checkSendCodeRateLimits(ip, email);
       if (!rl.ok) {
         return send(req, res, 429, {
           ok: false,
@@ -1078,7 +1099,7 @@ async function handler(req, res) {
           return send(req, res, 400, { ok: false, error: "invalid_email" });
         }
         const ip = clientIp(req);
-        const rl = checkAuthRateLimit("send_code", ip, AUTH_RATE.sendCodeIp);
+        const rl = checkSendCodeRateLimits(ip, email);
         if (!rl.ok) {
           return send(req, res, 429, {
             ok: false,
@@ -1154,7 +1175,7 @@ async function handler(req, res) {
           return send(req, res, 400, { ok: false, error: "invalid_email" });
         }
         const ip = clientIp(req);
-        const rl = checkAuthRateLimit("send_code", ip, AUTH_RATE.sendCodeIp);
+        const rl = checkSendCodeRateLimits(ip, email);
         if (!rl.ok) {
           return send(req, res, 429, {
             ok: false,
@@ -1629,13 +1650,29 @@ async function handler(req, res) {
         (req.method === "POST" || req.method === "GET") &&
         (shPath === "/probe" || shPath === "/check")
       ) {
-        const result = await runAndRecordProbe("live_check");
+        const ip = clientIp(req);
+        const rl = checkAuthRateLimit(
+          "status_probe",
+          ip,
+          AUTH_RATE.statusProbeIp
+        );
+        if (!rl.ok) {
+          return send(req, res, 429, {
+            ok: false,
+            error: "rate_limited",
+            retryAfterSec: rl.retryAfterSec,
+            limit: rl.limit,
+            windowSec: rl.windowSec,
+          });
+        }
+        const result = await runCachedLiveProbe("live_check");
         return send(req, res, 200, {
           ok: true,
           model: STATUS_PUBLIC_MODEL,
           sample: result.sample,
           history: result.history,
           busy: result.busy || false,
+          cached: Boolean(result.cached),
         });
       }
       if (req.method === "GET" && shPath === "/job") {
@@ -1888,21 +1925,17 @@ async function handler(req, res) {
   if (ePath != null) {
     try {
       if (req.method === "GET" && (ePath === "/" || ePath === "/health")) {
-        return send(req, res, 200, {
-          ok: true,
-          service: "ext-trial",
-          trial_deep: TRIAL_DEEP,
-          trial_quota: TRIAL_QUOTA,
-          model: TRIAL_MODEL,
-          bind_model: BIND_MODEL,
-          bind: true,
-          upstream_configured: hasTrialUpstream(),
-          claims_per_ip_day: CLAIMS_PER_IP_DAY,
-          claims_per_soft_fp_day: CLAIMS_PER_SOFT_FP_DAY,
-          binds_per_user_day: BINDS_PER_USER_DAY,
-          binds_per_ip_day: BINDS_PER_IP_DAY,
-          anti_abuse: "api177",
-        });
+        return send(
+          req,
+          res,
+          200,
+          publicExtTrialHealth({
+            trial_deep: TRIAL_DEEP,
+            model: TRIAL_MODEL,
+            bind_model: BIND_MODEL,
+            upstream_configured: hasTrialUpstream(),
+          })
+        );
       }
 
       // --- Account bind (login → opaque cdx_ token; no typed sk- in UI) ---
@@ -2038,10 +2071,21 @@ async function handler(req, res) {
           body.deviceId ||
           req.headers["x-cd-device-id"] ||
           "";
+        const auth = String(req.headers.authorization || "");
+        const accessToken = auth.startsWith("Bearer ")
+          ? auth.slice(7).trim()
+          : String(body.access_token || body.accessToken || "").trim();
+        const bindToken = extractBindToken(req, body);
         const result = claimDeviceTrial({
           device_id: deviceId,
           ip: clientIp(req),
+          remote_host: req.headers["x-cd-remote-host"],
+          headers: req.headers,
+          user_agent: req.headers["user-agent"],
+          accept_language: req.headers["accept-language"],
           soft_fp: body.soft_fp || body.softFp || req.headers["x-cd-soft-fp"],
+          access_token: accessToken,
+          bind_token: bindToken,
         });
         const status = result.ok
           ? 200
@@ -2083,6 +2127,10 @@ async function handler(req, res) {
           req.headers["x-cd-device-id"] ||
           "";
         const wantStream = Boolean(body.stream);
+        const auth = String(req.headers.authorization || "");
+        const accessToken = auth.startsWith("Bearer ")
+          ? auth.slice(7).trim()
+          : String(body.access_token || body.accessToken || "").trim();
         const result = await trialChat({
           device_id: deviceId,
           messages: body.messages,
@@ -2092,7 +2140,13 @@ async function handler(req, res) {
           stream: wantStream,
           has_vision: Boolean(body.has_vision || body.hasVision),
           ip: clientIp(req),
+          remote_host: req.headers["x-cd-remote-host"],
+          headers: req.headers,
+          user_agent: req.headers["user-agent"],
+          accept_language: req.headers["accept-language"],
           soft_fp: body.soft_fp || body.softFp || req.headers["x-cd-soft-fp"],
+          access_token: accessToken,
+          bind_token: extractBindToken(req, body),
         });
         if (!result.ok) {
           return send(req, res, result.status || 400, {
@@ -2239,12 +2293,20 @@ async function handler(req, res) {
   const pathname = routePath(rawPath);
 
   try {
+    // Public health — scrub ops leaks (P1 #7). Keep liveness for overlays.
     if (req.method === "GET" && (pathname === "/" || pathname === "/health")) {
+      return send(req, res, 200, publicPayHealth());
+    }
+
+    // Admin-only ops dump (replaces former unauth fat GET /api/pay/).
+    if (req.method === "GET" && pathname === "/admin/status") {
+      const gate = await requirePayAdminOrSend(req, res, url);
+      if (!gate) return;
       const billing = getBillingStatus();
-      const stripe = stripeStatus();
       return send(req, res, 200, {
         ok: true,
         service: "opcpay-sidecar",
+        auth: gate.kind,
         ext_trial: {
           configured: hasTrialUpstream(),
           trial_deep: TRIAL_DEEP,
@@ -2253,17 +2315,15 @@ async function handler(req, res) {
         },
         poll_min_ms: POLL_MIN_MS,
         page_return_is_not_paid: true,
-        stripe: {
-          configured: stripe.configured,
-          stripe_ready: Boolean(stripe.stripe_ready ?? stripe.configured),
-        },
+        stripe: publicPayHealth().stripe,
         free_cards: {
           billing_running: billing.running,
           admin_token_present: hasNewApiAdmin(),
           last_billing_at: billing.last_run?.at || null,
         },
-        free_api_promo: getFreeApiPromoSyncStatus(),
+        free_api_promo: publicFreeApiPromoSyncStatus(),
         settle_recover: getSettleRecoverStatus(),
+        slide_captcha: getSlideCaptchaStats(),
       });
     }
 
@@ -2300,11 +2360,24 @@ async function handler(req, res) {
         });
       }
       const headerKey = req.headers["idempotency-key"];
-      const idempotencyKey =
+      const rawIdem =
         (typeof headerKey === "string" && headerKey.trim()) ||
         (typeof body.idempotency_key === "string" && body.idempotency_key.trim()) ||
         (typeof body.idempotencyKey === "string" && body.idempotencyKey.trim()) ||
-        `stripe_${session.userId}_${pack.id}_${randomUUID()}`;
+        "";
+      let idempotencyKey;
+      if (rawIdem) {
+        const idCheck = requireSafeToken(rawIdem, "idempotency_key");
+        if (!idCheck.ok) {
+          return send(req, res, 400, {
+            error: idCheck.error,
+            message: idCheck.message,
+          });
+        }
+        idempotencyKey = idCheck.value;
+      } else {
+        idempotencyKey = `stripe_${session.userId}_${pack.id}_${randomUUID()}`;
+      }
 
       const existing = getIntent(session.userId, idempotencyKey);
       if (existing?.settled) {
@@ -2512,11 +2585,24 @@ async function handler(req, res) {
       if (!skuId) return send(req, res, 400, { error: "sku_id_required" });
 
       const headerKey = req.headers["idempotency-key"];
-      const idempotencyKey =
+      const rawIdem =
         (typeof headerKey === "string" && headerKey.trim()) ||
         (typeof body.idempotency_key === "string" && body.idempotency_key.trim()) ||
         (typeof body.idempotencyKey === "string" && body.idempotencyKey.trim()) ||
-        `purchase_${session.userId}_${randomUUID()}`;
+        "";
+      let idempotencyKey;
+      if (rawIdem) {
+        const idCheck = requireSafeToken(rawIdem, "idempotency_key");
+        if (!idCheck.ok) {
+          return send(req, res, 400, {
+            error: idCheck.error,
+            message: idCheck.message,
+          });
+        }
+        idempotencyKey = idCheck.value;
+      } else {
+        idempotencyKey = `purchase_${session.userId}_${randomUUID()}`;
+      }
 
       // Load product to bind price/deep from live SKU — never invent
       const product = await pay.product();
@@ -2640,11 +2726,20 @@ async function handler(req, res) {
           message: "user_id comes from server session only",
         });
       }
-      const idempotencyKey =
-        body.idempotency_key || body.idempotencyKey;
-      if (!idempotencyKey) {
-        return send(req, res, 400, { error: "idempotency_key_required" });
+      const idCheck = requireSafeToken(
+        body.idempotency_key || body.idempotencyKey,
+        "idempotency_key"
+      );
+      if (!idCheck.ok) {
+        return send(req, res, 400, {
+          error:
+            idCheck.error === "idempotency_key_invalid"
+              ? "idempotency_key_required"
+              : idCheck.error,
+          message: idCheck.message,
+        });
       }
+      const idempotencyKey = idCheck.value;
 
       const intent = getIntent(session.userId, idempotencyKey);
       const transaction = await pay.transactionQuery({
@@ -2693,13 +2788,22 @@ async function handler(req, res) {
         });
       }
       const headerKey = req.headers["idempotency-key"];
-      const idempotencyKey =
+      const idCheck = requireSafeToken(
         (typeof headerKey === "string" && headerKey.trim()) ||
-        body.idempotency_key ||
-        body.idempotencyKey;
-      if (!idempotencyKey) {
-        return send(req, res, 400, { error: "idempotency_key_required" });
+          body.idempotency_key ||
+          body.idempotencyKey,
+        "idempotency_key"
+      );
+      if (!idCheck.ok) {
+        return send(req, res, 400, {
+          error:
+            idCheck.error === "idempotency_key_invalid"
+              ? "idempotency_key_required"
+              : idCheck.error,
+          message: idCheck.message,
+        });
       }
+      const idempotencyKey = idCheck.value;
       const amount = Number(body.amount ?? 1);
       const reason = String(body.reason || "").trim();
       if (!reason) return send(req, res, 400, { error: "reason_required" });
@@ -2731,29 +2835,10 @@ async function handler(req, res) {
       });
     }
 
-    // --- Admin finance feed ---
+    // --- Admin finance feed (unified auth; no fail-open; no ?token=) ---
     if (req.method === "GET" && pathname === "/admin/orders") {
-      // Prefer admin session; fall back to shared token; open when neither configured (dev).
-      const token = process.env.CD_PAY_ADMIN_TOKEN;
-      const { accessToken, userId } = bearerAndUser(req);
-      let authed = false;
-      if (accessToken && userId) {
-        try {
-          await requireAdminSession({ accessToken, userId });
-          authed = true;
-        } catch {
-          /* try shared token */
-        }
-      }
-      if (!authed && token) {
-        const auth = req.headers.authorization || "";
-        const got = auth.startsWith("Bearer ") ? auth.slice(7) : url.searchParams.get("token");
-        if (got !== token) return send(req, res, 401, { error: "admin_unauthorized" });
-        authed = true;
-      }
-      if (!authed && token) {
-        return send(req, res, 401, { error: "admin_unauthorized" });
-      }
+      const gate = await requirePayAdminOrSend(req, res, url);
+      if (!gate) return;
       const userFilter = url.searchParams.get("user_id") || url.searchParams.get("userId");
       const orders = userFilter ? ordersForUser(userFilter) : listOrders();
       return send(req, res, 200, {
@@ -2763,6 +2848,7 @@ async function handler(req, res) {
         rails: ["opcpay", "stripe"],
         count: orders.length,
         user_id: userFilter || undefined,
+        auth: gate.kind,
       });
     }
 
@@ -2995,18 +3081,30 @@ async function handler(req, res) {
           message: "user_id comes from server session only",
         });
       }
-      const code = String(body.code || body.key || "").trim();
-      if (!code) return send(req, res, 400, { ok: false, error: "code_required" });
-      const creditUsd = Number(
-        body.credit_usd ?? body.creditUsd ?? body.credit ?? body.deep_usd
-      );
-      const deep = Number(body.deep);
+      const codeCheck = requireSafeToken(body.code || body.key, "code");
+      if (!codeCheck.ok) {
+        return send(req, res, 400, {
+          ok: false,
+          error: codeCheck.error === "code_invalid" ? "code_required" : codeCheck.error,
+          message: codeCheck.message,
+        });
+      }
+      const code = codeCheck.value;
+      // P1 #9: ignore client deep/credit_usd/quota — server resolves face value.
+      const face = await resolveRedeemFaceValue(code);
+      if (!face) {
+        return send(req, res, 400, {
+          ok: false,
+          error: "unknown_code_value",
+          message: "Cannot resolve redeem face value server-side",
+        });
+      }
       const result = recordRedeemOrder({
         userId: session.userId,
         code,
-        creditUsd: Number.isFinite(creditUsd) ? creditUsd : 0,
-        deep: Number.isFinite(deep) && deep > 0 ? deep : undefined,
-        quota: body.quota,
+        creditUsd: face.creditUsd,
+        deep: face.deep,
+        quota: face.quota,
       });
       if (!result.ok) {
         return send(req, res, 400, { ok: false, error: result.error });
@@ -3015,6 +3113,7 @@ async function handler(req, res) {
         ok: true,
         already: Boolean(result.already),
         order: toConsoleOrder(result.order),
+        source: face.source,
       });
     }
 
@@ -3029,10 +3128,15 @@ async function handler(req, res) {
           message: "user_id comes from server session only",
         });
       }
-      const code = String(body.code || body.key || "").trim();
-      if (!code) {
-        return send(req, res, 400, { ok: false, error: "invalid_code" });
+      const codeCheck = requireSafeToken(body.code || body.key, "code");
+      if (!codeCheck.ok) {
+        return send(req, res, 400, {
+          ok: false,
+          error: "invalid_code",
+          message: codeCheck.message,
+        });
       }
+      const code = codeCheck.value;
       const result = await grantPromoRedeem(session.userId, code);
       if (!result.ok) {
         const status = result.status || 400;
@@ -3614,3 +3718,4 @@ server.listen(PORT, BIND, () => {
   // API-134: keep GroupRatio=0 inside free window; restore when it ends.
   startFreeApiPromoSync({ syncGroupRatio: syncNewApiGroupRatio });
 });
+// api218-restore 20261128T133901Z

@@ -14,9 +14,11 @@ import {
   fencedPaidSkuNewApiCredit,
   CREDIT_TIMEOUT_MS,
   enqueueCrossingQualifyOutbox,
+  processPendingCrossingQualifyOutboxes,
 } from "./invite-qualify.js";
 import { mutateInviteLadderLockedAsync } from "./invite-ladder-store.js";
 import { crossesPaidThreshold } from "./first-topup-bonus.js";
+import { patchOutboxPayload } from "./invite-outbox.js";
 
 function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
@@ -631,8 +633,15 @@ export async function settlePaid(ctx) {
         reason: "resolve_inviter_failed",
         crossing_outbox_id: crossingOutbox?.id || null,
       };
+      // Keep crossing outbox pending — never mark done on transient resolve miss
     } else {
       inviterUserId = resolved;
+      // Persist resolved inviter onto crossing outbox for later scanners
+      if (crossingOutbox?.id && inviterUserId) {
+        patchOutboxPayload(crossingOutbox.id, {
+          inviter_id: String(inviterUserId),
+        });
+      }
       inviteGrant = grantOnFirstTopup({
         inviteeUserId: apiUserId,
         inviterUserId,
@@ -658,6 +667,18 @@ export async function settlePaid(ctx) {
     }
   }
 
+  // Round-15: after PAID, opportunistically drain due crossing outboxes
+  // (periodic settle-recover also calls processPendingCrossingQualifyOutboxes).
+  let crossingRecover = null;
+  try {
+    crossingRecover = await processPendingCrossingQualifyOutboxes({
+      limit: 8,
+      program,
+    });
+  } catch {
+    crossingRecover = { ok: false, error: "crossing_recover_failed" };
+  }
+
   return {
     ok: true,
     deep,
@@ -674,6 +695,7 @@ export async function settlePaid(ctx) {
     paidAfterDeep,
     settled: true,
     crossingOutbox,
+    crossingRecover,
     pageReturnIsNotPaid: rail === "opcpay",
   };
 }

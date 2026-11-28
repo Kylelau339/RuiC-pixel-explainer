@@ -110,21 +110,58 @@ export function findOutboxByIdempotencyKey(key) {
 }
 
 export function markOutboxRetry(id, errorMessage) {
+  return markOutboxRetryAt(id, errorMessage, null, { countAttempt: true });
+}
+
+/** Next UTC midnight ISO string (for daily-cap hold). */
+export function nextUtcMidnightIso(from = new Date()) {
+  const d = new Date(
+    Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate() + 1)
+  );
+  return d.toISOString();
+}
+
+/**
+ * Retry with explicit next_run_at. When countAttempt is false (e.g. daily cap),
+ * do not advance attempts toward dead-letter.
+ * @param {string} id
+ * @param {string} [errorMessage]
+ * @param {string|null} [nextRunAt] ISO; null → exponential backoff from attempts
+ * @param {{ countAttempt?: boolean }} [opts]
+ */
+export function markOutboxRetryAt(id, errorMessage, nextRunAt = null, opts = {}) {
+  const countAttempt = opts.countAttempt !== false;
   const store = readStore();
   const row = store.events.find((e) => e.id === id);
   if (!row) return null;
-  row.attempts = (Number(row.attempts) || 0) + 1;
+  if (countAttempt) {
+    row.attempts = (Number(row.attempts) || 0) + 1;
+  }
   row.updated_at = new Date().toISOString();
   row.last_error = String(errorMessage || "retry").slice(0, 500);
-  if (row.attempts >= MAX_ATTEMPTS) {
+  if (countAttempt && row.attempts >= MAX_ATTEMPTS) {
     row.status = "dead";
     row.next_run_at = null;
   } else {
     row.status = "pending";
-    row.next_run_at = new Date(
-      Date.now() + backoffMs(row.attempts)
-    ).toISOString();
+    row.next_run_at = nextRunAt
+      ? String(nextRunAt)
+      : new Date(Date.now() + backoffMs(row.attempts || 1)).toISOString();
   }
+  writeStore(store);
+  return row;
+}
+
+/** Patch payload fields on an existing outbox row (e.g. fill inviter_id). */
+export function patchOutboxPayload(id, patch) {
+  const store = readStore();
+  const row = store.events.find((e) => e.id === id);
+  if (!row) return null;
+  row.payload = {
+    ...(row.payload && typeof row.payload === "object" ? row.payload : {}),
+    ...(patch && typeof patch === "object" ? patch : {}),
+  };
+  row.updated_at = new Date().toISOString();
   writeStore(store);
   return row;
 }

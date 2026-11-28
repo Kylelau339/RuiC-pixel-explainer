@@ -32,7 +32,11 @@ import {
   findOutboxByIdempotencyKey,
   listDueOutbox,
   markOutboxRetry,
+  markOutboxRetryAt,
+  nextUtcMidnightIso,
+  patchOutboxPayload,
 } from "./invite-outbox.js";
+import { resolveInviterId } from "./newapi.js";
 import { checkBudgetFuse, addBudgetSpend } from "./invite-risk.js";
 import { getRelation, TIER_THRESHOLDS, TIER_REWARDS } from "./invite-ladder.js";
 import { randomUUID } from "node:crypto";
@@ -1636,7 +1640,14 @@ export async function grantInviteLadderOnSettle(opts) {
     inviterId = toNewApiUserId(localRel.inviter_id) || inviterId;
   }
   if (!inviterId || inviterId === inviteeId) {
-    return { ok: false, error: "INVITE_NOT_ELIGIBLE", reason: "no_inviter" };
+    // Transient until resolve/seed succeeds — never terminal for crossing outbox
+    return {
+      ok: false,
+      error: "INVITE_NOT_ELIGIBLE",
+      reason: "no_inviter",
+      retryable: true,
+      invitee_id: inviteeId,
+    };
   }
 
   if (!localRel) {
@@ -1745,11 +1756,8 @@ export async function grantInviteLadderOnSettle(opts) {
     },
   });
 
-  // Crossing snapshot outbox → done once qualification row exists
-  markCrossingOutboxDone(inviteeId, opts.orderId || qualification.order_id);
-
   if (pausePayout) {
-    // Leave sync evt pending so resume/scanner can pay later — do not mark done.
+    // Leave crossing + sync evt pending so resume/scanner can pay later.
     return {
       ok: true,
       already: Boolean(ensured.already),
@@ -1760,11 +1768,12 @@ export async function grantInviteLadderOnSettle(opts) {
       qualification,
       success_count: successCount,
       outbox_event_id: outboxQualify?.id || null,
+      crossing_outbox_pending: true,
     };
   }
 
   // Paying now — clear pause flags then grant dual + tiers
-  return payQualificationRewards({
+  const paid = await payQualificationRewards({
     qualification,
     inviteeId,
     inviterId,
@@ -1773,6 +1782,11 @@ export async function grantInviteLadderOnSettle(opts) {
     outboxQualifyId: outboxQualify?.id || null,
     already: Boolean(ensured.already),
   });
+  // Crossing outbox stays pending until payouts fully succeed
+  if (paid?.ok) {
+    markCrossingOutboxDone(inviteeId, opts.orderId || qualification.order_id);
+  }
+  return paid;
 }
 
 function markCrossingOutboxDone(inviteeId, orderId) {
@@ -1970,6 +1984,12 @@ async function payQualificationRewards({
   }
   if (grantsOk && doneOutboxId) {
     markOutboxDone(doneOutboxId);
+  }
+  if (grantsOk) {
+    markCrossingOutboxDone(
+      inviteeId,
+      qualification.order_id || null
+    );
   }
 
   return {
@@ -2210,8 +2230,9 @@ export async function freezeQualificationOnRefund(opts = {}) {
 }
 
 /**
- * Recover pending crossing snapshots after PAID (Round-14).
+ * Recover pending crossing snapshots after PAID (Round-14/15).
  * Scans due invite.qualify rows with payload.snapshot / crossing_pending.
+ * Re-resolves inviter on every attempt — never treats transient no_inviter as done.
  */
 export async function processPendingCrossingQualifyOutboxes(opts = {}) {
   const program = opts.program || readInviteProgram();
@@ -2228,27 +2249,76 @@ export async function processPendingCrossingQualifyOutboxes(opts = {}) {
   for (const row of batch) {
     const p = row.payload || {};
     try {
+      let inviterUserId = p.inviter_id || null;
+      // Fresh resolve every scan — payload may have been null at enqueue
+      const resolved = await resolveInviterId(p.invitee_id);
+      if (resolved && typeof resolved === "object" && resolved.error) {
+        markOutboxRetry(row.id, resolved.error || "resolve_inviter_failed");
+        results.push({
+          id: row.id,
+          ok: false,
+          retryable: true,
+          reason: "resolve_inviter_failed",
+        });
+        continue;
+      }
+      if (resolved) {
+        inviterUserId = String(resolved);
+        if (String(p.inviter_id || "") !== inviterUserId) {
+          patchOutboxPayload(row.id, { inviter_id: inviterUserId });
+        }
+      }
+
       const out = await grantInviteLadderOnSettle({
         inviteeUserId: p.invitee_id,
-        inviterUserId: p.inviter_id || null,
+        inviterUserId,
         paidBeforeDeep: p.paidBeforeDeep,
         paidAfterDeep: p.paidAfterDeep,
         orderId: p.order_id,
         program,
         _fromCrossingOutbox: true,
       });
-      const terminalClear =
-        out?.ok === true ||
+
+      if (out?.error === "INVITE_DAILY_CAP") {
+        markOutboxRetryAt(
+          row.id,
+          "INVITE_DAILY_CAP",
+          nextUtcMidnightIso(),
+          { countAttempt: false }
+        );
+        results.push({ id: row.id, ok: false, retryable: true, out });
+        continue;
+      }
+
+      if (out?.payout_paused) {
+        // Pause: leave crossing pending for resume after rewards re-enabled
+        markOutboxRetry(row.id, out.pause_reason || "payout_paused");
+        results.push({ id: row.id, ok: true, payout_paused: true, out });
+        continue;
+      }
+
+      if (
+        out?.retryable ||
+        out?.reason === "pending_risk" ||
         out?.reason === "no_inviter" ||
-        out?.error === "INVITE_RELATION_REVOKED" ||
-        out?.error === "INVITE_QUAL_ALREADY_REVOKED" ||
-        out?.error === "INVITE_NOT_ELIGIBLE" && out?.reason !== "pending_risk";
-      if (out?.retryable || out?.reason === "pending_risk" || out?.error === "INVITE_DAILY_CAP") {
+        out?.error === "in_flight" ||
+        out?.payout_incomplete
+      ) {
         markOutboxRetry(row.id, out.error || out.reason || "retryable");
         results.push({ id: row.id, ok: false, retryable: true, out });
-      } else if (terminalClear) {
-        // Success path marks crossing done inside grant; ensure clear for terminals
-        if (findOutboxByIdempotencyKey(row.idempotency_key)?.status === "pending") {
+        continue;
+      }
+
+      // Truly terminal: revoked relation / revoked qual / full payout success
+      const terminalClear =
+        out?.ok === true ||
+        out?.error === "INVITE_RELATION_REVOKED" ||
+        out?.error === "INVITE_QUAL_ALREADY_REVOKED";
+
+      if (terminalClear) {
+        if (
+          findOutboxByIdempotencyKey(row.idempotency_key)?.status === "pending"
+        ) {
           markOutboxDone(row.id);
         }
         results.push({ id: row.id, ok: Boolean(out?.ok), out });

@@ -52,6 +52,7 @@ const {
   inviteTierKey,
   inviteQualifyKey,
   inviteCrossingOutboxKey,
+  processPendingCrossingQualifyOutboxes,
   STALE_CLAIM_MS,
 } = await import("../lib/invite-qualify.js");
 const {
@@ -61,7 +62,9 @@ const {
 const {
   findOutboxByIdempotencyKey,
   syncStateForInviter,
+  nextUtcMidnightIso,
 } = await import("../lib/invite-outbox.js");
+const { runSettleRecoverOnce } = await import("../lib/settle-recover.js");
 
 function assert(cond, msg) {
   if (!cond) {
@@ -683,17 +686,29 @@ assert(
   "crossing qualify outbox pending after qualify lock fail"
 );
 delete process.env.CD_INVITE_SMOKE_QUALIFY_LOCK_FAIL;
-// Recover invite via grantInviteLadderOnSettle using frozen snapshot (PAID already)
-const qualRetry = await grantInviteLadderOnSettle({
-  inviteeUserId: "912",
-  inviterUserId: "88",
-  paidBeforeDeep: qualFailSettle.paidBeforeDeep,
-  paidAfterDeep: qualFailSettle.paidAfterDeep,
-  orderId: qualFailOrderId,
+// Round-15: recover via processPendingCrossingQualifyOutboxes (real drain path)
+process.env.CD_INVITE_SMOKE_INVITER_ID = "88";
+// Clear next_run_at so due scanner picks it up immediately
+{
+  const pendingCross = findOutboxByIdempotencyKey(
+    inviteCrossingOutboxKey("912", qualFailOrderId)
+  );
+  if (pendingCross?.status === "pending") {
+    const { markOutboxRetryAt } = await import("../lib/invite-outbox.js");
+    markOutboxRetryAt(pendingCross.id, "smoke_force_due", new Date(0).toISOString(), {
+      countAttempt: false,
+    });
+  }
+}
+const drain = await processPendingCrossingQualifyOutboxes({
+  limit: 10,
   program: readInviteProgram(),
 });
 delete process.env.CD_INVITE_SMOKE_INVITER_ID;
-assert(qualRetry.ok === true, "recover qualify after lock fail ok");
+assert(
+  drain.processed >= 1 && drain.results.some((r) => r.ok),
+  "recover qualify via processPendingCrossingQualifyOutboxes"
+);
 assert(
   readInviteLadderStore().qualifications["912"]?.status === "qualified",
   "recover records ≥30 qualification"
@@ -702,7 +717,7 @@ assert(
   findOutboxByIdempotencyKey(
     inviteCrossingOutboxKey("912", qualFailOrderId)
   )?.status === "done",
-  "crossing outbox marked done after recover qualify"
+  "crossing outbox marked done after recover payouts"
 );
 assert(
   readInviteLadderStore().credited_keys[`opcpay:${qualFailKey}`]?.status ===
@@ -873,6 +888,127 @@ assert(
   blockedGrant.ok === false &&
     blockedGrant.error === "INVITE_QUAL_ALREADY_REVOKED",
   "grantLadderReward re-checks revoked qualification under lock"
+);
+
+// Round-15: pause leaves crossing outbox recoverable (not done)
+writeProgram({ rewardsEnabled: false });
+process.env.CD_INVITE_SMOKE_INVITER_ID = "88";
+const pauseCrossKey = `smoke_pause_cross_${Date.now()}`;
+saveIntent({
+  userId: "cd_uid_950",
+  idempotencyKey: pauseCrossKey,
+  deep: 30,
+  gross: 3,
+  rail: "opcpay",
+  chargingOption: { price: 3 },
+  status: "PENDING",
+  settled: false,
+});
+const pauseCrossSettle = await settlePaid({
+  userId: "cd_uid_950",
+  idempotencyKey: pauseCrossKey,
+  deep: 30,
+  gross: 3,
+  rail: "opcpay",
+});
+delete process.env.CD_INVITE_SMOKE_INVITER_ID;
+assert(pauseCrossSettle.settled === true, "pause settle still PAID");
+assert(
+  findOutboxByIdempotencyKey(
+    inviteCrossingOutboxKey("950", pauseCrossSettle.order?.id)
+  )?.status === "pending",
+  "pause leaves crossing outbox pending (recoverable)"
+);
+
+// Round-15: daily cap schedules next UTC midnight (not dead same day)
+writeProgram({ dailySuccessCapPerInviter: 1, rewardsEnabled: true });
+process.env.CD_INVITE_SMOKE_INVITER_ID = "77";
+const capCrossKey = `smoke_cap_cross_${Date.now()}`;
+// Cap already used by 401 earlier; force a due crossing for 960
+mutateInviteLadderLocked((store) => {
+  store.relations["960"] = {
+    id: "rel_smoke_cap960",
+    invitee_id: "960",
+    inviter_id: "77",
+    status: "active",
+    bound_at: new Date().toISOString(),
+  };
+});
+const { enqueueCrossingQualifyOutbox } = await import("../lib/invite-qualify.js");
+const { markOutboxRetryAt } = await import("../lib/invite-outbox.js");
+const capObx = enqueueCrossingQualifyOutbox({
+  inviteeId: "960",
+  orderId: "ord_cap_cross_960",
+  paidBeforeDeep: 0,
+  paidAfterDeep: 30,
+  deep: 30,
+  idempotencyKey: capCrossKey,
+  inviterId: "77",
+});
+assert(capObx?.id, "cap crossing outbox enqueued");
+markOutboxRetryAt(capObx.id, "smoke_force_due", new Date(0).toISOString(), {
+  countAttempt: false,
+});
+const capDrain = await processPendingCrossingQualifyOutboxes({
+  limit: 5,
+  program: readInviteProgram(),
+});
+delete process.env.CD_INVITE_SMOKE_INVITER_ID;
+const capRow = findOutboxByIdempotencyKey(
+  inviteCrossingOutboxKey("960", "ord_cap_cross_960")
+);
+assert(
+  capDrain.results.some((r) => r.out?.error === "INVITE_DAILY_CAP"),
+  "scanner sees INVITE_DAILY_CAP"
+);
+assert(capRow?.status === "pending", "daily cap keeps crossing pending");
+assert(
+  capRow?.next_run_at &&
+    String(capRow.next_run_at) >= nextUtcMidnightIso().slice(0, 10),
+  "daily cap next_run_at is next UTC day"
+);
+assert(capRow?.status !== "dead", "daily cap does not dead-letter same day");
+
+// Round-15: settle-recover tick drains crossing outboxes
+writeProgram({ rewardsEnabled: true, dailySuccessCapPerInviter: 50 });
+process.env.CD_INVITE_SMOKE_INVITER_ID = "88";
+const recoverObx = enqueueCrossingQualifyOutbox({
+  inviteeId: "970",
+  orderId: "ord_recover_970",
+  paidBeforeDeep: 0,
+  paidAfterDeep: 30,
+  deep: 30,
+  idempotencyKey: `smoke_recover_${Date.now()}`,
+  inviterId: null,
+});
+mutateInviteLadderLocked((store) => {
+  store.relations["970"] = {
+    id: "rel_smoke_970",
+    invitee_id: "970",
+    inviter_id: "88",
+    status: "active",
+    bound_at: new Date().toISOString(),
+  };
+});
+markOutboxRetryAt(recoverObx.id, "smoke_force_due", new Date(0).toISOString(), {
+  countAttempt: false,
+});
+const recoverTick = await runSettleRecoverOnce();
+delete process.env.CD_INVITE_SMOKE_INVITER_ID;
+assert(
+  recoverTick.ok === true &&
+    (recoverTick.crossing_processed >= 1 ||
+      recoverTick.crossingRecover?.processed >= 1),
+  "settle-recover drains crossing qualify outboxes"
+);
+assert(
+  findOutboxByIdempotencyKey(inviteCrossingOutboxKey("970", "ord_recover_970"))
+    ?.status === "done",
+  "settle-recover marks crossing done after payouts"
+);
+assert(
+  readInviteLadderStore().qualifications["970"]?.status === "qualified",
+  "settle-recover records qualification via crossing drain"
 );
 
 console.log("SMOKE_OK", tmp);

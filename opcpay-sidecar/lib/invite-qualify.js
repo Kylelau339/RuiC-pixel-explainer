@@ -636,21 +636,24 @@ function dailySuccessCount(store, inviterId, day) {
   return n;
 }
 
-function seedRelationFromInviter(inviteeId, inviterId) {
-  return mutateInviteLadderLocked((store) => {
-    if (store.relations[inviteeId]) return store.relations[inviteeId];
-    const relation = {
-      id: allocId(store),
-      invitee_id: inviteeId,
-      inviter_id: inviterId,
-      code_id: null,
-      bound_at: new Date().toISOString(),
-      bind_source: "register",
-      status: "active",
-    };
-    store.relations[inviteeId] = relation;
-    return relation;
-  });
+async function seedRelationFromInviter(inviteeId, inviterId) {
+  return mutateInviteLadderLockedAsync(
+    async (store) => {
+      if (store.relations[inviteeId]) return store.relations[inviteeId];
+      const relation = {
+        id: allocId(store),
+        invitee_id: inviteeId,
+        inviter_id: inviterId,
+        code_id: null,
+        bound_at: new Date().toISOString(),
+        bind_source: "register",
+        status: "active",
+      };
+      store.relations[inviteeId] = relation;
+      return relation;
+    },
+    { timeoutMs: CREDIT_TIMEOUT_MS + 30_000 }
+  );
 }
 
 async function postLedgerCredit(store, row, signal) {
@@ -777,9 +780,11 @@ async function postLedgerCredit(store, row, signal) {
 }
 
 /**
- * Paid SKU New API credit under the same exclusive lock + reserved/ambiguous fence
- * as invite grants. applyLocalCredit() runs after reserve flush (typically creditDeep).
+ * Paid SKU New API credit under the same exclusive lock + reserved/ambiguous fence.
+ * applyLocalCredit runs only after reserve flush AND only when we will attempt New API
+ * (or fence is already done). Lock timeout never applies local credit.
  * @param {{ userId: string, deep: number, creditTag: string, applyLocalCredit: () => object }} opts
+ * @returns {Promise<{ ok: boolean, credit: object|null, newApiCredit: object }>}
  */
 export async function fencedPaidSkuNewApiCredit({
   userId,
@@ -788,23 +793,30 @@ export async function fencedPaidSkuNewApiCredit({
   applyLocalCredit,
 }) {
   const ownerToken = newOwnerToken();
-  const lockWaitMs = CREDIT_TIMEOUT_MS + 30_000;
+  const envWait = Number(process.env.CD_INVITE_FENCE_LOCK_WAIT_MS);
+  const lockWaitMs =
+    Number.isFinite(envWait) && envWait > 0
+      ? envWait
+      : CREDIT_TIMEOUT_MS + 30_000;
   try {
     return await mutateInviteLadderLockedAsync(
       async (store, { flush }) => {
         const credited = ensureCreditedKeys(store);
         const cur = credited[creditTag];
+        // Fence done = New API already applied — safe to ensure local ledger
         if (cur?.status === "done") {
           const local = applyLocalCredit();
           return {
+            ok: true,
             credit: local,
             newApiCredit: { ok: true, already: true, skipped: true },
           };
         }
+        // Ambiguous / leftover reserved: do NOT apply local credit or settle
         if (cur?.status === "ambiguous") {
-          const local = applyLocalCredit();
           return {
-            credit: local,
+            ok: false,
+            credit: null,
             newApiCredit: {
               ok: false,
               error: "INVITE_CREDIT_AMBIGUOUS",
@@ -814,10 +826,15 @@ export async function fencedPaidSkuNewApiCredit({
           };
         }
         if (cur?.status === "reserved") {
-          markCreditAmbiguous(store, creditTag, cur.owner || ownerToken, "crash_after_reserve");
-          const local = applyLocalCredit();
+          markCreditAmbiguous(
+            store,
+            creditTag,
+            cur.owner || ownerToken,
+            "crash_after_reserve"
+          );
           return {
-            credit: local,
+            ok: false,
+            credit: null,
             newApiCredit: {
               ok: false,
               error: "INVITE_CREDIT_AMBIGUOUS",
@@ -835,24 +852,15 @@ export async function fencedPaidSkuNewApiCredit({
         };
         flush();
 
-        const credit = applyLocalCredit();
-        if (credit?.already) {
-          completeCreditReservation(store, creditTag, ownerToken, {
-            outcome: "done",
-          });
-          return {
-            credit,
-            newApiCredit: { ok: true, already: true, skipped: true },
-          };
-        }
-
         const apiUserId = toNewApiUserId(userId);
         if (!apiUserId) {
+          // Prefetch fail — clear reservation so retry can proceed after fix
           completeCreditReservation(store, creditTag, ownerToken, {
             outcome: "failed",
           });
           return {
-            credit,
+            ok: false,
+            credit: null,
             newApiCredit: {
               ok: false,
               error: "no_newapi_user_id",
@@ -862,6 +870,10 @@ export async function fencedPaidSkuNewApiCredit({
             },
           };
         }
+
+        // Local ledger only after reserved is on disk; New API still required
+        // even if creditDeep returns already (never mark done from local alone).
+        const credit = applyLocalCredit();
 
         let newApiCredit;
         try {
@@ -876,6 +888,7 @@ export async function fencedPaidSkuNewApiCredit({
             e?.code || "INVITE_CREDIT_TIMEOUT"
           );
           return {
+            ok: false,
             credit,
             newApiCredit: {
               ok: false,
@@ -891,14 +904,14 @@ export async function fencedPaidSkuNewApiCredit({
           completeCreditReservation(store, creditTag, ownerToken, {
             outcome: "done",
           });
-          return { credit, newApiCredit };
+          return { ok: true, credit, newApiCredit };
         }
 
         if (isPreflightCreditError(newApiCredit)) {
           completeCreditReservation(store, creditTag, ownerToken, {
             outcome: "failed",
           });
-          return { credit, newApiCredit };
+          return { ok: false, credit, newApiCredit };
         }
 
         markCreditAmbiguous(
@@ -908,6 +921,7 @@ export async function fencedPaidSkuNewApiCredit({
           newApiCredit?.error || "INVITE_CREDIT_AMBIGUOUS"
         );
         return {
+          ok: false,
           credit,
           newApiCredit: {
             ...newApiCredit,
@@ -925,12 +939,15 @@ export async function fencedPaidSkuNewApiCredit({
       e?.code === "invite_ladder_lock_timeout" ||
       /lock_timeout/.test(e?.message || "")
     ) {
+      // Hard failure — no local credit, no settled/paid; webhook must retry
       return {
-        credit: applyLocalCredit(),
+        ok: false,
+        credit: null,
         newApiCredit: {
           ok: false,
           error: "in_flight",
           reason: "lock_busy",
+          retryable: true,
         },
       };
     }
@@ -1323,9 +1340,10 @@ export async function grantLadderReward({
 
 /**
  * Ensure qualification row exists for invitee crossing ≥30.
+ * Uses async lock with long wait (same as credit paths) — never sync fail-fast 5s.
  * Returns { qualification, created, already, payout_paused? }.
  */
-function ensureQualificationLocked({
+async function ensureQualificationLocked({
   inviteeId,
   inviterId,
   orderId,
@@ -1334,7 +1352,7 @@ function ensureQualificationLocked({
   pausePayout = false,
   pauseReason = null,
 }) {
-  return mutateInviteLadderLocked((store) => {
+  return mutateInviteLadderLockedAsync(async (store) => {
     const qualifyKey = inviteQualifyKey(inviteeId);
     const existingQual = store.qualifications[inviteeId];
 
@@ -1452,7 +1470,7 @@ function ensureQualificationLocked({
       payout_paused: pausePayout,
       pause_reason: pauseReason,
     };
-  });
+  }, { timeoutMs: CREDIT_TIMEOUT_MS + 30_000 });
 }
 
 /**
@@ -1522,7 +1540,7 @@ export async function grantInviteLadderOnSettle(opts) {
   }
 
   if (!localRel) {
-    seedRelationFromInviter(inviteeId, inviterId);
+    await seedRelationFromInviter(inviteeId, inviterId);
   }
 
   const dualFace =
@@ -1538,15 +1556,32 @@ export async function grantInviteLadderOnSettle(opts) {
       : null;
 
   // Always record qualification on first ≥30 cross (even when payout paused).
-  const ensured = ensureQualificationLocked({
-    inviteeId,
-    inviterId,
-    orderId: opts.orderId,
-    paidAfterDeep: opts.paidAfterDeep,
-    program,
-    pausePayout,
-    pauseReason,
-  });
+  let ensured;
+  try {
+    ensured = await ensureQualificationLocked({
+      inviteeId,
+      inviterId,
+      orderId: opts.orderId,
+      paidAfterDeep: opts.paidAfterDeep,
+      program,
+      pausePayout,
+      pauseReason,
+    });
+  } catch (e) {
+    if (
+      e?.code === "invite_ladder_lock_timeout" ||
+      /lock_timeout/.test(e?.message || "")
+    ) {
+      return {
+        ok: false,
+        error: "in_flight",
+        reason: "lock_busy",
+        retryable: true,
+        invitee_id: inviteeId,
+      };
+    }
+    throw e;
+  }
 
   if (ensured.error) {
     return { ok: false, error: ensured.error, ...ensured };

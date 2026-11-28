@@ -573,4 +573,55 @@ const capRetry = await grantInviteLadderOnSettle({
 });
 assert(capRetry.ok === true, "after claim release, qualify succeeds when cap allows");
 
+// Lock timeout on settlePaid: no local credit, no settled/PAID (webhook must retry)
+const { settlePaid, saveIntent, getCreditBalance, getIntent } = await import(
+  "../lib/store.js"
+);
+const { acquireInviteLadderLockAsync } = await import(
+  "../lib/invite-ladder-store.js"
+);
+const lockHolder = await acquireInviteLadderLockAsync({ timeoutMs: 2_000 });
+process.env.CD_INVITE_FENCE_LOCK_WAIT_MS = "250";
+const lockBusyKey = `smoke_lock_busy_${Date.now()}`;
+saveIntent({
+  userId: "cd_uid_901",
+  idempotencyKey: lockBusyKey,
+  deep: 30,
+  gross: 3,
+  rail: "opcpay",
+  chargingOption: { price: 3 },
+  status: "PENDING",
+  settled: false,
+});
+const lockBusySettle = await settlePaid({
+  userId: "cd_uid_901",
+  idempotencyKey: lockBusyKey,
+  deep: 30,
+  gross: 3,
+  rail: "opcpay",
+});
+delete process.env.CD_INVITE_FENCE_LOCK_WAIT_MS;
+lockHolder.release();
+assert(
+  lockBusySettle.ok === false &&
+    lockBusySettle.error === "in_flight" &&
+    lockBusySettle.retryable === true &&
+    lockBusySettle.settled === false &&
+    lockBusySettle.credit == null,
+  "lock timeout settle → in_flight, no local credit"
+);
+assert(
+  getIntent("cd_uid_901", lockBusyKey)?.settled !== true &&
+    getIntent("cd_uid_901", lockBusyKey)?.status !== "PAID",
+  "lock timeout does not mark intent settled/PAID"
+);
+assert(
+  (getCreditBalance("cd_uid_901")?.deep || 0) === 0,
+  "lock timeout skips local wallet credit"
+);
+assert(
+  readInviteLadderStore().credited_keys[`opcpay:${lockBusyKey}`] == null,
+  "lock timeout never marks fence done/reserved"
+);
+
 console.log("SMOKE_OK", tmp);

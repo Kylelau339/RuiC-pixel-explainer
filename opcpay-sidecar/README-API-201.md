@@ -20,7 +20,8 @@ New API `add_quota` is **not** idempotent. Sidecar mitigations:
 2. Persist `credited_keys[tag]=reserved` to disk **before** calling New API
 3. Timeout/abort/crash-after-reserve **and any post-fetch non-success** → `ambiguous` (never auto re-call `add_quota`; needs_manual). Only preflight (`invalid_args` / `no_admin_token`) may be definite `failed` + retry.
 4. No GET+PUT quota fallback (that could double-mint)
-5. Sync lock wait is fail-fast (≤5s, no stale unlink); credit uses async acquire + heartbeat
+5. Sync lock wait is fail-fast (≤5s, no stale unlink); credit/qualify/settle fence use async acquire + long wait + heartbeat
 6. Paid SKU `settlePaid` New API credit uses the same exclusive lock + reserved/ambiguous fence
+7. Lock timeout on paid fence: **no** local `creditDeep`, **no** settled/PAID — returns `ok:false` `in_flight` (webhook retries). Fence `done` only after New API success (never from local `already` alone).
 
 **Long-term residual:** true exactly-once requires New API idempotent credit keys (or a verify-spend API). Until then, `ambiguous` rows need admin reconciliation.

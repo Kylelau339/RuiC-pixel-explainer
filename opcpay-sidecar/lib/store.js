@@ -400,7 +400,8 @@ export async function settlePaid(ctx) {
     return { ok: false, error: "cannot_resolve_gross", intent };
   }
 
-  // Local ledger + New API under exclusive lock + reserved/ambiguous fence
+  // Local ledger + New API under exclusive lock + reserved/ambiguous fence.
+  // On lock timeout / ambiguous / New API failure: do NOT mark settled/PAID.
   const creditTag =
     rail === "stripe"
       ? `stripe:${ctx.idempotencyKey}`
@@ -413,6 +414,22 @@ export async function settlePaid(ctx) {
   });
   const credit = fenced.credit;
   const newApiCredit = fenced.newApiCredit;
+  if (!fenced.ok || !newApiCredit?.ok) {
+    return {
+      ok: false,
+      error: newApiCredit?.error || "newapi_credit_pending",
+      retryable:
+        Boolean(newApiCredit?.retryable) ||
+        newApiCredit?.error === "in_flight",
+      needs_manual: Boolean(newApiCredit?.needs_manual),
+      deep,
+      gross,
+      rail,
+      credit,
+      newApiCredit,
+      settled: false,
+    };
+  }
 
   const idPrefix = rail === "stripe" ? "ord_stripe_" : "ord_opc_";
   const defaultNote =
@@ -434,7 +451,7 @@ export async function settlePaid(ctx) {
       checkoutSessionId: ctx.checkoutSessionId || intent?.checkoutSessionId || null,
       skuId: intent?.skuId || option.sku_id || null,
       note: ctx.note || defaultNote,
-      createdAt: credit.credit?.at || new Date().toISOString(),
+      createdAt: credit?.credit?.at || new Date().toISOString(),
     })
   );
 

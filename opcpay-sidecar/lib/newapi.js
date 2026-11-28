@@ -721,10 +721,11 @@ export function publicRedemption(row) {
 }
 
 /** List redemption codes (admin). */
-export async function listRedemptions({ page = 1, pageSize = 50 } = {}) {
-  const data = await newApiAdminFetch("/api/redemption/", {
-    query: { p: page, page_size: pageSize },
-  });
+export async function listRedemptions({ page = 1, pageSize = 50, keyword } = {}) {
+  const query = { p: page, page_size: pageSize };
+  const kw = String(keyword || "").trim();
+  if (kw) query.keyword = kw;
+  const data = await newApiAdminFetch("/api/redemption/", { query });
   const raw = data?.data;
   let items = [];
   let total = 0;
@@ -741,6 +742,53 @@ export async function listRedemptions({ page = 1, pageSize = 50 } = {}) {
     page,
     page_size: pageSize,
   };
+}
+
+/**
+ * Resolve New API one-shot redemption face value by code (used or unused).
+ * Used after /api/user/topup so redeem-record never trusts client deep/credit.
+ *
+ * Pagination note: when New API returns a bare array, `total` equals that page's
+ * length — never treat that as a global total. Keep scanning while pages are full.
+ */
+export async function findRedemptionByCode(code) {
+  const key = String(code || "").trim();
+  if (!key) return null;
+  if (!hasNewApiAdmin()) return null;
+  const needle = key.toUpperCase();
+  const match = (row) =>
+    String(row?.code || "").trim().toUpperCase() === needle;
+  try {
+    const keyed = await listRedemptions({ page: 1, pageSize: 100, keyword: key });
+    const hit = (keyed.items || []).find(match);
+    if (hit && Number(hit.deep) > 0) return hit;
+  } catch {
+    /* fall through to page scan */
+  }
+  const pageSize = 100;
+  const maxPages = 50;
+  for (let page = 1; page <= maxPages; page++) {
+    try {
+      const batch = await listRedemptions({ page, pageSize });
+      const items = batch.items || [];
+      const hit = items.find(match);
+      if (hit && Number(hit.deep) > 0) return hit;
+      if (!items.length) break;
+      // Short page ⇒ last page. Do not trust total when it equals this page length.
+      if (items.length < pageSize) break;
+      const total = Number(batch.total);
+      if (
+        Number.isFinite(total) &&
+        total > items.length &&
+        page * pageSize >= total
+      ) {
+        break;
+      }
+    } catch {
+      break;
+    }
+  }
+  return null;
 }
 
 /**

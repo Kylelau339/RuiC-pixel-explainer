@@ -1,27 +1,21 @@
 # P0 #5 slide captcha — live proof
 
-**When:** 2026-11-28 21:41 Asia/Taipei (UTC+8)  
-**Task:** API-218 / checklist §5 + Bugbot residuals  
+**When:** 2026-11-28 21:49 Asia/Taipei (UTC+8)  
+**Head:** post-hardening (noisy hole + decoys)  
 **Container:** `cachedeep-opcpay` **healthy**
 
-## Challenge (public)
+## Challenge
 
-`POST https://cachedeep.com/api/auth/slide/challenge`
-
-- Keys: `bg`, `challengeId`, `expiresAt`, `ok`, `piece`, `puzzle`, `token`, `tolerance`
-- **`gap` absent**
-- `bg` / `piece` are **`data:image/png;base64,…`** (not SVG — no `x="…"` markup leak)
-- Token body has **`seal`**, no plaintext **`target`**
-- Signing refuses hardcoded in-source default (`slide_secret_unconfigured`)
+- No plaintext `gap`
+- `bg` / `piece` are PNG data URLs
+- Puzzle metadata omits `pieceSize` / `boardWidth` (dims from PNG)
+- Hole fill is independent noisy dark texture + 3 decoy dark patches (not uniform ×0.28)
 
 ## Verify
 
-| Request | Result |
-|---------|--------|
-| `{token, offset, gap:50}` | **400** `gap_not_accepted` |
-| wrong `offset` | **400** `slide_mismatch` **and burns** challenge |
-| same token again | **400** `challenge_reused` |
+- body `gap` → `gap_not_accepted`
+- wrong offset burns → reuse `challenge_reused`
 
-## Health
+## Residual
 
-`GET /api/pay/health` → **200** `{"ok":true,...}` (local + public)
+Template-matching the piece against the board remains possible for any visual slide captcha; burn-on-fail + IP rate + pass-rate stats (Turnstile fallback) are the remaining brakes.

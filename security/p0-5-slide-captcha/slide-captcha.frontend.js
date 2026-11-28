@@ -104,10 +104,15 @@ export async function mountSlideCaptcha(el) {
         throw new Error("gap_leaked");
       }
       const pz = challenge.puzzle || {};
-      if (pz.boardHeight) board.style.height = `${pz.boardHeight}px`;
-      if (pz.pieceY != null) piece.style.top = `${pz.pieceY}px`;
       bg.src = challenge.bg || "";
       piece.src = challenge.piece || "";
+      // Size from PNG natural dimensions once loaded (server no longer advertises hole geometry).
+      const applyGeom = () => {
+        if (bg.naturalHeight) board.style.height = `${bg.naturalHeight}px`;
+        if (pz.pieceY != null) piece.style.top = `${pz.pieceY}px`;
+      };
+      if (bg.complete && bg.naturalHeight) applyGeom();
+      else bg.addEventListener("load", applyGeom, { once: true });
       paint(0);
       status.textContent = "";
       el.dataset.challengeToken = challenge.token || "";

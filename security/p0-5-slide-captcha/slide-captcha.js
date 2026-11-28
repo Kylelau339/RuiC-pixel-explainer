@@ -203,36 +203,61 @@ function roundRectMask(px, py, size, r, cb) {
   }
 }
 
+function paintNoisyDarkPatch(bg, px, py, size, r, salt) {
+  roundRectMask(px, py, size, r, (bx, by, lx, ly) => {
+    if (bx < 0 || by < 0 || bx >= BOARD_W || by >= BOARD_H) return;
+    const bi = (by * BOARD_W + bx) * 4;
+    // Independent dark texture — not a constant scale of the underlying pixels
+    // (defeats "scan for uniformly darkened 42×42 rectangle").
+    const n = salt[(lx + ly * 3) % salt.length] ^ ((lx * 29 + ly * 47) & 255);
+    const edge =
+      lx < 2 || ly < 2 || lx >= size - 2 || ly >= size - 2 ? 18 : 0;
+    bg[bi] = 18 + (n & 31) + edge;
+    bg[bi + 1] = 14 + ((n >> 2) & 27) + edge;
+    bg[bi + 2] = 22 + ((n >> 4) & 27) + edge;
+    bg[bi + 3] = 255;
+  });
+}
+
 /**
  * Build PNG background (with hole) + piece. Gap exists only as pixels, not markup.
+ * Hole fill is noisy (not uniform darken) and decoy dark patches raise the bar for
+ * naive "find darkened rectangle" solvers. Template-match residual is inherent to
+ * slide captchas; burn-on-fail + IP rate + pass-rate → Turnstile remain the brakes.
  */
 function buildPuzzleImages(targetPct) {
   const gapX = Math.round((targetPct / 100) * (BOARD_W - PIECE));
-  const gapY = Math.round((BOARD_H - PIECE) / 2);
-  const seed = crypto.randomBytes(8);
+  const gapY =
+    Math.round((BOARD_H - PIECE) / 2) + (crypto.randomBytes(1)[0] % 7) - 3;
+  const seed = crypto.randomBytes(16);
   const bg = Buffer.alloc(BOARD_W * BOARD_H * 4);
   const piece = Buffer.alloc(PIECE * PIECE * 4);
 
-  // Soft noise field (not recoverable as a single x= attribute).
   for (let y = 0; y < BOARD_H; y++) {
     for (let x = 0; x < BOARD_W; x++) {
       const i = (y * BOARD_W + x) * 4;
       const n = seed[(x + y) % seed.length] ^ ((x * 17 + y * 31) & 255);
       const t = (x / BOARD_W + y / BOARD_H) / 2;
-      bg[i] = Math.min(255, 230 - Math.floor(t * 40) + (n & 15)); // R
-      bg[i + 1] = Math.min(255, 120 + Math.floor(t * 30) + ((n >> 2) & 15)); // G
-      bg[i + 2] = Math.min(255, 90 + Math.floor((1 - t) * 40) + ((n >> 4) & 15)); // B
+      bg[i] = Math.min(255, 230 - Math.floor(t * 40) + (n & 15));
+      bg[i + 1] = Math.min(255, 120 + Math.floor(t * 30) + ((n >> 2) & 15));
+      bg[i + 2] = Math.min(255, 90 + Math.floor((1 - t) * 40) + ((n >> 4) & 15));
       bg[i + 3] = 255;
-      // Diagonal hatch
       if ((x + y) % 14 === 0) {
         bg[i] = Math.max(0, bg[i] - 18);
         bg[i + 1] = Math.max(0, bg[i + 1] - 18);
         bg[i + 2] = Math.max(0, bg[i + 2] - 18);
       }
+      // Speckle so luminance histograms are less separable.
+      if ((n & 63) === 0) {
+        bg[i] = Math.max(0, bg[i] - 40);
+        bg[i + 1] = Math.max(0, bg[i + 1] - 35);
+        bg[i + 2] = Math.max(0, bg[i + 2] - 30);
+      }
     }
   }
 
   const r = 10;
+  // Cut piece from the undisturbed field first.
   roundRectMask(gapX, gapY, PIECE, r, (bx, by, lx, ly) => {
     const bi = (by * BOARD_W + bx) * 4;
     const pi = (ly * PIECE + lx) * 4;
@@ -240,23 +265,33 @@ function buildPuzzleImages(targetPct) {
     piece[pi + 1] = bg[bi + 1];
     piece[pi + 2] = bg[bi + 2];
     piece[pi + 3] = 255;
-    // Darken hole in bg
-    bg[bi] = Math.floor(bg[bi] * 0.28);
-    bg[bi + 1] = Math.floor(bg[bi + 1] * 0.28);
-    bg[bi + 2] = Math.floor(bg[bi + 2] * 0.28);
   });
 
-  // Soft outline on piece
+  // Decoy dark patches (same approx size) before/after the real hole.
+  const decoySalt = crypto.randomBytes(16);
+  for (let d = 0; d < 3; d++) {
+    let dx = crypto.randomBytes(1)[0] % Math.max(1, BOARD_W - PIECE);
+    let dy =
+      Math.round((BOARD_H - PIECE) / 2) + (crypto.randomBytes(1)[0] % 9) - 4;
+    // Keep decoys away from the true hole center so humans still see one fit.
+    if (Math.abs(dx - gapX) < PIECE + 8) {
+      dx = (gapX + PIECE * 2 + 12 + d * 17) % Math.max(1, BOARD_W - PIECE);
+    }
+    paintNoisyDarkPatch(bg, dx, dy, PIECE, r, decoySalt);
+  }
+
+  // Real hole: noisy dark fill (not constant ×0.28 of source).
+  paintNoisyDarkPatch(bg, gapX, gapY, PIECE, r, crypto.randomBytes(16));
+
+  // Light piece noise — humans still match; exact pixel template match degrades.
   for (let y = 0; y < PIECE; y++) {
     for (let x = 0; x < PIECE; x++) {
-      const edge = x === 0 || y === 0 || x === PIECE - 1 || y === PIECE - 1;
-      if (!edge) continue;
       const pi = (y * PIECE + x) * 4;
-      if (piece[pi + 3]) {
-        piece[pi] = Math.max(0, piece[pi] - 40);
-        piece[pi + 1] = Math.max(0, piece[pi + 1] - 40);
-        piece[pi + 2] = Math.max(0, piece[pi + 2] - 40);
-      }
+      if (!piece[pi + 3]) continue;
+      const j = (x * 13 + y * 7) & 7;
+      piece[pi] = Math.min(255, Math.max(0, piece[pi] + j - 3));
+      piece[pi + 1] = Math.min(255, Math.max(0, piece[pi + 1] + ((j * 3) & 7) - 3));
+      piece[pi + 2] = Math.min(255, Math.max(0, piece[pi + 2] + ((j * 5) & 7) - 3));
     }
   }
 
@@ -265,10 +300,8 @@ function buildPuzzleImages(targetPct) {
   return {
     bg: `data:image/png;base64,${bgPng.toString("base64")}`,
     piece: `data:image/png;base64,${piecePng.toString("base64")}`,
-    pieceSize: PIECE,
-    boardWidth: BOARD_W,
-    boardHeight: BOARD_H,
-    pieceY: gapY,
+    // Dimensions come from the PNG itself — avoid advertising exact hole geometry.
+    pieceY: Math.max(0, gapY),
   };
 }
 
@@ -314,9 +347,6 @@ export function createSlideChallenge({ ip = "" } = {}) {
     puzzle: {
       kind: "slide",
       trackWidth: BOARD_W,
-      boardWidth: images.boardWidth,
-      boardHeight: images.boardHeight,
-      pieceSize: images.pieceSize,
       pieceY: images.pieceY,
       knobSize: 44,
       label_zh: "向右拖動滑塊完成驗證",

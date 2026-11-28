@@ -21,6 +21,7 @@ import {
 import { mutateInviteLadderLockedAsync } from "./invite-ladder-store.js";
 import { crossesPaidThreshold } from "./first-topup-bonus.js";
 import { patchOutboxPayload } from "./invite-outbox.js";
+import { isSafeToken, requireSafeToken, scrubToken } from "./order-id-validate.js";
 
 function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
@@ -86,10 +87,14 @@ export function appendOrder(order) {
  */
 export function recordRedeemOrder(input = {}) {
   const userId = String(input.userId || "").trim();
-  const code = String(input.code || "").trim();
-  if (!userId || !code) {
+  const codeCheck = requireSafeToken(input.code, "code");
+  if (!userId) {
     return { ok: false, error: "user_id_and_code_required" };
   }
+  if (!codeCheck.ok) {
+    return { ok: false, error: codeCheck.error || "code_invalid" };
+  }
+  const code = codeCheck.value;
   const creditUsd = Number(input.creditUsd);
   if (!(creditUsd > 0) && !(Number(input.deep) > 0)) {
     return { ok: false, error: "credit_required" };
@@ -171,19 +176,39 @@ export function toConsoleOrder(o) {
           : statusRaw === "expired"
             ? "expired"
             : "pending";
+  const XSSISH = /[<>]|onload|onerror|javascript:/i;
+  const rawRedeem = o.redeemCode != null ? String(o.redeemCode) : "";
+  const safeRedeem = rawRedeem && isSafeToken(rawRedeem) ? rawRedeem : "";
+  const rawId = String(o.id || o.idempotencyKey || "");
+  // Charset gate belongs on write. On read, only neutralize XSS-ish payloads —
+  // keep legitimate long/server ids (e.g. ord_opc_<key>) unchanged for support match.
+  let displayId;
+  if (method === "redeem" && safeRedeem) {
+    displayId = safeRedeem;
+  } else if (method === "redeem" && rawRedeem && XSSISH.test(rawRedeem)) {
+    displayId = String(o.id || "redeem_sanitized");
+  } else if (XSSISH.test(rawId)) {
+    displayId = scrubToken(rawId, "ord").value;
+  } else {
+    displayId = rawId;
+  }
   return {
-    id:
-      method === "redeem" && o.redeemCode
-        ? String(o.redeemCode)
-        : String(o.id || o.idempotencyKey || ""),
+    id: displayId,
     method,
     amountUsd: Number(o.usdLedger != null ? o.usdLedger : Number(o.deep || 0) * 0.1) || 0,
     deep: Number(o.deep) || 0,
     status,
     createdAt: o.createdAt || new Date().toISOString(),
-    note: o.note || (method === "redeem" && o.redeemCode ? `兌換碼 ${o.redeemCode}` : ""),
+    note:
+      o.note && !XSSISH.test(String(o.note))
+        ? String(o.note)
+        : method === "redeem" && safeRedeem
+          ? `兌換碼 ${safeRedeem}`
+          : method === "redeem"
+            ? "兌換碼 [sanitized]"
+            : "",
     idempotencyKey: o.idempotencyKey || undefined,
-    redeemCode: o.redeemCode || undefined,
+    redeemCode: safeRedeem || undefined,
   };
 }
 

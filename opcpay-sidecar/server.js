@@ -7,6 +7,7 @@
  */
 import http from "node:http";
 import { randomUUID } from "node:crypto";
+import { requireSafeToken } from "./lib/order-id-validate.js";
 import { opcpay, opcpayError } from "opcpay";
 import { bootEnv } from "./lib/env.js";
 import {
@@ -2300,11 +2301,24 @@ async function handler(req, res) {
         });
       }
       const headerKey = req.headers["idempotency-key"];
-      const idempotencyKey =
+      const rawIdem =
         (typeof headerKey === "string" && headerKey.trim()) ||
         (typeof body.idempotency_key === "string" && body.idempotency_key.trim()) ||
         (typeof body.idempotencyKey === "string" && body.idempotencyKey.trim()) ||
-        `stripe_${session.userId}_${pack.id}_${randomUUID()}`;
+        "";
+      let idempotencyKey;
+      if (rawIdem) {
+        const idCheck = requireSafeToken(rawIdem, "idempotency_key");
+        if (!idCheck.ok) {
+          return send(req, res, 400, {
+            error: idCheck.error,
+            message: idCheck.message,
+          });
+        }
+        idempotencyKey = idCheck.value;
+      } else {
+        idempotencyKey = `stripe_${session.userId}_${pack.id}_${randomUUID()}`;
+      }
 
       const existing = getIntent(session.userId, idempotencyKey);
       if (existing?.settled) {
@@ -2512,11 +2526,24 @@ async function handler(req, res) {
       if (!skuId) return send(req, res, 400, { error: "sku_id_required" });
 
       const headerKey = req.headers["idempotency-key"];
-      const idempotencyKey =
+      const rawIdem =
         (typeof headerKey === "string" && headerKey.trim()) ||
         (typeof body.idempotency_key === "string" && body.idempotency_key.trim()) ||
         (typeof body.idempotencyKey === "string" && body.idempotencyKey.trim()) ||
-        `purchase_${session.userId}_${randomUUID()}`;
+        "";
+      let idempotencyKey;
+      if (rawIdem) {
+        const idCheck = requireSafeToken(rawIdem, "idempotency_key");
+        if (!idCheck.ok) {
+          return send(req, res, 400, {
+            error: idCheck.error,
+            message: idCheck.message,
+          });
+        }
+        idempotencyKey = idCheck.value;
+      } else {
+        idempotencyKey = `purchase_${session.userId}_${randomUUID()}`;
+      }
 
       // Load product to bind price/deep from live SKU — never invent
       const product = await pay.product();
@@ -2640,11 +2667,20 @@ async function handler(req, res) {
           message: "user_id comes from server session only",
         });
       }
-      const idempotencyKey =
-        body.idempotency_key || body.idempotencyKey;
-      if (!idempotencyKey) {
-        return send(req, res, 400, { error: "idempotency_key_required" });
+      const idCheck = requireSafeToken(
+        body.idempotency_key || body.idempotencyKey,
+        "idempotency_key"
+      );
+      if (!idCheck.ok) {
+        return send(req, res, 400, {
+          error:
+            idCheck.error === "idempotency_key_invalid"
+              ? "idempotency_key_required"
+              : idCheck.error,
+          message: idCheck.message,
+        });
       }
+      const idempotencyKey = idCheck.value;
 
       const intent = getIntent(session.userId, idempotencyKey);
       const transaction = await pay.transactionQuery({
@@ -2693,13 +2729,22 @@ async function handler(req, res) {
         });
       }
       const headerKey = req.headers["idempotency-key"];
-      const idempotencyKey =
+      const idCheck = requireSafeToken(
         (typeof headerKey === "string" && headerKey.trim()) ||
-        body.idempotency_key ||
-        body.idempotencyKey;
-      if (!idempotencyKey) {
-        return send(req, res, 400, { error: "idempotency_key_required" });
+          body.idempotency_key ||
+          body.idempotencyKey,
+        "idempotency_key"
+      );
+      if (!idCheck.ok) {
+        return send(req, res, 400, {
+          error:
+            idCheck.error === "idempotency_key_invalid"
+              ? "idempotency_key_required"
+              : idCheck.error,
+          message: idCheck.message,
+        });
       }
+      const idempotencyKey = idCheck.value;
       const amount = Number(body.amount ?? 1);
       const reason = String(body.reason || "").trim();
       if (!reason) return send(req, res, 400, { error: "reason_required" });
@@ -2995,8 +3040,15 @@ async function handler(req, res) {
           message: "user_id comes from server session only",
         });
       }
-      const code = String(body.code || body.key || "").trim();
-      if (!code) return send(req, res, 400, { ok: false, error: "code_required" });
+      const codeCheck = requireSafeToken(body.code || body.key, "code");
+      if (!codeCheck.ok) {
+        return send(req, res, 400, {
+          ok: false,
+          error: codeCheck.error === "code_invalid" ? "code_required" : codeCheck.error,
+          message: codeCheck.message,
+        });
+      }
+      const code = codeCheck.value;
       const creditUsd = Number(
         body.credit_usd ?? body.creditUsd ?? body.credit ?? body.deep_usd
       );
@@ -3029,10 +3081,15 @@ async function handler(req, res) {
           message: "user_id comes from server session only",
         });
       }
-      const code = String(body.code || body.key || "").trim();
-      if (!code) {
-        return send(req, res, 400, { ok: false, error: "invalid_code" });
+      const codeCheck = requireSafeToken(body.code || body.key, "code");
+      if (!codeCheck.ok) {
+        return send(req, res, 400, {
+          ok: false,
+          error: "invalid_code",
+          message: codeCheck.message,
+        });
       }
+      const code = codeCheck.value;
       const result = await grantPromoRedeem(session.userId, code);
       if (!result.ok) {
         const status = result.status || 400;

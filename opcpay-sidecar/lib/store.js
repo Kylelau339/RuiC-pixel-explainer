@@ -12,7 +12,9 @@ import { readInviteProgram } from "./invite-program.js";
 import {
   grantInviteLadderOnSettle,
   fencedPaidSkuNewApiCredit,
+  CREDIT_TIMEOUT_MS,
 } from "./invite-qualify.js";
+import { mutateInviteLadderLockedAsync } from "./invite-ladder-store.js";
 
 function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
@@ -432,19 +434,96 @@ export async function settlePaid(ctx) {
   }
 
   const apiUserId = toNewApiUserId(ctx.userId);
-
-  // Paid gate math BEFORE appendOrder so invite qualify can run while intent is
-  // still unsettled (orders are the paidCumulativeDeep source of truth).
-  const paidBeforeDeep = paidCumulativeDeep(ctx.userId);
-  const paidAfterDeep = Math.round(
-    (paidBeforeDeep + Number(deep) + Number.EPSILON) * 100
-  ) / 100;
   const program = readInviteProgram();
   const orderIdPreview = `${
     rail === "stripe" ? "ord_stripe_" : "ord_opc_"
   }${ctx.idempotencyKey}`.slice(0, 64);
+  const defaultNote =
+    rail === "stripe"
+      ? "Stripe Checkout checkout.session.completed"
+      : "OPCPay PAID via transactionQuery";
 
-  // Invite ladder BEFORE mark settled — lock timeout must leave webhook retryable.
+  // Serialize crossing math + appendOrder under invite-ladder lock so concurrent
+  // settles for the same user see each other's orders (combined ≥30/≥50).
+  let paidBeforeDeep;
+  let paidAfterDeep;
+  let order;
+  try {
+    ({ paidBeforeDeep, paidAfterDeep, order } =
+      await mutateInviteLadderLockedAsync(
+        async () => {
+          const existing = listOrders().find(
+            (o) =>
+              o.idempotencyKey === ctx.idempotencyKey &&
+              String(o.status || "").toLowerCase() === "paid"
+          );
+          const cumulative = paidCumulativeDeep(ctx.userId);
+          let before;
+          let after;
+          if (existing) {
+            // Order already in ledger — never double-add this payment's deep
+            const orderDeep = Number(existing.deep) || Number(deep) || 0;
+            after = cumulative;
+            before = Math.max(
+              0,
+              Math.round((after - orderDeep + Number.EPSILON) * 100) / 100
+            );
+          } else {
+            before = cumulative;
+            after =
+              Math.round((before + Number(deep) + Number.EPSILON) * 100) / 100;
+          }
+          const nextOrder =
+            existing ||
+            appendOrder(
+              buildFinanceOrder({
+                id: orderIdPreview,
+                deep,
+                gross,
+                rail,
+                currency: rail === "stripe" ? "USD" : "CNY",
+                packId: ctx.packId || intent?.packId || null,
+                status: "paid",
+                userId: ctx.userId,
+                idempotencyKey: ctx.idempotencyKey,
+                tradeNo: ctx.tradeNo || ctx.transaction?.trade_no || null,
+                checkoutSessionId:
+                  ctx.checkoutSessionId || intent?.checkoutSessionId || null,
+                skuId: intent?.skuId || option.sku_id || null,
+                note: ctx.note || defaultNote,
+                createdAt: credit?.credit?.at || new Date().toISOString(),
+              })
+            );
+          return {
+            paidBeforeDeep: before,
+            paidAfterDeep: after,
+            order: nextOrder,
+          };
+        },
+        { timeoutMs: CREDIT_TIMEOUT_MS + 30_000 }
+      ));
+  } catch (e) {
+    if (
+      e?.code === "invite_ladder_lock_timeout" ||
+      /lock_timeout/.test(e?.message || "")
+    ) {
+      return {
+        ok: false,
+        error: "in_flight",
+        reason: "lock_busy",
+        retryable: true,
+        deep,
+        gross,
+        rail,
+        credit,
+        newApiCredit,
+        settled: false,
+      };
+    }
+    throw e;
+  }
+
+  // Invite ladder BEFORE intent PAID — retryable outcomes leave webhook unsettled.
   let inviteGrant = null;
   let inviteLadder = null;
   let inviteeBonus = null;
@@ -452,8 +531,19 @@ export async function settlePaid(ctx) {
     let inviterUserId = null;
     const resolved = await resolveInviterId(apiUserId);
     if (resolved && typeof resolved === "object" && resolved.error) {
-      inviteGrant = { ok: false, error: resolved.error };
-      inviteLadder = { ok: false, error: resolved.error };
+      // Transient New API resolve — do not mark PAID without a chance to qualify
+      inviteGrant = {
+        ok: false,
+        error: resolved.error,
+        retryable: true,
+        reason: "resolve_inviter_failed",
+      };
+      inviteLadder = {
+        ok: false,
+        error: resolved.error || "resolve_failed",
+        retryable: true,
+        reason: "resolve_inviter_failed",
+      };
     } else {
       inviterUserId = resolved;
       // Kyle D3: grantOnFirstTopup no-ops when hitCardEnabled=false
@@ -472,21 +562,16 @@ export async function settlePaid(ctx) {
         inviterUserId,
         paidBeforeDeep,
         paidAfterDeep,
-        orderId: orderIdPreview,
+        orderId: order?.id || orderIdPreview,
         program,
       });
       inviteeBonus = inviteLadder?.inviteeGrant || inviteLadder;
     }
   }
 
-  const inviteRetryable =
-    inviteLadder &&
-    inviteLadder.ok === false &&
-    (inviteLadder.retryable === true ||
-      inviteLadder.error === "in_flight" ||
-      inviteLadder.reason === "lock_busy");
+  const inviteRetryable = isInviteSettleRetryable(inviteLadder);
   if (inviteRetryable) {
-    // Wallet already fenced done — retry will not double New API; do NOT mark PAID.
+    // Wallet fenced done + order may exist — retry won't double New API / deep.
     return {
       ok: false,
       error: inviteLadder.error || "in_flight",
@@ -496,6 +581,7 @@ export async function settlePaid(ctx) {
       gross,
       rail,
       credit,
+      order,
       newApiCredit,
       inviteGrant,
       inviteLadder,
@@ -505,30 +591,6 @@ export async function settlePaid(ctx) {
       settled: false,
     };
   }
-
-  const idPrefix = rail === "stripe" ? "ord_stripe_" : "ord_opc_";
-  const defaultNote =
-    rail === "stripe"
-      ? "Stripe Checkout checkout.session.completed"
-      : "OPCPay PAID via transactionQuery";
-  const order = appendOrder(
-    buildFinanceOrder({
-      id: orderIdPreview,
-      deep,
-      gross,
-      rail,
-      currency: rail === "stripe" ? "USD" : "CNY",
-      packId: ctx.packId || intent?.packId || null,
-      status: "paid",
-      userId: ctx.userId,
-      idempotencyKey: ctx.idempotencyKey,
-      tradeNo: ctx.tradeNo || ctx.transaction?.trade_no || null,
-      checkoutSessionId: ctx.checkoutSessionId || intent?.checkoutSessionId || null,
-      skuId: intent?.skuId || option.sku_id || null,
-      note: ctx.note || defaultNote,
-      createdAt: credit?.credit?.at || new Date().toISOString(),
-    })
-  );
 
   if (intent) {
     saveIntent({
@@ -549,7 +611,10 @@ export async function settlePaid(ctx) {
         paidBeforeDeep,
         paidAfterDeep,
         minDeep: Number(program.organicFirstTopupMinDeep) || 50,
-        deep: Number(program.organicFirstTopupDeep) || Number(program.firstTopupBonusDeep) || 10,
+        deep:
+          Number(program.organicFirstTopupDeep) ||
+          Number(program.firstTopupBonusDeep) ||
+          10,
       });
     } else {
       firstTopupBonus = { ok: false, error: "organic_disabled" };
@@ -572,4 +637,27 @@ export async function settlePaid(ctx) {
     paidAfterDeep,
     pageReturnIsNotPaid: rail === "opcpay",
   };
+}
+
+/**
+ * Only terminal invite outcomes may settle PAID without a fresh qualification.
+ * Transient resolve / pending_risk / lock → webhook must retry.
+ */
+function isInviteSettleRetryable(inviteLadder) {
+  if (!inviteLadder || inviteLadder.ok !== false) return false;
+  if (inviteLadder.retryable === true) return true;
+  if (
+    inviteLadder.error === "in_flight" ||
+    inviteLadder.reason === "lock_busy"
+  ) {
+    return true;
+  }
+  if (inviteLadder.reason === "pending_risk") return true;
+  if (
+    inviteLadder.reason === "resolve_inviter_failed" ||
+    inviteLadder.error === "resolve_failed"
+  ) {
+    return true;
+  }
+  return false;
 }

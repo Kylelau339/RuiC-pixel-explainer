@@ -701,4 +701,101 @@ assert(
   "retry: paid 30 + invitee +5, not double paid SKU"
 );
 
+// Retry after order already appended must not double-count paid crossing
+const { listOrders } = await import("../lib/store.js");
+const dupKey = `smoke_dup_paid_${Date.now()}`;
+saveIntent({
+  userId: "cd_uid_920",
+  idempotencyKey: dupKey,
+  deep: 30,
+  gross: 3,
+  rail: "opcpay",
+  chargingOption: { price: 3 },
+  status: "PENDING",
+  settled: false,
+});
+process.env.CD_INVITE_SMOKE_INVITER_ID = "88";
+const firstDup = await settlePaid({
+  userId: "cd_uid_920",
+  idempotencyKey: dupKey,
+  deep: 30,
+  gross: 3,
+  rail: "opcpay",
+});
+assert(firstDup.ok === true, "first settle for dup-count test ok");
+assert(
+  firstDup.paidBeforeDeep === 0 && firstDup.paidAfterDeep === 30,
+  "first settle crossing 0→30"
+);
+const ordersAfterFirst = listOrders().filter(
+  (o) => o.idempotencyKey === dupKey && o.status === "paid"
+);
+assert(ordersAfterFirst.length === 1, "single paid order after first settle");
+// Force unsettled + re-settle (simulates recover after order write)
+saveIntent({
+  ...getIntent("cd_uid_920", dupKey),
+  settled: false,
+  status: "PENDING",
+});
+const secondDup = await settlePaid({
+  userId: "cd_uid_920",
+  idempotencyKey: dupKey,
+  deep: 30,
+  gross: 3,
+  rail: "opcpay",
+});
+delete process.env.CD_INVITE_SMOKE_INVITER_ID;
+assert(secondDup.ok === true, "second settle with existing order ok");
+assert(
+  secondDup.paidBeforeDeep === 0 && secondDup.paidAfterDeep === 30,
+  "existing order: paidBefore/After still 0→30 (no double-add)"
+);
+assert(
+  listOrders().filter((o) => o.idempotencyKey === dupKey && o.status === "paid")
+    .length === 1,
+  "still a single paid order after retry"
+);
+
+// Transient pending_risk keeps unsettled (retryable)
+mutateInviteLadderLocked((store) => {
+  store.relations["930"] = {
+    id: "rel_smoke_risk",
+    invitee_id: "930",
+    inviter_id: "88",
+    status: "pending_risk",
+    bound_at: new Date().toISOString(),
+  };
+});
+process.env.CD_INVITE_SMOKE_INVITER_ID = "88";
+const riskKey = `smoke_risk_${Date.now()}`;
+saveIntent({
+  userId: "cd_uid_930",
+  idempotencyKey: riskKey,
+  deep: 30,
+  gross: 3,
+  rail: "opcpay",
+  chargingOption: { price: 3 },
+  status: "PENDING",
+  settled: false,
+});
+const riskSettle = await settlePaid({
+  userId: "cd_uid_930",
+  idempotencyKey: riskKey,
+  deep: 30,
+  gross: 3,
+  rail: "opcpay",
+});
+delete process.env.CD_INVITE_SMOKE_INVITER_ID;
+assert(
+  riskSettle.ok === false &&
+    riskSettle.retryable === true &&
+    riskSettle.settled === false &&
+    riskSettle.inviteLadder?.reason === "pending_risk",
+  "pending_risk → unsettled retryable"
+);
+assert(
+  getIntent("cd_uid_930", riskKey)?.settled !== true,
+  "pending_risk does not mark PAID"
+);
+
 console.log("SMOKE_OK", tmp);

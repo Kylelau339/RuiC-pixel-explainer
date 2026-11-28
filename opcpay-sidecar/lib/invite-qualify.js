@@ -1525,10 +1525,12 @@ export async function grantInviteLadderOnSettle(opts) {
     };
   }
   if (localRel?.status === "pending_risk") {
+    // Risk may clear later — leave settle unsettled so webhook retries qualify
     return {
       ok: false,
       error: "INVITE_NOT_ELIGIBLE",
       reason: "pending_risk",
+      retryable: true,
       invitee_id: inviteeId,
     };
   }

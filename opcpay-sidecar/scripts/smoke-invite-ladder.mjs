@@ -1178,4 +1178,80 @@ assert(
   "empty user leaves crossing outbox pending"
 );
 
+// Round-19: pending_risk + remote inviter_id 0 → soft-hold (not organic done);
+// after activate → grant dual +5
+delete process.env.CD_INVITE_SMOKE_INVITER_ID;
+process.env.CD_INVITE_SMOKE_ORGANIC_IDS = "993";
+mutateInviteLadderLocked((store) => {
+  store.relations["993"] = {
+    id: "rel_smoke_993",
+    invitee_id: "993",
+    inviter_id: "88",
+    status: "pending_risk",
+    bound_at: new Date().toISOString(),
+  };
+});
+writeProgram({ rewardsEnabled: true, dailySuccessCapPerInviter: 50 });
+const riskHoldKey = `smoke_risk_hold_${Date.now()}`;
+saveIntent({
+  userId: "cd_uid_993",
+  idempotencyKey: riskHoldKey,
+  deep: 30,
+  gross: 3,
+  rail: "opcpay",
+  chargingOption: { price: 3 },
+  status: "PENDING",
+  settled: false,
+});
+const riskHoldSettle = await settlePaid({
+  userId: "cd_uid_993",
+  idempotencyKey: riskHoldKey,
+  deep: 30,
+  gross: 3,
+  rail: "opcpay",
+});
+assert(riskHoldSettle.settled === true, "pending_risk settle still PAID");
+assert(
+  riskHoldSettle.inviteLadder?.retryable === true &&
+    riskHoldSettle.inviteLadder?.reason === "pending_risk",
+  "pending_risk + remote 0 soft-holds (not organic)"
+);
+const riskCrossKey = inviteCrossingOutboxKey("993", riskHoldSettle.order?.id);
+assert(
+  findOutboxByIdempotencyKey(riskCrossKey)?.status === "pending",
+  "pending_risk leaves crossing outbox pending"
+);
+// Activate relation → drain grants
+mutateInviteLadderLocked((store) => {
+  if (store.relations["993"]) store.relations["993"].status = "active";
+});
+{
+  const pendingCross = findOutboxByIdempotencyKey(riskCrossKey);
+  if (pendingCross?.status === "pending") {
+    markOutboxRetryAt(
+      pendingCross.id,
+      "smoke_force_due",
+      new Date(0).toISOString(),
+      { countAttempt: false }
+    );
+  }
+}
+const riskDrain = await processPendingCrossingQualifyOutboxes({
+  limit: 5,
+  program: readInviteProgram(),
+});
+delete process.env.CD_INVITE_SMOKE_ORGANIC_IDS;
+assert(
+  riskDrain.results.some((r) => r.ok),
+  "after activate, crossing drain grants"
+);
+assert(
+  readInviteLadderStore().qualifications["993"]?.status === "qualified",
+  "after risk clears, ≥30 qualification recorded"
+);
+assert(
+  findOutboxByIdempotencyKey(riskCrossKey)?.status === "done",
+  "after grant, crossing outbox marked done"
+);
+
 console.log("SMOKE_OK", tmp);

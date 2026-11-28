@@ -82,11 +82,13 @@ export function inviteRevokeQualKey(qualificationId) {
 
 /**
  * After resolveInviterId: pick inviter from remote, else local relation, else payload.
- * Terminal organic only when remote confirms null AND no local active relation AND no payload inviter.
+ * Terminal organic only when remote confirms null AND no usable local relation
+ * (absent or terminal-rejected) AND no payload inviter.
+ * pending_risk / other non-terminal holds → soft-hold (never organic done).
  * @param {string|number} inviteeId
  * @param {string|null|{error:string}} resolved
  * @param {string|null} [payloadInviterId]
- * @returns {{ kind: "inviter"|"organic"|"transient", inviterId?: string, error?: string, source?: string }}
+ * @returns {{ kind: "inviter"|"organic"|"transient"|"hold", inviterId?: string, error?: string, reason?: string, source?: string }}
  */
 export function pickInviterAfterResolve(inviteeId, resolved, payloadInviterId = null) {
   if (resolved && typeof resolved === "object" && resolved.error) {
@@ -95,19 +97,39 @@ export function pickInviterAfterResolve(inviteeId, resolved, payloadInviterId = 
   if (resolved != null && resolved !== "") {
     return { kind: "inviter", inviterId: String(resolved), source: "remote" };
   }
-  // Remote confirmed organic (null) — still prefer local bound relation / payload
+  // Remote confirmed inviter_id≤0 — still prefer local bound relation / payload
   const invitee = toNewApiUserId(inviteeId) || String(inviteeId || "");
   const localRel = getRelation(invitee);
-  if (localRel?.status === "active") {
+  const relStatus = String(localRel?.status || "");
+  const usable =
+    relStatus === "active" || relStatus === "bound";
+  if (localRel && usable) {
     const lid = toNewApiUserId(localRel.inviter_id);
     if (lid && lid !== invitee) {
       return { kind: "inviter", inviterId: lid, source: "local_relation" };
     }
   }
+  // Non-terminal hold (e.g. pending_risk): soft-hold — do NOT mark organic done
+  if (
+    localRel &&
+    relStatus &&
+    relStatus !== "revoked" &&
+    relStatus !== "rejected" &&
+    !usable
+  ) {
+    const lid = toNewApiUserId(localRel.inviter_id);
+    return {
+      kind: "hold",
+      reason: relStatus === "pending_risk" ? "pending_risk" : relStatus,
+      inviterId: lid && lid !== invitee ? lid : null,
+      source: "local_relation_hold",
+    };
+  }
   const payload = toNewApiUserId(payloadInviterId);
   if (payload && payload !== invitee) {
     return { kind: "inviter", inviterId: payload, source: "payload" };
   }
+  // No relation, or terminal-rejected/revoked only — true organic
   return { kind: "organic" };
 }
 
@@ -2299,18 +2321,27 @@ export async function processPendingCrossingQualifyOutboxes(opts = {}) {
         resolved,
         p.inviter_id || null
       );
-      if (picked.kind === "transient") {
-        markOutboxHold(row.id, picked.error || "resolve_inviter_failed");
+      if (picked.kind === "transient" || picked.kind === "hold") {
+        if (picked.inviterId && String(p.inviter_id || "") !== String(picked.inviterId)) {
+          patchOutboxPayload(row.id, { inviter_id: picked.inviterId });
+        }
+        markOutboxHold(
+          row.id,
+          picked.error || picked.reason || "resolve_inviter_failed"
+        );
         results.push({
           id: row.id,
           ok: false,
           retryable: true,
-          reason: "resolve_inviter_failed",
+          reason:
+            picked.kind === "hold"
+              ? picked.reason || "pending_risk"
+              : "resolve_inviter_failed",
         });
         continue;
       }
       if (picked.kind === "organic") {
-        // True organic: remote null + no local relation + no payload inviter
+        // True organic: remote null + no usable local relation + no payload inviter
         markOutboxDone(row.id);
         results.push({
           id: row.id,

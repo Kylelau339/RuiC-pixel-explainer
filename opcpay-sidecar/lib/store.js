@@ -627,21 +627,31 @@ export async function settlePaid(ctx) {
       resolved,
       payloadInviter
     );
-    if (picked.kind === "transient") {
+    if (picked.kind === "transient" || picked.kind === "hold") {
+      const reason =
+        picked.kind === "hold"
+          ? picked.reason || "pending_risk"
+          : "resolve_inviter_failed";
+      // Persist known inviter on outbox for later (e.g. after risk clears)
+      if (crossingOutbox?.id && picked.inviterId) {
+        patchOutboxPayload(crossingOutbox.id, {
+          inviter_id: String(picked.inviterId),
+        });
+      }
       inviteGrant = {
         ok: false,
-        error: picked.error,
+        error: picked.error || reason,
         retryable: true,
-        reason: "resolve_inviter_failed",
+        reason,
       };
       inviteLadder = {
         ok: false,
-        error: picked.error || "resolve_failed",
+        error: picked.error || reason,
         retryable: true,
-        reason: "resolve_inviter_failed",
+        reason,
         crossing_outbox_id: crossingOutbox?.id || null,
       };
-      // Keep crossing outbox pending — never mark done on transient resolve miss
+      // Keep crossing outbox pending — never mark done on hold/transient
     } else if (picked.kind === "organic") {
       // True organic: remote null + no local relation + no payload inviter
       markCrossingOutboxDone(apiUserId, order?.id || orderIdPreview);

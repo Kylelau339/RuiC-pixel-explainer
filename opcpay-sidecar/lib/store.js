@@ -13,8 +13,10 @@ import {
   grantInviteLadderOnSettle,
   fencedPaidSkuNewApiCredit,
   CREDIT_TIMEOUT_MS,
+  enqueueCrossingQualifyOutbox,
 } from "./invite-qualify.js";
 import { mutateInviteLadderLockedAsync } from "./invite-ladder-store.js";
+import { crossesPaidThreshold } from "./first-topup-bonus.js";
 
 function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
@@ -442,14 +444,16 @@ export async function settlePaid(ctx) {
     rail === "stripe"
       ? "Stripe Checkout checkout.session.completed"
       : "OPCPay PAID via transactionQuery";
+  const minInviteDeep = Number(program.successMinDeep) || 30;
 
-  // Serialize crossing math + appendOrder under invite-ladder lock so concurrent
-  // settles for the same user see each other's orders (combined ≥30/≥50).
+  // Round-14: under lock — crossing SNAPSHOT on order + durable qualify outbox.
+  // Wallet already OK → appendOrder → then PAID (invite never blocks payment).
   let paidBeforeDeep;
   let paidAfterDeep;
   let order;
+  let crossingOutbox = null;
   try {
-    ({ paidBeforeDeep, paidAfterDeep, order } =
+    ({ paidBeforeDeep, paidAfterDeep, order, crossingOutbox } =
       await mutateInviteLadderLockedAsync(
         async () => {
           const existing = listOrders().find(
@@ -457,11 +461,15 @@ export async function settlePaid(ctx) {
               o.idempotencyKey === ctx.idempotencyKey &&
               String(o.status || "").toLowerCase() === "paid"
           );
-          const cumulative = paidCumulativeDeep(ctx.userId);
           let before;
           let after;
-          if (existing) {
-            // Order already in ledger — never double-add this payment's deep
+          const snap = existing?.inviteCrossingSnapshot;
+          if (snap && snap.paidAfterDeep != null) {
+            // Frozen at first append — never poison with later packs
+            before = Number(snap.paidBeforeDeep) || 0;
+            after = Number(snap.paidAfterDeep) || 0;
+          } else if (existing) {
+            const cumulative = paidCumulativeDeep(ctx.userId);
             const orderDeep = Number(existing.deep) || Number(deep) || 0;
             after = cumulative;
             before = Math.max(
@@ -469,13 +477,20 @@ export async function settlePaid(ctx) {
               Math.round((after - orderDeep + Number.EPSILON) * 100) / 100
             );
           } else {
+            const cumulative = paidCumulativeDeep(ctx.userId);
             before = cumulative;
             after =
               Math.round((before + Number(deep) + Number.EPSILON) * 100) / 100;
           }
-          const nextOrder =
-            existing ||
-            appendOrder(
+          const snapshot = {
+            paidBeforeDeep: before,
+            paidAfterDeep: after,
+            deep: Number(deep),
+            at: new Date().toISOString(),
+          };
+          let nextOrder = existing;
+          if (!existing) {
+            nextOrder = appendOrder(
               buildFinanceOrder({
                 id: orderIdPreview,
                 deep,
@@ -492,12 +507,49 @@ export async function settlePaid(ctx) {
                 skuId: intent?.skuId || option.sku_id || null,
                 note: ctx.note || defaultNote,
                 createdAt: credit?.credit?.at || new Date().toISOString(),
+                inviteCrossingSnapshot: snapshot,
               })
             );
+          } else if (!existing.inviteCrossingSnapshot) {
+            const data = readJson(ordersPath(), { orders: [] });
+            const orders = Array.isArray(data.orders) ? data.orders : [];
+            for (const o of orders) {
+              if (o.idempotencyKey === ctx.idempotencyKey) {
+                o.inviteCrossingSnapshot = snapshot;
+                nextOrder = o;
+              }
+            }
+            writeJson(ordersPath(), {
+              orders,
+              updatedAt: new Date().toISOString(),
+            });
+          } else {
+            nextOrder = existing;
+          }
+          let obx = null;
+          if (
+            apiUserId &&
+            crossesPaidThreshold({
+              paidBeforeDeep: before,
+              paidAfterDeep: after,
+              minDeep: minInviteDeep,
+            })
+          ) {
+            obx = enqueueCrossingQualifyOutbox({
+              inviteeId: apiUserId,
+              orderId: nextOrder?.id || orderIdPreview,
+              paidBeforeDeep: before,
+              paidAfterDeep: after,
+              deep,
+              idempotencyKey: ctx.idempotencyKey,
+              inviterId: null,
+            });
+          }
           return {
             paidBeforeDeep: before,
             paidAfterDeep: after,
-            order: nextOrder,
+            order: { ...nextOrder, inviteCrossingSnapshot: snapshot },
+            crossingOutbox: obx,
           };
         },
         { timeoutMs: CREDIT_TIMEOUT_MS + 30_000 }
@@ -523,7 +575,42 @@ export async function settlePaid(ctx) {
     throw e;
   }
 
-  // Invite ladder BEFORE intent PAID — retryable outcomes leave webhook unsettled.
+  // Payment settled when wallet + order OK — invite is best-effort / outbox.
+  if (intent) {
+    saveIntent({
+      ...intent,
+      settled: true,
+      settledAt: new Date().toISOString(),
+      status: "PAID",
+      rail,
+      inviteCrossingSnapshot: {
+        paidBeforeDeep,
+        paidAfterDeep,
+        deep: Number(deep),
+      },
+    });
+  }
+
+  // Organic ≥50 independent of invite retryable (uses SNAPSHOT only)
+  let firstTopupBonus = null;
+  if (apiUserId) {
+    if (program.organicFirstTopupBonusEnabled !== false) {
+      firstTopupBonus = await grantFirstTopupBonus({
+        userId: apiUserId,
+        paidBeforeDeep,
+        paidAfterDeep,
+        minDeep: Number(program.organicFirstTopupMinDeep) || 50,
+        deep:
+          Number(program.organicFirstTopupDeep) ||
+          Number(program.firstTopupBonusDeep) ||
+          10,
+      });
+    } else {
+      firstTopupBonus = { ok: false, error: "organic_disabled" };
+    }
+  }
+
+  // Invite ladder from SNAPSHOT (outbox durable if this attempt fails)
   let inviteGrant = null;
   let inviteLadder = null;
   let inviteeBonus = null;
@@ -531,7 +618,6 @@ export async function settlePaid(ctx) {
     let inviterUserId = null;
     const resolved = await resolveInviterId(apiUserId);
     if (resolved && typeof resolved === "object" && resolved.error) {
-      // Transient New API resolve — do not mark PAID without a chance to qualify
       inviteGrant = {
         ok: false,
         error: resolved.error,
@@ -543,10 +629,10 @@ export async function settlePaid(ctx) {
         error: resolved.error || "resolve_failed",
         retryable: true,
         reason: "resolve_inviter_failed",
+        crossing_outbox_id: crossingOutbox?.id || null,
       };
     } else {
       inviterUserId = resolved;
-      // Kyle D3: grantOnFirstTopup no-ops when hitCardEnabled=false
       inviteGrant = grantOnFirstTopup({
         inviteeUserId: apiUserId,
         inviterUserId,
@@ -566,58 +652,9 @@ export async function settlePaid(ctx) {
         program,
       });
       inviteeBonus = inviteLadder?.inviteeGrant || inviteLadder;
-    }
-  }
-
-  const inviteRetryable = isInviteSettleRetryable(inviteLadder);
-  if (inviteRetryable) {
-    // Wallet fenced done + order may exist — retry won't double New API / deep.
-    return {
-      ok: false,
-      error: inviteLadder.error || "in_flight",
-      reason: inviteLadder.reason || "invite_qualify_pending",
-      retryable: true,
-      deep,
-      gross,
-      rail,
-      credit,
-      order,
-      newApiCredit,
-      inviteGrant,
-      inviteLadder,
-      inviteeBonus,
-      paidBeforeDeep,
-      paidAfterDeep,
-      settled: false,
-    };
-  }
-
-  if (intent) {
-    saveIntent({
-      ...intent,
-      settled: true,
-      settledAt: new Date().toISOString(),
-      status: "PAID",
-      rail,
-    });
-  }
-
-  let firstTopupBonus = null;
-  if (apiUserId) {
-    // Organic first-topup bonus stays ≥50 (not successMinDeep=30)
-    if (program.organicFirstTopupBonusEnabled !== false) {
-      firstTopupBonus = await grantFirstTopupBonus({
-        userId: apiUserId,
-        paidBeforeDeep,
-        paidAfterDeep,
-        minDeep: Number(program.organicFirstTopupMinDeep) || 50,
-        deep:
-          Number(program.organicFirstTopupDeep) ||
-          Number(program.firstTopupBonusDeep) ||
-          10,
-      });
-    } else {
-      firstTopupBonus = { ok: false, error: "organic_disabled" };
+      if (inviteLadder) {
+        inviteLadder.crossing_outbox_id = crossingOutbox?.id || null;
+      }
     }
   }
 
@@ -635,29 +672,8 @@ export async function settlePaid(ctx) {
     firstTopupBonus,
     paidBeforeDeep,
     paidAfterDeep,
+    settled: true,
+    crossingOutbox,
     pageReturnIsNotPaid: rail === "opcpay",
   };
-}
-
-/**
- * Only terminal invite outcomes may settle PAID without a fresh qualification.
- * Transient resolve / pending_risk / lock → webhook must retry.
- */
-function isInviteSettleRetryable(inviteLadder) {
-  if (!inviteLadder || inviteLadder.ok !== false) return false;
-  if (inviteLadder.retryable === true) return true;
-  if (
-    inviteLadder.error === "in_flight" ||
-    inviteLadder.reason === "lock_busy"
-  ) {
-    return true;
-  }
-  if (inviteLadder.reason === "pending_risk") return true;
-  if (
-    inviteLadder.reason === "resolve_inviter_failed" ||
-    inviteLadder.error === "resolve_failed"
-  ) {
-    return true;
-  }
-  return false;
 }

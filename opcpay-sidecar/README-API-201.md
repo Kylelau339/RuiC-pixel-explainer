@@ -23,7 +23,7 @@ New API `add_quota` is **not** idempotent. Sidecar mitigations:
 5. Sync lock wait is fail-fast (≤5s, no stale unlink); credit/qualify/settle fence use async acquire + long wait + heartbeat
 6. Paid SKU `settlePaid` New API credit uses the same exclusive lock + reserved/ambiguous fence
 7. Lock timeout on paid fence: **no** local `creditDeep`, **no** settled/PAID — returns `ok:false` `in_flight` (webhook retries). Fence `done` only after New API success (never from local `already` alone).
-8. Crossing math + `appendOrder` run under invite-ladder lock (concurrent settles see combined totals). If this payment’s order already exists: `paidAfter = cumulative`, `paidBefore = cumulative − order.deep` (never double-add).
-9. Intent PAID only after invite outcome is terminal or success. Retryable: `in_flight` / lock_busy / `pending_risk` / transient `resolveInviterId`. Terminal without qual OK: no binder / `INVITE_DAILY_CAP` / already qualified.
+8. Crossing SNAPSHOT + `appendOrder` under invite-ladder lock; durable `invite.qualify` crossing outbox. Existing order reuses frozen `inviteCrossingSnapshot` (never poison with later packs).
+9. Round-14: wallet OK → snapshot+order → **PAID** (invite never blocks payment). Organic ≥50 uses snapshot and is independent of invite retryable. Invite qualify is best-effort; pending crossing outbox recovers after PAID. `grantLadderReward` re-checks qualification under lock; `freezeQualificationOnRefund` uses async long-wait lock.
 
 **Long-term residual:** true exactly-once requires New API idempotent credit keys (or a verify-spend API). Until then, `ambiguous` rows need admin reconciliation.

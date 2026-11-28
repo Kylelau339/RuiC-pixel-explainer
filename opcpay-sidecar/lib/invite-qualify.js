@@ -30,6 +30,8 @@ import {
   enqueueOutbox,
   markOutboxDone,
   findOutboxByIdempotencyKey,
+  listDueOutbox,
+  markOutboxRetry,
 } from "./invite-outbox.js";
 import { checkBudgetFuse, addBudgetSpend } from "./invite-risk.js";
 import { getRelation, TIER_THRESHOLDS, TIER_REWARDS } from "./invite-ladder.js";
@@ -65,8 +67,45 @@ export function inviteTierKey(inviterId, tier) {
 export function inviteQualifyKey(inviteeId) {
   return `invite_qualify:${inviteeId}`;
 }
+/** Durable crossing → qualify outbox (snapshot-driven; recoverable after PAID). */
+export function inviteCrossingOutboxKey(inviteeId, orderId) {
+  return `invite_crossing:${inviteeId}:${orderId}`;
+}
 export function inviteRevokeQualKey(qualificationId) {
   return `invite_revoke_qual:${qualificationId}`;
+}
+
+/**
+ * Persist a crossing snapshot for later qualify (even after intent is PAID).
+ * Idempotent on invite_crossing:<invitee>:<orderId>.
+ */
+export function enqueueCrossingQualifyOutbox({
+  inviteeId,
+  orderId,
+  paidBeforeDeep,
+  paidAfterDeep,
+  deep,
+  idempotencyKey,
+  inviterId = null,
+}) {
+  const id = toNewApiUserId(inviteeId);
+  const oid = String(orderId || "");
+  if (!id || !oid) return null;
+  return enqueueOutbox({
+    type: "invite.qualify",
+    idempotency_key: inviteCrossingOutboxKey(id, oid),
+    payload: {
+      phase: "crossing_pending",
+      invitee_id: id,
+      inviter_id: inviterId ? toNewApiUserId(inviterId) : null,
+      order_id: oid,
+      settle_idempotency_key: idempotencyKey ? String(idempotencyKey) : null,
+      paidBeforeDeep: Number(paidBeforeDeep) || 0,
+      paidAfterDeep: Number(paidAfterDeep) || 0,
+      deep: Number(deep) || 0,
+      snapshot: true,
+    },
+  });
 }
 
 function successMinDeep(program) {
@@ -1042,6 +1081,29 @@ export async function grantLadderReward({
           };
         }
 
+        // Security MEDIUM: re-check qualification under lock before new credit
+        // (terminal ledger outcomes above still win for already-frozen/posted).
+        if (qualificationId != null && qualificationId !== "") {
+          const q = Object.values(store.qualifications || {}).find(
+            (row) => String(row.id) === String(qualificationId)
+          );
+          if (!q) {
+            return {
+              kind: "blocked",
+              error: "INVITE_QUAL_NOT_FOUND",
+              qualification_id: qualificationId,
+            };
+          }
+          if (q.status === "revoked" || q.status === "frozen") {
+            return {
+              kind: "blocked",
+              error: "INVITE_QUAL_ALREADY_REVOKED",
+              ledger: existing,
+              qualification: q,
+            };
+          }
+        }
+
         const claim = claimIdempotency(store, idempotencyKey);
         if (claim.completed) {
           const rh = claim.row?.response_hash;
@@ -1275,6 +1337,14 @@ export async function grantLadderReward({
   if (outcome.kind === "frozen") {
     return { ok: false, error: "INVITE_LEDGER_FROZEN", ledger: outcome.ledger };
   }
+  if (outcome.kind === "blocked") {
+    return {
+      ok: false,
+      error: outcome.error || "INVITE_QUAL_ALREADY_REVOKED",
+      ledger: outcome.ledger,
+      qualification: outcome.qualification,
+    };
+  }
   if (outcome.kind === "needs_manual") {
     return {
       ok: false,
@@ -1475,20 +1545,24 @@ async function ensureQualificationLocked({
 
 /**
  * settlePaid overlay entrypoint.
+ * Prefer opts snapshot (from order.inviteCrossingSnapshot) — never recompute
+ * crossing from live cumulative for this payment.
  */
 export async function grantInviteLadderOnSettle(opts) {
   const program = opts.program || readInviteProgram();
   const inviteeId = toNewApiUserId(opts.inviteeUserId);
   if (!inviteeId) return { ok: false, error: "invalid_invitee" };
 
+  const paidBeforeDeep = Number(opts.paidBeforeDeep) || 0;
+  const paidAfterDeep = Number(opts.paidAfterDeep) || 0;
   const minDeep = successMinDeep(program);
-  if (
-    !crossesPaidThreshold({
-      paidBeforeDeep: opts.paidBeforeDeep,
-      paidAfterDeep: opts.paidAfterDeep,
-      minDeep,
-    })
-  ) {
+  const crosses = crossesPaidThreshold({
+    paidBeforeDeep,
+    paidAfterDeep,
+    minDeep,
+  });
+
+  if (!crosses) {
     // Still retry / resume paused payouts for already-qualified invitees
     const existing = readInviteLadderStore().qualifications[inviteeId];
     if (
@@ -1505,12 +1579,36 @@ export async function grantInviteLadderOnSettle(opts) {
     if (existing?.status === "qualified") {
       return retryFailedPayoutsForQualification(existing, program);
     }
+    // Pending crossing outbox with snapshot: process that instead of live math
+    const pendingCross = opts.orderId
+      ? findOutboxByIdempotencyKey(
+          inviteCrossingOutboxKey(inviteeId, opts.orderId)
+        )
+      : null;
+    if (
+      pendingCross?.status === "pending" &&
+      pendingCross.payload?.snapshot &&
+      crossesPaidThreshold({
+        paidBeforeDeep: pendingCross.payload.paidBeforeDeep,
+        paidAfterDeep: pendingCross.payload.paidAfterDeep,
+        minDeep,
+      })
+    ) {
+      return grantInviteLadderOnSettle({
+        ...opts,
+        paidBeforeDeep: pendingCross.payload.paidBeforeDeep,
+        paidAfterDeep: pendingCross.payload.paidAfterDeep,
+        inviterUserId:
+          opts.inviterUserId || pendingCross.payload.inviter_id || null,
+        _fromCrossingOutbox: true,
+      });
+    }
     return {
       ok: false,
       error: "INVITE_NOT_ELIGIBLE",
       reason: "not_crossing",
-      paidBeforeDeep: Number(opts.paidBeforeDeep) || 0,
-      paidAfterDeep: Number(opts.paidAfterDeep) || 0,
+      paidBeforeDeep,
+      paidAfterDeep,
       minDeep,
     };
   }
@@ -1525,7 +1623,7 @@ export async function grantInviteLadderOnSettle(opts) {
     };
   }
   if (localRel?.status === "pending_risk") {
-    // Risk may clear later — leave settle unsettled so webhook retries qualify
+    // Risk may clear later — leave crossing outbox pending; PAID already settled.
     return {
       ok: false,
       error: "INVITE_NOT_ELIGIBLE",
@@ -1647,8 +1745,11 @@ export async function grantInviteLadderOnSettle(opts) {
     },
   });
 
+  // Crossing snapshot outbox → done once qualification row exists
+  markCrossingOutboxDone(inviteeId, opts.orderId || qualification.order_id);
+
   if (pausePayout) {
-    // Leave outbox pending so resume/scanner can pay later — do not mark done.
+    // Leave sync evt pending so resume/scanner can pay later — do not mark done.
     return {
       ok: true,
       already: Boolean(ensured.already),
@@ -1674,6 +1775,14 @@ export async function grantInviteLadderOnSettle(opts) {
   });
 }
 
+function markCrossingOutboxDone(inviteeId, orderId) {
+  if (!inviteeId || !orderId) return;
+  const row = findOutboxByIdempotencyKey(
+    inviteCrossingOutboxKey(inviteeId, orderId)
+  );
+  if (row?.status === "pending") markOutboxDone(row.id);
+}
+
 /**
  * Full dual +5 + tier payout for a qualified invitee (clears payout_paused).
  */
@@ -1686,13 +1795,43 @@ async function payQualificationRewards({
   outboxQualifyId = null,
   already = false,
 }) {
-  mutateInviteLadderLocked((store) => {
-    const q = store.qualifications[inviteeId];
-    if (q) {
-      q.payout_paused = false;
-      q.pause_reason = null;
-    }
-  });
+  await mutateInviteLadderLockedAsync(
+    async (store) => {
+      const q = store.qualifications[inviteeId];
+      if (q) {
+        q.payout_paused = false;
+        q.pause_reason = null;
+      }
+    },
+    { timeoutMs: CREDIT_TIMEOUT_MS + 30_000 }
+  );
+
+  const stillActive = async () => {
+    const check = await mutateInviteLadderLockedAsync(
+      async (store) => {
+        const q = store.qualifications[inviteeId];
+        if (!q || String(q.id) !== String(qualification.id)) {
+          return { ok: false, error: "INVITE_QUAL_NOT_FOUND" };
+        }
+        if (q.status === "revoked" || q.status === "frozen") {
+          return {
+            ok: false,
+            error: "INVITE_QUAL_ALREADY_REVOKED",
+            qualification: q,
+          };
+        }
+        return { ok: true };
+      },
+      { timeoutMs: CREDIT_TIMEOUT_MS + 30_000 }
+    );
+    return check;
+  };
+
+  let gate = await stillActive();
+  if (!gate.ok) {
+    markQualifyOutboxTerminal(inviteeId);
+    return { ok: false, error: gate.error, qualification: gate.qualification };
+  }
 
   const inviterGrant = await grantLadderReward({
     userId: inviterId,
@@ -1702,6 +1841,16 @@ async function payQualificationRewards({
     relationId: qualification.relation_id,
     qualificationId: qualification.id,
   });
+  gate = await stillActive();
+  if (!gate.ok) {
+    markQualifyOutboxTerminal(inviteeId);
+    return {
+      ok: false,
+      error: gate.error,
+      qualification: gate.qualification,
+      inviterGrant,
+    };
+  }
   const inviteeGrant = await grantLadderReward({
     userId: inviteeId,
     amount: perFriendDeep(program, "invitee"),
@@ -1714,11 +1863,26 @@ async function payQualificationRewards({
   const tierResults = [];
   for (const t of TIER_THRESHOLDS) {
     if (successCount < t) continue;
+    gate = await stillActive();
+    if (!gate.ok) {
+      markQualifyOutboxTerminal(inviteeId);
+      return {
+        ok: false,
+        error: gate.error,
+        qualification: gate.qualification,
+        inviterGrant,
+        inviteeGrant,
+        tierResults,
+      };
+    }
     const atField = `tier_${t}_at`;
-    const alreadyFired = mutateInviteLadderLocked((store) => {
-      const progress = ensureTierProgress(store, inviterId);
-      return Boolean(progress[atField]);
-    });
+    const alreadyFired = await mutateInviteLadderLockedAsync(
+      async (store) => {
+        const progress = ensureTierProgress(store, inviterId);
+        return Boolean(progress[atField]);
+      },
+      { timeoutMs: CREDIT_TIMEOUT_MS + 30_000 }
+    );
     if (alreadyFired) {
       // Still retry failed tier ledger if any
       const key = inviteTierKey(inviterId, t);
@@ -1755,14 +1919,17 @@ async function payQualificationRewards({
       qualificationId: null, // anti-clawback: not tied to one friend qual
     });
     if (grant.ok) {
-      mutateInviteLadderLocked((store) => {
-        const p = ensureTierProgress(store, inviterId);
-        if (!p[atField]) {
-          p[atField] = new Date().toISOString();
-          p.success_count = countQualifiedSuccesses(store, inviterId);
-          p.updated_at = new Date().toISOString();
-        }
-      });
+      await mutateInviteLadderLockedAsync(
+        async (store) => {
+          const p = ensureTierProgress(store, inviterId);
+          if (!p[atField]) {
+            p[atField] = new Date().toISOString();
+            p.success_count = countQualifiedSuccesses(store, inviterId);
+            p.updated_at = new Date().toISOString();
+          }
+        },
+        { timeoutMs: CREDIT_TIMEOUT_MS + 30_000 }
+      );
       const tierOutbox = enqueueOutbox({
         type: "invite.tier_fired",
         idempotency_key: `${key}:evt`,
@@ -1894,127 +2061,145 @@ async function retryFailedPayoutsForQualification(qualification, program) {
  * Phase 1 refund/risk path — freeze qualification + per-friend ledger; manual clawback.
  * Tier rows are only frozen when success_count drops below that tier.
  */
-export function freezeQualificationOnRefund(opts = {}) {
+/**
+ * Freeze/revoke qualification on refund. Uses async long-wait lock
+ * (CREDIT_TIMEOUT_MS + 30s) — never sync 5s fail-fast.
+ */
+export async function freezeQualificationOnRefund(opts = {}) {
   const cause = opts.cause || "refund";
-  const result = mutateInviteLadderLocked((store) => {
-    let qual = null;
-    if (opts.qualificationId) {
-      qual = Object.values(store.qualifications).find(
-        (q) => String(q.id) === String(opts.qualificationId)
-      );
-    } else if (opts.inviteeId) {
-      const id = toNewApiUserId(opts.inviteeId) || String(opts.inviteeId);
-      qual = store.qualifications[id] || null;
-    } else if (opts.orderId) {
-      qual = Object.values(store.qualifications).find(
-        (q) => String(q.order_id) === String(opts.orderId)
-      );
-    }
-    if (!qual) return { ok: false, error: "INVITE_QUAL_NOT_FOUND" };
-    if (qual.status === "revoked") {
-      return {
-        ok: true,
-        already: true,
-        error_code: "INVITE_QUAL_ALREADY_REVOKED",
-        qualification: qual,
-        invitee_id: qual.invitee_id,
-      };
-    }
+  let result;
+  try {
+    result = await mutateInviteLadderLockedAsync(
+      async (store) => {
+        let qual = null;
+        if (opts.qualificationId) {
+          qual = Object.values(store.qualifications).find(
+            (q) => String(q.id) === String(opts.qualificationId)
+          );
+        } else if (opts.inviteeId) {
+          const id = toNewApiUserId(opts.inviteeId) || String(opts.inviteeId);
+          qual = store.qualifications[id] || null;
+        } else if (opts.orderId) {
+          qual = Object.values(store.qualifications).find(
+            (q) => String(q.order_id) === String(opts.orderId)
+          );
+        }
+        if (!qual) return { ok: false, error: "INVITE_QUAL_NOT_FOUND" };
+        if (qual.status === "revoked") {
+          return {
+            ok: true,
+            already: true,
+            error_code: "INVITE_QUAL_ALREADY_REVOKED",
+            qualification: qual,
+            invitee_id: qual.invitee_id,
+          };
+        }
 
-    const revokeKey = inviteRevokeQualKey(qual.id);
-    const claim = claimIdempotency(store, revokeKey);
-    if (claim.completed) {
-      return {
-        ok: true,
-        already: true,
-        response: claim.row.response_hash,
-        qualification: qual,
-      };
-    }
-    if (claim.in_flight) {
-      return { ok: false, error: "in_flight", qualification: qual };
-    }
+        const revokeKey = inviteRevokeQualKey(qual.id);
+        const claim = claimIdempotency(store, revokeKey);
+        if (claim.completed) {
+          return {
+            ok: true,
+            already: true,
+            response: claim.row.response_hash,
+            qualification: qual,
+          };
+        }
+        if (claim.in_flight) {
+          return { ok: false, error: "in_flight", qualification: qual };
+        }
 
-    const prior = qual.status;
-    qual.status = opts.provisional ? "frozen" : "revoked";
-    qual.revoked_at = new Date().toISOString();
-    qual.revoke_cause = cause;
+        const prior = qual.status;
+        qual.status = opts.provisional ? "frozen" : "revoked";
+        qual.revoked_at = new Date().toISOString();
+        qual.revoke_cause = cause;
 
-    const frozenLedger = [];
-    for (const row of store.ledger) {
-      if (String(row.qualification_id) !== String(qual.id)) continue;
-      // Never freeze tier rewards via friend qualification_id binding
-      if (String(row.reason || "").startsWith("invite_tier_")) continue;
-      if (
-        row.status === "posted" ||
-        row.status === "pending" ||
-        row.status === "failed"
-      ) {
-        setLedgerStatus(row, "frozen");
-        frozenLedger.push(row);
-      }
-    }
+        const frozenLedger = [];
+        for (const row of store.ledger) {
+          if (String(row.qualification_id) !== String(qual.id)) continue;
+          // Never freeze tier rewards via friend qualification_id binding
+          if (String(row.reason || "").startsWith("invite_tier_")) continue;
+          if (
+            row.status === "posted" ||
+            row.status === "pending" ||
+            row.status === "failed"
+          ) {
+            setLedgerStatus(row, "frozen");
+            frozenLedger.push(row);
+          }
+        }
 
-    const inviterId = String(qual.inviter_id);
-    const progress = ensureTierProgress(store, inviterId);
-    const successCount = countQualifiedSuccesses(store, inviterId);
-    progress.success_count = successCount;
-    progress.updated_at = new Date().toISOString();
+        const inviterId = String(qual.inviter_id);
+        const progress = ensureTierProgress(store, inviterId);
+        const successCount = countQualifiedSuccesses(store, inviterId);
+        progress.success_count = successCount;
+        progress.updated_at = new Date().toISOString();
 
-    const frozenTiers = [];
-    for (const t of TIER_THRESHOLDS) {
-      const atField = `tier_${t}_at`;
-      if (!progress[atField]) continue;
-      if (successCount >= t) continue; // still earned — keep tier reward
-      // Anti-hole: never clear tier_N_at; freeze posted tier ledger only
-      const key = inviteTierKey(inviterId, t);
-      const tierRow = findLedgerByKey(store, key);
-      if (
-        tierRow &&
-        (tierRow.status === "posted" || tierRow.status === "pending")
-      ) {
-        setLedgerStatus(tierRow, "frozen");
-        frozenTiers.push(tierRow);
-      }
-    }
+        const frozenTiers = [];
+        for (const t of TIER_THRESHOLDS) {
+          const atField = `tier_${t}_at`;
+          if (!progress[atField]) continue;
+          if (successCount >= t) continue; // still earned — keep tier reward
+          // Anti-hole: never clear tier_N_at; freeze posted tier ledger only
+          const key = inviteTierKey(inviterId, t);
+          const tierRow = findLedgerByKey(store, key);
+          if (
+            tierRow &&
+            (tierRow.status === "posted" || tierRow.status === "pending")
+          ) {
+            setLedgerStatus(tierRow, "frozen");
+            frozenTiers.push(tierRow);
+          }
+        }
 
-    completeIdempotency(store, revokeKey, {
-      qualification_id: qual.id,
-      new_status: qual.status,
-      frozen_ledger_ids: frozenLedger.map((r) => r.id),
-      frozen_tier_ids: frozenTiers.map((r) => r.id),
-    });
+        completeIdempotency(store, revokeKey, {
+          qualification_id: qual.id,
+          new_status: qual.status,
+          frozen_ledger_ids: frozenLedger.map((r) => r.id),
+          frozen_tier_ids: frozenTiers.map((r) => r.id),
+        });
 
-    const revokeOutbox = enqueueOutbox({
-      type: "invite.qualification_revoked",
-      idempotency_key: revokeKey,
-      payload: {
-        qualification_id: qual.id,
-        invitee_id: qual.invitee_id,
-        inviter_id: qual.inviter_id,
-        cause,
-        order_id: opts.orderId || qual.order_id || null,
-        prior_status: prior,
-        new_status: qual.status,
+        const revokeOutbox = enqueueOutbox({
+          type: "invite.qualification_revoked",
+          idempotency_key: revokeKey,
+          payload: {
+            qualification_id: qual.id,
+            invitee_id: qual.invitee_id,
+            inviter_id: qual.inviter_id,
+            cause,
+            order_id: opts.orderId || qual.order_id || null,
+            prior_status: prior,
+            new_status: qual.status,
+          },
+        });
+        // Phase 1: no async consumer — mark done so syncStateForInviter can leave syncing
+        if (revokeOutbox?.id) markOutboxDone(revokeOutbox.id);
+
+        return {
+          ok: true,
+          qualification: qual,
+          frozen_ledger: frozenLedger,
+          frozen_tiers: frozenTiers,
+          success_count: successCount,
+          invitee_id: qual.invitee_id,
+          clawback: {
+            code: "INVITE_CLAWBACK_MANUAL",
+            message:
+              "Phase 1: ledger frozen; ops must manually reverse New API quota if required",
+          },
+        };
       },
-    });
-    // Phase 1: no async consumer — mark done so syncStateForInviter can leave syncing
-    if (revokeOutbox?.id) markOutboxDone(revokeOutbox.id);
-
-    return {
-      ok: true,
-      qualification: qual,
-      frozen_ledger: frozenLedger,
-      frozen_tiers: frozenTiers,
-      success_count: successCount,
-      invitee_id: qual.invitee_id,
-      clawback: {
-        code: "INVITE_CLAWBACK_MANUAL",
-        message:
-          "Phase 1: ledger frozen; ops must manually reverse New API quota if required",
-      },
-    };
-  });
+      { timeoutMs: CREDIT_TIMEOUT_MS + 30_000 }
+    );
+  } catch (e) {
+    if (
+      e?.code === "invite_ladder_lock_timeout" ||
+      /lock_timeout/.test(e?.message || "")
+    ) {
+      return { ok: false, error: "in_flight", reason: "lock_busy" };
+    }
+    throw e;
+  }
   // Terminal revoke/freeze — clear pending invite.qualify so sync leaves syncing
   if (result?.ok && result.invitee_id) {
     markQualifyOutboxTerminal(result.invitee_id);
@@ -2022,4 +2207,59 @@ export function freezeQualificationOnRefund(opts = {}) {
     markQualifyOutboxTerminal(result.qualification.invitee_id);
   }
   return result;
+}
+
+/**
+ * Recover pending crossing snapshots after PAID (Round-14).
+ * Scans due invite.qualify rows with payload.snapshot / crossing_pending.
+ */
+export async function processPendingCrossingQualifyOutboxes(opts = {}) {
+  const program = opts.program || readInviteProgram();
+  const limit = Math.min(Math.max(Number(opts.limit) || 20, 1), 100);
+  const due = listDueOutbox({ limit: limit * 2 }).filter(
+    (e) =>
+      e.type === "invite.qualify" &&
+      (e.payload?.snapshot === true ||
+        e.payload?.phase === "crossing_pending") &&
+      e.idempotency_key?.startsWith("invite_crossing:")
+  );
+  const batch = due.slice(0, limit);
+  const results = [];
+  for (const row of batch) {
+    const p = row.payload || {};
+    try {
+      const out = await grantInviteLadderOnSettle({
+        inviteeUserId: p.invitee_id,
+        inviterUserId: p.inviter_id || null,
+        paidBeforeDeep: p.paidBeforeDeep,
+        paidAfterDeep: p.paidAfterDeep,
+        orderId: p.order_id,
+        program,
+        _fromCrossingOutbox: true,
+      });
+      const terminalClear =
+        out?.ok === true ||
+        out?.reason === "no_inviter" ||
+        out?.error === "INVITE_RELATION_REVOKED" ||
+        out?.error === "INVITE_QUAL_ALREADY_REVOKED" ||
+        out?.error === "INVITE_NOT_ELIGIBLE" && out?.reason !== "pending_risk";
+      if (out?.retryable || out?.reason === "pending_risk" || out?.error === "INVITE_DAILY_CAP") {
+        markOutboxRetry(row.id, out.error || out.reason || "retryable");
+        results.push({ id: row.id, ok: false, retryable: true, out });
+      } else if (terminalClear) {
+        // Success path marks crossing done inside grant; ensure clear for terminals
+        if (findOutboxByIdempotencyKey(row.idempotency_key)?.status === "pending") {
+          markOutboxDone(row.id);
+        }
+        results.push({ id: row.id, ok: Boolean(out?.ok), out });
+      } else {
+        markOutboxRetry(row.id, out?.error || "qualify_failed");
+        results.push({ id: row.id, ok: false, out });
+      }
+    } catch (e) {
+      markOutboxRetry(row.id, e?.message || "exception");
+      results.push({ id: row.id, ok: false, error: e?.message });
+    }
+  }
+  return { processed: results.length, results };
 }

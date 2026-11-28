@@ -51,6 +51,7 @@ const {
   inviteSuccessInviteeKey,
   inviteTierKey,
   inviteQualifyKey,
+  inviteCrossingOutboxKey,
   STALE_CLAIM_MS,
 } = await import("../lib/invite-qualify.js");
 const {
@@ -151,7 +152,7 @@ assert(
 assert(store.tier_progress["55"].success_count === 4, "success_count=4");
 
 // Keep-tier: revoke one friend → count 3 → tier stays posted
-const freezeKeep = freezeQualificationOnRefund({
+const freezeKeep = await freezeQualificationOnRefund({
   inviteeId: "101",
   cause: "refund",
   orderId: "ord_smoke_1",
@@ -175,7 +176,7 @@ const tierRow = afterKeep.ledger.find(
 assert(tierRow?.status === "posted", "tier reward stays posted when count still >=3");
 
 // Drop below 3 → freeze tier ledger, never clear tier_3_at
-const freezeDrop = freezeQualificationOnRefund({
+const freezeDrop = await freezeQualificationOnRefund({
   inviteeId: "102",
   cause: "refund",
 });
@@ -524,7 +525,10 @@ assert(
     "pending",
   "qualify outbox pending before revoke"
 );
-const revFreeze = freezeQualificationOnRefund({ inviteeId: "501", cause: "refund" });
+const revFreeze = await freezeQualificationOnRefund({
+  inviteeId: "501",
+  cause: "refund",
+});
 assert(revFreeze.ok, "revoke paused qualification");
 assert(
   findOutboxByIdempotencyKey(`${inviteQualifyKey("501")}:evt`)?.status ===
@@ -624,7 +628,7 @@ assert(
   "lock timeout never marks fence done/reserved"
 );
 
-// Qualify lock fail AFTER wallet fence: leave unsettled so webhook retries; no double New API
+// Round-14: qualify lock fail AFTER wallet — still PAID; crossing outbox pending
 writeProgram({ rewardsEnabled: true, dailySuccessCapPerInviter: 50 });
 process.env.CD_INVITE_SMOKE_INVITER_ID = "88";
 process.env.CD_INVITE_SMOKE_QUALIFY_LOCK_FAIL = "1";
@@ -647,16 +651,16 @@ const qualFailSettle = await settlePaid({
   rail: "opcpay",
 });
 assert(
-  qualFailSettle.ok === false &&
-    qualFailSettle.retryable === true &&
-    qualFailSettle.error === "in_flight" &&
-    qualFailSettle.settled === false,
-  "qualify lock fail → settle in_flight, unsettled"
+  qualFailSettle.ok === true &&
+    qualFailSettle.settled === true &&
+    qualFailSettle.inviteLadder?.retryable === true &&
+    qualFailSettle.inviteLadder?.error === "in_flight",
+  "qualify lock fail → PAID with invite retryable in_flight"
 );
 assert(
-  getIntent("cd_uid_912", qualFailKey)?.settled !== true &&
-    getIntent("cd_uid_912", qualFailKey)?.status !== "PAID",
-  "qualify lock fail does not mark PAID"
+  getIntent("cd_uid_912", qualFailKey)?.settled === true &&
+    getIntent("cd_uid_912", qualFailKey)?.status === "PAID",
+  "qualify lock fail still marks PAID (Round-14)"
 );
 assert(
   readInviteLadderStore().credited_keys[`opcpay:${qualFailKey}`]?.status ===
@@ -671,34 +675,44 @@ assert(
   !readInviteLadderStore().qualifications["912"],
   "qualification not recorded on qualify lock fail"
 );
+const qualFailOrderId = qualFailSettle.order?.id;
+assert(
+  findOutboxByIdempotencyKey(
+    inviteCrossingOutboxKey("912", qualFailOrderId)
+  )?.status === "pending",
+  "crossing qualify outbox pending after qualify lock fail"
+);
 delete process.env.CD_INVITE_SMOKE_QUALIFY_LOCK_FAIL;
-const qualRetrySettle = await settlePaid({
-  userId: "cd_uid_912",
-  idempotencyKey: qualFailKey,
-  deep: 30,
-  gross: 3,
-  rail: "opcpay",
+// Recover invite via grantInviteLadderOnSettle using frozen snapshot (PAID already)
+const qualRetry = await grantInviteLadderOnSettle({
+  inviteeUserId: "912",
+  inviterUserId: "88",
+  paidBeforeDeep: qualFailSettle.paidBeforeDeep,
+  paidAfterDeep: qualFailSettle.paidAfterDeep,
+  orderId: qualFailOrderId,
+  program: readInviteProgram(),
 });
 delete process.env.CD_INVITE_SMOKE_INVITER_ID;
-assert(qualRetrySettle.ok === true, "retry after qualify lock fail settles ok");
-assert(
-  getIntent("cd_uid_912", qualFailKey)?.settled === true &&
-    getIntent("cd_uid_912", qualFailKey)?.status === "PAID",
-  "retry marks intent PAID"
-);
+assert(qualRetry.ok === true, "recover qualify after lock fail ok");
 assert(
   readInviteLadderStore().qualifications["912"]?.status === "qualified",
-  "retry records ≥30 qualification"
+  "recover records ≥30 qualification"
+);
+assert(
+  findOutboxByIdempotencyKey(
+    inviteCrossingOutboxKey("912", qualFailOrderId)
+  )?.status === "done",
+  "crossing outbox marked done after recover qualify"
 );
 assert(
   readInviteLadderStore().credited_keys[`opcpay:${qualFailKey}`]?.status ===
     "done",
-  "retry keeps single paid fence done (no second reserve)"
+  "recover keeps single paid fence done (no second reserve)"
 );
 // 30 paid + invitee +5 ladder reward (not a second paid SKU credit)
 assert(
   (getCreditBalance("cd_uid_912")?.deep || 0) === 35,
-  "retry: paid 30 + invitee +5, not double paid SKU"
+  "recover: paid 30 + invitee +5, not double paid SKU"
 );
 
 // Retry after order already appended must not double-count paid crossing
@@ -756,7 +770,7 @@ assert(
   "still a single paid order after retry"
 );
 
-// Transient pending_risk keeps unsettled (retryable)
+// Round-14: pending_risk → PAID + crossing outbox; invite retryable
 mutateInviteLadderLocked((store) => {
   store.relations["930"] = {
     id: "rel_smoke_risk",
@@ -787,15 +801,78 @@ const riskSettle = await settlePaid({
 });
 delete process.env.CD_INVITE_SMOKE_INVITER_ID;
 assert(
-  riskSettle.ok === false &&
-    riskSettle.retryable === true &&
-    riskSettle.settled === false &&
+  riskSettle.ok === true &&
+    riskSettle.settled === true &&
+    riskSettle.inviteLadder?.retryable === true &&
     riskSettle.inviteLadder?.reason === "pending_risk",
-  "pending_risk → unsettled retryable"
+  "pending_risk → PAID with invite retryable"
 );
 assert(
-  getIntent("cd_uid_930", riskKey)?.settled !== true,
-  "pending_risk does not mark PAID"
+  getIntent("cd_uid_930", riskKey)?.settled === true &&
+    getIntent("cd_uid_930", riskKey)?.status === "PAID",
+  "pending_risk still marks PAID (Round-14)"
+);
+assert(
+  findOutboxByIdempotencyKey(
+    inviteCrossingOutboxKey("930", riskSettle.order?.id)
+  )?.status === "pending",
+  "pending_risk leaves crossing outbox pending"
+);
+
+// Organic ≥50 independent of invite retryable (snapshot path)
+const organicKey = `smoke_organic_${Date.now()}`;
+saveIntent({
+  userId: "cd_uid_940",
+  idempotencyKey: organicKey,
+  deep: 50,
+  gross: 5,
+  rail: "opcpay",
+  chargingOption: { price: 5 },
+  status: "PENDING",
+  settled: false,
+});
+mutateInviteLadderLocked((store) => {
+  store.relations["940"] = {
+    id: "rel_smoke_organic",
+    invitee_id: "940",
+    inviter_id: "88",
+    status: "pending_risk",
+    bound_at: new Date().toISOString(),
+  };
+});
+process.env.CD_INVITE_SMOKE_INVITER_ID = "88";
+const organicSettle = await settlePaid({
+  userId: "cd_uid_940",
+  idempotencyKey: organicKey,
+  deep: 50,
+  gross: 5,
+  rail: "opcpay",
+});
+delete process.env.CD_INVITE_SMOKE_INVITER_ID;
+assert(
+  organicSettle.ok === true &&
+    organicSettle.settled === true &&
+    organicSettle.firstTopupBonus?.ok === true,
+  "organic ≥50 bonus posts even when invite pending_risk"
+);
+assert(
+  organicSettle.inviteLadder?.reason === "pending_risk",
+  "organic settle still reports invite pending_risk"
+);
+
+// Security MEDIUM: revoked qual blocks grantLadderReward under lock
+const blockedGrant = await grantLadderReward({
+  userId: "55",
+  amount: 5,
+  reason: "invite_success_inviter",
+  idempotencyKey: `smoke_blocked_qual_${Date.now()}`,
+  relationId: null,
+  qualificationId: freezeKeep.qualification.id,
+});
+assert(
+  blockedGrant.ok === false &&
+    blockedGrant.error === "INVITE_QUAL_ALREADY_REVOKED",
+  "grantLadderReward re-checks revoked qualification under lock"
 );
 
 console.log("SMOKE_OK", tmp);

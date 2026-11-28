@@ -47,3 +47,7 @@ Disposable tokens `api210-*` disabled + quota 0; keys not stored in ship docs.
 ## Ops note for Kyle
 
 After topping up OD **帳號一**, re-enable channel 1 in New API (status=1 + abilities). Auto-enable left **off** so an empty wallet is not flapped back online by health checks.
+
+## Bugbot follow-up (same day)
+
+Fixed streaming soft-map gate (402/500 channel-fail → 503 before `writeHead`), `clientLocale` in `proxy()`, and quota-phrase false positive on HTTP 200. Stream smoke: HTTP **503** `service_unavailable`, no 402 / `insufficient_balance` / 分組 leak. Live md5 `b6debdf501a1cb9f167fe0651bd3e818`.

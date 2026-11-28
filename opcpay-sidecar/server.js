@@ -144,6 +144,7 @@ import { findGmailCanonicalConflict } from "./lib/gmail-normalize.js";
 import {
   checkAuthRateLimit,
   AUTH_RATE,
+  checkSendCodeRateLimits,
 } from "./lib/auth-rate-limit.js";
 import {
   markCaptchaGrant,
@@ -911,7 +912,7 @@ async function handler(req, res) {
         return send(req, res, 400, { ok: false, error: "invalid_email" });
       }
       const ip = clientIp(req);
-      const rl = checkAuthRateLimit("send_code", ip, AUTH_RATE.sendCodeIp);
+      const rl = checkSendCodeRateLimits(ip, email);
       if (!rl.ok) {
         return send(req, res, 429, {
           ok: false,
@@ -1079,7 +1080,7 @@ async function handler(req, res) {
           return send(req, res, 400, { ok: false, error: "invalid_email" });
         }
         const ip = clientIp(req);
-        const rl = checkAuthRateLimit("send_code", ip, AUTH_RATE.sendCodeIp);
+        const rl = checkSendCodeRateLimits(ip, email);
         if (!rl.ok) {
           return send(req, res, 429, {
             ok: false,
@@ -1155,7 +1156,7 @@ async function handler(req, res) {
           return send(req, res, 400, { ok: false, error: "invalid_email" });
         }
         const ip = clientIp(req);
-        const rl = checkAuthRateLimit("send_code", ip, AUTH_RATE.sendCodeIp);
+        const rl = checkSendCodeRateLimits(ip, email);
         if (!rl.ok) {
           return send(req, res, 429, {
             ok: false,

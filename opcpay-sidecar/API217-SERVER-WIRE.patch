@@ -1,0 +1,4 @@
+# Applied in server.js (API-217):
+# - import checkSendCodeRateLimits from ./lib/auth-rate-limit.js
+# - three OTP send sites call checkSendCodeRateLimits(ip, email)
+# Live VPS matches this wire; no findRedemptionByCode.

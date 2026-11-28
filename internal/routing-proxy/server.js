@@ -720,7 +720,8 @@ function bodyLooksNoAvailableChannel(text) {
   const t = String(text || "");
   return (
     /no available channel/i.test(t) ||
-    /無可用管道|无可用渠道|无可用通道/i.test(t)
+    /get_channel_failed/i.test(t) ||
+    /無可用管道|无可用渠道|无可用通道|可用管道不存在|可用渠道不存在/i.test(t)
   );
 }
 
@@ -736,6 +737,8 @@ function bodyLooksUpstreamQuotaExhausted(text) {
 
 function isUpstreamWalletExhausted(status, bodyText) {
   if (status === 402) return true;
+  // Never remap successful completions whose assistant text happens to mention quota phrases.
+  if (!(status >= 400)) return false;
   return bodyLooksUpstreamQuotaExhausted(bodyText);
 }
 
@@ -896,7 +899,8 @@ function shouldSoftMapError(status, bodyText) {
   // API-210: scrub OD/New API wallet 402 (and equivalent body codes) → soft 503
   if (isUpstreamWalletExhausted(status, bodyText)) return true;
   if (status >= 500 && bodyLooksTransientUpstream(bodyText)) return true;
-  if (bodyLooksNoAvailableChannel(bodyText)) return true;
+  // Distributor / ability drain (any status) — never leak group/model channel text
+  if (status >= 400 && bodyLooksNoAvailableChannel(bodyText)) return true;
   return false;
 }
 
@@ -976,6 +980,7 @@ async function fetchUpstreamWithRetry(target, init, { retries = UPSTREAM_RETRIES
 async function proxy(req, res, { rewriteBody, filterModels } = {}) {
   const url = new URL(req.url || "/", `http://${req.headers.host}`);
   const target = `${UPSTREAM}${url.pathname}${url.search}`;
+  const clientLocale = resolveClientLocale(req.headers["accept-language"]);
 
   const headers = { ...req.headers };
   delete headers.host;
@@ -1235,11 +1240,14 @@ async function handleChat(req, res) {
   }
   applyRpmHeaders(outHeaders, rpm);
 
-  // Soft-map retryable / CF-edge errors before streaming headers (no fake 200 / empty tokens).
-  // API-192: include 520–524 even though we do not retry them (too expensive).
+  // Soft-map retryable / CF-edge / wallet-402 / other 4xx–5xx before streaming headers
+  // (no fake 200 / empty tokens). API-192: include 520–524 (too expensive to retry).
+  // API-210: residual 402/500 channel-fail must buffer + soft-map — never writeHead(402).
   if (
     isRetryableHttpStatus(upstream.status) ||
     isCfEdgeTimeoutStatus(upstream.status) ||
+    isUpstreamWalletExhausted(upstream.status, "") ||
+    upstream.status >= 400 ||
     fetched.buffer
   ) {
     let errBuf =
@@ -1378,6 +1386,8 @@ async function handleChat(req, res) {
         }
         if (
           isRetryableHttpStatus(retryFetched.response.status) ||
+          isCfEdgeTimeoutStatus(retryFetched.response.status) ||
+          isUpstreamWalletExhausted(retryFetched.response.status, "") ||
           retryFetched.buffer
         ) {
           let errBuf =
@@ -1563,7 +1573,8 @@ async function handleChat(req, res) {
                     mid.buffer == null &&
                     mid.response.body &&
                     !isRetryableHttpStatus(mid.response.status) &&
-                    !isCfEdgeTimeoutStatus(mid.response.status)
+                    !isCfEdgeTimeoutStatus(mid.response.status) &&
+                    !isUpstreamWalletExhausted(mid.response.status, "")
                   ) {
                     outHeaders["x-cd-stream-resumed"] = "1";
                     const midReader = mid.response.body.getReader();

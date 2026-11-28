@@ -204,23 +204,23 @@ function roundRectMask(px, py, size, r, cb) {
 }
 
 /**
- * Map CSPRNG bytes into the shared mid-tone envelope (same floors for board
- * and hole so brightness cannot isolate the cut). One bulk randomBytes — not
- * per-pixel HMAC (avoids event-loop stall / CPU amp on /challenge).
+ * Map CSPRNG bytes into a shared mid-tone envelope. No absolute (x,y) term —
+ * a public floor(f(x,y)) would let the piece alone recover gapX (security
+ * review on 84dabe7). Same floors for board and hole so brightness cannot
+ * isolate the cut either.
  */
-function paintMidTone(out, i, x, y, n0, n1, n2) {
-  const t = (x / BOARD_W + y / BOARD_H) / 2;
-  out[i] = Math.min(255, 90 + Math.floor(t * 50) + (n0 % 90));
-  out[i + 1] = Math.min(255, 70 + Math.floor((1 - t) * 40) + (n1 % 90));
-  out[i + 2] = Math.min(255, 80 + Math.floor(t * 30) + (n2 % 90));
+function paintMidTone(out, i, n0, n1, n2) {
+  out[i] = 90 + (n0 % 90);
+  out[i + 1] = 70 + (n1 % 90);
+  out[i + 2] = 80 + (n2 % 90);
   out[i + 3] = 255;
 }
 
 /**
  * Build PNG background (with hole) + piece.
- * Board = bulk CSPRNG mid-tone field (non-invertible; no short public seed).
+ * Board = bulk CSPRNG mid-tone (no short public seed, no position formula).
  * Single cut: piece = undisturbed patch; hole refilled from a second CSPRNG
- * buffer under the *same* mid-tone floors (not darkened).
+ * under the same mid-tone floors (not darkened).
  * Residual piece↔board template match is inherent; burn-on-fail + IP rate brake it.
  */
 function buildPuzzleImages(targetPct) {
@@ -234,15 +234,7 @@ function buildPuzzleImages(targetPct) {
   let ni = 0;
   for (let y = 0; y < BOARD_H; y++) {
     for (let x = 0; x < BOARD_W; x++) {
-      paintMidTone(
-        bg,
-        (y * BOARD_W + x) * 4,
-        x,
-        y,
-        boardNoise[ni],
-        boardNoise[ni + 1],
-        boardNoise[ni + 2]
-      );
+      paintMidTone(bg, (y * BOARD_W + x) * 4, boardNoise[ni], boardNoise[ni + 1], boardNoise[ni + 2]);
       ni += 3;
     }
   }
@@ -257,7 +249,7 @@ function buildPuzzleImages(targetPct) {
     piece[pi + 2] = bg[bi + 2];
     piece[pi + 3] = 255;
     const hi = (ly * PIECE + lx) * 3;
-    paintMidTone(bg, bi, bx, by, holeNoise[hi], holeNoise[hi + 1], holeNoise[hi + 2]);
+    paintMidTone(bg, bi, holeNoise[hi], holeNoise[hi + 1], holeNoise[hi + 2]);
   });
 
   const bgPng = encodePngRGBA(BOARD_W, BOARD_H, bg);

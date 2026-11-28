@@ -109,15 +109,21 @@ async function collectCanonicalCandidates(email) {
   const keywords = new Set(
     [local, canonical, String(email || "").trim().toLowerCase()].filter(Boolean)
   );
+  let searchOk = 0;
+  /** @type {Error | null} */
+  let lastSearchErr = null;
   for (const kw of keywords) {
     try {
       addPage(await searchUsers({ keyword: kw, page: 1, pageSize: 100 }));
-    } catch {
-      /* best-effort */
+      searchOk += 1;
+    } catch (e) {
+      lastSearchErr = e instanceof Error ? e : new Error(String(e));
     }
   }
 
   // Full scan so existing dotted / +tag accounts are still detected.
+  // Fail closed: if the list scan errors, do not pretend "no conflict"
+  // (register would otherwise create duplicates + a second welcome grant).
   try {
     let page = 1;
     for (;;) {
@@ -128,8 +134,18 @@ async function collectCanonicalCandidates(email) {
       page += 1;
       if (page > 50) break;
     }
-  } catch {
-    /* search-only fallback already populated */
+  } catch (e) {
+    const err = e instanceof Error ? e : new Error(String(e));
+    err.message = `email_uniqueness_list_failed: ${err.message}`;
+    throw err;
+  }
+
+  if (!searchOk && lastSearchErr && byId.size === 0) {
+    // List succeeded but returned empty while every search failed —
+    // still treat as check failure rather than a false "clear".
+    const err = lastSearchErr;
+    err.message = `email_uniqueness_search_failed: ${err.message}`;
+    throw err;
   }
 
   return [...byId.values()];

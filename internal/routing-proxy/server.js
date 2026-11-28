@@ -1417,143 +1417,142 @@ async function handleChat(req, res) {
         reader = null;
         firstChunk = null;
         if (clientGone) return;
-        if (boot >= maxBootstrap - 1 || !isConnectionError(e)) {
-          if (headersSent) {
-            try {
-              const softSse = softUnavailableSsePayload({
-                detail: classifyStreamDetail(
-                  e?.message || "stream_bootstrap_failed"
-                ),
-                locale: clientLocale,
-                retryable: true,
-              });
-              res.write(Buffer.from(softSse));
-              res.end();
-            } catch {
-              /* ignore */
-            }
-            return;
+        // API-212 Bugbot: after openClientStream, never let throws escape to the
+        // server catch (it would writeHead again and hang the open SSE).
+        const endOpenedSoft = (detail) => {
+          clearKa();
+          if (clientGone || res.writableEnded) return;
+          try {
+            const softSse = softUnavailableSsePayload({
+              detail,
+              locale: clientLocale,
+              retryable: true,
+            });
+            res.write(Buffer.from(softSse));
+            res.end();
+          } catch {
+            /* ignore */
           }
+        };
+        const endJsonSoft = (detail, status = 503) => {
           const soft = softUnavailableError({
-            status: 503,
-            detail: classifyStreamDetail(e?.message || "stream_bootstrap_failed"),
+            status,
+            detail,
             retryable: true,
             locale: clientLocale,
             kind: "stream_cut",
           });
           res.writeHead(soft.status, soft.headers);
           res.end(JSON.stringify(soft.body));
-          return;
-        }
-        await sleep(
-          bodyLooksNoAvailableChannel(e?.message)
-            ? NO_CHANNEL_RETRY_MS
-            : UPSTREAM_RETRY_MS * (boot + 1)
-        );
-        if (clientGone) return;
-        const retryFetched = await fetchUpstreamWithRetry(target, {
-          method: "POST",
-          headers,
-          body: rewriteBody,
-        });
-        if (clientGone) return;
-        if (retryFetched.error && !retryFetched.response) {
-          // fetchUpstreamWithRetry already exhausted API-174 flaps
-          if (headersSent) {
-            try {
-              const softSse = softUnavailableSsePayload({
-                detail: retryFetched.error?.message || "upstream_unreachable",
-                locale: clientLocale,
-                retryable: true,
-              });
-              res.write(Buffer.from(softSse));
-              res.end();
-            } catch {
-              /* ignore */
-            }
-            return;
-          }
-          const soft = softUnavailableError({
-            status: 503,
-            detail: retryFetched.error?.message || "upstream_unreachable",
-            retryable: true,
-            locale: clientLocale,
-          });
-          res.writeHead(soft.status, soft.headers);
-          res.end(JSON.stringify(soft.body));
-          return;
-        }
-        // Match main chat gate: any ≥400 (402 wallet / 500 get_channel_failed / …)
-        if (
-          retryFetched.response.status >= 400 ||
-          isCfEdgeTimeoutStatus(retryFetched.response.status) ||
-          retryFetched.buffer
-        ) {
-          let errBuf =
-            retryFetched.buffer != null
-              ? retryFetched.buffer
-              : Buffer.from(await retryFetched.response.arrayBuffer());
-          const textPeek = errBuf.toString("utf8").slice(0, 4000);
-          if (shouldSoftMapError(retryFetched.response.status, textPeek)) {
-            if (clientGone) return;
+        };
+        try {
+          if (boot >= maxBootstrap - 1 || !isConnectionError(e)) {
             if (headersSent) {
-              try {
-                const softSse = softUnavailableSsePayload({
-                  detail: textPeek,
-                  locale: clientLocale,
-                  retryable: true,
-                });
-                res.write(Buffer.from(softSse));
-                res.end();
-              } catch {
-                /* ignore */
-              }
+              endOpenedSoft(
+                classifyStreamDetail(e?.message || "stream_bootstrap_failed")
+              );
               return;
             }
-            const soft = softUnavailableError({
-              status:
-                retryFetched.response.status >= 500
-                  ? retryFetched.response.status
-                  : 503,
-              detail: textPeek,
-              retryable: true,
-              locale: clientLocale,
-            });
-            res.writeHead(soft.status, soft.headers);
-            res.end(JSON.stringify(soft.body));
+            endJsonSoft(
+              classifyStreamDetail(e?.message || "stream_bootstrap_failed")
+            );
             return;
           }
-          // Non-streamable error — fall through buffered path
-          fetched = retryFetched;
-          fetched.buffer = errBuf;
-          // break out to non-stream handling below
-          activeUpstream = null;
-          break;
-        }
-        activeFetched = retryFetched;
-        activeUpstream = retryFetched.response;
-        bootstrapResumed = true;
-        if (retryFetched.retried || boot > 0) {
-          outHeaders["x-cd-upstream-retried"] = "1";
-          outHeaders["x-cd-upstream-attempts"] = String(
-            (retryFetched.attempts || 1) + boot
+          await sleep(
+            bodyLooksNoAvailableChannel(e?.message)
+              ? NO_CHANNEL_RETRY_MS
+              : UPSTREAM_RETRY_MS * (boot + 1)
           );
-        }
-        outHeaders["x-cd-stream-resumed"] = "1";
-        // Refresh hop headers from new upstream (keep our x-cd-*)
-        // Only if we have not already committed the client response.
-        if (!headersSent) {
-          const refreshed = {};
-          activeUpstream.headers.forEach((v, k) => {
-            if (k === "transfer-encoding" || k === "content-length") return;
-            refreshed[k] = v;
+          if (clientGone) return;
+          const retryFetched = await fetchUpstreamWithRetry(target, {
+            method: "POST",
+            headers,
+            body: rewriteBody,
           });
-          stripUpstreamCorsHeaders(refreshed);
-          stripUpstreamProviderHeaders(refreshed);
-          for (const [k, v] of Object.entries(refreshed)) {
-            if (k.toLowerCase().startsWith("x-cd-")) continue;
-            outHeaders[k] = v;
+          if (clientGone) return;
+          if (retryFetched.error && !retryFetched.response) {
+            // fetchUpstreamWithRetry already exhausted API-174 flaps
+            if (headersSent) {
+              endOpenedSoft(
+                retryFetched.error?.message || "upstream_unreachable"
+              );
+              return;
+            }
+            endJsonSoft(retryFetched.error?.message || "upstream_unreachable");
+            return;
           }
+          // Match main chat gate: any ≥400 (402 wallet / 500 get_channel_failed / …)
+          if (
+            retryFetched.response.status >= 400 ||
+            isCfEdgeTimeoutStatus(retryFetched.response.status) ||
+            retryFetched.buffer
+          ) {
+            let errBuf =
+              retryFetched.buffer != null
+                ? retryFetched.buffer
+                : Buffer.from(await retryFetched.response.arrayBuffer());
+            const textPeek = errBuf.toString("utf8").slice(0, 4000);
+            if (shouldSoftMapError(retryFetched.response.status, textPeek)) {
+              if (clientGone) return;
+              if (headersSent) {
+                endOpenedSoft(textPeek);
+                return;
+              }
+              endJsonSoft(
+                textPeek,
+                retryFetched.response.status >= 500
+                  ? retryFetched.response.status
+                  : 503
+              );
+              return;
+            }
+            // Non-streamable error — fall through buffered path
+            fetched = retryFetched;
+            fetched.buffer = errBuf;
+            // break out to non-stream handling below
+            activeUpstream = null;
+            break;
+          }
+          activeFetched = retryFetched;
+          activeUpstream = retryFetched.response;
+          bootstrapResumed = true;
+          if (retryFetched.retried || boot > 0) {
+            outHeaders["x-cd-upstream-retried"] = "1";
+            outHeaders["x-cd-upstream-attempts"] = String(
+              (retryFetched.attempts || 1) + boot
+            );
+          }
+          outHeaders["x-cd-stream-resumed"] = "1";
+          // Refresh hop headers from new upstream (keep our x-cd-*)
+          // Only if we have not already committed the client response.
+          if (!headersSent) {
+            const refreshed = {};
+            activeUpstream.headers.forEach((v, k) => {
+              if (k === "transfer-encoding" || k === "content-length") return;
+              refreshed[k] = v;
+            });
+            stripUpstreamCorsHeaders(refreshed);
+            stripUpstreamProviderHeaders(refreshed);
+            for (const [k, v] of Object.entries(refreshed)) {
+              if (k.toLowerCase().startsWith("x-cd-")) continue;
+              outHeaders[k] = v;
+            }
+          }
+        } catch (inner) {
+          if (headersSent || res.headersSent) {
+            endOpenedSoft(
+              classifyStreamDetail(
+                inner?.message || e?.message || "stream_bootstrap_failed"
+              )
+            );
+            return;
+          }
+          endJsonSoft(
+            classifyStreamDetail(
+              inner?.message || e?.message || "stream_bootstrap_failed"
+            )
+          );
+          return;
         }
       }
     }
@@ -1951,6 +1950,22 @@ const server = http.createServer(async (req, res) => {
       detail: e?.message || "routing_proxy_error",
       retryable: true,
     });
+    // API-212: if SSE already opened, soft-end the stream (never second writeHead).
+    if (res.headersSent) {
+      try {
+        if (!res.writableEnded && !res.destroyed) {
+          const softSse = softUnavailableSsePayload({
+            detail: e?.message || "routing_proxy_error",
+            retryable: true,
+          });
+          res.write(Buffer.from(softSse));
+          res.end();
+        }
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
     res.writeHead(soft.status, soft.headers);
     res.end(JSON.stringify(soft.body));
   }

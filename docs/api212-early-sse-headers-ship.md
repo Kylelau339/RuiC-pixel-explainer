@@ -41,3 +41,7 @@ Store: `internal/api212-proof/`
 ## Customer note (short)
 
 Streams no longer wait for the model’s first token before the HTTP/SSE session starts. Keepalives run during long “thinking” / prefill so clients like WorkBuddy should not die at ~30s on 「等待模型响应」.
+
+## Follow-up (Bugbot)
+
+Guarded post-open bootstrap throws + server catch: if SSE headers already sent, emit soft SSE + `res.end` instead of a second `writeHead` (avoids hanging open streams).

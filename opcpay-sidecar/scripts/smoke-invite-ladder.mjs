@@ -473,6 +473,41 @@ const hangKey = inviteSuccessInviteeKey("304");
   delete process.env.CD_INVITE_CREDIT_TIMEOUT_MS;
 }
 
+// Post-fetch HTTP failure → ambiguous (never failed+retry)
+const httpFailKey = inviteSuccessInviteeKey("305");
+process.env.CD_INVITE_SMOKE_MOCK_CREDIT_FAIL = "1";
+const httpFail = await grantLadderReward({
+  userId: "305",
+  amount: 5,
+  reason: "invite_success_invitee",
+  idempotencyKey: httpFailKey,
+  relationId: null,
+  qualificationId: null,
+});
+delete process.env.CD_INVITE_SMOKE_MOCK_CREDIT_FAIL;
+assert(
+  httpFail.ok === false &&
+    httpFail.error === "INVITE_CREDIT_AMBIGUOUS" &&
+    httpFail.needs_manual === true,
+  "post-fetch HTTP fail → ambiguous needs_manual"
+);
+assert(
+  readInviteLadderStore().credited_keys[httpFailKey]?.status === "ambiguous",
+  "post-fetch fail marks ambiguous (not failed)"
+);
+const httpFailRetry = await grantLadderReward({
+  userId: "305",
+  amount: 5,
+  reason: "invite_success_invitee",
+  idempotencyKey: httpFailKey,
+  relationId: null,
+  qualificationId: null,
+});
+assert(
+  httpFailRetry.ok === false && httpFailRetry.needs_manual === true,
+  "post-fetch ambiguous never retries add_quota"
+);
+
 // Terminal revoke clears pending qualify outbox (sync leaves syncing)
 writeProgram({ rewardsEnabled: false });
 const pauseRev = await grantInviteLadderOnSettle({

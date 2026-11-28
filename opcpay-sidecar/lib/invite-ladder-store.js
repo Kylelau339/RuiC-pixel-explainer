@@ -27,8 +27,11 @@ export const CREDIT_TIMEOUT_MS = (() => {
  */
 export const LOCK_STALE_MS = CREDIT_TIMEOUT_MS + 30_000;
 
-/** Default wait for other workers while a credit holds the lock. */
+/** Async credit-path wait while another credit holds the lock. */
 export const DEFAULT_LOCK_WAIT_MS = CREDIT_TIMEOUT_MS + 30_000;
+
+/** Sync callers fail fast — never busy-spin for a full credit hold. */
+export const SYNC_LOCK_WAIT_MS = 5_000;
 
 export function inviteLadderLockPath() {
   return `${inviteLadderPath()}.lock`;
@@ -86,11 +89,12 @@ function writeNewLock(ownerToken) {
 }
 
 /**
- * Exclusive lock via O_EXCL lockfile. Retries; steals only stale locks.
+ * Sync exclusive lock — short fail-fast wait. Never steals/unlinks a live lock
+ * (credit holds can outlive SYNC_LOCK_WAIT_MS; async path handles stale recovery).
  * @returns {{ release: () => void, ownerToken: string }}
  */
 export function acquireInviteLadderLock({
-  timeoutMs = DEFAULT_LOCK_WAIT_MS,
+  timeoutMs = SYNC_LOCK_WAIT_MS,
 } = {}) {
   const start = Date.now();
   const ownerToken = randomUUID();
@@ -112,19 +116,7 @@ export function acquireInviteLadderLock({
       };
     } catch (e) {
       if (e && (e.code === "EEXIST" || e.code === "EACCES")) {
-        try {
-          const st = fs.statSync(inviteLadderLockPath());
-          if (Date.now() - st.mtimeMs > LOCK_STALE_MS) {
-            try {
-              fs.unlinkSync(inviteLadderLockPath());
-            } catch {
-              /* ignore */
-            }
-            continue;
-          }
-        } catch {
-          /* ignore */
-        }
+        // Never unlink as stale on sync path — credit holder may still be live
         if (Date.now() - start > timeoutMs) {
           const err = new Error("invite_ladder_lock_timeout");
           err.code = "invite_ladder_lock_timeout";
@@ -132,7 +124,7 @@ export function acquireInviteLadderLock({
         }
         const until = Date.now() + 20;
         while (Date.now() < until) {
-          /* spin */
+          /* brief spin only within SYNC_LOCK_WAIT_MS */
         }
         continue;
       }

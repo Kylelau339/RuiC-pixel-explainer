@@ -6,10 +6,13 @@ import path from "node:path";
 import { dataDir } from "./env.js";
 import { buildFinanceOrder, deepFromChargingOption } from "./finance.js";
 import { grantOnFirstTopup, toNewApiUserId } from "./free-cards.js";
-import { creditNewApiDeep, resolveInviterId } from "./newapi.js";
+import { resolveInviterId } from "./newapi.js";
 import { grantFirstTopupBonus } from "./first-topup-bonus.js";
 import { readInviteProgram } from "./invite-program.js";
-import { grantInviteLadderOnSettle } from "./invite-qualify.js";
+import {
+  grantInviteLadderOnSettle,
+  fencedPaidSkuNewApiCredit,
+} from "./invite-qualify.js";
 
 function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
@@ -397,7 +400,20 @@ export async function settlePaid(ctx) {
     return { ok: false, error: "cannot_resolve_gross", intent };
   }
 
-  const credit = creditDeep(ctx.userId, deep, ctx.idempotencyKey);
+  // Local ledger + New API under exclusive lock + reserved/ambiguous fence
+  const creditTag =
+    rail === "stripe"
+      ? `stripe:${ctx.idempotencyKey}`
+      : `opcpay:${ctx.idempotencyKey}`;
+  const fenced = await fencedPaidSkuNewApiCredit({
+    userId: ctx.userId,
+    deep,
+    creditTag,
+    applyLocalCredit: () => creditDeep(ctx.userId, deep, ctx.idempotencyKey),
+  });
+  const credit = fenced.credit;
+  const newApiCredit = fenced.newApiCredit;
+
   const idPrefix = rail === "stripe" ? "ord_stripe_" : "ord_opc_";
   const defaultNote =
     rail === "stripe"
@@ -432,24 +448,7 @@ export async function settlePaid(ctx) {
     });
   }
 
-  // New API wallet credit (skip if this settle was already ledger-credited)
-  let newApiCredit = null;
   const apiUserId = toNewApiUserId(ctx.userId);
-  const creditTag =
-    rail === "stripe"
-      ? `stripe:${ctx.idempotencyKey}`
-      : `opcpay:${ctx.idempotencyKey}`;
-  if (!credit.already && apiUserId) {
-    newApiCredit = await creditNewApiDeep(apiUserId, deep, creditTag);
-  } else if (credit.already) {
-    newApiCredit = { ok: true, already: true, skipped: true };
-  } else {
-    newApiCredit = {
-      ok: false,
-      error: "no_newapi_user_id",
-      detail: "Pay session userId is not cd_uid_<id>; cannot map to New API",
-    };
-  }
 
   // Paid-only cumulative (OPCPay + Stripe). Do not use full credits.json balance
   // (welcome / promo / bonuses / ladder rewards must not satisfy paid gates).

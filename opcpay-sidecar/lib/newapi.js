@@ -465,13 +465,15 @@ export async function creditNewApiDeep(userId, deep, note = "", opts = {}) {
   const id = Number(toNewApiUserId(userId));
   const amount = Number(deep);
   const signal = opts?.signal;
+  // Prefetch-only definite failures (safe to retry — fetch never started)
   if (!(id > 0) || !(amount > 0)) {
-    return { ok: false, error: "invalid_args" };
+    return { ok: false, error: "invalid_args", preflight: true };
   }
   if (!hasNewApiAdmin()) {
     return {
       ok: false,
       error: "no_admin_token",
+      preflight: true,
       detail:
         "CD_NEWAPI_ADMIN_TOKEN unset — Deep credited to sidecar ledger only",
     };
@@ -501,14 +503,25 @@ export async function creditNewApiDeep(userId, deep, note = "", opts = {}) {
       err.code = "INVITE_CREDIT_TIMEOUT";
       throw err;
     }
-    // No GET+PUT fallback — POST may have already applied add_quota (non-idempotent).
+    // POST may have applied — treat as ambiguous (never auto-retry)
     return {
       ok: false,
       error: e.message || "credit_failed",
       status: e.status,
       code: e.code,
+      preflight: false,
+      ambiguous: true,
     };
   }
+}
+
+/** True only for errors returned before fetch is dispatched. */
+export function isPreflightCreditError(result) {
+  return (
+    result?.preflight === true ||
+    result?.error === "invalid_args" ||
+    result?.error === "no_admin_token"
+  );
 }
 
 /**

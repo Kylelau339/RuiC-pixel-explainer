@@ -15,7 +15,7 @@
  * - refund freeze does not claw still-valid tier rows via qualification_id
  */
 import { toNewApiUserId } from "./free-cards.js";
-import { creditNewApiDeep } from "./newapi.js";
+import { creditNewApiDeep, isPreflightCreditError } from "./newapi.js";
 import { crossesPaidThreshold } from "./first-topup-bonus.js";
 import { readInviteProgram } from "./invite-program.js";
 import {
@@ -688,14 +688,24 @@ async function postLedgerCredit(store, row, signal) {
       err.code = "INVITE_CREDIT_TIMEOUT";
       throw err;
     }
-    globalThis.__inviteNewApiCalls =
-      (globalThis.__inviteNewApiCalls || 0) + 1;
-    newApiCredit = {
-      ok: true,
-      mocked: true,
-      deep: row.amount_deep,
-      note: creditTag,
-    };
+    if (process.env.CD_INVITE_SMOKE_MOCK_CREDIT_FAIL === "1") {
+      newApiCredit = {
+        ok: false,
+        error: "mock_http_5xx",
+        status: 502,
+        preflight: false,
+        ambiguous: true,
+      };
+    } else {
+      globalThis.__inviteNewApiCalls =
+        (globalThis.__inviteNewApiCalls || 0) + 1;
+      newApiCredit = {
+        ok: true,
+        mocked: true,
+        deep: row.amount_deep,
+        note: creditTag,
+      };
+    }
   } else {
     newApiCredit = await creditNewApiDeep(
       row.user_id,
@@ -708,10 +718,14 @@ async function postLedgerCredit(store, row, signal) {
     setLedgerStatus(row, "failed");
     return {
       ok: false,
-      error: "INVITE_CREDIT_FAILED",
+      error: newApiCredit?.ambiguous
+        ? "INVITE_CREDIT_AMBIGUOUS"
+        : "INVITE_CREDIT_FAILED",
       detail: newApiCredit?.error || newApiCredit?.detail,
       ledger: row,
       newApiCredit,
+      preflight: Boolean(newApiCredit?.preflight),
+      ambiguous: Boolean(newApiCredit?.ambiguous),
     };
   }
 
@@ -760,6 +774,168 @@ async function postLedgerCredit(store, row, signal) {
     ledger: row,
     newApiCredit,
   };
+}
+
+/**
+ * Paid SKU New API credit under the same exclusive lock + reserved/ambiguous fence
+ * as invite grants. applyLocalCredit() runs after reserve flush (typically creditDeep).
+ * @param {{ userId: string, deep: number, creditTag: string, applyLocalCredit: () => object }} opts
+ */
+export async function fencedPaidSkuNewApiCredit({
+  userId,
+  deep,
+  creditTag,
+  applyLocalCredit,
+}) {
+  const ownerToken = newOwnerToken();
+  const lockWaitMs = CREDIT_TIMEOUT_MS + 30_000;
+  try {
+    return await mutateInviteLadderLockedAsync(
+      async (store, { flush }) => {
+        const credited = ensureCreditedKeys(store);
+        const cur = credited[creditTag];
+        if (cur?.status === "done") {
+          const local = applyLocalCredit();
+          return {
+            credit: local,
+            newApiCredit: { ok: true, already: true, skipped: true },
+          };
+        }
+        if (cur?.status === "ambiguous") {
+          const local = applyLocalCredit();
+          return {
+            credit: local,
+            newApiCredit: {
+              ok: false,
+              error: "INVITE_CREDIT_AMBIGUOUS",
+              needs_manual: true,
+              ambiguous: true,
+            },
+          };
+        }
+        if (cur?.status === "reserved") {
+          markCreditAmbiguous(store, creditTag, cur.owner || ownerToken, "crash_after_reserve");
+          const local = applyLocalCredit();
+          return {
+            credit: local,
+            newApiCredit: {
+              ok: false,
+              error: "INVITE_CREDIT_AMBIGUOUS",
+              needs_manual: true,
+              ambiguous: true,
+            },
+          };
+        }
+
+        credited[creditTag] = {
+          status: "reserved",
+          owner: ownerToken,
+          tag: creditTag,
+          at: new Date().toISOString(),
+        };
+        flush();
+
+        const credit = applyLocalCredit();
+        if (credit?.already) {
+          completeCreditReservation(store, creditTag, ownerToken, {
+            outcome: "done",
+          });
+          return {
+            credit,
+            newApiCredit: { ok: true, already: true, skipped: true },
+          };
+        }
+
+        const apiUserId = toNewApiUserId(userId);
+        if (!apiUserId) {
+          completeCreditReservation(store, creditTag, ownerToken, {
+            outcome: "failed",
+          });
+          return {
+            credit,
+            newApiCredit: {
+              ok: false,
+              error: "no_newapi_user_id",
+              preflight: true,
+              detail:
+                "Pay session userId is not cd_uid_<id>; cannot map to New API",
+            },
+          };
+        }
+
+        let newApiCredit;
+        try {
+          newApiCredit = await creditWithAbortTimeout((signal) =>
+            creditNewApiDeep(apiUserId, deep, creditTag, { signal })
+          );
+        } catch (e) {
+          markCreditAmbiguous(
+            store,
+            creditTag,
+            ownerToken,
+            e?.code || "INVITE_CREDIT_TIMEOUT"
+          );
+          return {
+            credit,
+            newApiCredit: {
+              ok: false,
+              error: "INVITE_CREDIT_AMBIGUOUS",
+              needs_manual: true,
+              ambiguous: true,
+              detail: e?.message,
+            },
+          };
+        }
+
+        if (newApiCredit?.ok) {
+          completeCreditReservation(store, creditTag, ownerToken, {
+            outcome: "done",
+          });
+          return { credit, newApiCredit };
+        }
+
+        if (isPreflightCreditError(newApiCredit)) {
+          completeCreditReservation(store, creditTag, ownerToken, {
+            outcome: "failed",
+          });
+          return { credit, newApiCredit };
+        }
+
+        markCreditAmbiguous(
+          store,
+          creditTag,
+          ownerToken,
+          newApiCredit?.error || "INVITE_CREDIT_AMBIGUOUS"
+        );
+        return {
+          credit,
+          newApiCredit: {
+            ...newApiCredit,
+            ok: false,
+            error: "INVITE_CREDIT_AMBIGUOUS",
+            needs_manual: true,
+            ambiguous: true,
+          },
+        };
+      },
+      { timeoutMs: lockWaitMs }
+    );
+  } catch (e) {
+    if (
+      e?.code === "invite_ladder_lock_timeout" ||
+      /lock_timeout/.test(e?.message || "")
+    ) {
+      return {
+        credit: applyLocalCredit(),
+        newApiCredit: {
+          ok: false,
+          error: "in_flight",
+          reason: "lock_busy",
+        },
+      };
+    }
+    throw e;
+  }
 }
 
 /**
@@ -1011,21 +1187,46 @@ export async function grantLadderReward({
           };
         }
 
-        // Definite New API reject before apply (e.g. invalid_args / no_admin_token)
-        // — safe to mark failed and allow later retry.
-        completeCreditReservation(store, idempotencyKey, ownerToken, {
-          outcome: "failed",
-        });
-        setLedgerStatus(row, "failed");
-        releaseIdempotencyForRetry(store, idempotencyKey, {
+        // Only preflight (before fetch) may be definite failed + retry.
+        // Any post-POST non-success is ambiguous — never re-call add_quota.
+        if (
+          isPreflightCreditError(posted.newApiCredit) ||
+          posted.preflight === true
+        ) {
+          completeCreditReservation(store, idempotencyKey, ownerToken, {
+            outcome: "failed",
+          });
+          setLedgerStatus(row, "failed");
+          releaseIdempotencyForRetry(store, idempotencyKey, {
+            ledger_id: row.id,
+            status: "failed",
+            error: posted.error,
+          });
+          return {
+            kind: "failed",
+            error: posted.error || "INVITE_CREDIT_FAILED",
+            detail: posted.detail,
+            ledger: row,
+            newApiCredit: posted.newApiCredit,
+          };
+        }
+
+        markCreditAmbiguous(
+          store,
+          idempotencyKey,
+          ownerToken,
+          posted.error || "INVITE_CREDIT_AMBIGUOUS"
+        );
+        row.last_error = "INVITE_CREDIT_AMBIGUOUS";
+        completeIdempotency(store, idempotencyKey, {
           ledger_id: row.id,
-          status: "failed",
-          error: posted.error,
+          status: "ambiguous",
+          error: "INVITE_CREDIT_AMBIGUOUS",
         });
         return {
-          kind: "failed",
-          error: posted.error || "INVITE_CREDIT_FAILED",
-          detail: posted.detail,
+          kind: "needs_manual",
+          error: "INVITE_CREDIT_AMBIGUOUS",
+          detail: posted.detail || posted.error,
           ledger: row,
           newApiCredit: posted.newApiCredit,
         };

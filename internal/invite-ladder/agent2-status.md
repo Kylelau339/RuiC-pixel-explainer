@@ -119,3 +119,7 @@ Serialize full credit under exclusive JSON lock: reserve → creditNewApiDeep (A
 add_quota non-idempotent: flush `reserved` before New API; timeout/crash→`ambiguous` (never auto re-credit); LOCK_STALE_MS=CREDIT_TIMEOUT+30s; owner-token heartbeat; remove PUT fallback. Residual: true exactly-once needs New API idempotent keys.
 
 Smoke: `SMOKE_OK`.
+
+## Round-10 (`40da7bd` follow-up)
+
+Post-fetch non-success → ambiguous; sync lock fail-fast ≤5s no stale unlink; settlePaid paid SKU under same fence. Smoke OK.

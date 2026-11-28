@@ -95,6 +95,8 @@ function emptyStore() {
     idempotency: {},
     /** New API single-winner fence per reward idempotency key */
     credit_fences: {},
+    /** Idempotent New API credit tags already applied */
+    credited_keys: {},
     dailySuccess: {},
     outbox: [],
     risk_decisions: [],

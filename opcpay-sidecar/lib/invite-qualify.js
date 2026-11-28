@@ -142,6 +142,13 @@ function ensureCreditFences(store) {
   return store.credit_fences;
 }
 
+function ensureCreditedKeys(store) {
+  if (!store.credited_keys || typeof store.credited_keys !== "object") {
+    store.credited_keys = {};
+  }
+  return store.credited_keys;
+}
+
 function isStaleTimestamp(iso, now = Date.now()) {
   const at = Date.parse(iso || 0);
   return Number.isFinite(at) && now - at > STALE_CLAIM_MS;
@@ -152,25 +159,63 @@ function isStaleClaim(row, now = Date.now()) {
   return isStaleTimestamp(row?.claimed_at || row?.created_at, now);
 }
 
+/** True when New API Deep for this tag was already applied (or fenced done). */
+function isCreditAlreadySpent(store, key) {
+  const credited = ensureCreditedKeys(store)[key];
+  if (credited) return true;
+  const fence = ensureCreditFences(store)[key];
+  return Boolean(fence?.status === "done" || fence?.credit_tag);
+}
+
 /**
- * Failed-row steal gate.
- * Abandoned rows (possible live Phase B) must wait a full STALE window from
- * last_error_at. Genuine Phase-C failures already finished Phase B — steal OK.
+ * Failed/expired steal gate.
+ * Abandoned/expired fences wait a full STALE window after abandon/expire so a
+ * live Phase B owner can still finish and mark credited_keys.
  */
-function isFailedStealReady(claimRow, ledgerRow, now = Date.now()) {
+function isFailedStealReady(claimRow, ledgerRow, fence, now = Date.now()) {
+  if (fence?.status === "inflight") return false;
+  if (fence?.status === "expired") {
+    return isStaleTimestamp(fence.expired_at || fence.at, now);
+  }
   const abandoned =
     ledgerRow?.last_error === "INVITE_CREDIT_ABANDONED" ||
+    fence?.reason === "INVITE_CREDIT_ABANDONED" ||
     (claimRow?.response_hash &&
       typeof claimRow.response_hash === "object" &&
       claimRow.response_hash.error === "INVITE_CREDIT_ABANDONED");
   if (abandoned) {
-    return isStaleTimestamp(claimRow?.last_error_at, now);
+    return isStaleTimestamp(
+      claimRow?.last_error_at || fence?.at,
+      now
+    );
   }
+  // Genuine Phase-C failure — Phase B already ended
   return true;
 }
 
-/** Take ownership of a failed claim for retry (single-winner token + fence). */
+/**
+ * Expire a stale inflight fence without clearing owner_token.
+ * Only the original owner may later move it to done; steal waits another STALE.
+ */
+function expireStaleInflightFence(store, key, nowIso = new Date().toISOString()) {
+  const fences = ensureCreditFences(store);
+  const fence = fences[key];
+  if (!fence || fence.status !== "inflight") return false;
+  if (!isStaleTimestamp(fence.at)) return false;
+  fence.status = "expired";
+  fence.expired_at = nowIso;
+  // keep owner_token — original waiter may still complete to done
+  fences[key] = fence;
+  return true;
+}
+
+/** Take ownership for retry only when no live inflight fence remains. */
 function stealFailedClaim(store, key, prior) {
+  const fences = ensureCreditFences(store);
+  const fence = fences[key];
+  if (fence?.status === "inflight") {
+    throw new Error("steal_while_inflight");
+  }
   const nowIso = new Date().toISOString();
   const token = newOwnerToken();
   const row = {
@@ -185,7 +230,6 @@ function stealFailedClaim(store, key, prior) {
     completed_at: null,
   };
   store.idempotency[key] = row;
-  const fences = ensureCreditFences(store);
   fences[key] = {
     status: "inflight",
     owner_token: token,
@@ -195,9 +239,8 @@ function stealFailedClaim(store, key, prior) {
 }
 
 /**
- * Mark abandoned pending as failed without Phase B.
- * Sets last_error_at=now so failed steal waits a full STALE window
- * (original worker may still be inside creditNewApiDeep).
+ * Mark abandoned pending ledger/claim without Phase B.
+ * NEVER overwrites a live inflight fence to failed/null owner — expire at most.
  */
 function abandonStalePending(store, key, ledgerRow, prior) {
   if (ledgerRow && ledgerRow.status === "pending") {
@@ -205,6 +248,7 @@ function abandonStalePending(store, key, ledgerRow, prior) {
     ledgerRow.last_error = "INVITE_CREDIT_ABANDONED";
   }
   const nowIso = new Date().toISOString();
+  const priorOwner = prior?.owner_token || null;
   store.idempotency[key] = {
     key,
     namespace: String(key).split(":")[0] || "invite",
@@ -213,23 +257,37 @@ function abandonStalePending(store, key, ledgerRow, prior) {
       status: "failed",
       error: "INVITE_CREDIT_ABANDONED",
     },
-    owner_token: null,
+    // Keep prior owner on claim so bookkeeping matches fence; steal clears later
+    owner_token: priorOwner,
     created_at: prior?.created_at || nowIso,
     claimed_at: prior?.claimed_at || prior?.created_at || nowIso,
     last_error_at: nowIso,
     completed_at: null,
   };
   const fences = ensureCreditFences(store);
-  // Do not clear a live inflight fence owner mid-flight — mark failed for steal gate
-  fences[key] = {
-    status: "failed",
-    owner_token: null,
-    at: nowIso,
-    reason: "INVITE_CREDIT_ABANDONED",
-  };
+  const fence = fences[key];
+  if (fence?.status === "inflight") {
+    // Preserve owner — only expire if already stale; never null the owner
+    if (isStaleTimestamp(fence.at)) {
+      fence.status = "expired";
+      fence.expired_at = nowIso;
+      fence.reason = "INVITE_CREDIT_ABANDONED";
+      fences[key] = fence;
+    }
+    // else: leave inflight alone (caller should have returned in_flight)
+  } else if (fence?.status === "done") {
+    /* credit already spent — leave done */
+  } else {
+    fences[key] = {
+      status: "failed",
+      owner_token: fence?.owner_token || priorOwner,
+      at: nowIso,
+      reason: "INVITE_CREDIT_ABANDONED",
+    };
+  }
 }
 
-/** Ensure ledger posted when New API fence already done (idempotent skip). */
+/** Ensure ledger posted when New API credit already spent / fence done. */
 function ensurePostedFromFence(store, key, existing) {
   if (existing && existing.status !== "posted") {
     if (existing.status === "frozen" || existing.status === "reversed") {
@@ -245,7 +303,20 @@ function ensurePostedFromFence(store, key, existing) {
     reason: row?.reason,
     via: "credit_fence_done",
   });
+  const fences = ensureCreditFences(store);
+  fences[key] = {
+    status: "done",
+    owner_token: fences[key]?.owner_token || null,
+    at: new Date().toISOString(),
+    credit_tag: key,
+  };
   return { kind: "already", ledger: row };
+}
+
+function markQualifyOutboxTerminal(inviteeId) {
+  const evt = findOutboxByIdempotencyKey(`${inviteQualifyKey(inviteeId)}:evt`);
+  if (evt?.id && evt.status === "pending") markOutboxDone(evt.id);
+  return evt?.id || null;
 }
 
 function releaseClaim(store, key) {
@@ -470,14 +541,30 @@ export async function grantLadderReward({
       return { kind: "frozen", ledger: existing };
     }
 
-    // New API already credited for this key — never enter Phase B again
-    if (fence?.status === "done") {
+    // New API already spent for this tag — never enter Phase B again
+    if (isCreditAlreadySpent(store, idempotencyKey)) {
       return ensurePostedFromFence(store, idempotencyKey, existing);
     }
 
-    // Live Phase B fence — never start a second concurrent credit
-    if (fence?.status === "inflight" && !isStaleTimestamp(fence.at)) {
-      return { kind: "in_flight", ledger: existing };
+    // Live Phase B: only that owner may finish; never start a second credit
+    if (fence?.status === "inflight") {
+      if (!isStaleTimestamp(fence.at)) {
+        return { kind: "in_flight", ledger: existing };
+      }
+      // Stale inflight — expire fence (keep owner_token) + abandon pending ledger
+      const claimRow = store.idempotency[idempotencyKey];
+      abandonStalePending(
+        store,
+        idempotencyKey,
+        existing,
+        claimRow || { owner_token: fence.owner_token, claimed_at: fence.at }
+      );
+      return {
+        kind: "needs_retry",
+        ledger: existing,
+        abandoned: true,
+        error: "INVITE_CREDIT_ABANDONED",
+      };
     }
 
     const claim = claimIdempotency(store, idempotencyKey);
@@ -493,7 +580,13 @@ export async function grantLadderReward({
           response: claim.row.response_hash,
         };
       }
-      if (!isFailedStealReady(claim.row, existing)) {
+      if (
+        !isFailedStealReady(
+          claim.row,
+          existing,
+          fences[idempotencyKey]
+        )
+      ) {
         return { kind: "in_flight", ledger: existing, waiting_steal: true };
       }
       stealFailedClaim(store, idempotencyKey, claim.row);
@@ -502,7 +595,13 @@ export async function grantLadderReward({
         return { kind: "already", ledger: existing };
       }
       if (existing?.status === "failed") {
-        if (!isFailedStealReady(claim.row, existing)) {
+        if (
+          !isFailedStealReady(
+            claim.row,
+            existing,
+            fences[idempotencyKey]
+          )
+        ) {
           return { kind: "in_flight", ledger: existing, waiting_steal: true };
         }
         stealFailedClaim(store, idempotencyKey, claim.row);
@@ -510,7 +609,7 @@ export async function grantLadderReward({
         (existing?.status === "pending" || !existing) &&
         isStaleClaim(claim.row)
       ) {
-        // Stale pending: abandon only (no Phase B). Steal waits STALE from last_error_at.
+        // Stale pending: abandon claim/ledger only — never wipe live inflight owner
         abandonStalePending(store, idempotencyKey, existing, claim.row);
         return {
           kind: "needs_retry",
@@ -522,13 +621,22 @@ export async function grantLadderReward({
         return { kind: "in_flight", ledger: existing };
       }
     } else if (claim.claimed) {
-      // Fresh claim — arm inflight fence before leaving the lock
       const token = store.idempotency[idempotencyKey]?.owner_token;
       fences[idempotencyKey] = {
         status: "inflight",
         owner_token: token,
         at: new Date().toISOString(),
       };
+    }
+
+    // Refuse Phase B if fence is still inflight under another owner
+    const fenceNow = fences[idempotencyKey];
+    if (
+      fenceNow?.status === "inflight" &&
+      fenceNow.owner_token &&
+      fenceNow.owner_token !== store.idempotency[idempotencyKey]?.owner_token
+    ) {
+      return { kind: "in_flight", ledger: existing };
     }
 
     const ownerToken = store.idempotency[idempotencyKey]?.owner_token;
@@ -544,11 +652,10 @@ export async function grantLadderReward({
       setLedgerStatus(row, "pending");
       delete row.last_error;
     }
-    // Ensure fence inflight owned by us
     fences[idempotencyKey] = {
       status: "inflight",
       owner_token: ownerToken,
-      at: fences[idempotencyKey]?.at || new Date().toISOString(),
+      at: new Date().toISOString(),
     };
     return {
       kind: "ready",
@@ -599,27 +706,36 @@ export async function grantLadderReward({
     return { ok: false, error: "ledger_missing" };
   }
 
-  // Re-check fence under lock: another worker may have finished New API
+  // Re-check under lock: credit already spent / we lost fence ownership
   const skipNewApi = mutateInviteLadderLocked((store) => {
+    if (isCreditAlreadySpent(store, idempotencyKey)) return true;
     const fences = ensureCreditFences(store);
     const fence = fences[idempotencyKey];
-    if (fence?.status === "done") return true;
     const row = findLedgerByKey(store, idempotencyKey);
     if (row?.status === "posted") {
+      ensureCreditedKeys(store)[idempotencyKey] = {
+        tag: idempotencyKey,
+        at: new Date().toISOString(),
+      };
       fences[idempotencyKey] = {
         status: "done",
         owner_token: prep.ownerToken,
         at: new Date().toISOString(),
+        credit_tag: idempotencyKey,
       };
       return true;
     }
-    // Confirm we still own inflight
+    // Only the inflight owner may call New API
     if (
       fence?.status === "inflight" &&
       fence.owner_token &&
       fence.owner_token !== prep.ownerToken
     ) {
       return "lost";
+    }
+    if (fence?.status === "expired" || fence?.status === "failed") {
+      // We must have stolen into a new inflight before Phase B; otherwise lost
+      if (fence.owner_token !== prep.ownerToken) return "lost";
     }
     return false;
   });
@@ -630,29 +746,50 @@ export async function grantLadderReward({
 
   let posted;
   if (skipNewApi === true) {
-    posted = { ok: true, already: true, ledger: live, newApiCredit: { ok: true, skipped: true } };
+    posted = {
+      ok: true,
+      already: true,
+      ledger: live,
+      newApiCredit: { ok: true, skipped: true },
+    };
   } else {
     posted = await postLedgerCredit(storeSnap, live);
   }
 
-  // Phase B.5: fence New API result immediately (idempotent tag / single-winner)
+  // Phase B.5: only fence owner may move inflight→done/failed; always record credited_keys on success
   mutateInviteLadderLocked((store) => {
     const fences = ensureCreditFences(store);
+    const credited = ensureCreditedKeys(store);
+    const fence = fences[idempotencyKey];
     const nowIso = new Date().toISOString();
+    const isOwner =
+      fence?.owner_token && fence.owner_token === prep.ownerToken;
+
     if (posted.ok) {
-      // Always mark done after successful New API — blocks any later Phase B
-      fences[idempotencyKey] = {
-        status: "done",
-        owner_token: prep.ownerToken,
+      // Idempotent tag: mark spent so any later worker skips New API
+      credited[idempotencyKey] = {
+        tag: idempotencyKey,
         at: nowIso,
-        credit_tag: idempotencyKey,
+        by: prep.ownerToken,
       };
+      if (isOwner || !fence || fence.status !== "inflight") {
+        // Owner (or no competing inflight) may set done
+        fences[idempotencyKey] = {
+          status: "done",
+          owner_token: prep.ownerToken,
+          at: nowIso,
+          credit_tag: idempotencyKey,
+        };
+      } else {
+        // Not owner of current inflight — do NOT clobber newer fence; credited_keys blocks dupes
+      }
     } else if (posted.error === "INVITE_LEDGER_FROZEN") {
       /* leave fence */
-    } else {
+    } else if (isOwner) {
+      // Only owner may mark failed
       fences[idempotencyKey] = {
         status: "failed",
-        owner_token: null,
+        owner_token: prep.ownerToken,
         at: nowIso,
       };
     }
@@ -675,8 +812,9 @@ export async function grantLadderReward({
     }
     const fences = ensureCreditFences(store);
     const fence = fences[idempotencyKey];
-    // If New API succeeded (fence done), always post ledger — even if claim stolen
-    if (posted.ok || fence?.status === "done") {
+    const spent = isCreditAlreadySpent(store, idempotencyKey);
+    // If New API succeeded / spent, post ledger (idempotent)
+    if (posted.ok || spent || fence?.status === "done") {
       setLedgerStatus(row, "posted");
       completeIdempotency(store, idempotencyKey, {
         ledger_id: row.id,
@@ -684,20 +822,18 @@ export async function grantLadderReward({
         amount_deep: row.amount_deep,
         reason: row.reason,
       });
-      fences[idempotencyKey] = {
-        status: "done",
-        owner_token: prep.ownerToken || fence?.owner_token || null,
-        at: new Date().toISOString(),
-        credit_tag: idempotencyKey,
-      };
+      if (fence?.owner_token === prep.ownerToken || fence?.status !== "inflight") {
+        fences[idempotencyKey] = {
+          status: "done",
+          owner_token: prep.ownerToken || fence?.owner_token || null,
+          at: new Date().toISOString(),
+          credit_tag: idempotencyKey,
+        };
+      }
       return;
     }
-    // Failure path: only owner (or no owner) may mark failed retryable
-    const claimRow = store.idempotency[idempotencyKey];
-    const stillOwner =
-      !claimRow?.owner_token ||
-      claimRow.owner_token === prep.ownerToken;
-    if (!stillOwner) return;
+    // Failure path: only fence owner may mark failed retryable
+    if (fence?.owner_token && fence.owner_token !== prep.ownerToken) return;
     setLedgerStatus(row, "failed");
     releaseIdempotencyForRetry(store, idempotencyKey, {
       ledger_id: row.id,
@@ -923,6 +1059,7 @@ export async function grantInviteLadderOnSettle(opts) {
       existing?.status === "revoked" ||
       existing?.status === "frozen"
     ) {
+      markQualifyOutboxTerminal(inviteeId);
       return {
         ok: false,
         error: "INVITE_QUAL_ALREADY_REVOKED",
@@ -997,6 +1134,7 @@ export async function grantInviteLadderOnSettle(opts) {
     return { ok: false, error: ensured.error, ...ensured };
   }
   if (ensured.terminal) {
+    markQualifyOutboxTerminal(inviteeId);
     return {
       ok: false,
       error: ensured.error || "INVITE_QUAL_ALREADY_REVOKED",
@@ -1210,10 +1348,14 @@ async function retryFailedPayoutsForQualification(qualification, program) {
     qualification.status === "revoked" ||
     qualification.status === "frozen"
   ) {
+    // Terminal — clear pending qualify outbox so sync_state leaves syncing
+    const outboxId = markQualifyOutboxTerminal(inviteeId);
     return {
       ok: false,
       error: "INVITE_QUAL_ALREADY_REVOKED",
       qualification,
+      outbox_event_id: outboxId,
+      outbox_marked_done: Boolean(outboxId),
     };
   }
 
@@ -1272,7 +1414,7 @@ async function retryFailedPayoutsForQualification(qualification, program) {
  */
 export function freezeQualificationOnRefund(opts = {}) {
   const cause = opts.cause || "refund";
-  return mutateInviteLadderLocked((store) => {
+  const result = mutateInviteLadderLocked((store) => {
     let qual = null;
     if (opts.qualificationId) {
       qual = Object.values(store.qualifications).find(
@@ -1293,6 +1435,7 @@ export function freezeQualificationOnRefund(opts = {}) {
         already: true,
         error_code: "INVITE_QUAL_ALREADY_REVOKED",
         qualification: qual,
+        invitee_id: qual.invitee_id,
       };
     }
 
@@ -1382,6 +1525,7 @@ export function freezeQualificationOnRefund(opts = {}) {
       frozen_ledger: frozenLedger,
       frozen_tiers: frozenTiers,
       success_count: successCount,
+      invitee_id: qual.invitee_id,
       clawback: {
         code: "INVITE_CLAWBACK_MANUAL",
         message:
@@ -1389,4 +1533,11 @@ export function freezeQualificationOnRefund(opts = {}) {
       },
     };
   });
+  // Terminal revoke/freeze — clear pending invite.qualify so sync leaves syncing
+  if (result?.ok && result.invitee_id) {
+    markQualifyOutboxTerminal(result.invitee_id);
+  } else if (result?.qualification?.invitee_id) {
+    markQualifyOutboxTerminal(result.qualification.invitee_id);
+  }
+  return result;
 }

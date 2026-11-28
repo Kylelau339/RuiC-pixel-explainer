@@ -368,6 +368,12 @@ assert(
     ?.status === "failed",
   "stale pending marked failed (abandon)"
 );
+const fenceAfterAbandon = readInviteLadderStore().credit_fences?.[staleKey];
+assert(
+  fenceAfterAbandon?.status === "expired" &&
+    fenceAfterAbandon?.owner_token === "old-owner",
+  "abandon expires inflight fence but keeps original owner_token"
+);
 const tooSoon = await grantLadderReward({
   userId: staleInvitee,
   amount: 5,
@@ -377,8 +383,9 @@ const tooSoon = await grantLadderReward({
   qualificationId: null,
 });
 assert(
-  tooSoon.ok === false && tooSoon.error === "in_flight",
-  "abandoned failed steal waits full STALE window"
+  tooSoon.ok === false &&
+    (tooSoon.error === "in_flight" || tooSoon.error === "needs_retry"),
+  "expired fence steal waits full STALE window"
 );
 await new Promise((r) => setTimeout(r, STALE_CLAIM_MS + 20));
 const stolen = await grantLadderReward({
@@ -399,7 +406,39 @@ assert(
   readInviteLadderStore().credit_fences?.[staleKey]?.status === "done",
   "credit fence done after successful New API"
 );
+assert(
+  readInviteLadderStore().credited_keys?.[staleKey],
+  "credited_keys records idempotent New API tag"
+);
 assert(STALE_CLAIM_MS <= 1000, "smoke uses short STALE_CLAIM_MS");
+
+// Terminal revoke clears pending qualify outbox (sync leaves syncing)
+writeProgram({ rewardsEnabled: false });
+const pauseRev = await grantInviteLadderOnSettle({
+  inviteeUserId: "501",
+  inviterUserId: "99",
+  paidBeforeDeep: 0,
+  paidAfterDeep: 30,
+  orderId: "ord_smoke_rev_pause",
+  program: readInviteProgram(),
+});
+assert(pauseRev.ok && pauseRev.payout_paused, "pause qualify for revoke outbox test");
+assert(
+  findOutboxByIdempotencyKey(`${inviteQualifyKey("501")}:evt`)?.status ===
+    "pending",
+  "qualify outbox pending before revoke"
+);
+const revFreeze = freezeQualificationOnRefund({ inviteeId: "501", cause: "refund" });
+assert(revFreeze.ok, "revoke paused qualification");
+assert(
+  findOutboxByIdempotencyKey(`${inviteQualifyKey("501")}:evt`)?.status ===
+    "done",
+  "terminal revoke marks invite.qualify outbox done"
+);
+assert(
+  syncStateForInviter("99") === "ready",
+  "syncState ready after terminal revoke clears qualify outbox"
+);
 
 // Daily cap deny releases invite_qualify claim (no permanent in_flight)
 writeProgram({ dailySuccessCapPerInviter: 1, rewardsEnabled: true });

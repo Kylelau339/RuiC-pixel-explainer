@@ -176,15 +176,22 @@ export function toConsoleOrder(o) {
           : statusRaw === "expired"
             ? "expired"
             : "pending";
+  const XSSISH = /[<>]|onload|onerror|javascript:/i;
   const rawRedeem = o.redeemCode != null ? String(o.redeemCode) : "";
   const safeRedeem = rawRedeem && isSafeToken(rawRedeem) ? rawRedeem : "";
   const rawId = String(o.id || o.idempotencyKey || "");
-  const displayId =
-    method === "redeem" && safeRedeem
-      ? safeRedeem
-      : isSafeToken(rawId)
-        ? rawId
-        : scrubToken(rawId, "ord").value;
+  // Charset gate belongs on write. On read, only neutralize XSS-ish payloads —
+  // keep legitimate long/server ids (e.g. ord_opc_<key>) unchanged for support match.
+  let displayId;
+  if (method === "redeem" && safeRedeem) {
+    displayId = safeRedeem;
+  } else if (method === "redeem" && rawRedeem && XSSISH.test(rawRedeem)) {
+    displayId = String(o.id || "redeem_sanitized");
+  } else if (XSSISH.test(rawId)) {
+    displayId = scrubToken(rawId, "ord").value;
+  } else {
+    displayId = rawId;
+  }
   return {
     id: displayId,
     method,
@@ -193,7 +200,7 @@ export function toConsoleOrder(o) {
     status,
     createdAt: o.createdAt || new Date().toISOString(),
     note:
-      o.note && !/[<>]|onload|onerror|javascript:/i.test(String(o.note))
+      o.note && !XSSISH.test(String(o.note))
         ? String(o.note)
         : method === "redeem" && safeRedeem
           ? `兌換碼 ${safeRedeem}`

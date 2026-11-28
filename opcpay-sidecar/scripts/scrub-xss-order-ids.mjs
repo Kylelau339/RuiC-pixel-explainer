@@ -108,7 +108,8 @@ function scrubIntents(intentsPath) {
     const keyPart = sep >= 0 ? k.slice(sep + 2) : k;
     let newKeyPart = keyPart;
     let row = v && typeof v === "object" ? { ...v } : v;
-    if (XSSISH.test(keyPart) || (keyPart && !SAFE.test(keyPart))) {
+    // Only rewrite XSS-ish keys — never rename long/legitimate tokens that fail SAFE.
+    if (XSSISH.test(keyPart)) {
       newKeyPart = scrubToken(keyPart, "xsskey").value;
       if (row && typeof row === "object") {
         row.idempotencyKey = newKeyPart;

@@ -2001,7 +2001,7 @@ function renderOps(pricing, source) {
     .forEach((r) => {
       const tr = document.createElement("tr");
       const deep = r.deep != null ? r.deep : Number(r.quota_usd || 0) / USD_PER_DEEP;
-      tr.innerHTML = `<td><code>${r.code}</code></td><td>${formatDeepShort(deep, 0)}</td><td>${r.status}</td><td>${r.used_by || "—"}</td>`;
+      tr.innerHTML = `<td><code>${escapeHtml(String(r.code ?? ""))}</code></td><td>${escapeHtml(formatDeepShort(deep, 0))}</td><td>${escapeHtml(String(r.status ?? ""))}</td><td>${escapeHtml(String(r.used_by || "—"))}</td>`;
       tbody.appendChild(tr);
     });
 
@@ -2112,8 +2112,8 @@ function renderPromos() {
     const used = Number(r.used_count) || 0;
     const max = Number(r.max_uses) || 0;
     const canRevoke = r.status === "active";
-    tr.innerHTML = `<td><code>${r.code}</code></td><td>${formatDeepShort(r.deep, 2)}</td><td>${used}/${max}</td><td>${r.status}</td>
-      <td>${canRevoke ? `<button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-promo-revoke="${r.code}">撤銷</button>` : "—"}</td>`;
+    tr.innerHTML = `<td><code>${escapeHtml(String(r.code ?? ""))}</code></td><td>${escapeHtml(formatDeepShort(r.deep, 2))}</td><td>${escapeHtml(`${used}/${max}`)}</td><td>${escapeHtml(String(r.status ?? ""))}</td>
+      <td>${canRevoke ? `<button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-promo-revoke="${escapeHtml(String(r.code ?? ""))}">撤銷</button>` : "—"}</td>`;
     tbody.appendChild(tr);
   });
   tbody.querySelectorAll("[data-promo-revoke]").forEach((btn) => {
@@ -2158,8 +2158,8 @@ function renderRedemptions() {
   }
   rows.forEach((r) => {
     const tr = document.createElement("tr");
-    tr.innerHTML = `<td><code>${r.code}</code></td><td>${formatDeepShort(r.deep, 0)}</td><td>${r.status}</td><td>${r.used_by || "—"}</td>
-      <td>${r.status === "unused" ? `<button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-revoke="${r.id}">撤銷</button>` : "—"}</td>`;
+    tr.innerHTML = `<td><code>${escapeHtml(String(r.code ?? ""))}</code></td><td>${escapeHtml(formatDeepShort(r.deep, 0))}</td><td>${escapeHtml(String(r.status ?? ""))}</td><td>${escapeHtml(String(r.used_by || "—"))}</td>
+      <td>${r.status === "unused" ? `<button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-revoke="${escapeHtml(String(r.id ?? ""))}">撤銷</button>` : "—"}</td>`;
     tbody.appendChild(tr);
   });
   tbody.querySelectorAll("[data-revoke]").forEach((btn) => {
@@ -2836,7 +2836,7 @@ function renderUsersTable() {
   usersState.items.forEach((u) => {
     const tr = document.createElement("tr");
     if (String(u.id) === String(usersState.selectedId)) tr.classList.add("is-selected");
-    tr.innerHTML = `<td>${u.id}</td><td>${u.username}${u.email ? `<div class="cd-admin_note">${u.email}</div>` : ""}</td><td>${u.group || "default"}</td><td>${formatDeepShort(u.deep)}</td><td>${formatDeepShort(u.used_deep)}</td><td>${u.status_label || u.status}</td><td>${roleLabel(u.role)}</td>`;
+    tr.innerHTML = `<td>${escapeHtml(String(u.id ?? ""))}</td><td>${escapeHtml(String(u.username ?? ""))}${u.email ? `<div class="cd-admin_note">${escapeHtml(String(u.email))}</div>` : ""}</td><td>${escapeHtml(String(u.group || "default"))}</td><td>${escapeHtml(formatDeepShort(u.deep))}</td><td>${escapeHtml(formatDeepShort(u.used_deep))}</td><td>${escapeHtml(String(u.status_label || u.status || ""))}</td><td>${escapeHtml(roleLabel(u.role))}</td>`;
     tr.addEventListener("click", () => openUserDrawer(u));
     tbody.appendChild(tr);
   });
@@ -3000,10 +3000,10 @@ async function loadSignupInvites() {
     } else {
       for (const r of rows) {
         const tr = document.createElement("tr");
-        tr.innerHTML = `<td><code>${r.code}</code></td><td>${formatDeepShort(r.deep, 2)}</td><td>${r.note || "—"}</td>
+        tr.innerHTML = `<td><code>${escapeHtml(String(r.code ?? ""))}</code></td><td>${escapeHtml(formatDeepShort(r.deep, 2))}</td><td>${escapeHtml(String(r.note || "—"))}</td>
           <td>
-            <button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-si-edit="${r.code}" data-si-deep="${r.deep}" data-si-note="${String(r.note || "").replace(/"/g, "&quot;")}">編輯</button>
-            <button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-si-del="${r.code}">刪除</button>
+            <button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-si-edit="${escapeHtml(String(r.code ?? ""))}" data-si-deep="${escapeHtml(String(r.deep ?? ""))}" data-si-note="${escapeHtml(String(r.note || ""))}">編輯</button>
+            <button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-si-del="${escapeHtml(String(r.code ?? ""))}">刪除</button>
           </td>`;
         tbody.appendChild(tr);
       }
@@ -3034,7 +3034,7 @@ async function loadSignupInvites() {
       });
     });
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="4">讀取失敗：${e.message || e}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="4">讀取失敗：${escapeHtml(String(e.message || e))}</td></tr>`;
     if (meta) meta.textContent = `讀取失敗：${e.message || e}`;
   }
 }

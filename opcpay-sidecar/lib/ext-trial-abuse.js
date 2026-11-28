@@ -1,10 +1,12 @@
 /**
  * Extension trial anti-abuse helpers (API-219 / checklist P0 #6).
  *
- * - Trust CF-Connecting-IP only when Caddy's TCP peer (X-CD-Remote-Host) is a
- *   Cloudflare edge address. Direct origin hits cannot mint distinct IP buckets
- *   by forging CF-Connecting-IP / XFF.
- * - Soft fingerprint is always server-derived (client soft_fp is display-only).
+ * Abuse IP must match signup `geo.js` `clientIp`:
+ *   1) Caddy `X-CD-Client-IP` ({client_ip} after trusted_proxies)
+ *   2) server-passed `input.ip` from `clientIp(req)` when header absent
+ *   3) Caddy `X-CD-Remote-IP` ({remote_host}) as non-private peer fallback
+ * Never mint distinct buckets from forgeable CF-Connecting-IP / XFF.
+ * Soft fingerprint is always server-derived (client soft_fp is display-only).
  */
 import net from "node:net";
 import { createHash, createHmac } from "node:crypto";
@@ -120,7 +122,7 @@ function isLoopbackOrPrivatePeer(ip) {
 }
 
 /**
- * Abuse IP for extension trial claim/chat caps.
+ * Abuse IP for extension trial claim/chat caps — same trust model as geo.js.
  * @param {{ ip?: string, remote_host?: string, headers?: Record<string, string|string[]|undefined> }} input
  */
 export function trialAbuseIp(input = {}) {
@@ -130,34 +132,25 @@ export function trialAbuseIp(input = {}) {
     return Array.isArray(v) ? String(v[0] || "") : String(v || "");
   };
 
-  // Prefer Caddy-injected trusted client IP (API-217 cd_upstream_client_ip).
+  // 1) Caddy-injected trusted client IP (API-217 `cd_upstream_client_ip`).
   const trustedClient = normalizeIp(hdr("x-cd-client-ip"));
   if (trustedClient) return trustedClient;
 
-  const remote =
-    normalizeIp(input.remote_host) ||
-    normalizeIp(hdr("x-cd-remote-host")) ||
-    normalizeIp(hdr("x-cd-remote-ip"));
-  const cfIp = normalizeIp(hdr("cf-connecting-ip"));
+  // 2) Server already ran geo.js `clientIp(req)` → prefer that over forgeable headers.
   const explicit = normalizeIp(input.ip);
+  if (explicit && explicit !== "unknown") return explicit;
 
-  // Caddy peer is a Cloudflare edge → trust CF-Connecting-IP as real client.
-  if (remote && isCloudflareIp(remote) && cfIp) {
-    return cfIp;
-  }
-
-  // Direct-to-origin (or non-CF peer): ignore forgeable CF/XFF; use TCP peer.
+  // 3) Caddy peer (`X-CD-Remote-IP` = {remote_host}). Not `x-cd-remote-host` (never set).
+  const remote =
+    normalizeIp(hdr("x-cd-remote-ip")) ||
+    normalizeIp(input.remote_host) ||
+    normalizeIp(hdr("x-cd-remote-host"));
   if (remote && !isLoopbackOrPrivatePeer(remote)) {
     return remote;
   }
 
-  // Local/dev proof: allow explicit ip only when peer is loopback/private
-  // (never honor forgeable headers as distinct buckets).
-  if (explicit && isLoopbackOrPrivatePeer(remote || "127.0.0.1")) {
-    return explicit;
-  }
-
-  return remote || explicit || "unknown";
+  // 4) Ignore CF-Connecting-IP / XFF entirely (forgeable on direct origin).
+  return remote || "unknown";
 }
 
 /**

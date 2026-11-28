@@ -50,24 +50,27 @@ function deviceId() {
 }
 
 const abuseIp = "203.0.113.77";
-const remoteHost = "203.0.113.77";
 const baseHeaders = {
   "user-agent": "CacheDeep-API219-Smoke/1.0",
   "accept-language": "en-US,en;q=0.9",
   "x-cd-client-ip": abuseIp,
-  "x-cd-remote-ip": remoteHost,
+  "x-cd-remote-ip": abuseIp,
 };
 
 const results = [];
 for (let i = 1; i <= 10; i++) {
   const r = claimDeviceTrial({
     device_id: deviceId(),
+    // Simulate geo.js clientIp(req) — must win over forgeable CF / XFF.
     ip: abuseIp,
-    remote_host: remoteHost,
+    // Dead header name (bugbot): must NOT be required for caps.
+    remote_host: undefined,
     soft_fp: `smoke-fp-${i}`,
     headers: {
       ...baseHeaders,
       "cf-connecting-ip": `198.51.100.${i}`,
+      "x-forwarded-for": `198.51.100.${i}`,
+      "x-cd-remote-host": `198.51.100.${i}`, // never set by Caddy; ignore
     },
   });
   results.push({
@@ -77,6 +80,32 @@ for (let i = 1; i <= 10; i++) {
     already: r.already,
     error: r.error || null,
   });
+}
+
+// input.ip path (no X-CD-Client-IP header) still caps — matches geo.js fallback wiring
+{
+  const ipOnly = "203.0.113.91";
+  const minted = [];
+  for (let i = 1; i <= 6; i++) {
+    minted.push(
+      claimDeviceTrial({
+        device_id: deviceId(),
+        ip: ipOnly,
+        soft_fp: `ip-only-${i}`,
+        headers: {
+          "user-agent": "CacheDeep-API219-Smoke/1.0",
+          "cf-connecting-ip": `203.0.113.${100 + i}`,
+        },
+      })
+    );
+  }
+  const ipOnlyOk =
+    minted.slice(0, 5).every((r) => r.ok && r.claimed) &&
+    minted[5].error === "ip_claim_rate_limited";
+  if (!ipOnlyOk) {
+    console.error("ip_only_path_failed", minted.map((r) => r.error || r.claimed));
+    process.exit(1);
+  }
 }
 
 const firstFive = results.slice(0, CLAIMS_PER_IP_DAY);
@@ -89,7 +118,6 @@ const okReject = rest.every(
 const prefer = claimDeviceTrial({
   device_id: deviceId(),
   ip: abuseIp,
-  remote_host: remoteHost,
   headers: baseHeaders,
   access_token: "eyJhbGciOi.test",
 });
@@ -98,16 +126,14 @@ const soft = "shared-soft-fp";
 const a = claimDeviceTrial({
   device_id: deviceId(),
   ip: "203.0.113.78",
-  remote_host: "203.0.113.78",
   soft_fp: soft,
-  headers: { ...baseHeaders, "x-cd-client-ip": "203.0.113.78" },
+  headers: { ...baseHeaders, "x-cd-client-ip": "203.0.113.78", "x-cd-remote-ip": "203.0.113.78" },
 });
 const b = claimDeviceTrial({
   device_id: deviceId(),
   ip: "203.0.113.78",
-  remote_host: "203.0.113.78",
   soft_fp: soft,
-  headers: { ...baseHeaders, "x-cd-client-ip": "203.0.113.78" },
+  headers: { ...baseHeaders, "x-cd-client-ip": "203.0.113.78", "x-cd-remote-ip": "203.0.113.78" },
 });
 
 const out = {

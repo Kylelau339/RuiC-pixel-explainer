@@ -412,7 +412,7 @@ assert(
 );
 assert(STALE_CLAIM_MS <= 1000, "smoke uses short STALE_CLAIM_MS");
 
-// Concurrent expire+steal cannot double New API (pre-reserve gate)
+// reserved is NEVER stealable (even if aged past STALE)
 const raceKey = inviteSuccessInviteeKey("302");
 mutateInviteLadderLocked((store) => {
   const old = new Date(Date.now() - STALE_CLAIM_MS - 1000).toISOString();
@@ -435,13 +435,12 @@ mutateInviteLadderLocked((store) => {
     expired_at: old,
     reason: "INVITE_CREDIT_ABANDONED",
   };
-  // Active reservation by original — stealer must not call New API
   store.credited_keys = store.credited_keys || {};
   store.credited_keys[raceKey] = {
     status: "reserved",
     owner: "orig-owner",
     tag: raceKey,
-    at: new Date().toISOString(),
+    at: old, // aged — still not stealable
   };
   store.ledger.push({
     id: 99002,
@@ -467,24 +466,13 @@ const blockedSteal = await grantLadderReward({
 });
 assert(
   blockedSteal.ok === false,
-  "stealer blocked while original holds reserved credit tag"
+  "stealer blocked while reserved (even stale)"
 );
 assert(
   readInviteLadderStore().credited_keys[raceKey]?.status === "reserved" &&
     readInviteLadderStore().credited_keys[raceKey]?.owner === "orig-owner",
-  "reservation unchanged — no second New API"
+  "aged reserved never transferred"
 );
-// Original waiter after expire must also be rejected (fence expired → lost)
-// Simulate by keeping expired fence; grant with steal path after clearing reservation stale
-mutateInviteLadderLocked((store) => {
-  store.credited_keys[raceKey] = {
-    status: "reserved",
-    owner: "orig-owner",
-    tag: raceKey,
-    at: new Date(Date.now() - STALE_CLAIM_MS - 1000).toISOString(),
-  };
-});
-await new Promise((r) => setTimeout(r, 5));
 const [a, b] = await Promise.all([
   grantLadderReward({
     userId: "302",
@@ -503,17 +491,102 @@ const [a, b] = await Promise.all([
     qualificationId: null,
   }),
 ]);
-const okCount = [a, b].filter((r) => r.ok).length;
-assert(okCount === 1, "concurrent steals: exactly one New API winner");
 assert(
-  readInviteLadderStore().credited_keys[raceKey]?.status === "done",
-  "race ends with single done credit tag"
+  [a, b].every((r) => r.ok === false),
+  "concurrent steals cannot take reserved tag"
 );
 assert(
-  readInviteLadderStore().ledger.find((l) => l.idempotency_key === raceKey)
-    ?.status === "posted",
-  "race posts ledger once"
+  readInviteLadderStore().credited_keys[raceKey]?.status === "reserved",
+  "reserved survives concurrent steal attempts"
 );
+
+// Timeout → mark failed → then steal succeeds once
+const hangKey = inviteSuccessInviteeKey("304");
+const prevHang = process.env.CD_INVITE_SMOKE_MOCK_CREDIT_HANG_MS;
+const prevTimeout = process.env.CD_INVITE_CREDIT_TIMEOUT_MS;
+process.env.CD_INVITE_SMOKE_MOCK_CREDIT_HANG_MS = "5000";
+process.env.CD_INVITE_CREDIT_TIMEOUT_MS = "60";
+// Re-import CREDIT_TIMEOUT_MS is baked at module load — hang uses signal.abort from
+// runCreditWithTimeout which reads CREDIT_TIMEOUT_MS at call time... actually it's
+// const at module load. Force hang shorter than default by using hang that respects
+// AbortSignal from runCreditWithTimeout — but CREDIT_TIMEOUT_MS is already 60_000
+// unless we set env BEFORE import. Smoke imported STALE with env set early.
+// Workaround: call with short hang by setting env before dynamic import of qualify
+// is already loaded. So instead simulate timeout path by marking failed after hang
+// is impractical. Use direct mutate + grant after simulating waiter timeout outcome,
+// PLUS a live hang test via reloading module.
+{
+  // Live timeout: dynamic re-import with short CREDIT_TIMEOUT_MS
+  process.env.CD_INVITE_CREDIT_TIMEOUT_MS = "50";
+  process.env.CD_INVITE_SMOKE_MOCK_CREDIT_HANG_MS = "3000";
+  process.env.CD_INVITE_STALE_CLAIM_MS = String(STALE_CLAIM_MS);
+  const fresh = await import(
+    `../lib/invite-qualify.js?timeout_smoke=${Date.now()}`
+  );
+  const timed = await fresh.grantLadderReward({
+    userId: "304",
+    amount: 5,
+    reason: "invite_success_invitee",
+    idempotencyKey: hangKey,
+    relationId: null,
+    qualificationId: null,
+  });
+  assert(
+    timed.ok === false && timed.error === "INVITE_CREDIT_TIMEOUT",
+    "hung credit times out"
+  );
+  assert(
+    readInviteLadderStore().credited_keys[hangKey]?.status === "failed",
+    "timeout marks reservation failed (stealable after STALE)"
+  );
+  assert(
+    readInviteLadderStore().ledger.find((l) => l.idempotency_key === hangKey)
+      ?.last_error === "INVITE_CREDIT_TIMEOUT",
+    "ledger records INVITE_CREDIT_TIMEOUT"
+  );
+  // Still blocked until STALE after failed.at
+  const tooSoonHang = await fresh.grantLadderReward({
+    userId: "304",
+    amount: 5,
+    reason: "invite_success_invitee",
+    idempotencyKey: hangKey,
+    relationId: null,
+    qualificationId: null,
+  });
+  assert(
+    tooSoonHang.ok === false,
+    "failed reservation not stealable until STALE"
+  );
+  // Age failed reservation + fence
+  mutateInviteLadderLocked((store) => {
+    const aged = new Date(Date.now() - STALE_CLAIM_MS - 1000).toISOString();
+    if (store.credited_keys[hangKey]) store.credited_keys[hangKey].at = aged;
+    if (store.credit_fences[hangKey]) {
+      store.credit_fences[hangKey].at = aged;
+      store.credit_fences[hangKey].status = "failed";
+    }
+    const claim = store.idempotency[hangKey];
+    if (claim) claim.last_error_at = aged;
+  });
+  process.env.CD_INVITE_SMOKE_MOCK_CREDIT_HANG_MS = "";
+  const afterTimeout = await fresh.grantLadderReward({
+    userId: "304",
+    amount: 5,
+    reason: "invite_success_invitee",
+    idempotencyKey: hangKey,
+    relationId: null,
+    qualificationId: null,
+  });
+  assert(afterTimeout.ok === true, "after timeout+STALE steal succeeds once");
+  assert(
+    readInviteLadderStore().credited_keys[hangKey]?.status === "done",
+    "post-timeout steal ends done"
+  );
+}
+if (prevHang == null) delete process.env.CD_INVITE_SMOKE_MOCK_CREDIT_HANG_MS;
+else process.env.CD_INVITE_SMOKE_MOCK_CREDIT_HANG_MS = prevHang;
+if (prevTimeout == null) delete process.env.CD_INVITE_CREDIT_TIMEOUT_MS;
+else process.env.CD_INVITE_CREDIT_TIMEOUT_MS = prevTimeout;
 
 // Fresh dual parallel grant — single winner via reserve
 const freshKey = inviteSuccessInviteeKey("303");

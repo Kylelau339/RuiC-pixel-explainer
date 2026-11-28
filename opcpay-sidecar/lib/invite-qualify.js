@@ -46,6 +46,12 @@ export const STALE_CLAIM_MS = (() => {
   return Number.isFinite(n) && n > 0 ? n : 120_000;
 })();
 
+/** Abort hung creditNewApiDeep after this (default 60s). */
+export const CREDIT_TIMEOUT_MS = (() => {
+  const n = Number(process.env.CD_INVITE_CREDIT_TIMEOUT_MS);
+  return Number.isFinite(n) && n > 0 ? n : 60_000;
+})();
+
 export function inviteSuccessInviterKey(inviteeId) {
   return `invite_success_inviter:${inviteeId}`;
 }
@@ -176,13 +182,31 @@ function getCreditReservation(store, key) {
   return null;
 }
 
+/** Drop our inflight fence if we cannot proceed to New API. */
+function clearOwnInflightFence(store, key, ownerToken) {
+  const fences = ensureCreditFences(store);
+  const fence = fences[key];
+  if (
+    fence?.status === "inflight" &&
+    fence.owner_token &&
+    fence.owner_token === ownerToken
+  ) {
+    fences[key] = {
+      status: "failed",
+      owner_token: ownerToken,
+      at: new Date().toISOString(),
+      reason: "INVITE_RESERVE_LOST",
+    };
+  }
+}
+
 /**
  * Under lock, before ANY creditNewApiDeep:
  * - done → skip
- * - reserved by other (fresh) → lost
+ * - reserved by OTHER → lost (NEVER stealable, even if stale)
  * - reserved by us → go
- * - else set reserved and go
- * Also: fence expired → lost (original waiter must not call New API).
+ * - failed (stale) or missing → set reserved and go
+ * - fence expired → lost (original waiter must not call New API)
  */
 function reserveCreditForNewApi(store, key, ownerToken) {
   const credited = ensureCreditedKeys(store);
@@ -191,7 +215,9 @@ function reserveCreditForNewApi(store, key, ownerToken) {
   const nowIso = new Date().toISOString();
 
   // Expired fence: original waiter is disqualified — only a later steal may re-reserve
+  // (and only once credited_keys is failed/missing — never while reserved).
   if (fence?.status === "expired") {
+    clearOwnInflightFence(store, key, ownerToken);
     return { kind: "lost", reason: "fence_expired" };
   }
 
@@ -220,12 +246,12 @@ function reserveCreditForNewApi(store, key, ownerToken) {
     if (existing.owner === ownerToken) {
       return { kind: "go" };
     }
-    if (!isStaleTimestamp(existing.at)) {
-      return { kind: "lost", reason: "reserved_other" };
-    }
-    // Stale reservation from a dead worker — take over
+    // Hard rule: reserved is NEVER stealable by another owner
+    clearOwnInflightFence(store, key, ownerToken);
+    return { kind: "lost", reason: "reserved_other" };
   }
   if (existing?.status === "failed" && !isStaleTimestamp(existing.at)) {
+    clearOwnInflightFence(store, key, ownerToken);
     return { kind: "lost", reason: "credit_failed_fresh" };
   }
 
@@ -238,7 +264,6 @@ function reserveCreditForNewApi(store, key, ownerToken) {
     return { kind: "lost", reason: "fence_other" };
   }
   if (fence?.status === "failed" && fence.owner_token !== ownerToken) {
-    // Must have stolen into new inflight first
     return { kind: "lost", reason: "fence_failed_other" };
   }
 
@@ -251,12 +276,19 @@ function reserveCreditForNewApi(store, key, ownerToken) {
   return { kind: "go" };
 }
 
+/**
+ * Finalize reservation after New API.
+ * Failure: only rewrite when owner === our token; never clobber done.
+ */
 function completeCreditReservation(store, key, ownerToken, { ok }) {
   const credited = ensureCreditedKeys(store);
   const fences = ensureCreditFences(store);
   const nowIso = new Date().toISOString();
   const cur = credited[key];
   if (ok) {
+    // Only reservation owner (or missing) may mark done; never overwrite another's done
+    if (cur?.status === "done") return;
+    if (cur && cur.owner && cur.owner !== ownerToken) return;
     credited[key] = {
       status: "done",
       tag: key,
@@ -278,15 +310,15 @@ function completeCreditReservation(store, key, ownerToken, { ok }) {
     }
     return;
   }
-  // Fail: clear reservation so a later steal can re-reserve after STALE
-  if (!cur || cur.owner === ownerToken || cur.status === "reserved") {
-    credited[key] = {
-      status: "failed",
-      tag: key,
-      at: nowIso,
-      owner: ownerToken,
-    };
-  }
+  // Fail: only our reservation → failed; never clobber done or another's row
+  if (cur?.status === "done") return;
+  if (!cur || cur.owner !== ownerToken) return;
+  credited[key] = {
+    status: "failed",
+    tag: key,
+    at: nowIso,
+    owner: ownerToken,
+  };
   const fence = fences[key];
   if (fence?.owner_token === ownerToken) {
     fences[key] = {
@@ -299,7 +331,7 @@ function completeCreditReservation(store, key, ownerToken, { ok }) {
 
 /**
  * Failed/expired steal gate.
- * Also blocks while a fresh credit reservation is held.
+ * Reserved is NEVER stealable — waiter must mark failed (timeout/error) first.
  */
 function isFailedStealReady(
   claimRow,
@@ -311,12 +343,14 @@ function isFailedStealReady(
 ) {
   if (fence?.status === "inflight") return false;
   if (key && store) {
-    const r = getCreditReservation(store, key);
-    if (r && !isStaleTimestamp(r.at, now)) return false;
     const c = ensureCreditedKeys(store)[key];
     if (c?.status === "done") return false;
+    // Hard rule: reserved blocks steal forever until waiter marks failed
+    if (c?.status === "reserved") return false;
+    if (c?.status === "failed" && !isStaleTimestamp(c.at, now)) return false;
   }
   if (fence?.status === "expired") {
+    // Still blocked if reservation lives; otherwise wait STALE after expire
     return isStaleTimestamp(fence.expired_at || fence.at, now);
   }
   const abandoned =
@@ -327,11 +361,6 @@ function isFailedStealReady(
       claimRow.response_hash.error === "INVITE_CREDIT_ABANDONED");
   if (abandoned) {
     return isStaleTimestamp(claimRow?.last_error_at || fence?.at, now);
-  }
-  // Genuine Phase-C / credit-reservation failure — re-reserve after STALE on failed
-  if (key && store) {
-    const c = ensureCreditedKeys(store)[key];
-    if (c?.status === "failed" && !isStaleTimestamp(c.at, now)) return false;
   }
   return true;
 }
@@ -352,12 +381,19 @@ function expireStaleInflightFence(store, key, nowIso = new Date().toISOString())
   return true;
 }
 
-/** Take ownership for retry only when no live inflight fence remains. */
+/** Take ownership for retry only when no live inflight/reserved remains. */
 function stealFailedClaim(store, key, prior) {
   const fences = ensureCreditFences(store);
   const fence = fences[key];
   if (fence?.status === "inflight") {
     throw new Error("steal_while_inflight");
+  }
+  if (getCreditReservation(store, key)) {
+    throw new Error("steal_while_reserved");
+  }
+  const credited = ensureCreditedKeys(store)[key];
+  if (credited?.status === "done") {
+    throw new Error("steal_while_done");
   }
   const nowIso = new Date().toISOString();
   const token = newOwnerToken();
@@ -379,6 +415,32 @@ function stealFailedClaim(store, key, prior) {
     at: nowIso,
   };
   return row;
+}
+
+/**
+ * Run New API credit with AbortController timeout.
+ * On abort the caller must mark reservation failed under lock.
+ */
+async function runCreditWithTimeout(fn) {
+  const ac = new AbortController();
+  const ms = CREDIT_TIMEOUT_MS;
+  const timer = setTimeout(() => ac.abort(), ms);
+  try {
+    return await Promise.race([
+      fn(ac.signal),
+      new Promise((_, reject) => {
+        const onAbort = () => {
+          const err = new Error("INVITE_CREDIT_TIMEOUT");
+          err.code = "INVITE_CREDIT_TIMEOUT";
+          reject(err);
+        };
+        if (ac.signal.aborted) onAbort();
+        else ac.signal.addEventListener("abort", onAbort, { once: true });
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -563,7 +625,7 @@ function seedRelationFromInviter(inviteeId, inviterId) {
   });
 }
 
-async function postLedgerCredit(store, row) {
+async function postLedgerCredit(store, row, signal) {
   if (row.status === "posted") {
     return { ok: true, already: true, ledger: row };
   }
@@ -574,15 +636,44 @@ async function postLedgerCredit(store, row) {
   const { creditDeep, appendOrder } = await import("./store.js");
   // Unique per-grant tag (never shared reason alone) — matches settlePaid pattern.
   const creditTag = row.idempotency_key;
-  const newApiCredit =
-    process.env.CD_INVITE_SMOKE_MOCK_CREDIT === "1"
-      ? {
-          ok: true,
-          mocked: true,
-          deep: row.amount_deep,
-          note: creditTag,
+  let newApiCredit;
+  if (process.env.CD_INVITE_SMOKE_MOCK_CREDIT === "1") {
+    const hangMs = Number(process.env.CD_INVITE_SMOKE_MOCK_CREDIT_HANG_MS);
+    if (Number.isFinite(hangMs) && hangMs > 0) {
+      await new Promise((resolve, reject) => {
+        const t = setTimeout(resolve, hangMs);
+        const onAbort = () => {
+          clearTimeout(t);
+          const err = new Error("INVITE_CREDIT_TIMEOUT");
+          err.code = "INVITE_CREDIT_TIMEOUT";
+          reject(err);
+        };
+        if (signal?.aborted) {
+          onAbort();
+          return;
         }
-      : await creditNewApiDeep(row.user_id, row.amount_deep, creditTag);
+        signal?.addEventListener("abort", onAbort, { once: true });
+      });
+    }
+    if (signal?.aborted) {
+      const err = new Error("INVITE_CREDIT_TIMEOUT");
+      err.code = "INVITE_CREDIT_TIMEOUT";
+      throw err;
+    }
+    newApiCredit = {
+      ok: true,
+      mocked: true,
+      deep: row.amount_deep,
+      note: creditTag,
+    };
+  } else {
+    newApiCredit = await creditNewApiDeep(
+      row.user_id,
+      row.amount_deep,
+      creditTag,
+      { signal }
+    );
+  }
   if (!newApiCredit?.ok) {
     setLedgerStatus(row, "failed");
     return {
@@ -876,8 +967,37 @@ export async function grantLadderReward({
       newApiCredit: { ok: true, skipped: true },
     };
   } else {
-    // Only reservation owner reaches here
-    posted = await postLedgerCredit(storeSnap, live);
+    // Only reservation owner reaches here — AbortController timeout wraps New API
+    try {
+      posted = await runCreditWithTimeout((signal) =>
+        postLedgerCredit(storeSnap, live, signal)
+      );
+    } catch (e) {
+      const timedOut =
+        e?.code === "INVITE_CREDIT_TIMEOUT" || e?.name === "AbortError";
+      if (!timedOut) throw e;
+      // On timeout/abort: under lock, if still our reservation → failed
+      mutateInviteLadderLocked((store) => {
+        completeCreditReservation(store, idempotencyKey, prep.ownerToken, {
+          ok: false,
+        });
+        const row = findLedgerByKey(store, idempotencyKey);
+        if (row && row.status === "pending") {
+          setLedgerStatus(row, "failed");
+          row.last_error = "INVITE_CREDIT_TIMEOUT";
+        }
+        releaseIdempotencyForRetry(store, idempotencyKey, {
+          ledger_id: row?.id,
+          status: "failed",
+          error: "INVITE_CREDIT_TIMEOUT",
+        });
+      });
+      return {
+        ok: false,
+        error: "INVITE_CREDIT_TIMEOUT",
+        ledger: findLedgerByKey(readInviteLadderStore(), idempotencyKey) || live,
+      };
+    }
   }
 
   // Phase B.5: finalize reservation (done | failed) under lock

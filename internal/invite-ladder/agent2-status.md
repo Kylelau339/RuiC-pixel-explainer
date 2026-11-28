@@ -102,3 +102,10 @@ Smoke: `SMOKE_OK`.
 **HIGH** structural pre-reserve: before any `creditNewApiDeep`, lock + `credited_keys[tag]={reserved,owner}`; only reservation owner calls New API; success→done / fail→failed; fence `expired` ⇒ original waiter lost (no New API); stealer uses same gate. Smoke: concurrent expire+steal single winner.
 
 Smoke: `SMOKE_OK`.
+
+## Round-7 Security (`7a5c190` follow-up)
+
+**HIGH** reserved never stealable (only failed/missing re-reservable). AbortController timeout via `CD_INVITE_CREDIT_TIMEOUT_MS` (default 60s); on timeout mark reservation+fence failed.
+**MEDIUM** `completeCreditReservation` fail only when owner===us; never clobber done; clear own fence on reserved_other/credit_failed_fresh.
+
+Smoke: reserved blocked; timeout→failed→steal once. `SMOKE_OK`.

@@ -7,6 +7,7 @@
  */
 import http from "node:http";
 import { randomUUID } from "node:crypto";
+import { requireSafeToken } from "./lib/order-id-validate.js";
 import { opcpay, opcpayError } from "opcpay";
 import { bootEnv } from "./lib/env.js";
 import {
@@ -30,7 +31,6 @@ import {
   listUnsettledIntentsForUser,
   CONFIRM_UI_TTL_MS,
 } from "./lib/store.js";
-import { requireSafeToken } from "./lib/order-id-validate.js";
 import { deepFromChargingOption, DEEP_PACKS } from "./lib/finance.js";
 import {
   stripeStatus,
@@ -144,7 +144,6 @@ import { findGmailCanonicalConflict } from "./lib/gmail-normalize.js";
 import {
   checkAuthRateLimit,
   AUTH_RATE,
-  checkSendCodeRateLimits,
 } from "./lib/auth-rate-limit.js";
 import {
   markCaptchaGrant,
@@ -912,7 +911,7 @@ async function handler(req, res) {
         return send(req, res, 400, { ok: false, error: "invalid_email" });
       }
       const ip = clientIp(req);
-      const rl = checkSendCodeRateLimits(ip, email);
+      const rl = checkAuthRateLimit("send_code", ip, AUTH_RATE.sendCodeIp);
       if (!rl.ok) {
         return send(req, res, 429, {
           ok: false,
@@ -1080,7 +1079,7 @@ async function handler(req, res) {
           return send(req, res, 400, { ok: false, error: "invalid_email" });
         }
         const ip = clientIp(req);
-        const rl = checkSendCodeRateLimits(ip, email);
+        const rl = checkAuthRateLimit("send_code", ip, AUTH_RATE.sendCodeIp);
         if (!rl.ok) {
           return send(req, res, 429, {
             ok: false,
@@ -1156,7 +1155,7 @@ async function handler(req, res) {
           return send(req, res, 400, { ok: false, error: "invalid_email" });
         }
         const ip = clientIp(req);
-        const rl = checkSendCodeRateLimits(ip, email);
+        const rl = checkAuthRateLimit("send_code", ip, AUTH_RATE.sendCodeIp);
         if (!rl.ok) {
           return send(req, res, 429, {
             ok: false,
@@ -1903,7 +1902,7 @@ async function handler(req, res) {
           claims_per_soft_fp_day: CLAIMS_PER_SOFT_FP_DAY,
           binds_per_user_day: BINDS_PER_USER_DAY,
           binds_per_ip_day: BINDS_PER_IP_DAY,
-          anti_abuse: "api219",
+          anti_abuse: "api177",
         });
       }
 
@@ -2040,21 +2039,10 @@ async function handler(req, res) {
           body.deviceId ||
           req.headers["x-cd-device-id"] ||
           "";
-        const auth = String(req.headers.authorization || "");
-        const accessToken = auth.startsWith("Bearer ")
-          ? auth.slice(7).trim()
-          : String(body.access_token || body.accessToken || "").trim();
-        const bindToken = extractBindToken(req, body);
         const result = claimDeviceTrial({
           device_id: deviceId,
           ip: clientIp(req),
-          remote_host: req.headers["x-cd-remote-host"],
-          headers: req.headers,
-          user_agent: req.headers["user-agent"],
-          accept_language: req.headers["accept-language"],
           soft_fp: body.soft_fp || body.softFp || req.headers["x-cd-soft-fp"],
-          access_token: accessToken,
-          bind_token: bindToken,
         });
         const status = result.ok
           ? 200
@@ -2096,10 +2084,6 @@ async function handler(req, res) {
           req.headers["x-cd-device-id"] ||
           "";
         const wantStream = Boolean(body.stream);
-        const auth = String(req.headers.authorization || "");
-        const accessToken = auth.startsWith("Bearer ")
-          ? auth.slice(7).trim()
-          : String(body.access_token || body.accessToken || "").trim();
         const result = await trialChat({
           device_id: deviceId,
           messages: body.messages,
@@ -2109,13 +2093,7 @@ async function handler(req, res) {
           stream: wantStream,
           has_vision: Boolean(body.has_vision || body.hasVision),
           ip: clientIp(req),
-          remote_host: req.headers["x-cd-remote-host"],
-          headers: req.headers,
-          user_agent: req.headers["user-agent"],
-          accept_language: req.headers["accept-language"],
           soft_fp: body.soft_fp || body.softFp || req.headers["x-cd-soft-fp"],
-          access_token: accessToken,
-          bind_token: extractBindToken(req, body),
         });
         if (!result.ok) {
           return send(req, res, result.status || 400, {
@@ -3693,4 +3671,3 @@ server.listen(PORT, BIND, () => {
   // API-134: keep GroupRatio=0 inside free window; restore when it ends.
   startFreeApiPromoSync({ syncGroupRatio: syncNewApiGroupRatio });
 });
-// api218-restore 20261128T133901Z

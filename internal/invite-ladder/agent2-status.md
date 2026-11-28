@@ -109,3 +109,7 @@ Smoke: `SMOKE_OK`.
 **MEDIUM** `completeCreditReservation` fail only when owner===us; never clobber done; clear own fence on reserved_other/credit_failed_fresh.
 
 Smoke: reserved blocked; timeout→failed→steal once. `SMOKE_OK`.
+
+## Round-8 Bugbot pivot (`b5830d1` follow-up)
+
+Serialize full credit under exclusive JSON lock: reserve → creditNewApiDeep (AbortSignal) → ledger/credited_keys. Async lock acquire (no busy-spin). Crash = lock released → next settle continues. `newapi.js` AbortSignal in PR. Smoke: parallel grants → 1 New API. `SMOKE_OK`.

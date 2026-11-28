@@ -316,7 +316,7 @@ assert(
   "frozen ledger unchanged"
 );
 
-// Stale claimed+pending: abandon → failed; immediate steal blocked; after STALE steal OK
+// Crash recovery: leftover claimed+pending+reserved → exclusive lock continues & posts
 const staleInvitee = "301";
 const staleKey = inviteSuccessInviteeKey(staleInvitee);
 mutateInviteLadderLocked((store) => {
@@ -336,7 +336,14 @@ mutateInviteLadderLocked((store) => {
   store.credit_fences[staleKey] = {
     status: "inflight",
     owner_token: "old-owner",
-    at: old, // stale fence — abandon allowed
+    at: old,
+  };
+  store.credited_keys = store.credited_keys || {};
+  store.credited_keys[staleKey] = {
+    status: "reserved",
+    owner: "old-owner",
+    tag: staleKey,
+    at: old,
   };
   store.ledger.push({
     id: 99001,
@@ -351,7 +358,7 @@ mutateInviteLadderLocked((store) => {
     updated_at: old,
   });
 });
-const abandoned = await grantLadderReward({
+const recovered = await grantLadderReward({
   userId: staleInvitee,
   amount: 5,
   reason: "invite_success_invitee",
@@ -359,237 +366,22 @@ const abandoned = await grantLadderReward({
   relationId: null,
   qualificationId: null,
 });
-assert(
-  abandoned.ok === false && abandoned.error === "needs_retry",
-  "stale pending abandoned this turn (no credit)"
-);
-assert(
-  readInviteLadderStore().ledger.find((l) => l.idempotency_key === staleKey)
-    ?.status === "failed",
-  "stale pending marked failed (abandon)"
-);
-const fenceAfterAbandon = readInviteLadderStore().credit_fences?.[staleKey];
-assert(
-  fenceAfterAbandon?.status === "expired" &&
-    fenceAfterAbandon?.owner_token === "old-owner",
-  "abandon expires inflight fence but keeps original owner_token"
-);
-const tooSoon = await grantLadderReward({
-  userId: staleInvitee,
-  amount: 5,
-  reason: "invite_success_invitee",
-  idempotencyKey: staleKey,
-  relationId: null,
-  qualificationId: null,
-});
-assert(
-  tooSoon.ok === false &&
-    (tooSoon.error === "in_flight" || tooSoon.error === "needs_retry"),
-  "expired fence steal waits full STALE window"
-);
-await new Promise((r) => setTimeout(r, STALE_CLAIM_MS + 20));
-const stolen = await grantLadderReward({
-  userId: staleInvitee,
-  amount: 5,
-  reason: "invite_success_invitee",
-  idempotencyKey: staleKey,
-  relationId: null,
-  qualificationId: null,
-});
-assert(stolen.ok === true, "after STALE, failed claim stolen and posted");
+assert(recovered.ok === true, "crash leftover reserved+pending recovers under exclusive lock");
 assert(
   readInviteLadderStore().ledger.find((l) => l.idempotency_key === staleKey)
     ?.status === "posted",
-  "abandoned pending recovered to posted via delayed failed steal"
-);
-assert(
-  readInviteLadderStore().credit_fences?.[staleKey]?.status === "done",
-  "credit fence done after successful New API"
+  "crash recovery posts ledger"
 );
 assert(
   readInviteLadderStore().credited_keys?.[staleKey]?.status === "done",
-  "credited_keys records done New API tag"
+  "crash recovery marks credited_keys done"
 );
 assert(STALE_CLAIM_MS <= 1000, "smoke uses short STALE_CLAIM_MS");
 
-// reserved is NEVER stealable (even if aged past STALE)
-const raceKey = inviteSuccessInviteeKey("302");
-mutateInviteLadderLocked((store) => {
-  const old = new Date(Date.now() - STALE_CLAIM_MS - 1000).toISOString();
-  store.idempotency[raceKey] = {
-    key: raceKey,
-    namespace: "invite_success_invitee",
-    status: "claimed",
-    response_hash: { status: "failed", error: "INVITE_CREDIT_ABANDONED" },
-    owner_token: "orig-owner",
-    created_at: old,
-    claimed_at: old,
-    last_error_at: old,
-    completed_at: null,
-  };
-  store.credit_fences = store.credit_fences || {};
-  store.credit_fences[raceKey] = {
-    status: "expired",
-    owner_token: "orig-owner",
-    at: old,
-    expired_at: old,
-    reason: "INVITE_CREDIT_ABANDONED",
-  };
-  store.credited_keys = store.credited_keys || {};
-  store.credited_keys[raceKey] = {
-    status: "reserved",
-    owner: "orig-owner",
-    tag: raceKey,
-    at: old, // aged — still not stealable
-  };
-  store.ledger.push({
-    id: 99002,
-    user_id: "302",
-    amount_deep: 5,
-    reason: "invite_success_invitee",
-    status: "failed",
-    last_error: "INVITE_CREDIT_ABANDONED",
-    relation_id: null,
-    qualification_id: null,
-    idempotency_key: raceKey,
-    created_at: old,
-    updated_at: old,
-  });
-});
-const blockedSteal = await grantLadderReward({
-  userId: "302",
-  amount: 5,
-  reason: "invite_success_invitee",
-  idempotencyKey: raceKey,
-  relationId: null,
-  qualificationId: null,
-});
-assert(
-  blockedSteal.ok === false,
-  "stealer blocked while reserved (even stale)"
-);
-assert(
-  readInviteLadderStore().credited_keys[raceKey]?.status === "reserved" &&
-    readInviteLadderStore().credited_keys[raceKey]?.owner === "orig-owner",
-  "aged reserved never transferred"
-);
-const [a, b] = await Promise.all([
-  grantLadderReward({
-    userId: "302",
-    amount: 5,
-    reason: "invite_success_invitee",
-    idempotencyKey: raceKey,
-    relationId: null,
-    qualificationId: null,
-  }),
-  grantLadderReward({
-    userId: "302",
-    amount: 5,
-    reason: "invite_success_invitee",
-    idempotencyKey: raceKey,
-    relationId: null,
-    qualificationId: null,
-  }),
-]);
-assert(
-  [a, b].every((r) => r.ok === false),
-  "concurrent steals cannot take reserved tag"
-);
-assert(
-  readInviteLadderStore().credited_keys[raceKey]?.status === "reserved",
-  "reserved survives concurrent steal attempts"
-);
-
-// Timeout → mark failed → then steal succeeds once
-const hangKey = inviteSuccessInviteeKey("304");
-const prevHang = process.env.CD_INVITE_SMOKE_MOCK_CREDIT_HANG_MS;
-const prevTimeout = process.env.CD_INVITE_CREDIT_TIMEOUT_MS;
-process.env.CD_INVITE_SMOKE_MOCK_CREDIT_HANG_MS = "5000";
-process.env.CD_INVITE_CREDIT_TIMEOUT_MS = "60";
-// Re-import CREDIT_TIMEOUT_MS is baked at module load — hang uses signal.abort from
-// runCreditWithTimeout which reads CREDIT_TIMEOUT_MS at call time... actually it's
-// const at module load. Force hang shorter than default by using hang that respects
-// AbortSignal from runCreditWithTimeout — but CREDIT_TIMEOUT_MS is already 60_000
-// unless we set env BEFORE import. Smoke imported STALE with env set early.
-// Workaround: call with short hang by setting env before dynamic import of qualify
-// is already loaded. So instead simulate timeout path by marking failed after hang
-// is impractical. Use direct mutate + grant after simulating waiter timeout outcome,
-// PLUS a live hang test via reloading module.
-{
-  // Live timeout: dynamic re-import with short CREDIT_TIMEOUT_MS
-  process.env.CD_INVITE_CREDIT_TIMEOUT_MS = "50";
-  process.env.CD_INVITE_SMOKE_MOCK_CREDIT_HANG_MS = "3000";
-  process.env.CD_INVITE_STALE_CLAIM_MS = String(STALE_CLAIM_MS);
-  const fresh = await import(
-    `../lib/invite-qualify.js?timeout_smoke=${Date.now()}`
-  );
-  const timed = await fresh.grantLadderReward({
-    userId: "304",
-    amount: 5,
-    reason: "invite_success_invitee",
-    idempotencyKey: hangKey,
-    relationId: null,
-    qualificationId: null,
-  });
-  assert(
-    timed.ok === false && timed.error === "INVITE_CREDIT_TIMEOUT",
-    "hung credit times out"
-  );
-  assert(
-    readInviteLadderStore().credited_keys[hangKey]?.status === "failed",
-    "timeout marks reservation failed (stealable after STALE)"
-  );
-  assert(
-    readInviteLadderStore().ledger.find((l) => l.idempotency_key === hangKey)
-      ?.last_error === "INVITE_CREDIT_TIMEOUT",
-    "ledger records INVITE_CREDIT_TIMEOUT"
-  );
-  // Still blocked until STALE after failed.at
-  const tooSoonHang = await fresh.grantLadderReward({
-    userId: "304",
-    amount: 5,
-    reason: "invite_success_invitee",
-    idempotencyKey: hangKey,
-    relationId: null,
-    qualificationId: null,
-  });
-  assert(
-    tooSoonHang.ok === false,
-    "failed reservation not stealable until STALE"
-  );
-  // Age failed reservation + fence
-  mutateInviteLadderLocked((store) => {
-    const aged = new Date(Date.now() - STALE_CLAIM_MS - 1000).toISOString();
-    if (store.credited_keys[hangKey]) store.credited_keys[hangKey].at = aged;
-    if (store.credit_fences[hangKey]) {
-      store.credit_fences[hangKey].at = aged;
-      store.credit_fences[hangKey].status = "failed";
-    }
-    const claim = store.idempotency[hangKey];
-    if (claim) claim.last_error_at = aged;
-  });
-  process.env.CD_INVITE_SMOKE_MOCK_CREDIT_HANG_MS = "";
-  const afterTimeout = await fresh.grantLadderReward({
-    userId: "304",
-    amount: 5,
-    reason: "invite_success_invitee",
-    idempotencyKey: hangKey,
-    relationId: null,
-    qualificationId: null,
-  });
-  assert(afterTimeout.ok === true, "after timeout+STALE steal succeeds once");
-  assert(
-    readInviteLadderStore().credited_keys[hangKey]?.status === "done",
-    "post-timeout steal ends done"
-  );
-}
-if (prevHang == null) delete process.env.CD_INVITE_SMOKE_MOCK_CREDIT_HANG_MS;
-else process.env.CD_INVITE_SMOKE_MOCK_CREDIT_HANG_MS = prevHang;
-if (prevTimeout == null) delete process.env.CD_INVITE_CREDIT_TIMEOUT_MS;
-else process.env.CD_INVITE_CREDIT_TIMEOUT_MS = prevTimeout;
-
-// Fresh dual parallel grant — single winner via reserve
+// Parallel grants: exclusive lock → exactly one New API call, both succeed (posted/already)
 const freshKey = inviteSuccessInviteeKey("303");
+globalThis.__inviteNewApiCalls = 0;
+process.env.CD_INVITE_SMOKE_MOCK_CREDIT_HANG_MS = "80";
 const [c1, c2] = await Promise.all([
   grantLadderReward({
     userId: "303",
@@ -608,14 +400,66 @@ const [c1, c2] = await Promise.all([
     qualificationId: null,
   }),
 ]);
+delete process.env.CD_INVITE_SMOKE_MOCK_CREDIT_HANG_MS;
 assert(
-  [c1, c2].filter((r) => r.ok).length >= 1,
-  "fresh parallel: at least one ok"
+  [c1, c2].every((r) => r.ok === true),
+  "parallel grants: both ok (posted then already / wait on lock)"
+);
+assert(
+  globalThis.__inviteNewApiCalls === 1,
+  "parallel grants: exactly one New API call"
 );
 assert(
   readInviteLadderStore().credited_keys[freshKey]?.status === "done",
-  "fresh parallel: single done reservation"
+  "parallel grants: single done credit tag"
 );
+assert(
+  readInviteLadderStore().ledger.filter((l) => l.idempotency_key === freshKey)
+    .length === 1,
+  "parallel grants: single ledger row"
+);
+
+// Timeout under lock marks failed; next settle retries once
+const hangKey = inviteSuccessInviteeKey("304");
+{
+  process.env.CD_INVITE_CREDIT_TIMEOUT_MS = "50";
+  process.env.CD_INVITE_SMOKE_MOCK_CREDIT_HANG_MS = "3000";
+  process.env.CD_INVITE_STALE_CLAIM_MS = String(STALE_CLAIM_MS);
+  const fresh = await import(
+    `../lib/invite-qualify.js?timeout_smoke=${Date.now()}`
+  );
+  const timed = await fresh.grantLadderReward({
+    userId: "304",
+    amount: 5,
+    reason: "invite_success_invitee",
+    idempotencyKey: hangKey,
+    relationId: null,
+    qualificationId: null,
+  });
+  assert(
+    timed.ok === false && timed.error === "INVITE_CREDIT_TIMEOUT",
+    "hung credit times out under lock"
+  );
+  assert(
+    readInviteLadderStore().credited_keys[hangKey]?.status === "failed",
+    "timeout marks reservation failed"
+  );
+  delete process.env.CD_INVITE_SMOKE_MOCK_CREDIT_HANG_MS;
+  const afterTimeout = await fresh.grantLadderReward({
+    userId: "304",
+    amount: 5,
+    reason: "invite_success_invitee",
+    idempotencyKey: hangKey,
+    relationId: null,
+    qualificationId: null,
+  });
+  assert(afterTimeout.ok === true, "after timeout, next settle credits once");
+  assert(
+    readInviteLadderStore().credited_keys[hangKey]?.status === "done",
+    "post-timeout credit ends done"
+  );
+  delete process.env.CD_INVITE_CREDIT_TIMEOUT_MS;
+}
 
 // Terminal revoke clears pending qualify outbox (sync leaves syncing)
 writeProgram({ rewardsEnabled: false });

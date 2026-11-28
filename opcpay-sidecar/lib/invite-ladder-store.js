@@ -16,18 +16,37 @@ export function inviteLadderPath() {
 }
 
 
-const LOCK_STALE_MS = 30_000;
+/** Steal lockfile only if mtime older than this (live holders heartbeat). */
+export const LOCK_STALE_MS = 30_000;
 
 export function inviteLadderLockPath() {
   return `${inviteLadderPath()}.lock`;
 }
 
+/** Refresh lockfile mtime/pid so long credit holds are not stolen as stale. */
+export function touchInviteLadderLock() {
+  const lock = inviteLadderLockPath();
+  const payload = JSON.stringify({
+    pid: process.pid,
+    at: new Date().toISOString(),
+  });
+  try {
+    fs.writeFileSync(lock, payload);
+  } catch {
+    try {
+      fs.utimesSync(lock, new Date(), new Date());
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
 /**
- * Exclusive lock via O_EXCL lockfile. Retries briefly; steals stale locks.
+ * Exclusive lock via O_EXCL lockfile. Retries; steals only stale locks.
  * @returns {() => void} release
  */
 export function acquireInviteLadderLock({ timeoutMs = 5000 } = {}) {
-  const lock = inviteLadderPath() + ".lock";
+  const lock = inviteLadderLockPath();
   const start = Date.now();
   fs.mkdirSync(path.dirname(lock), { recursive: true });
   while (true) {
@@ -64,7 +83,9 @@ export function acquireInviteLadderLock({ timeoutMs = 5000 } = {}) {
           /* ignore */
         }
         if (Date.now() - start > timeoutMs) {
-          throw new Error("invite_ladder_lock_timeout");
+          const err = new Error("invite_ladder_lock_timeout");
+          err.code = "invite_ladder_lock_timeout";
+          throw err;
         }
         // busy wait ~20ms
         const until = Date.now() + 20;
@@ -157,6 +178,14 @@ export function readInviteLadderStore() {
         raw?.idempotency && typeof raw.idempotency === "object"
           ? raw.idempotency
           : {},
+      credit_fences:
+        raw?.credit_fences && typeof raw.credit_fences === "object"
+          ? raw.credit_fences
+          : {},
+      credited_keys:
+        raw?.credited_keys && typeof raw.credited_keys === "object"
+          ? raw.credited_keys
+          : {},
       dailySuccess:
         raw?.dailySuccess && typeof raw.dailySuccess === "object"
           ? raw.dailySuccess
@@ -233,13 +262,108 @@ export function withInviteLadderStore(mutator) {
 }
 
 /**
- * Lock + read-modify-write for Agent2 async credit paths.
+ * Lock + read-modify-write for Agent2 sync paths.
  * @template T
  * @param {(store: ReturnType<typeof readInviteLadderStore>) => T} mutator
  * @returns {T}
  */
 export function mutateInviteLadderLocked(mutator) {
   return withInviteLadderStore(mutator);
+}
+
+/**
+ * Async exclusive lock — yields via setTimeout so in-flight credit awaits can progress.
+ * @returns {Promise<() => void>} release
+ */
+export async function acquireInviteLadderLockAsync({ timeoutMs = 5000 } = {}) {
+  const lock = inviteLadderLockPath();
+  const start = Date.now();
+  fs.mkdirSync(path.dirname(lock), { recursive: true });
+  while (true) {
+    try {
+      const fd = fs.openSync(lock, "wx");
+      try {
+        fs.writeFileSync(
+          fd,
+          JSON.stringify({ pid: process.pid, at: new Date().toISOString() })
+        );
+      } finally {
+        fs.closeSync(fd);
+      }
+      return () => {
+        try {
+          fs.unlinkSync(lock);
+        } catch {
+          /* ignore */
+        }
+      };
+    } catch (e) {
+      if (e && (e.code === "EEXIST" || e.code === "EACCES")) {
+        try {
+          const st = fs.statSync(lock);
+          if (Date.now() - st.mtimeMs > LOCK_STALE_MS) {
+            try {
+              fs.unlinkSync(lock);
+            } catch {
+              /* ignore */
+            }
+            continue;
+          }
+        } catch {
+          /* ignore */
+        }
+        if (Date.now() - start > timeoutMs) {
+          const err = new Error("invite_ladder_lock_timeout");
+          err.code = "invite_ladder_lock_timeout";
+          throw err;
+        }
+        await new Promise((r) => setTimeout(r, 20));
+        continue;
+      }
+      throw e;
+    }
+  }
+}
+
+/**
+ * Hold exclusive lock across an async mutator (e.g. reserve → New API → done).
+ * Heartbeats the lockfile so LOCK_STALE_MS cannot steal a live credit hold.
+ * Uses async acquire so waiters do not busy-spin the event loop.
+ * @template T
+ * @param {(store: ReturnType<typeof readInviteLadderStore>) => Promise<T>|T} mutator
+ * @param {{ timeoutMs?: number }} [opts]
+ * @returns {Promise<T>}
+ */
+export async function mutateInviteLadderLockedAsync(mutator, opts = {}) {
+  const timeoutMs =
+    Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0
+      ? opts.timeoutMs
+      : 120_000;
+  const release = await acquireInviteLadderLockAsync({ timeoutMs });
+  const heartbeat = setInterval(() => {
+    try {
+      touchInviteLadderLock();
+    } catch {
+      /* ignore */
+    }
+  }, 5_000);
+  try {
+    touchInviteLadderLock();
+    const store = readInviteLadderStore();
+    // Ensure maps exist for credit serialization
+    if (!store.credit_fences || typeof store.credit_fences !== "object") {
+      store.credit_fences = {};
+    }
+    if (!store.credited_keys || typeof store.credited_keys !== "object") {
+      store.credited_keys = {};
+    }
+    const result = await mutator(store);
+    writeInviteLadderStore(store);
+    return result;
+  } finally {
+    clearInterval(heartbeat);
+    release();
+  }
 }
 
 export function allocId(store) {

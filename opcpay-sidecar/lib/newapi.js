@@ -393,6 +393,13 @@ export async function manageUserStatus(opts) {
 
 /** Resolve inviter New API id for an invitee (0/null if none). */
 export async function resolveInviterId(inviteeUserId) {
+  // Dry smoke: optional fixed inviter without New API admin
+  if (
+    process.env.CD_INVITE_SMOKE_MOCK_CREDIT === "1" &&
+    process.env.CD_INVITE_SMOKE_INVITER_ID
+  ) {
+    return String(process.env.CD_INVITE_SMOKE_INVITER_ID);
+  }
   try {
     const user = await getUserById(inviteeUserId);
     const inv = Number(user?.inviter_id || 0);
@@ -468,6 +475,21 @@ export async function creditNewApiDeep(userId, deep, note = "", opts = {}) {
   // Prefetch-only definite failures (safe to retry — fetch never started)
   if (!(id > 0) || !(amount > 0)) {
     return { ok: false, error: "invalid_args", preflight: true };
+  }
+  // Dry smoke: no real add_quota (paid SKU fence + invite ledger share this helper)
+  if (process.env.CD_INVITE_SMOKE_MOCK_CREDIT === "1") {
+    if (signal?.aborted) {
+      const err = new Error("INVITE_CREDIT_TIMEOUT");
+      err.code = "INVITE_CREDIT_TIMEOUT";
+      throw err;
+    }
+    return {
+      ok: true,
+      mocked: true,
+      quota: Math.round(amount * QUOTA_PER_DEEP),
+      deep: amount,
+      note: note || undefined,
+    };
   }
   if (!hasNewApiAdmin()) {
     return {

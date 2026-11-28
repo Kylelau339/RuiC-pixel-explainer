@@ -624,4 +624,81 @@ assert(
   "lock timeout never marks fence done/reserved"
 );
 
+// Qualify lock fail AFTER wallet fence: leave unsettled so webhook retries; no double New API
+writeProgram({ rewardsEnabled: true, dailySuccessCapPerInviter: 50 });
+process.env.CD_INVITE_SMOKE_INVITER_ID = "88";
+process.env.CD_INVITE_SMOKE_QUALIFY_LOCK_FAIL = "1";
+const qualFailKey = `smoke_qual_lock_${Date.now()}`;
+saveIntent({
+  userId: "cd_uid_912",
+  idempotencyKey: qualFailKey,
+  deep: 30,
+  gross: 3,
+  rail: "opcpay",
+  chargingOption: { price: 3 },
+  status: "PENDING",
+  settled: false,
+});
+const qualFailSettle = await settlePaid({
+  userId: "cd_uid_912",
+  idempotencyKey: qualFailKey,
+  deep: 30,
+  gross: 3,
+  rail: "opcpay",
+});
+assert(
+  qualFailSettle.ok === false &&
+    qualFailSettle.retryable === true &&
+    qualFailSettle.error === "in_flight" &&
+    qualFailSettle.settled === false,
+  "qualify lock fail → settle in_flight, unsettled"
+);
+assert(
+  getIntent("cd_uid_912", qualFailKey)?.settled !== true &&
+    getIntent("cd_uid_912", qualFailKey)?.status !== "PAID",
+  "qualify lock fail does not mark PAID"
+);
+assert(
+  readInviteLadderStore().credited_keys[`opcpay:${qualFailKey}`]?.status ===
+    "done",
+  "wallet fence stays done after qualify lock fail"
+);
+assert(
+  (getCreditBalance("cd_uid_912")?.deep || 0) === 30,
+  "local credit kept after qualify lock fail (fenced done)"
+);
+assert(
+  !readInviteLadderStore().qualifications["912"],
+  "qualification not recorded on qualify lock fail"
+);
+delete process.env.CD_INVITE_SMOKE_QUALIFY_LOCK_FAIL;
+const qualRetrySettle = await settlePaid({
+  userId: "cd_uid_912",
+  idempotencyKey: qualFailKey,
+  deep: 30,
+  gross: 3,
+  rail: "opcpay",
+});
+delete process.env.CD_INVITE_SMOKE_INVITER_ID;
+assert(qualRetrySettle.ok === true, "retry after qualify lock fail settles ok");
+assert(
+  getIntent("cd_uid_912", qualFailKey)?.settled === true &&
+    getIntent("cd_uid_912", qualFailKey)?.status === "PAID",
+  "retry marks intent PAID"
+);
+assert(
+  readInviteLadderStore().qualifications["912"]?.status === "qualified",
+  "retry records ≥30 qualification"
+);
+assert(
+  readInviteLadderStore().credited_keys[`opcpay:${qualFailKey}`]?.status ===
+    "done",
+  "retry keeps single paid fence done (no second reserve)"
+);
+// 30 paid + invitee +5 ladder reward (not a second paid SKU credit)
+assert(
+  (getCreditBalance("cd_uid_912")?.deep || 0) === 35,
+  "retry: paid 30 + invitee +5, not double paid SKU"
+);
+
 console.log("SMOKE_OK", tmp);

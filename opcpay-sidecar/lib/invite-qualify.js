@@ -1540,7 +1540,23 @@ export async function grantInviteLadderOnSettle(opts) {
   }
 
   if (!localRel) {
-    await seedRelationFromInviter(inviteeId, inviterId);
+    try {
+      await seedRelationFromInviter(inviteeId, inviterId);
+    } catch (e) {
+      if (
+        e?.code === "invite_ladder_lock_timeout" ||
+        /lock_timeout/.test(e?.message || "")
+      ) {
+        return {
+          ok: false,
+          error: "in_flight",
+          reason: "lock_busy",
+          retryable: true,
+          invitee_id: inviteeId,
+        };
+      }
+      throw e;
+    }
   }
 
   const dualFace =
@@ -1554,6 +1570,17 @@ export async function grantInviteLadderOnSettle(opts) {
     : budgetBlocked
       ? "INVITE_BUDGET_FUSE"
       : null;
+
+  // Smoke hook: simulate qualify lock timeout after wallet fence succeeded.
+  if (process.env.CD_INVITE_SMOKE_QUALIFY_LOCK_FAIL === "1") {
+    return {
+      ok: false,
+      error: "in_flight",
+      reason: "lock_busy",
+      retryable: true,
+      invitee_id: inviteeId,
+    };
+  }
 
   // Always record qualification on first ≥30 cross (even when payout paused).
   let ensured;

@@ -23,5 +23,6 @@ New API `add_quota` is **not** idempotent. Sidecar mitigations:
 5. Sync lock wait is fail-fast (≤5s, no stale unlink); credit/qualify/settle fence use async acquire + long wait + heartbeat
 6. Paid SKU `settlePaid` New API credit uses the same exclusive lock + reserved/ambiguous fence
 7. Lock timeout on paid fence: **no** local `creditDeep`, **no** settled/PAID — returns `ok:false` `in_flight` (webhook retries). Fence `done` only after New API success (never from local `already` alone).
+8. Invite qualify runs **before** intent settled/PAID. Qualify lock timeout → `ok:false` `retryable`, intent stays unsettled (wallet fence already `done` so retry will not double New API).
 
 **Long-term residual:** true exactly-once requires New API idempotent credit keys (or a verify-spend API). Until then, `ambiguous` rows need admin reconciliation.

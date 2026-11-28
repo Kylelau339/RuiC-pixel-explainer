@@ -431,6 +431,81 @@ export async function settlePaid(ctx) {
     };
   }
 
+  const apiUserId = toNewApiUserId(ctx.userId);
+
+  // Paid gate math BEFORE appendOrder so invite qualify can run while intent is
+  // still unsettled (orders are the paidCumulativeDeep source of truth).
+  const paidBeforeDeep = paidCumulativeDeep(ctx.userId);
+  const paidAfterDeep = Math.round(
+    (paidBeforeDeep + Number(deep) + Number.EPSILON) * 100
+  ) / 100;
+  const program = readInviteProgram();
+  const orderIdPreview = `${
+    rail === "stripe" ? "ord_stripe_" : "ord_opc_"
+  }${ctx.idempotencyKey}`.slice(0, 64);
+
+  // Invite ladder BEFORE mark settled — lock timeout must leave webhook retryable.
+  let inviteGrant = null;
+  let inviteLadder = null;
+  let inviteeBonus = null;
+  if (apiUserId) {
+    let inviterUserId = null;
+    const resolved = await resolveInviterId(apiUserId);
+    if (resolved && typeof resolved === "object" && resolved.error) {
+      inviteGrant = { ok: false, error: resolved.error };
+      inviteLadder = { ok: false, error: resolved.error };
+    } else {
+      inviterUserId = resolved;
+      // Kyle D3: grantOnFirstTopup no-ops when hitCardEnabled=false
+      inviteGrant = grantOnFirstTopup({
+        inviteeUserId: apiUserId,
+        inviterUserId,
+        cumulativeDeep: paidAfterDeep,
+        paidBeforeDeep,
+        paidAfterDeep,
+        requireCross: true,
+        deepThisTopup: deep,
+        program,
+      });
+      inviteLadder = await grantInviteLadderOnSettle({
+        inviteeUserId: apiUserId,
+        inviterUserId,
+        paidBeforeDeep,
+        paidAfterDeep,
+        orderId: orderIdPreview,
+        program,
+      });
+      inviteeBonus = inviteLadder?.inviteeGrant || inviteLadder;
+    }
+  }
+
+  const inviteRetryable =
+    inviteLadder &&
+    inviteLadder.ok === false &&
+    (inviteLadder.retryable === true ||
+      inviteLadder.error === "in_flight" ||
+      inviteLadder.reason === "lock_busy");
+  if (inviteRetryable) {
+    // Wallet already fenced done — retry will not double New API; do NOT mark PAID.
+    return {
+      ok: false,
+      error: inviteLadder.error || "in_flight",
+      reason: inviteLadder.reason || "invite_qualify_pending",
+      retryable: true,
+      deep,
+      gross,
+      rail,
+      credit,
+      newApiCredit,
+      inviteGrant,
+      inviteLadder,
+      inviteeBonus,
+      paidBeforeDeep,
+      paidAfterDeep,
+      settled: false,
+    };
+  }
+
   const idPrefix = rail === "stripe" ? "ord_stripe_" : "ord_opc_";
   const defaultNote =
     rail === "stripe"
@@ -438,7 +513,7 @@ export async function settlePaid(ctx) {
       : "OPCPay PAID via transactionQuery";
   const order = appendOrder(
     buildFinanceOrder({
-      id: `${idPrefix}${ctx.idempotencyKey}`.slice(0, 64),
+      id: orderIdPreview,
       deep,
       gross,
       rail,
@@ -465,52 +540,8 @@ export async function settlePaid(ctx) {
     });
   }
 
-  const apiUserId = toNewApiUserId(ctx.userId);
-
-  // Paid-only cumulative (OPCPay + Stripe). Do not use full credits.json balance
-  // (welcome / promo / bonuses / ladder rewards must not satisfy paid gates).
-  const paidAfterDeep = paidCumulativeDeep(ctx.userId);
-  const paidBeforeDeep = Math.max(
-    0,
-    Math.round((paidAfterDeep - Number(deep) + Number.EPSILON) * 100) / 100
-  );
-  const program = readInviteProgram();
-
-  // Invite ladder (≥30 dual +5 + tiers) + hit-card OFF + organic ≥50 +10
-  let inviteGrant = null;
-  let inviteLadder = null;
-  let inviteeBonus = null;
   let firstTopupBonus = null;
   if (apiUserId) {
-    let inviterUserId = null;
-    const resolved = await resolveInviterId(apiUserId);
-    if (resolved && typeof resolved === "object" && resolved.error) {
-      inviteGrant = { ok: false, error: resolved.error };
-      inviteLadder = { ok: false, error: resolved.error };
-    } else {
-      inviterUserId = resolved;
-      // Kyle D3: grantOnFirstTopup no-ops when hitCardEnabled=false
-      inviteGrant = grantOnFirstTopup({
-        inviteeUserId: apiUserId,
-        inviterUserId,
-        cumulativeDeep: paidAfterDeep,
-        paidBeforeDeep,
-        paidAfterDeep,
-        requireCross: true,
-        deepThisTopup: deep,
-        program,
-      });
-      inviteLadder = await grantInviteLadderOnSettle({
-        inviteeUserId: apiUserId,
-        inviterUserId,
-        paidBeforeDeep,
-        paidAfterDeep,
-        orderId: order?.id || ctx.idempotencyKey,
-        program,
-      });
-      // Compatibility alias: invitee +5 now lives under invite_success_invitee
-      inviteeBonus = inviteLadder?.inviteeGrant || inviteLadder;
-    }
     // Organic first-topup bonus stays ≥50 (not successMinDeep=30)
     if (program.organicFirstTopupBonusEnabled !== false) {
       firstTopupBonus = await grantFirstTopupBonus({

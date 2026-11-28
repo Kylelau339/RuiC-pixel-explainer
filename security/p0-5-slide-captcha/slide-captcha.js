@@ -204,44 +204,51 @@ function roundRectMask(px, py, size, r, cb) {
 }
 
 /**
- * Mid-tone HMAC field — same luminance envelope for board and hole so a
- * brightness threshold cannot isolate the cut (security review on 17c08ba).
+ * Map CSPRNG bytes into the shared mid-tone envelope (same floors for board
+ * and hole so brightness cannot isolate the cut). One bulk randomBytes — not
+ * per-pixel HMAC (avoids event-loop stall / CPU amp on /challenge).
  */
-function paintHmacPixel(out, i, master, x, y, xyBuf) {
-  xyBuf.writeUInt32BE(x, 0);
-  xyBuf.writeUInt32BE(y, 4);
-  const h = crypto.createHmac("sha256", master).update(xyBuf).digest();
+function paintMidTone(out, i, x, y, n0, n1, n2) {
   const t = (x / BOARD_W + y / BOARD_H) / 2;
-  out[i] = Math.min(255, 90 + Math.floor(t * 50) + (h[0] % 90));
-  out[i + 1] = Math.min(255, 70 + Math.floor((1 - t) * 40) + (h[1] % 90));
-  out[i + 2] = Math.min(255, 80 + Math.floor(t * 30) + (h[2] % 90));
+  out[i] = Math.min(255, 90 + Math.floor(t * 50) + (n0 % 90));
+  out[i + 1] = Math.min(255, 70 + Math.floor((1 - t) * 40) + (n1 % 90));
+  out[i + 2] = Math.min(255, 80 + Math.floor(t * 30) + (n2 % 90));
   out[i + 3] = 255;
 }
 
 /**
  * Build PNG background (with hole) + piece.
- * Board = HMAC(master, x|y). Single cut: piece is the undisturbed patch;
- * hole is refilled with HMAC(holeMaster) under the *same* mid-tone floors —
- * not darkened — so humans match texture/edges, brightness scan does not.
+ * Board = bulk CSPRNG mid-tone field (non-invertible; no short public seed).
+ * Single cut: piece = undisturbed patch; hole refilled from a second CSPRNG
+ * buffer under the *same* mid-tone floors (not darkened).
  * Residual piece↔board template match is inherent; burn-on-fail + IP rate brake it.
  */
 function buildPuzzleImages(targetPct) {
   const gapX = Math.round((targetPct / 100) * (BOARD_W - PIECE));
   const gapY = Math.round((BOARD_H - PIECE) / 2);
-  const master = crypto.randomBytes(32);
-  const holeMaster = crypto.randomBytes(32);
   const bg = Buffer.alloc(BOARD_W * BOARD_H * 4);
   const piece = Buffer.alloc(PIECE * PIECE * 4);
-  const xyBuf = Buffer.alloc(8);
+  const boardNoise = crypto.randomBytes(BOARD_W * BOARD_H * 3);
+  const holeNoise = crypto.randomBytes(PIECE * PIECE * 3);
 
+  let ni = 0;
   for (let y = 0; y < BOARD_H; y++) {
     for (let x = 0; x < BOARD_W; x++) {
-      paintHmacPixel(bg, (y * BOARD_W + x) * 4, master, x, y, xyBuf);
+      paintMidTone(
+        bg,
+        (y * BOARD_W + x) * 4,
+        x,
+        y,
+        boardNoise[ni],
+        boardNoise[ni + 1],
+        boardNoise[ni + 2]
+      );
+      ni += 3;
     }
   }
 
   const r = 10;
-  // Cut piece first, then refill hole with same-luminance independent field.
+  // Cut piece first, then refill hole with same-luminance independent CSPRNG.
   roundRectMask(gapX, gapY, PIECE, r, (bx, by, lx, ly) => {
     const bi = (by * BOARD_W + bx) * 4;
     const pi = (ly * PIECE + lx) * 4;
@@ -249,7 +256,8 @@ function buildPuzzleImages(targetPct) {
     piece[pi + 1] = bg[bi + 1];
     piece[pi + 2] = bg[bi + 2];
     piece[pi + 3] = 255;
-    paintHmacPixel(bg, bi, holeMaster, bx, by, xyBuf);
+    const hi = (ly * PIECE + lx) * 3;
+    paintMidTone(bg, bi, bx, by, holeNoise[hi], holeNoise[hi + 1], holeNoise[hi + 2]);
   });
 
   const bgPng = encodePngRGBA(BOARD_W, BOARD_H, bg);

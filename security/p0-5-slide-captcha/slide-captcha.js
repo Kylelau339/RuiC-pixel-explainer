@@ -204,37 +204,44 @@ function roundRectMask(px, py, size, r, cb) {
 }
 
 /**
+ * Mid-tone HMAC field — same luminance envelope for board and hole so a
+ * brightness threshold cannot isolate the cut (security review on 17c08ba).
+ */
+function paintHmacPixel(out, i, master, x, y, xyBuf) {
+  xyBuf.writeUInt32BE(x, 0);
+  xyBuf.writeUInt32BE(y, 4);
+  const h = crypto.createHmac("sha256", master).update(xyBuf).digest();
+  const t = (x / BOARD_W + y / BOARD_H) / 2;
+  out[i] = Math.min(255, 90 + Math.floor(t * 50) + (h[0] % 90));
+  out[i + 1] = Math.min(255, 70 + Math.floor((1 - t) * 40) + (h[1] % 90));
+  out[i + 2] = Math.min(255, 80 + Math.floor(t * 30) + (h[2] % 90));
+  out[i + 3] = 255;
+}
+
+/**
  * Build PNG background (with hole) + piece.
- * Board pixels = HMAC(master, x|y) — human-structured enough for edge fit, not a
- * short invertible public formula. Single cut hole (no same-size decoys) so humans
- * have one unique visual fit; hole is a darkened copy of the source (classic slide).
- * Residual CV/template match is inherent; burn-on-fail + IP rate remain the brakes.
+ * Board = HMAC(master, x|y). Single cut: piece is the undisturbed patch;
+ * hole is refilled with HMAC(holeMaster) under the *same* mid-tone floors —
+ * not darkened — so humans match texture/edges, brightness scan does not.
+ * Residual piece↔board template match is inherent; burn-on-fail + IP rate brake it.
  */
 function buildPuzzleImages(targetPct) {
   const gapX = Math.round((targetPct / 100) * (BOARD_W - PIECE));
   const gapY = Math.round((BOARD_H - PIECE) / 2);
   const master = crypto.randomBytes(32);
+  const holeMaster = crypto.randomBytes(32);
   const bg = Buffer.alloc(BOARD_W * BOARD_H * 4);
   const piece = Buffer.alloc(PIECE * PIECE * 4);
-
   const xyBuf = Buffer.alloc(8);
+
   for (let y = 0; y < BOARD_H; y++) {
     for (let x = 0; x < BOARD_W; x++) {
-      xyBuf.writeUInt32BE(x, 0);
-      xyBuf.writeUInt32BE(y, 4);
-      const h = crypto.createHmac("sha256", master).update(xyBuf).digest();
-      const i = (y * BOARD_W + x) * 4;
-      // Soft mid-tone field with mild gradient so edges are human-readable.
-      const t = (x / BOARD_W + y / BOARD_H) / 2;
-      bg[i] = Math.min(255, 90 + Math.floor(t * 50) + (h[0] % 90));
-      bg[i + 1] = Math.min(255, 70 + Math.floor((1 - t) * 40) + (h[1] % 90));
-      bg[i + 2] = Math.min(255, 80 + Math.floor(t * 30) + (h[2] % 90));
-      bg[i + 3] = 255;
+      paintHmacPixel(bg, (y * BOARD_W + x) * 4, master, x, y, xyBuf);
     }
   }
 
   const r = 10;
-  // Cut piece from undisturbed field, then darken that region in bg (unique fit).
+  // Cut piece first, then refill hole with same-luminance independent field.
   roundRectMask(gapX, gapY, PIECE, r, (bx, by, lx, ly) => {
     const bi = (by * BOARD_W + bx) * 4;
     const pi = (ly * PIECE + lx) * 4;
@@ -242,11 +249,7 @@ function buildPuzzleImages(targetPct) {
     piece[pi + 1] = bg[bi + 1];
     piece[pi + 2] = bg[bi + 2];
     piece[pi + 3] = 255;
-    // Darken with slight per-pixel jitter — not a constant scale, not a second salt family.
-    const j = (lx + ly * 3) & 7;
-    bg[bi] = Math.max(0, Math.floor(bg[bi] * 0.22) + j);
-    bg[bi + 1] = Math.max(0, Math.floor(bg[bi + 1] * 0.22) + (j >> 1));
-    bg[bi + 2] = Math.max(0, Math.floor(bg[bi + 2] * 0.22) + ((j * 3) & 7));
+    paintHmacPixel(bg, bi, holeMaster, bx, by, xyBuf);
   });
 
   const bgPng = encodePngRGBA(BOARD_W, BOARD_H, bg);

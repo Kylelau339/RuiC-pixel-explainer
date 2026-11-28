@@ -6,6 +6,13 @@
  * settlePaid hook: first paid cumulative ≥30 → dual +5 + tiers 3/5/10.
  * hitCardEnabled=false (Kyle D3) — gated in free-cards.grantOnFirstTopup.
  * Phase 1 refund: freezeQualificationOnRefund (freeze + manual clawback).
+ *
+ * Bugbot fixes:
+ * - New API credit note = unique idempotency_key
+ * - rewardsEnabled/budget fuse still writes qualification (payout pause only)
+ * - file lock + honor in_flight claims
+ * - failed ledger rows retry on later settle
+ * - refund freeze does not claw still-valid tier rows via qualification_id
  */
 import { toNewApiUserId } from "./free-cards.js";
 import { creditNewApiDeep } from "./newapi.js";
@@ -14,6 +21,7 @@ import { readInviteProgram } from "./invite-program.js";
 import {
   readInviteLadderStore,
   writeInviteLadderStore,
+  mutateInviteLadderLocked,
   allocId,
   utcDay,
 } from "./invite-ladder-store.js";
@@ -113,6 +121,20 @@ function completeIdempotency(store, key, response) {
   store.idempotency[key] = row;
 }
 
+/** Leave key claimed so a later settle/outbox can retry failed credit. */
+function releaseIdempotencyForRetry(store, key, response) {
+  const row = store.idempotency[key] || {
+    key,
+    status: "claimed",
+    created_at: new Date().toISOString(),
+  };
+  row.status = "claimed";
+  row.response_hash = response || { status: "failed" };
+  row.completed_at = null;
+  row.last_error_at = new Date().toISOString();
+  store.idempotency[key] = row;
+}
+
 function appendLedgerPending(store, fields) {
   const existing = findLedgerByKey(store, fields.idempotency_key);
   if (existing) return { already: true, row: existing };
@@ -166,23 +188,23 @@ function dailySuccessCount(store, inviterId, day) {
 }
 
 function seedRelationFromInviter(inviteeId, inviterId) {
-  const store = readInviteLadderStore();
-  if (store.relations[inviteeId]) return store.relations[inviteeId];
-  const relation = {
-    id: allocId(store),
-    invitee_id: inviteeId,
-    inviter_id: inviterId,
-    code_id: null,
-    bound_at: new Date().toISOString(),
-    bind_source: "register",
-    status: "active",
-  };
-  store.relations[inviteeId] = relation;
-  writeInviteLadderStore(store);
-  return relation;
+  return mutateInviteLadderLocked((store) => {
+    if (store.relations[inviteeId]) return store.relations[inviteeId];
+    const relation = {
+      id: allocId(store),
+      invitee_id: inviteeId,
+      inviter_id: inviterId,
+      code_id: null,
+      bound_at: new Date().toISOString(),
+      bind_source: "register",
+      status: "active",
+    };
+    store.relations[inviteeId] = relation;
+    return relation;
+  });
 }
 
-async function postLedgerCredit(store, row, creditNote) {
+async function postLedgerCredit(store, row) {
   if (row.status === "posted") {
     return { ok: true, already: true, ledger: row };
   }
@@ -191,19 +213,17 @@ async function postLedgerCredit(store, row, creditNote) {
   }
 
   const { creditDeep, appendOrder } = await import("./store.js");
+  // Unique per-grant tag (never shared reason alone) — matches settlePaid pattern.
+  const creditTag = row.idempotency_key;
   const newApiCredit =
     process.env.CD_INVITE_SMOKE_MOCK_CREDIT === "1"
       ? {
           ok: true,
           mocked: true,
           deep: row.amount_deep,
-          note: creditNote || row.reason,
+          note: creditTag,
         }
-      : await creditNewApiDeep(
-          row.user_id,
-          row.amount_deep,
-          creditNote || row.reason
-        );
+      : await creditNewApiDeep(row.user_id, row.amount_deep, creditTag);
   if (!newApiCredit?.ok) {
     setLedgerStatus(row, "failed");
     return {
@@ -262,6 +282,9 @@ async function postLedgerCredit(store, row, creditNote) {
   };
 }
 
+/**
+ * Claim ledger + credit one reward (locked claim; credit outside lock).
+ */
 export async function grantLadderReward({
   userId,
   amount,
@@ -271,62 +294,137 @@ export async function grantLadderReward({
   qualificationId,
 }) {
   const uid = toNewApiUserId(userId) || String(userId);
-  const store = readInviteLadderStore();
-  const claim = claimIdempotency(store, idempotencyKey);
-  if (claim.completed) {
-    writeInviteLadderStore(store);
+
+  // Phase A: locked claim / already / in_flight / prepare pending row
+  const prep = mutateInviteLadderLocked((store) => {
+    const existing = findLedgerByKey(store, idempotencyKey);
+    if (existing?.status === "posted") {
+      completeIdempotency(store, idempotencyKey, {
+        ledger_id: existing.id,
+        status: "already",
+        amount_deep: existing.amount_deep,
+        reason: existing.reason,
+      });
+      return { kind: "already", ledger: existing };
+    }
+
+    const claim = claimIdempotency(store, idempotencyKey);
+    if (claim.completed) {
+      const rh = claim.row?.response_hash;
+      const failed =
+        existing?.status === "failed" ||
+        (rh && typeof rh === "object" && rh.status === "failed");
+      if (!failed) {
+        return {
+          kind: "already",
+          ledger: existing || findLedgerByKey(store, idempotencyKey),
+          response: claim.row.response_hash,
+        };
+      }
+      // Failed completion recorded — reclaim for retry
+      store.idempotency[idempotencyKey] = {
+        key: idempotencyKey,
+        namespace: String(idempotencyKey).split(":")[0] || "invite",
+        status: "claimed",
+        response_hash: { status: "retrying" },
+        created_at: claim.row.created_at || new Date().toISOString(),
+        completed_at: null,
+      };
+    } else if (claim.in_flight) {
+      // Another worker holds the claim — do not double-credit.
+      if (existing?.status === "posted") {
+        return { kind: "already", ledger: existing };
+      }
+      if (existing?.status === "failed") {
+        // Prior worker finished with failure (key left claimed for retry) — steal.
+        store.idempotency[idempotencyKey] = {
+          ...claim.row,
+          status: "claimed",
+          response_hash: { status: "retrying" },
+          completed_at: null,
+        };
+      } else {
+        return { kind: "in_flight", ledger: existing };
+      }
+    }
+
+    const { row } = appendLedgerPending(store, {
+      user_id: uid,
+      amount_deep: amount,
+      reason,
+      relation_id: relationId,
+      qualification_id: qualificationId,
+      idempotency_key: idempotencyKey,
+    });
+    if (row.status === "failed") {
+      setLedgerStatus(row, "pending");
+    }
+    return { kind: "ready", ledgerId: row.id, idempotencyKey };
+  });
+
+  if (prep.kind === "already") {
     return {
       ok: true,
       already: true,
-      ledger: findLedgerByKey(store, idempotencyKey),
-      response: claim.row.response_hash,
+      ledger: prep.ledger,
+      response: prep.response,
     };
   }
-  const existing = findLedgerByKey(store, idempotencyKey);
-  if (existing?.status === "posted") {
-    completeIdempotency(store, idempotencyKey, {
-      ledger_id: existing.id,
-      status: "already",
-      amount_deep: existing.amount_deep,
-      reason: existing.reason,
-    });
-    writeInviteLadderStore(store);
-    return { ok: true, already: true, ledger: existing };
+  if (prep.kind === "in_flight") {
+    return {
+      ok: false,
+      error: "in_flight",
+      ledger: prep.ledger,
+    };
   }
 
-  const { row } = appendLedgerPending(store, {
-    user_id: uid,
-    amount_deep: amount,
-    reason,
-    relation_id: relationId,
-    qualification_id: qualificationId,
-    idempotency_key: idempotencyKey,
-  });
-  writeInviteLadderStore(store);
+  // Phase B: credit outside lock (New API await)
+  const storeSnap = readInviteLadderStore();
+  const live =
+    findLedgerByKey(storeSnap, idempotencyKey) ||
+    storeSnap.ledger.find((r) => r.id === prep.ledgerId);
+  if (!live) {
+    return { ok: false, error: "ledger_missing" };
+  }
+  const posted = await postLedgerCredit(storeSnap, live);
 
-  const store2 = readInviteLadderStore();
-  const live = findLedgerByKey(store2, idempotencyKey) || row;
-  const posted = await postLedgerCredit(store2, live, reason);
-  completeIdempotency(store2, idempotencyKey, {
-    ledger_id: live.id,
-    status: posted.ok ? (posted.already ? "already" : "posted") : "failed",
-    amount_deep: live.amount_deep,
-    reason: live.reason,
+  // Phase C: persist result under lock
+  mutateInviteLadderLocked((store) => {
+    const row = findLedgerByKey(store, idempotencyKey);
+    if (!row) return;
+    if (posted.ok) {
+      setLedgerStatus(row, "posted");
+      completeIdempotency(store, idempotencyKey, {
+        ledger_id: row.id,
+        status: posted.already ? "already" : "posted",
+        amount_deep: row.amount_deep,
+        reason: row.reason,
+      });
+    } else {
+      setLedgerStatus(row, "failed");
+      // Keep retryable — do not mark completed success
+      releaseIdempotencyForRetry(store, idempotencyKey, {
+        ledger_id: row.id,
+        status: "failed",
+        amount_deep: row.amount_deep,
+        reason: row.reason,
+        error: posted.error,
+      });
+    }
   });
-  writeInviteLadderStore(store2);
 
   if (posted.ok) addBudgetSpend(Number(amount) || 0);
 
   enqueueOutbox({
     type: posted.ok ? "invite.reward_posted" : "invite.reward_failed",
-    idempotency_key: `${idempotencyKey}:evt`,
+    idempotency_key: `${idempotencyKey}:evt:${posted.ok ? "ok" : "fail"}:${Date.now()}`,
     payload: {
       ledger_id: live.id,
       user_id: uid,
       amount_deep: Number(amount),
       reason,
       qualification_id: qualificationId || null,
-      status: live.status,
+      status: posted.ok ? "posted" : "failed",
       error_code: posted.ok ? undefined : posted.error,
     },
   });
@@ -342,20 +440,106 @@ export async function grantLadderReward({
 }
 
 /**
+ * Ensure qualification row exists for invitee crossing ≥30.
+ * Returns { qualification, created, already, payout_paused? }.
+ */
+function ensureQualificationLocked({
+  inviteeId,
+  inviterId,
+  orderId,
+  paidAfterDeep,
+  program,
+  pausePayout = false,
+  pauseReason = null,
+}) {
+  return mutateInviteLadderLocked((store) => {
+    const qualifyKey = inviteQualifyKey(inviteeId);
+    const existingQual = store.qualifications[inviteeId];
+    if (existingQual && existingQual.status === "qualified") {
+      completeIdempotency(store, qualifyKey, {
+        status: "already",
+        qualification_id: existingQual.id,
+      });
+      return {
+        created: false,
+        already: true,
+        qualification: existingQual,
+        success_count: countQualifiedSuccesses(store, inviterId),
+        payout_paused: pausePayout,
+        pause_reason: pauseReason,
+      };
+    }
+
+    const claim = claimIdempotency(store, qualifyKey);
+    if (claim.in_flight && !existingQual) {
+      return { created: false, already: false, in_flight: true };
+    }
+    if (claim.completed && existingQual?.status === "qualified") {
+      return {
+        created: false,
+        already: true,
+        qualification: existingQual,
+        success_count: countQualifiedSuccesses(store, inviterId),
+      };
+    }
+
+    const day = utcDay();
+    if (dailySuccessCount(store, inviterId, day) >= dailyCap(program)) {
+      return {
+        created: false,
+        already: false,
+        error: "INVITE_DAILY_CAP",
+        inviter_id: inviterId,
+        day,
+        cap: dailyCap(program),
+      };
+    }
+
+    const relation = store.relations[inviteeId] || null;
+    const qualification = {
+      id: existingQual?.id || allocId(store),
+      invitee_id: inviteeId,
+      inviter_id: inviterId,
+      order_id: String(orderId || ""),
+      paid_deep_at_event: Number(paidAfterDeep) || 0,
+      at: new Date().toISOString(),
+      status: "qualified",
+      relation_id: relation?.id || null,
+      payout_paused: Boolean(pausePayout),
+      pause_reason: pauseReason || null,
+    };
+    store.qualifications[inviteeId] = qualification;
+
+    const tier = ensureTierProgress(store, inviterId);
+    const successCount = countQualifiedSuccesses(store, inviterId);
+    tier.success_count = successCount;
+    tier.updated_at = new Date().toISOString();
+
+    completeIdempotency(store, qualifyKey, {
+      status: "qualified",
+      qualification_id: qualification.id,
+      success_count: successCount,
+      payout_paused: Boolean(pausePayout),
+    });
+
+    return {
+      created: true,
+      already: false,
+      qualification,
+      success_count: successCount,
+      payout_paused: pausePayout,
+      pause_reason: pauseReason,
+    };
+  });
+}
+
+/**
  * settlePaid overlay entrypoint.
  */
 export async function grantInviteLadderOnSettle(opts) {
   const program = opts.program || readInviteProgram();
   const inviteeId = toNewApiUserId(opts.inviteeUserId);
   if (!inviteeId) return { ok: false, error: "invalid_invitee" };
-
-  if (program.rewardsEnabled === false) {
-    return {
-      ok: false,
-      error: "INVITE_REWARDS_DISABLED",
-      invitee_id: inviteeId,
-    };
-  }
 
   const minDeep = successMinDeep(program);
   if (
@@ -365,6 +549,11 @@ export async function grantInviteLadderOnSettle(opts) {
       minDeep,
     })
   ) {
+    // Still retry failed payouts for already-qualified invitees on later settles
+    const existing = readInviteLadderStore().qualifications[inviteeId];
+    if (existing?.status === "qualified") {
+      return retryFailedPayoutsForQualification(existing, program);
+    }
     return {
       ok: false,
       error: "INVITE_NOT_ELIGIBLE",
@@ -406,83 +595,41 @@ export async function grantInviteLadderOnSettle(opts) {
   const dualFace =
     perFriendDeep(program, "inviter") + perFriendDeep(program, "invitee");
   const budget = checkBudgetFuse(dualFace);
-  if (!budget.ok) {
-    return {
-      ok: false,
-      error: "INVITE_BUDGET_FUSE",
-      invitee_id: inviteeId,
-      budget,
-    };
-  }
+  const rewardsOff = program.rewardsEnabled === false;
+  const budgetBlocked = !budget.ok;
+  const pausePayout = rewardsOff || budgetBlocked;
+  const pauseReason = rewardsOff
+    ? "INVITE_REWARDS_DISABLED"
+    : budgetBlocked
+      ? "INVITE_BUDGET_FUSE"
+      : null;
 
-  const store = readInviteLadderStore();
-  const qualifyKey = inviteQualifyKey(inviteeId);
-  const claim = claimIdempotency(store, qualifyKey);
-  if (claim.completed) {
-    writeInviteLadderStore(store);
-    return {
-      ok: true,
-      already: true,
-      error_code: "INVITE_ALREADY_QUALIFIED",
-      response: claim.row.response_hash,
-    };
-  }
-
-  const existingQual = store.qualifications[inviteeId];
-  if (existingQual && existingQual.status === "qualified") {
-    completeIdempotency(store, qualifyKey, {
-      status: "already",
-      qualification_id: existingQual.id,
-    });
-    writeInviteLadderStore(store);
-    return {
-      ok: true,
-      already: true,
-      error_code: "INVITE_ALREADY_QUALIFIED",
-      qualification: existingQual,
-    };
-  }
-
-  const day = utcDay();
-  if (dailySuccessCount(store, inviterId, day) >= dailyCap(program)) {
-    writeInviteLadderStore(store);
-    return {
-      ok: false,
-      error: "INVITE_DAILY_CAP",
-      inviter_id: inviterId,
-      day,
-      cap: dailyCap(program),
-    };
-  }
-
-  const relation = store.relations[inviteeId] || null;
-  const qualification = {
-    id: existingQual?.id || allocId(store),
-    invitee_id: inviteeId,
-    inviter_id: inviterId,
-    order_id: String(opts.orderId || ""),
-    paid_deep_at_event: Number(opts.paidAfterDeep) || 0,
-    at: new Date().toISOString(),
-    status: "qualified",
-    relation_id: relation?.id || null,
-  };
-  store.qualifications[inviteeId] = qualification;
-
-  const tier = ensureTierProgress(store, inviterId);
-  const successCount = countQualifiedSuccesses(store, inviterId);
-  tier.success_count = successCount;
-  tier.updated_at = new Date().toISOString();
-
-  completeIdempotency(store, qualifyKey, {
-    status: "qualified",
-    qualification_id: qualification.id,
-    success_count: successCount,
+  // Always record qualification on first ≥30 cross (even when payout paused).
+  const ensured = ensureQualificationLocked({
+    inviteeId,
+    inviterId,
+    orderId: opts.orderId,
+    paidAfterDeep: opts.paidAfterDeep,
+    program,
+    pausePayout,
+    pauseReason,
   });
-  writeInviteLadderStore(store);
+
+  if (ensured.error) {
+    return { ok: false, error: ensured.error, ...ensured };
+  }
+  if (ensured.in_flight) {
+    return { ok: false, error: "in_flight", invitee_id: inviteeId };
+  }
+
+  const qualification = ensured.qualification;
+  const successCount =
+    ensured.success_count ??
+    countQualifiedSuccesses(readInviteLadderStore(), inviterId);
 
   const outboxQualify = enqueueOutbox({
     type: "invite.qualify",
-    idempotency_key: qualifyKey,
+    idempotency_key: `${inviteQualifyKey(inviteeId)}:evt`,
     payload: {
       qualification_id: qualification.id,
       invitee_id: inviteeId,
@@ -490,8 +637,36 @@ export async function grantInviteLadderOnSettle(opts) {
       order_id: qualification.order_id,
       paid_deep_at_event: qualification.paid_deep_at_event,
       relation_id: qualification.relation_id,
+      payout_paused: Boolean(pausePayout),
+      pause_reason: pauseReason,
     },
   });
+
+  if (pausePayout) {
+    if (outboxQualify?.id) markOutboxDone(outboxQualify.id);
+    return {
+      ok: true,
+      already: Boolean(ensured.already),
+      payout_paused: true,
+      pause_reason: pauseReason,
+      invitee_id: inviteeId,
+      inviter_id: inviterId,
+      qualification,
+      success_count: successCount,
+      outbox_event_id: outboxQualify?.id || null,
+    };
+  }
+
+  // Clear pause flag if we are paying now
+  if (qualification.payout_paused) {
+    mutateInviteLadderLocked((store) => {
+      const q = store.qualifications[inviteeId];
+      if (q) {
+        q.payout_paused = false;
+        q.pause_reason = null;
+      }
+    });
+  }
 
   const inviterGrant = await grantLadderReward({
     userId: inviterId,
@@ -514,15 +689,33 @@ export async function grantInviteLadderOnSettle(opts) {
   for (const t of TIER_THRESHOLDS) {
     if (successCount < t) continue;
     const atField = `tier_${t}_at`;
-    const store2 = readInviteLadderStore();
-    const progress = ensureTierProgress(store2, inviterId);
-    if (progress[atField]) {
-      tierResults.push({
-        tier: t,
-        ok: true,
-        already: true,
-        error_code: "INVITE_TIER_ALREADY_FIRED",
-      });
+    const alreadyFired = mutateInviteLadderLocked((store) => {
+      const progress = ensureTierProgress(store, inviterId);
+      return Boolean(progress[atField]);
+    });
+    if (alreadyFired) {
+      // Still retry failed tier ledger if any
+      const key = inviteTierKey(inviterId, t);
+      const led = findLedgerByKey(readInviteLadderStore(), key);
+      if (led?.status === "failed" || led?.status === "pending") {
+        const grant = await grantLadderReward({
+          userId: inviterId,
+          amount: tierAmount(program, t),
+          reason: `invite_tier_${t}`,
+          idempotencyKey: key,
+          relationId: qualification.relation_id,
+          // Do NOT bind tier row to this friend's qualification_id
+          qualificationId: null,
+        });
+        tierResults.push({ tier: t, ...grant });
+      } else {
+        tierResults.push({
+          tier: t,
+          ok: true,
+          already: true,
+          error_code: "INVITE_TIER_ALREADY_FIRED",
+        });
+      }
       continue;
     }
     const amount = tierAmount(program, t);
@@ -533,17 +726,17 @@ export async function grantInviteLadderOnSettle(opts) {
       reason: `invite_tier_${t}`,
       idempotencyKey: key,
       relationId: qualification.relation_id,
-      qualificationId: qualification.id,
+      qualificationId: null, // anti-clawback: not tied to one friend qual
     });
     if (grant.ok) {
-      const store3 = readInviteLadderStore();
-      const p = ensureTierProgress(store3, inviterId);
-      if (!p[atField]) {
-        p[atField] = new Date().toISOString();
-        p.success_count = countQualifiedSuccesses(store3, inviterId);
-        p.updated_at = new Date().toISOString();
-        writeInviteLadderStore(store3);
-      }
+      mutateInviteLadderLocked((store) => {
+        const p = ensureTierProgress(store, inviterId);
+        if (!p[atField]) {
+          p[atField] = new Date().toISOString();
+          p.success_count = countQualifiedSuccesses(store, inviterId);
+          p.updated_at = new Date().toISOString();
+        }
+      });
       enqueueOutbox({
         type: "invite.tier_fired",
         idempotency_key: `${key}:evt`,
@@ -563,7 +756,7 @@ export async function grantInviteLadderOnSettle(opts) {
 
   return {
     ok: true,
-    already: false,
+    already: Boolean(ensured.already),
     invitee_id: inviteeId,
     inviter_id: inviterId,
     qualification,
@@ -575,119 +768,163 @@ export async function grantInviteLadderOnSettle(opts) {
   };
 }
 
+async function retryFailedPayoutsForQualification(qualification, program) {
+  const inviteeId = String(qualification.invitee_id);
+  const inviterId = String(qualification.inviter_id);
+  if (program.rewardsEnabled === false) {
+    return {
+      ok: true,
+      already: true,
+      payout_paused: true,
+      pause_reason: "INVITE_REWARDS_DISABLED",
+      qualification,
+    };
+  }
+  const inviterGrant = await grantLadderReward({
+    userId: inviterId,
+    amount: perFriendDeep(program, "inviter"),
+    reason: "invite_success_inviter",
+    idempotencyKey: inviteSuccessInviterKey(inviteeId),
+    relationId: qualification.relation_id,
+    qualificationId: qualification.id,
+  });
+  const inviteeGrant = await grantLadderReward({
+    userId: inviteeId,
+    amount: perFriendDeep(program, "invitee"),
+    reason: "invite_success_invitee",
+    idempotencyKey: inviteSuccessInviteeKey(inviteeId),
+    relationId: qualification.relation_id,
+    qualificationId: qualification.id,
+  });
+  return {
+    ok: true,
+    already: true,
+    retried: true,
+    qualification,
+    inviterGrant,
+    inviteeGrant,
+  };
+}
+
 /**
- * Phase 1 refund/risk path — freeze qualification + ledger; manual clawback.
+ * Phase 1 refund/risk path — freeze qualification + per-friend ledger; manual clawback.
+ * Tier rows are only frozen when success_count drops below that tier.
  */
 export function freezeQualificationOnRefund(opts = {}) {
   const cause = opts.cause || "refund";
-  const store = readInviteLadderStore();
-  let qual = null;
-  if (opts.qualificationId) {
-    qual = Object.values(store.qualifications).find(
-      (q) => String(q.id) === String(opts.qualificationId)
-    );
-  } else if (opts.inviteeId) {
-    const id = toNewApiUserId(opts.inviteeId) || String(opts.inviteeId);
-    qual = store.qualifications[id] || null;
-  } else if (opts.orderId) {
-    qual = Object.values(store.qualifications).find(
-      (q) => String(q.order_id) === String(opts.orderId)
-    );
-  }
-  if (!qual) return { ok: false, error: "INVITE_QUAL_NOT_FOUND" };
-  if (qual.status === "revoked") {
-    return {
-      ok: true,
-      already: true,
-      error_code: "INVITE_QUAL_ALREADY_REVOKED",
-      qualification: qual,
-    };
-  }
-
-  const revokeKey = inviteRevokeQualKey(qual.id);
-  const claim = claimIdempotency(store, revokeKey);
-  if (claim.completed) {
-    writeInviteLadderStore(store);
-    return {
-      ok: true,
-      already: true,
-      response: claim.row.response_hash,
-      qualification: qual,
-    };
-  }
-
-  const prior = qual.status;
-  qual.status = opts.provisional ? "frozen" : "revoked";
-  qual.revoked_at = new Date().toISOString();
-  qual.revoke_cause = cause;
-
-  const frozenLedger = [];
-  for (const row of store.ledger) {
-    if (String(row.qualification_id) !== String(qual.id)) continue;
-    if (
-      row.status === "posted" ||
-      row.status === "pending" ||
-      row.status === "failed"
-    ) {
-      setLedgerStatus(row, "frozen");
-      frozenLedger.push(row);
+  return mutateInviteLadderLocked((store) => {
+    let qual = null;
+    if (opts.qualificationId) {
+      qual = Object.values(store.qualifications).find(
+        (q) => String(q.id) === String(opts.qualificationId)
+      );
+    } else if (opts.inviteeId) {
+      const id = toNewApiUserId(opts.inviteeId) || String(opts.inviteeId);
+      qual = store.qualifications[id] || null;
+    } else if (opts.orderId) {
+      qual = Object.values(store.qualifications).find(
+        (q) => String(q.order_id) === String(opts.orderId)
+      );
     }
-  }
-
-  const inviterId = String(qual.inviter_id);
-  const progress = ensureTierProgress(store, inviterId);
-  const successCount = countQualifiedSuccesses(store, inviterId);
-  progress.success_count = successCount;
-  progress.updated_at = new Date().toISOString();
-
-  const frozenTiers = [];
-  for (const t of TIER_THRESHOLDS) {
-    const atField = `tier_${t}_at`;
-    if (!progress[atField]) continue;
-    if (successCount >= t) continue;
-    const key = inviteTierKey(inviterId, t);
-    const tierRow = findLedgerByKey(store, key);
-    if (
-      tierRow &&
-      (tierRow.status === "posted" || tierRow.status === "pending")
-    ) {
-      setLedgerStatus(tierRow, "frozen");
-      frozenTiers.push(tierRow);
+    if (!qual) return { ok: false, error: "INVITE_QUAL_NOT_FOUND" };
+    if (qual.status === "revoked") {
+      return {
+        ok: true,
+        already: true,
+        error_code: "INVITE_QUAL_ALREADY_REVOKED",
+        qualification: qual,
+      };
     }
-  }
 
-  completeIdempotency(store, revokeKey, {
-    qualification_id: qual.id,
-    new_status: qual.status,
-    frozen_ledger_ids: frozenLedger.map((r) => r.id),
-    frozen_tier_ids: frozenTiers.map((r) => r.id),
-  });
-  writeInviteLadderStore(store);
+    const revokeKey = inviteRevokeQualKey(qual.id);
+    const claim = claimIdempotency(store, revokeKey);
+    if (claim.completed) {
+      return {
+        ok: true,
+        already: true,
+        response: claim.row.response_hash,
+        qualification: qual,
+      };
+    }
+    if (claim.in_flight) {
+      return { ok: false, error: "in_flight", qualification: qual };
+    }
 
-  enqueueOutbox({
-    type: "invite.qualification_revoked",
-    idempotency_key: revokeKey,
-    payload: {
+    const prior = qual.status;
+    qual.status = opts.provisional ? "frozen" : "revoked";
+    qual.revoked_at = new Date().toISOString();
+    qual.revoke_cause = cause;
+
+    const frozenLedger = [];
+    for (const row of store.ledger) {
+      if (String(row.qualification_id) !== String(qual.id)) continue;
+      // Never freeze tier rewards via friend qualification_id binding
+      if (String(row.reason || "").startsWith("invite_tier_")) continue;
+      if (
+        row.status === "posted" ||
+        row.status === "pending" ||
+        row.status === "failed"
+      ) {
+        setLedgerStatus(row, "frozen");
+        frozenLedger.push(row);
+      }
+    }
+
+    const inviterId = String(qual.inviter_id);
+    const progress = ensureTierProgress(store, inviterId);
+    const successCount = countQualifiedSuccesses(store, inviterId);
+    progress.success_count = successCount;
+    progress.updated_at = new Date().toISOString();
+
+    const frozenTiers = [];
+    for (const t of TIER_THRESHOLDS) {
+      const atField = `tier_${t}_at`;
+      if (!progress[atField]) continue;
+      if (successCount >= t) continue; // still earned — keep tier reward
+      // Anti-hole: never clear tier_N_at; freeze posted tier ledger only
+      const key = inviteTierKey(inviterId, t);
+      const tierRow = findLedgerByKey(store, key);
+      if (
+        tierRow &&
+        (tierRow.status === "posted" || tierRow.status === "pending")
+      ) {
+        setLedgerStatus(tierRow, "frozen");
+        frozenTiers.push(tierRow);
+      }
+    }
+
+    completeIdempotency(store, revokeKey, {
       qualification_id: qual.id,
-      invitee_id: qual.invitee_id,
-      inviter_id: qual.inviter_id,
-      cause,
-      order_id: opts.orderId || qual.order_id || null,
-      prior_status: prior,
       new_status: qual.status,
-    },
-  });
+      frozen_ledger_ids: frozenLedger.map((r) => r.id),
+      frozen_tier_ids: frozenTiers.map((r) => r.id),
+    });
 
-  return {
-    ok: true,
-    qualification: qual,
-    frozen_ledger: frozenLedger,
-    frozen_tiers: frozenTiers,
-    success_count: successCount,
-    clawback: {
-      code: "INVITE_CLAWBACK_MANUAL",
-      message:
-        "Phase 1: ledger frozen; ops must manually reverse New API quota if required",
-    },
-  };
+    enqueueOutbox({
+      type: "invite.qualification_revoked",
+      idempotency_key: revokeKey,
+      payload: {
+        qualification_id: qual.id,
+        invitee_id: qual.invitee_id,
+        inviter_id: qual.inviter_id,
+        cause,
+        order_id: opts.orderId || qual.order_id || null,
+        prior_status: prior,
+        new_status: qual.status,
+      },
+    });
+
+    return {
+      ok: true,
+      qualification: qual,
+      frozen_ledger: frozenLedger,
+      frozen_tiers: frozenTiers,
+      success_count: successCount,
+      clawback: {
+        code: "INVITE_CLAWBACK_MANUAL",
+        message:
+          "Phase 1: ledger frozen; ops must manually reverse New API quota if required",
+      },
+    };
+  });
 }

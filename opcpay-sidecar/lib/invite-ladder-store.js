@@ -15,6 +15,70 @@ export function inviteLadderPath() {
   );
 }
 
+
+const LOCK_STALE_MS = 30_000;
+
+export function inviteLadderLockPath() {
+  return `${inviteLadderPath()}.lock`;
+}
+
+/**
+ * Exclusive lock via O_EXCL lockfile. Retries briefly; steals stale locks.
+ * @returns {() => void} release
+ */
+export function acquireInviteLadderLock({ timeoutMs = 5000 } = {}) {
+  const lock = inviteLadderPath() + ".lock";
+  const start = Date.now();
+  fs.mkdirSync(path.dirname(lock), { recursive: true });
+  while (true) {
+    try {
+      const fd = fs.openSync(lock, "wx");
+      try {
+        fs.writeFileSync(
+          fd,
+          JSON.stringify({ pid: process.pid, at: new Date().toISOString() })
+        );
+      } finally {
+        fs.closeSync(fd);
+      }
+      return () => {
+        try {
+          fs.unlinkSync(lock);
+        } catch {
+          /* ignore */
+        }
+      };
+    } catch (e) {
+      if (e && (e.code === "EEXIST" || e.code === "EACCES")) {
+        try {
+          const st = fs.statSync(lock);
+          if (Date.now() - st.mtimeMs > LOCK_STALE_MS) {
+            try {
+              fs.unlinkSync(lock);
+            } catch {
+              /* ignore */
+            }
+            continue;
+          }
+        } catch {
+          /* ignore */
+        }
+        if (Date.now() - start > timeoutMs) {
+          throw new Error("invite_ladder_lock_timeout");
+        }
+        // busy wait ~20ms
+        const until = Date.now() + 20;
+        while (Date.now() < until) {
+          /* spin */
+        }
+        continue;
+      }
+      throw e;
+    }
+  }
+}
+
+
 function emptyStore() {
   return {
     version: 1,
@@ -153,10 +217,25 @@ export function writeInviteLadderStore(store) {
  * @returns {T}
  */
 export function withInviteLadderStore(mutator) {
-  const store = readInviteLadderStore();
-  const result = mutator(store);
-  writeInviteLadderStore(store);
-  return result;
+  const release = acquireInviteLadderLock();
+  try {
+    const store = readInviteLadderStore();
+    const result = mutator(store);
+    writeInviteLadderStore(store);
+    return result;
+  } finally {
+    release();
+  }
+}
+
+/**
+ * Lock + read-modify-write for Agent2 async credit paths.
+ * @template T
+ * @param {(store: ReturnType<typeof readInviteLadderStore>) => T} mutator
+ * @returns {T}
+ */
+export function mutateInviteLadderLocked(mutator) {
+  return withInviteLadderStore(mutator);
 }
 
 export function allocId(store) {

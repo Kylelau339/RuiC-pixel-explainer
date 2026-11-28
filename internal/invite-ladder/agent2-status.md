@@ -52,3 +52,15 @@ node scripts/smoke-invite-ladder.mjs
 ## Merge notes
 
 See `merge-log.md`. Agent2 does **not** own `invite-ladder.js` (Agent3 bind/summary). Pay/ledger lives in `invite-qualify.js`.
+
+## Bugbot / security follow-up (2026-11-28 13:45 Asia/Taipei)
+
+Fixed on branch after PR #9 review:
+
+1. New API credit tag = unique `idempotency_key` (not shared reason)
+2. `rewardsEnabled`/budget fuse → still write `qualification_event` (payout pause only)
+3. Exclusive lockfile on invite-ladder JSON + honor `in_flight` claims
+4. Failed ledger rows retryable (key left claimed / steal on failed)
+5. Refund freeze does not claw still-valid tier rewards via `qualification_id`
+
+Smoke re-run: `SMOKE_OK` (keep-tier + drop-tier + pause-qualifies).

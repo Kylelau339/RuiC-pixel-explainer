@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Dry smoke for API-201 invite ladder (Agent2): ≥30 dual +5, tiers, idempotency, hit-card OFF, refund freeze.
- * Run: node scripts/smoke-invite-ladder.mjs
+ * Dry smoke for API-201 invite ladder (Agent2): ≥30 dual +5, tiers, idempotency,
+ * hit-card OFF, refund freeze, pause-still-qualifies, Bugbot regressions.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -14,26 +14,30 @@ process.env.CD_INVITE_LADDER_PATH = path.join(tmp, "invite-ladder.json");
 process.env.CD_INVITE_OUTBOX_PATH = path.join(tmp, "invite-outbox.json");
 process.env.CD_INVITE_SMOKE_MOCK_CREDIT = "1";
 
-fs.writeFileSync(
-  process.env.CD_INVITE_PROGRAM_PATH,
-  JSON.stringify(
-    {
-      successMinDeep: 30,
-      perFriendInviterDeep: 5,
-      perFriendInviteeDeep: 5,
-      tiers: { "3": 10, "5": 20, "10": 50 },
-      hitCardEnabled: false,
-      rewardsEnabled: true,
-      dailySuccessCapPerInviter: 5,
-      organicFirstTopupBonusEnabled: true,
-      organicFirstTopupMinDeep: 50,
-      organicFirstTopupDeep: 10,
-      minTopupDeep: 30,
-    },
-    null,
-    2
-  )
-);
+function writeProgram(extra = {}) {
+  fs.writeFileSync(
+    process.env.CD_INVITE_PROGRAM_PATH,
+    JSON.stringify(
+      {
+        successMinDeep: 30,
+        perFriendInviterDeep: 5,
+        perFriendInviteeDeep: 5,
+        tiers: { "3": 10, "5": 20, "10": 50 },
+        hitCardEnabled: false,
+        rewardsEnabled: true,
+        dailySuccessCapPerInviter: 5,
+        organicFirstTopupBonusEnabled: true,
+        organicFirstTopupMinDeep: 50,
+        organicFirstTopupDeep: 10,
+        minTopupDeep: 30,
+        ...extra,
+      },
+      null,
+      2
+    )
+  );
+}
+writeProgram();
 
 const { crossesPaidThreshold } = await import("../lib/first-topup-bonus.js");
 const { grantOnFirstTopup } = await import("../lib/free-cards.js");
@@ -58,7 +62,6 @@ function assert(cond, msg) {
 const program = readInviteProgram();
 assert(program.hitCardEnabled === false, "hitCardEnabled default false");
 assert(program.successMinDeep === 30, "successMinDeep=30");
-
 assert(
   crossesPaidThreshold({ paidBeforeDeep: 0, paidAfterDeep: 30, minDeep: 30 }),
   "0→30 crosses ≥30"
@@ -76,7 +79,10 @@ const hit = grantOnFirstTopup({
   requireCross: true,
   program,
 });
-assert(hit.code === "INVITE_HIT_CARD_DISABLED" || hit.error === "hit_card_disabled", "hit-card new grants OFF");
+assert(
+  hit.code === "INVITE_HIT_CARD_DISABLED" || hit.error === "hit_card_disabled",
+  "hit-card new grants OFF"
+);
 
 const r1 = await grantInviteLadderOnSettle({
   inviteeUserId: "101",
@@ -84,7 +90,7 @@ const r1 = await grantInviteLadderOnSettle({
   paidBeforeDeep: 0,
   paidAfterDeep: 30,
   orderId: "ord_smoke_1",
-  program,
+  program: readInviteProgram(),
 });
 assert(r1.ok === true && !r1.already, "first qualify ok");
 assert(r1.inviterGrant?.ok && r1.inviteeGrant?.ok, "dual +5 posted");
@@ -96,22 +102,21 @@ const r1b = await grantInviteLadderOnSettle({
   paidBeforeDeep: 0,
   paidAfterDeep: 30,
   orderId: "ord_smoke_1_retry",
-  program,
+  program: readInviteProgram(),
 });
-assert(r1b.already === true || r1b.error_code === "INVITE_ALREADY_QUALIFIED", "idempotent qualify");
+assert(
+  r1b.already === true || r1b.error_code === "INVITE_ALREADY_QUALIFIED",
+  "idempotent qualify"
+);
 
-// Seed two more successes → fire tier 3
-for (const [invitee, before] of [
-  ["102", 0],
-  ["103", 0],
-]) {
+for (const invitee of ["102", "103", "104"]) {
   const r = await grantInviteLadderOnSettle({
     inviteeUserId: invitee,
     inviterUserId: "55",
-    paidBeforeDeep: before,
+    paidBeforeDeep: 0,
     paidAfterDeep: 30,
     orderId: `ord_smoke_${invitee}`,
-    program,
+    program: readInviteProgram(),
   });
   assert(r.ok, `qualify ${invitee}`);
 }
@@ -126,29 +131,67 @@ assert(
 assert(
   store.ledger.some(
     (l) =>
-      l.idempotency_key === inviteSuccessInviterKey("101") && l.status === "posted"
+      l.idempotency_key === inviteSuccessInviterKey("101") &&
+      l.status === "posted"
   ),
   "inviter +5 ledger posted"
 );
+assert(store.tier_progress["55"].success_count === 4, "success_count=4");
 
-const freeze = freezeQualificationOnRefund({
+// Keep-tier: revoke one friend → count 3 → tier stays posted
+const freezeKeep = freezeQualificationOnRefund({
   inviteeId: "101",
   cause: "refund",
   orderId: "ord_smoke_1",
 });
-assert(freeze.ok, "refund freeze ok");
-assert(freeze.qualification.status === "revoked", "qual revoked");
+assert(freezeKeep.ok, "refund freeze ok (keep tier)");
+assert(freezeKeep.qualification.status === "revoked", "qual revoked");
+assert(freezeKeep.clawback?.code === "INVITE_CLAWBACK_MANUAL", "Phase1 manual clawback");
+assert(freezeKeep.frozen_ledger.length >= 2, "per-friend ledger rows frozen");
 assert(
-  freeze.clawback?.code === "INVITE_CLAWBACK_MANUAL",
-  "Phase1 manual clawback"
+  !freezeKeep.frozen_ledger.some((r) =>
+    String(r.reason || "").startsWith("invite_tier_")
+  ),
+  "per-friend freeze does not include tier rows"
+);
+assert(freezeKeep.success_count === 3, "success_count recount=3");
+const afterKeep = readInviteLadderStore();
+assert(afterKeep.tier_progress["55"]?.tier_3_at, "tier_3_at NOT cleared");
+const tierRow = afterKeep.ledger.find(
+  (l) => l.idempotency_key === inviteTierKey("55", 3)
+);
+assert(tierRow?.status === "posted", "tier reward stays posted when count still >=3");
+
+// Drop below 3 → freeze tier ledger, never clear tier_3_at
+const freezeDrop = freezeQualificationOnRefund({
+  inviteeId: "102",
+  cause: "refund",
+});
+assert(freezeDrop.ok, "freeze drop below tier");
+assert(freezeDrop.success_count === 2, "success_count=2");
+assert(
+  freezeDrop.frozen_tiers.some((r) => r.idempotency_key === inviteTierKey("55", 3)),
+  "tier ledger frozen when count < 3"
 );
 assert(
-  freeze.frozen_ledger.length >= 2,
-  "per-friend ledger rows frozen"
+  readInviteLadderStore().tier_progress["55"]?.tier_3_at,
+  "tier_3_at still set after drop (anti-hole)"
 );
-// Anti-hole: tier_3_at remains even if count drops below 3
-const after = readInviteLadderStore();
-assert(after.tier_progress["55"]?.tier_3_at, "tier_3_at NOT cleared on revoke");
-assert(after.tier_progress["55"]?.success_count === 2, "success_count recount=2");
+
+// Pause payouts still records qualification
+writeProgram({ rewardsEnabled: false });
+const paused = await grantInviteLadderOnSettle({
+  inviteeUserId: "201",
+  inviterUserId: "55",
+  paidBeforeDeep: 0,
+  paidAfterDeep: 30,
+  orderId: "ord_smoke_paused",
+  program: readInviteProgram(),
+});
+assert(paused.ok && paused.payout_paused, "rewardsEnabled=false still ok with pause");
+assert(
+  paused.qualification?.status === "qualified",
+  "qualification recorded while paused"
+);
 
 console.log("SMOKE_OK", tmp);

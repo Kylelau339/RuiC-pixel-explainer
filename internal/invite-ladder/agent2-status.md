@@ -113,3 +113,9 @@ Smoke: reserved blocked; timeout→failed→steal once. `SMOKE_OK`.
 ## Round-8 Bugbot pivot (`b5830d1` follow-up)
 
 Serialize full credit under exclusive JSON lock: reserve → creditNewApiDeep (AbortSignal) → ledger/credited_keys. Async lock acquire (no busy-spin). Crash = lock released → next settle continues. `newapi.js` AbortSignal in PR. Smoke: parallel grants → 1 New API. `SMOKE_OK`.
+
+## Round-9 Security (`5a8a367` follow-up)
+
+add_quota non-idempotent: flush `reserved` before New API; timeout/crash→`ambiguous` (never auto re-credit); LOCK_STALE_MS=CREDIT_TIMEOUT+30s; owner-token heartbeat; remove PUT fallback. Residual: true exactly-once needs New API idempotent keys.
+
+Smoke: `SMOKE_OK`.

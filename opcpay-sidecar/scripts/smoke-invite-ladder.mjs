@@ -316,7 +316,7 @@ assert(
   "frozen ledger unchanged"
 );
 
-// Crash recovery: leftover claimed+pending+reserved → exclusive lock continues & posts
+// Crash leftover reserved → ambiguous (never re-call non-idempotent add_quota)
 const staleInvitee = "301";
 const staleKey = inviteSuccessInviteeKey(staleInvitee);
 mutateInviteLadderLocked((store) => {
@@ -358,6 +358,7 @@ mutateInviteLadderLocked((store) => {
     updated_at: old,
   });
 });
+globalThis.__inviteNewApiCalls = 0;
 const recovered = await grantLadderReward({
   userId: staleInvitee,
   amount: 5,
@@ -366,15 +367,19 @@ const recovered = await grantLadderReward({
   relationId: null,
   qualificationId: null,
 });
-assert(recovered.ok === true, "crash leftover reserved+pending recovers under exclusive lock");
 assert(
-  readInviteLadderStore().ledger.find((l) => l.idempotency_key === staleKey)
-    ?.status === "posted",
-  "crash recovery posts ledger"
+  recovered.ok === false &&
+    recovered.error === "INVITE_CREDIT_AMBIGUOUS" &&
+    recovered.needs_manual === true,
+  "crash leftover reserved → needs_manual (no re-credit)"
 );
 assert(
-  readInviteLadderStore().credited_keys?.[staleKey]?.status === "done",
-  "crash recovery marks credited_keys done"
+  readInviteLadderStore().credited_keys?.[staleKey]?.status === "ambiguous",
+  "crash leftover promoted to ambiguous"
+);
+assert(
+  globalThis.__inviteNewApiCalls === 0,
+  "crash leftover never calls New API"
 );
 assert(STALE_CLAIM_MS <= 1000, "smoke uses short STALE_CLAIM_MS");
 
@@ -419,7 +424,7 @@ assert(
   "parallel grants: single ledger row"
 );
 
-// Timeout under lock marks failed; next settle retries once
+// Timeout → ambiguous; next settle must NOT re-call add_quota
 const hangKey = inviteSuccessInviteeKey("304");
 {
   process.env.CD_INVITE_CREDIT_TIMEOUT_MS = "50";
@@ -428,6 +433,7 @@ const hangKey = inviteSuccessInviteeKey("304");
   const fresh = await import(
     `../lib/invite-qualify.js?timeout_smoke=${Date.now()}`
   );
+  globalThis.__inviteNewApiCalls = 0;
   const timed = await fresh.grantLadderReward({
     userId: "304",
     amount: 5,
@@ -437,13 +443,14 @@ const hangKey = inviteSuccessInviteeKey("304");
     qualificationId: null,
   });
   assert(
-    timed.ok === false && timed.error === "INVITE_CREDIT_TIMEOUT",
-    "hung credit times out under lock"
+    timed.ok === false && timed.error === "INVITE_CREDIT_AMBIGUOUS",
+    "hung credit → ambiguous (not failed retry)"
   );
   assert(
-    readInviteLadderStore().credited_keys[hangKey]?.status === "failed",
-    "timeout marks reservation failed"
+    readInviteLadderStore().credited_keys[hangKey]?.status === "ambiguous",
+    "timeout marks reservation ambiguous"
   );
+  const callsAfterTimeout = globalThis.__inviteNewApiCalls;
   delete process.env.CD_INVITE_SMOKE_MOCK_CREDIT_HANG_MS;
   const afterTimeout = await fresh.grantLadderReward({
     userId: "304",
@@ -453,10 +460,15 @@ const hangKey = inviteSuccessInviteeKey("304");
     relationId: null,
     qualificationId: null,
   });
-  assert(afterTimeout.ok === true, "after timeout, next settle credits once");
   assert(
-    readInviteLadderStore().credited_keys[hangKey]?.status === "done",
-    "post-timeout credit ends done"
+    afterTimeout.ok === false &&
+      afterTimeout.error === "INVITE_CREDIT_AMBIGUOUS" &&
+      afterTimeout.needs_manual === true,
+    "after ambiguous, next settle skips New API (needs_manual)"
+  );
+  assert(
+    globalThis.__inviteNewApiCalls === callsAfterTimeout,
+    "ambiguous path never re-issues add_quota"
   );
   delete process.env.CD_INVITE_CREDIT_TIMEOUT_MS;
 }

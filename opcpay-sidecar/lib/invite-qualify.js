@@ -246,15 +246,18 @@ function reserveCreditForNewApi(store, key, ownerToken) {
   if (existing?.status === "done") {
     return { kind: "skip" };
   }
+  if (existing?.status === "ambiguous") {
+    clearOwnInflightFence(store, key, ownerToken);
+    return { kind: "lost", reason: "ambiguous" };
+  }
   if (existing?.status === "reserved") {
     if (existing.owner === ownerToken) {
       return { kind: "go" };
     }
-    // Concurrent reserved should not happen under exclusive lock; treat as lost
     clearOwnInflightFence(store, key, ownerToken);
     return { kind: "lost", reason: "reserved_other" };
   }
-  // failed → exclusive lock holder may re-reserve immediately (next settle)
+  // failed → exclusive lock holder may re-reserve (definite fail only)
 
   // Only inflight fence owner may reserve
   if (
@@ -279,15 +282,15 @@ function reserveCreditForNewApi(store, key, ownerToken) {
 
 /**
  * Finalize reservation after New API.
- * Failure: only rewrite when owner === our token; never clobber done.
+ * outcome: 'done' | 'failed' | 'ambiguous'
+ * Only rewrite when owner === our token; never clobber done/ambiguous→done wrongly.
  */
-function completeCreditReservation(store, key, ownerToken, { ok }) {
+function completeCreditReservation(store, key, ownerToken, { outcome }) {
   const credited = ensureCreditedKeys(store);
   const fences = ensureCreditFences(store);
   const nowIso = new Date().toISOString();
   const cur = credited[key];
-  if (ok) {
-    // Only reservation owner (or missing) may mark done; never overwrite another's done
+  if (outcome === "done") {
     if (cur?.status === "done") return;
     if (cur && cur.owner && cur.owner !== ownerToken) return;
     credited[key] = {
@@ -311,23 +314,45 @@ function completeCreditReservation(store, key, ownerToken, { ok }) {
     }
     return;
   }
-  // Fail: only our reservation → failed; never clobber done or another's row
-  if (cur?.status === "done") return;
+  if (cur?.status === "done" || cur?.status === "ambiguous") return;
   if (!cur || cur.owner !== ownerToken) return;
+  if (outcome === "ambiguous") {
+    credited[key] = {
+      status: "ambiguous",
+      tag: key,
+      at: nowIso,
+      owner: ownerToken,
+      reason: "INVITE_CREDIT_AMBIGUOUS",
+    };
+    if (fences[key]?.owner_token === ownerToken) {
+      fences[key] = {
+        status: "ambiguous",
+        owner_token: ownerToken,
+        at: nowIso,
+      };
+    }
+    return;
+  }
+  // definite failed (safe to retry add_quota later)
   credited[key] = {
     status: "failed",
     tag: key,
     at: nowIso,
     owner: ownerToken,
   };
-  const fence = fences[key];
-  if (fence?.owner_token === ownerToken) {
+  if (fences[key]?.owner_token === ownerToken) {
     fences[key] = {
       status: "failed",
       owner_token: ownerToken,
       at: nowIso,
     };
   }
+}
+
+function markCreditAmbiguous(store, key, ownerToken, reason) {
+  completeCreditReservation(store, key, ownerToken, { outcome: "ambiguous" });
+  const credited = ensureCreditedKeys(store)[key];
+  if (credited) credited.reason = reason || "INVITE_CREDIT_AMBIGUOUS";
 }
 
 /**
@@ -346,7 +371,8 @@ function isFailedStealReady(
   if (key && store) {
     const c = ensureCreditedKeys(store)[key];
     if (c?.status === "done") return false;
-    // Hard rule: reserved blocks steal forever until waiter marks failed
+    if (c?.status === "ambiguous") return false;
+    // reserved blocks until waiter finishes or marks ambiguous
     if (c?.status === "reserved") return false;
     if (c?.status === "failed" && !isStaleTimestamp(c.at, now)) return false;
   }
@@ -750,12 +776,12 @@ export async function grantLadderReward({
   qualificationId,
 }) {
   const uid = toNewApiUserId(userId) || String(userId);
-  const lockWaitMs = CREDIT_TIMEOUT_MS + 15_000;
+  const lockWaitMs = CREDIT_TIMEOUT_MS + 30_000;
 
   let outcome;
   try {
     outcome = await mutateInviteLadderLockedAsync(
-      async (store) => {
+      async (store, { flush }) => {
         const fences = ensureCreditFences(store);
         const credited = ensureCreditedKeys(store);
         let existing = findLedgerByKey(store, idempotencyKey);
@@ -795,10 +821,32 @@ export async function grantLadderReward({
           return { kind: "already", ledger: existing };
         }
 
-        // Crash recovery: prior process died → lock released. Drop leftover
-        // reserved so this exclusive lock holder can finish the credit.
+        // Ambiguous: never auto re-call non-idempotent add_quota
+        if (credited[idempotencyKey]?.status === "ambiguous") {
+          return {
+            kind: "needs_manual",
+            error: "INVITE_CREDIT_AMBIGUOUS",
+            ledger: existing,
+          };
+        }
+
+        // Leftover reserved on disk = prior crash after flush / during API —
+        // unknown whether add_quota applied. Promote to ambiguous; never re-credit.
         if (credited[idempotencyKey]?.status === "reserved") {
-          delete credited[idempotencyKey];
+          markCreditAmbiguous(
+            store,
+            idempotencyKey,
+            credited[idempotencyKey].owner || "unknown",
+            "crash_after_reserve"
+          );
+          if (existing && existing.status === "pending") {
+            existing.last_error = "INVITE_CREDIT_AMBIGUOUS";
+          }
+          return {
+            kind: "needs_manual",
+            error: "INVITE_CREDIT_AMBIGUOUS",
+            ledger: existing,
+          };
         }
 
         const claim = claimIdempotency(store, idempotencyKey);
@@ -814,12 +862,30 @@ export async function grantLadderReward({
               response: claim.row.response_hash,
             };
           }
-          // Failed under exclusive lock: take claim and retry credit
+          // Only definite failed (not ambiguous) may retry add_quota
+          if (credited[idempotencyKey]?.status === "ambiguous") {
+            return {
+              kind: "needs_manual",
+              error: "INVITE_CREDIT_AMBIGUOUS",
+              ledger: existing,
+            };
+          }
           stealFailedClaim(store, idempotencyKey, claim.row, { force: true });
         } else if (claim.in_flight) {
-          // Leftover claim from crashed process — take over under exclusive lock
           if (existing?.status === "posted") {
             return { kind: "already", ledger: existing };
+          }
+          // in_flight leftover without reserved/ambiguous: take over only if
+          // credited_keys allows (failed or missing)
+          if (
+            credited[idempotencyKey]?.status === "ambiguous" ||
+            credited[idempotencyKey]?.status === "reserved"
+          ) {
+            return {
+              kind: "needs_manual",
+              error: "INVITE_CREDIT_AMBIGUOUS",
+              ledger: existing,
+            };
           }
           stealFailedClaim(store, idempotencyKey, claim.row, { force: true });
         }
@@ -861,7 +927,6 @@ export async function grantLadderReward({
         // Reserve under same lock hold (never concurrent New API)
         const gate = reserveCreditForNewApi(store, idempotencyKey, ownerToken);
         if (gate.kind === "lost") {
-          // Should be rare under exclusive lock; treat as in_flight for retry
           return {
             kind: "in_flight",
             ledger: row,
@@ -883,6 +948,9 @@ export async function grantLadderReward({
           };
         }
 
+        // Persist reserved to disk BEFORE New API (crash-safe fence)
+        flush();
+
         // creditNewApiDeep while still holding exclusive lock
         let posted;
         try {
@@ -892,21 +960,22 @@ export async function grantLadderReward({
         } catch (e) {
           const timedOut =
             e?.code === "INVITE_CREDIT_TIMEOUT" || e?.name === "AbortError";
-          completeCreditReservation(store, idempotencyKey, ownerToken, {
-            ok: false,
-          });
-          setLedgerStatus(row, "failed");
-          row.last_error = timedOut
-            ? "INVITE_CREDIT_TIMEOUT"
-            : e?.message || "INVITE_CREDIT_FAILED";
-          releaseIdempotencyForRetry(store, idempotencyKey, {
+          // Unknown outcome — never auto re-call add_quota
+          markCreditAmbiguous(
+            store,
+            idempotencyKey,
+            ownerToken,
+            timedOut ? "INVITE_CREDIT_TIMEOUT" : "INVITE_CREDIT_UNKNOWN"
+          );
+          row.last_error = "INVITE_CREDIT_AMBIGUOUS";
+          completeIdempotency(store, idempotencyKey, {
             ledger_id: row.id,
-            status: "failed",
-            error: row.last_error,
+            status: "ambiguous",
+            error: "INVITE_CREDIT_AMBIGUOUS",
           });
           return {
-            kind: "failed",
-            error: timedOut ? "INVITE_CREDIT_TIMEOUT" : "INVITE_CREDIT_FAILED",
+            kind: "needs_manual",
+            error: "INVITE_CREDIT_AMBIGUOUS",
             detail: e?.message,
             ledger: row,
           };
@@ -916,11 +985,10 @@ export async function grantLadderReward({
           return { kind: "frozen", ledger: row };
         }
 
-        completeCreditReservation(store, idempotencyKey, ownerToken, {
-          ok: Boolean(posted.ok),
-        });
-
         if (posted.ok) {
+          completeCreditReservation(store, idempotencyKey, ownerToken, {
+            outcome: "done",
+          });
           setLedgerStatus(row, "posted");
           completeIdempotency(store, idempotencyKey, {
             ledger_id: row.id,
@@ -943,6 +1011,11 @@ export async function grantLadderReward({
           };
         }
 
+        // Definite New API reject before apply (e.g. invalid_args / no_admin_token)
+        // — safe to mark failed and allow later retry.
+        completeCreditReservation(store, idempotencyKey, ownerToken, {
+          outcome: "failed",
+        });
         setLedgerStatus(row, "failed");
         releaseIdempotencyForRetry(store, idempotencyKey, {
           ledger_id: row.id,
@@ -983,6 +1056,15 @@ export async function grantLadderReward({
   }
   if (outcome.kind === "frozen") {
     return { ok: false, error: "INVITE_LEDGER_FROZEN", ledger: outcome.ledger };
+  }
+  if (outcome.kind === "needs_manual") {
+    return {
+      ok: false,
+      error: outcome.error || "INVITE_CREDIT_AMBIGUOUS",
+      needs_manual: true,
+      ledger: outcome.ledger,
+      detail: outcome.detail,
+    };
   }
   if (outcome.kind === "in_flight") {
     return {

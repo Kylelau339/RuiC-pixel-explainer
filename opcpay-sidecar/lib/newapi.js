@@ -501,30 +501,13 @@ export async function creditNewApiDeep(userId, deep, note = "", opts = {}) {
       err.code = "INVITE_CREDIT_TIMEOUT";
       throw err;
     }
-    // Fallback: PUT /api/user/ with absolute quota (read-modify-write)
-    try {
-      const user = await getUserById(id);
-      if (!user) throw e;
-      const nextQuota = Number(user.quota || 0) + quota;
-      await newApiAdminFetch("/api/user/", {
-        method: "PUT",
-        body: { ...user, quota: nextQuota },
-        signal,
-      });
-      return {
-        ok: true,
-        quota,
-        deep: amount,
-        via: "put_fallback",
-        note: note || undefined,
-      };
-    } catch (e2) {
-      return {
-        ok: false,
-        error: e2.message || e.message || "credit_failed",
-        status: e2.status || e.status,
-      };
-    }
+    // No GET+PUT fallback — POST may have already applied add_quota (non-idempotent).
+    return {
+      ok: false,
+      error: e.message || "credit_failed",
+      status: e.status,
+      code: e.code,
+    };
   }
 }
 

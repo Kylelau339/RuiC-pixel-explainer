@@ -15,65 +15,108 @@ export function inviteLadderPath() {
   );
 }
 
+/** Same default as invite-qualify CREDIT_TIMEOUT_MS (env override). */
+export const CREDIT_TIMEOUT_MS = (() => {
+  const n = Number(process.env.CD_INVITE_CREDIT_TIMEOUT_MS);
+  return Number.isFinite(n) && n > 0 ? n : 60_000;
+})();
 
-/** Steal lockfile only if mtime older than this (live holders heartbeat). */
-export const LOCK_STALE_MS = 30_000;
+/**
+ * Steal lockfile only if mtime older than this.
+ * Must be >= credit hold (CREDIT_TIMEOUT_MS + margin).
+ */
+export const LOCK_STALE_MS = CREDIT_TIMEOUT_MS + 30_000;
+
+/** Default wait for other workers while a credit holds the lock. */
+export const DEFAULT_LOCK_WAIT_MS = CREDIT_TIMEOUT_MS + 30_000;
 
 export function inviteLadderLockPath() {
   return `${inviteLadderPath()}.lock`;
 }
 
-/** Refresh lockfile mtime/pid so long credit holds are not stolen as stale. */
-export function touchInviteLadderLock() {
-  const lock = inviteLadderLockPath();
-  const payload = JSON.stringify({
-    pid: process.pid,
-    at: new Date().toISOString(),
-  });
+function readLockPayload() {
   try {
-    fs.writeFileSync(lock, payload);
+    return JSON.parse(fs.readFileSync(inviteLadderLockPath(), "utf8"));
   } catch {
-    try {
-      fs.utimesSync(lock, new Date(), new Date());
-    } catch {
-      /* ignore */
-    }
+    return null;
+  }
+}
+
+/**
+ * Refresh lockfile mtime/pid only if owner_token matches (no blind overwrite).
+ * @param {string} ownerToken
+ * @returns {boolean}
+ */
+export function touchInviteLadderLock(ownerToken) {
+  if (!ownerToken) return false;
+  const lock = inviteLadderLockPath();
+  const cur = readLockPayload();
+  if (!cur) return false;
+  if (cur.owner_token && cur.owner_token !== ownerToken) return false;
+  try {
+    fs.writeFileSync(
+      lock,
+      JSON.stringify({
+        pid: process.pid,
+        at: new Date().toISOString(),
+        owner_token: ownerToken,
+      })
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function writeNewLock(ownerToken) {
+  const lock = inviteLadderLockPath();
+  const fd = fs.openSync(lock, "wx");
+  try {
+    fs.writeFileSync(
+      fd,
+      JSON.stringify({
+        pid: process.pid,
+        at: new Date().toISOString(),
+        owner_token: ownerToken,
+      })
+    );
+  } finally {
+    fs.closeSync(fd);
   }
 }
 
 /**
  * Exclusive lock via O_EXCL lockfile. Retries; steals only stale locks.
- * @returns {() => void} release
+ * @returns {{ release: () => void, ownerToken: string }}
  */
-export function acquireInviteLadderLock({ timeoutMs = 5000 } = {}) {
-  const lock = inviteLadderLockPath();
+export function acquireInviteLadderLock({
+  timeoutMs = DEFAULT_LOCK_WAIT_MS,
+} = {}) {
   const start = Date.now();
-  fs.mkdirSync(path.dirname(lock), { recursive: true });
+  const ownerToken = randomUUID();
+  fs.mkdirSync(path.dirname(inviteLadderLockPath()), { recursive: true });
   while (true) {
     try {
-      const fd = fs.openSync(lock, "wx");
-      try {
-        fs.writeFileSync(
-          fd,
-          JSON.stringify({ pid: process.pid, at: new Date().toISOString() })
-        );
-      } finally {
-        fs.closeSync(fd);
-      }
-      return () => {
-        try {
-          fs.unlinkSync(lock);
-        } catch {
-          /* ignore */
-        }
+      writeNewLock(ownerToken);
+      return {
+        ownerToken,
+        release: () => {
+          try {
+            const cur = readLockPayload();
+            if (cur?.owner_token && cur.owner_token !== ownerToken) return;
+            fs.unlinkSync(inviteLadderLockPath());
+          } catch {
+            /* ignore */
+          }
+        },
       };
     } catch (e) {
       if (e && (e.code === "EEXIST" || e.code === "EACCES")) {
         try {
-          const st = fs.statSync(lock);
+          const st = fs.statSync(inviteLadderLockPath());
           if (Date.now() - st.mtimeMs > LOCK_STALE_MS) {
             try {
-              fs.unlinkSync(lock);
+              fs.unlinkSync(inviteLadderLockPath());
             } catch {
               /* ignore */
             }
@@ -87,7 +130,6 @@ export function acquireInviteLadderLock({ timeoutMs = 5000 } = {}) {
           err.code = "invite_ladder_lock_timeout";
           throw err;
         }
-        // busy wait ~20ms
         const until = Date.now() + 20;
         while (Date.now() < until) {
           /* spin */
@@ -98,7 +140,6 @@ export function acquireInviteLadderLock({ timeoutMs = 5000 } = {}) {
     }
   }
 }
-
 
 function emptyStore() {
   return {
@@ -250,7 +291,7 @@ export function writeInviteLadderStore(store) {
  * @returns {T}
  */
 export function withInviteLadderStore(mutator) {
-  const release = acquireInviteLadderLock();
+  const { release } = acquireInviteLadderLock();
   try {
     const store = readInviteLadderStore();
     const result = mutator(store);
@@ -273,37 +314,36 @@ export function mutateInviteLadderLocked(mutator) {
 
 /**
  * Async exclusive lock — yields via setTimeout so in-flight credit awaits can progress.
- * @returns {Promise<() => void>} release
+ * @returns {Promise<{ release: () => void, ownerToken: string }>}
  */
-export async function acquireInviteLadderLockAsync({ timeoutMs = 5000 } = {}) {
-  const lock = inviteLadderLockPath();
+export async function acquireInviteLadderLockAsync({
+  timeoutMs = DEFAULT_LOCK_WAIT_MS,
+} = {}) {
   const start = Date.now();
-  fs.mkdirSync(path.dirname(lock), { recursive: true });
+  const ownerToken = randomUUID();
+  fs.mkdirSync(path.dirname(inviteLadderLockPath()), { recursive: true });
   while (true) {
     try {
-      const fd = fs.openSync(lock, "wx");
-      try {
-        fs.writeFileSync(
-          fd,
-          JSON.stringify({ pid: process.pid, at: new Date().toISOString() })
-        );
-      } finally {
-        fs.closeSync(fd);
-      }
-      return () => {
-        try {
-          fs.unlinkSync(lock);
-        } catch {
-          /* ignore */
-        }
+      writeNewLock(ownerToken);
+      return {
+        ownerToken,
+        release: () => {
+          try {
+            const cur = readLockPayload();
+            if (cur?.owner_token && cur.owner_token !== ownerToken) return;
+            fs.unlinkSync(inviteLadderLockPath());
+          } catch {
+            /* ignore */
+          }
+        },
       };
     } catch (e) {
       if (e && (e.code === "EEXIST" || e.code === "EACCES")) {
         try {
-          const st = fs.statSync(lock);
+          const st = fs.statSync(inviteLadderLockPath());
           if (Date.now() - st.mtimeMs > LOCK_STALE_MS) {
             try {
-              fs.unlinkSync(lock);
+              fs.unlinkSync(inviteLadderLockPath());
             } catch {
               /* ignore */
             }
@@ -327,10 +367,13 @@ export async function acquireInviteLadderLockAsync({ timeoutMs = 5000 } = {}) {
 
 /**
  * Hold exclusive lock across an async mutator (e.g. reserve → New API → done).
- * Heartbeats the lockfile so LOCK_STALE_MS cannot steal a live credit hold.
- * Uses async acquire so waiters do not busy-spin the event loop.
+ * Heartbeats only when lock owner_token matches.
+ * Mutator receives (store, { flush, lockOwner }) — flush persists mid-hold.
  * @template T
- * @param {(store: ReturnType<typeof readInviteLadderStore>) => Promise<T>|T} mutator
+ * @param {(
+ *   store: ReturnType<typeof readInviteLadderStore>,
+ *   ctx: { flush: () => void, lockOwner: string }
+ * ) => Promise<T>|T} mutator
  * @param {{ timeoutMs?: number }} [opts]
  * @returns {Promise<T>}
  */
@@ -338,26 +381,28 @@ export async function mutateInviteLadderLockedAsync(mutator, opts = {}) {
   const timeoutMs =
     Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0
       ? opts.timeoutMs
-      : 120_000;
-  const release = await acquireInviteLadderLockAsync({ timeoutMs });
+      : DEFAULT_LOCK_WAIT_MS;
+  const { release, ownerToken } = await acquireInviteLadderLockAsync({
+    timeoutMs,
+  });
   const heartbeat = setInterval(() => {
     try {
-      touchInviteLadderLock();
+      touchInviteLadderLock(ownerToken);
     } catch {
       /* ignore */
     }
   }, 5_000);
   try {
-    touchInviteLadderLock();
+    touchInviteLadderLock(ownerToken);
     const store = readInviteLadderStore();
-    // Ensure maps exist for credit serialization
     if (!store.credit_fences || typeof store.credit_fences !== "object") {
       store.credit_fences = {};
     }
     if (!store.credited_keys || typeof store.credited_keys !== "object") {
       store.credited_keys = {};
     }
-    const result = await mutator(store);
+    const flush = () => writeInviteLadderStore(store);
+    const result = await mutator(store, { flush, lockOwner: ownerToken });
     writeInviteLadderStore(store);
     return result;
   } finally {

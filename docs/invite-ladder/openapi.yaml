@@ -1,0 +1,478 @@
+openapi: 3.1.0
+info:
+  title: CacheDeep Invite Ladder API
+  version: 1.0.0-frozen
+  description: |
+    Frozen OpenAPI for API-200 Invite Ladder (Agent 1).
+    Phase 1 mounts under existing pay/auth sidecar: /api/pay/invite/*.
+    External shorthand /invite/* maps to the same handlers.
+    No client-callable “claim reward” endpoints. No production deploy from this freeze.
+servers:
+  - url: https://cachedeep.com
+    description: Production host (path via Caddy → sidecar)
+  - url: http://127.0.0.1:8788
+    description: Local sidecar (dev)
+
+tags:
+  - name: invite
+    description: Authenticated invitee/inviter console APIs
+  - name: invite-admin
+    description: Admin query/compensate (RBAC separated)
+  - name: invite-internal
+    description: Internal payment/risk hooks (not browser-facing)
+
+security:
+  - SessionCookie: []
+
+paths:
+  /api/pay/invite/summary:
+    get:
+      tags: [invite]
+      operationId: getInviteSummary
+      summary: Console three-slot invite summary (self only)
+      description: |
+        Returns only success_count, next_tier_remaining, invite_link, and sync_state.
+        Must not return invitee lists, ledger, cards, rankings, or reward details.
+      responses:
+        "200":
+          description: Summary for the authenticated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InviteSummaryResponse"
+              examples:
+                ready:
+                  value:
+                    ok: true
+                    success_count: 2
+                    next_tier_remaining: 1
+                    invite_link: "https://cachedeep.com/console/?invite=tok_…"
+                    sync_state: ready
+                max_tier:
+                  value:
+                    ok: true
+                    success_count: 10
+                    next_tier_remaining: 0
+                    invite_link: "https://cachedeep.com/console/?invite=tok_…"
+                    sync_state: ready
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/pay/invite/bind:
+    post:
+      tags: [invite]
+      operationId: bindInvite
+      summary: Bind authenticated user to an invite code (pre-first-paid window)
+      description: |
+        Kyle lock D1: allowed only before invitee's first paid top-up.
+        Body accepts code or server token only — never reward amounts.
+        Idempotent: same user + same code → already bound success.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InviteBindRequest"
+      responses:
+        "200":
+          description: Bound or already bound
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InviteBindResponse"
+        "400":
+          description: Validation / business reject
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                self_invite:
+                  value: { ok: false, error: { code: INVITE_SELF_INVITE, message: "無法綁定自己的邀請碼" } }
+                window_closed:
+                  value: { ok: false, error: { code: INVITE_BIND_WINDOW_CLOSED, message: "已完成首次儲值，無法再綁定邀請" } }
+                already_other:
+                  value: { ok: false, error: { code: INVITE_ALREADY_BOUND, message: "已綁定其他邀請人" } }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Risk rejected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                ok: false
+                error: { code: INVITE_RISK_REJECTED, message: "暫時無法完成綁定" }
+        "404":
+          description: Code not found (generic; anti-enumeration)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                ok: false
+                error: { code: INVITE_CODE_INVALID, message: "邀請碼無效" }
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /api/pay/invite-program:
+    get:
+      tags: [invite]
+      operationId: getInviteProgram
+      summary: Public program config for console copy
+      security: []
+      responses:
+        "200":
+          description: Program flags (no secrets)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InviteProgram"
+    put:
+      tags: [invite-admin]
+      operationId: putInviteProgram
+      summary: Update program flags (admin only)
+      security:
+        - AdminGate: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InviteProgram"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InviteProgram"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/pay/admin/invite/qualify-query:
+    get:
+      tags: [invite-admin]
+      operationId: adminQueryInvite
+      summary: Admin read-only invite/qualification/ledger query
+      description: Query permission only — must not grant compensate capability.
+      security:
+        - AdminGate: []
+      parameters:
+        - name: user_id
+          in: query
+          schema: { type: string }
+        - name: invitee_id
+          in: query
+          schema: { type: string }
+        - name: inviter_id
+          in: query
+          schema: { type: string }
+        - name: idempotency_key
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Query result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminInviteQueryResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/pay/admin/invite/compensate:
+    post:
+      tags: [invite-admin]
+      operationId: adminCompensateInvite
+      summary: Admin compensate grant (separate RBAC from query)
+      description: |
+        Requires compensate role, second confirmation token, and audit_log write.
+        Uses idempotency key invite_compensate:<adminOpId>.
+      security:
+        - AdminGate: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminCompensateRequest"
+      responses:
+        "200":
+          description: Compensated or idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCompensateResponse"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: Confirmation required / conflict
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                ok: false
+                error: { code: INVITE_CONFIRM_REQUIRED, message: "需要二次確認" }
+
+  /api/pay/invitees:
+    get:
+      tags: [invite]
+      operationId: getInviteesDeprecatedForConsole
+      summary: Legacy invitee list (Admin/reconcile only; console Invite must not call)
+      deprecated: true
+      description: |
+        Frozen disposition: stop using on Invite console page.
+        May remain for Admin/reconcile tooling.
+      responses:
+        "200":
+          description: Legacy list (not part of ladder console contract)
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+components:
+  securitySchemes:
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: session
+      description: Existing CacheDeep console session
+    AdminGate:
+      type: http
+      scheme: bearer
+      description: Existing admin-gate (role≥10 Phase 1; compensate role stricter Phase 2)
+
+  parameters:
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+      description: |
+        Optional for bind (server also derives natural key).
+        Required for admin compensate.
+        See idempotency.md for namespaces.
+
+  responses:
+    Unauthorized:
+      description: Missing or invalid session
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            ok: false
+            error: { code: AUTH_REQUIRED, message: "請先登入" }
+    Forbidden:
+      description: Authenticated but not permitted
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            ok: false
+            error: { code: FORBIDDEN, message: "權限不足" }
+    RateLimited:
+      description: Rate limited
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            ok: false
+            error: { code: RATE_LIMITED, message: "請求過於頻繁，請稍後再試" }
+    InternalError:
+      description: Internal error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            ok: false
+            error: { code: INTERNAL_ERROR, message: "載入失敗，請重試" }
+
+  schemas:
+    InviteSummaryResponse:
+      type: object
+      required: [ok, success_count, next_tier_remaining, invite_link, sync_state]
+      additionalProperties: false
+      properties:
+        ok:
+          type: boolean
+          const: true
+        success_count:
+          type: integer
+          minimum: 0
+          description: Count of qualified (non-revoked/frozen) successes
+        next_tier_remaining:
+          type: integer
+          minimum: 0
+          description: |
+            People until next tier. 0 when success_count ≥ 10 (UI shows「已達最高階」in same slot).
+            Tier thresholds: 3, 5, 10.
+        invite_link:
+          type: string
+          format: uri
+          description: Full HTTPS link on cachedeep.com / www only
+        sync_state:
+          type: string
+          enum: [ready, syncing, error]
+
+    InviteBindRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          minLength: 6
+          maxLength: 128
+          description: High-entropy invite code or server token
+        token:
+          type: string
+          minLength: 6
+          maxLength: 256
+          description: Alternate field for server token from ?invite=
+      oneOf:
+        - required: [code]
+        - required: [token]
+
+    InviteBindResponse:
+      type: object
+      required: [ok, status]
+      properties:
+        ok: { type: boolean, const: true }
+        status:
+          type: string
+          enum: [bound, already, pending_risk]
+        inviter_id:
+          type: string
+          description: Opaque; optional in response — prefer omit on console path
+
+    InviteProgram:
+      type: object
+      required:
+        - successMinDeep
+        - perFriendInviterDeep
+        - perFriendInviteeDeep
+        - tiers
+        - hitCardEnabled
+        - rewardsEnabled
+      properties:
+        successMinDeep: { type: integer, const: 30 }
+        perFriendInviterDeep: { type: integer, const: 5 }
+        perFriendInviteeDeep: { type: integer, const: 5 }
+        tiers:
+          type: object
+          required: ["3", "5", "10"]
+          properties:
+            "3": { type: integer, const: 10 }
+            "5": { type: integer, const: 20 }
+            "10": { type: integer, const: 50 }
+        hitCardEnabled:
+          type: boolean
+          const: false
+          description: Kyle lock D3 — frozen false from day zero
+        rewardsEnabled: { type: boolean }
+        dailySuccessCapPerInviter: { type: integer, minimum: 1, default: 5 }
+        organicFirstTopupBonusEnabled: { type: boolean, default: true }
+        organicFirstTopupMinDeep: { type: integer, const: 50 }
+        organicFirstTopupDeep: { type: integer, const: 10 }
+
+    AdminInviteQueryResponse:
+      type: object
+      required: [ok]
+      properties:
+        ok: { type: boolean }
+        relation: { type: object, additionalProperties: true }
+        qualifications:
+          type: array
+          items: { type: object, additionalProperties: true }
+        ledger:
+          type: array
+          items: { type: object, additionalProperties: true }
+        tier_progress: { type: object, additionalProperties: true }
+
+    AdminCompensateRequest:
+      type: object
+      required: [user_id, amount_deep, reason, confirm_token]
+      additionalProperties: false
+      properties:
+        user_id: { type: string }
+        amount_deep:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 500
+        reason:
+          type: string
+          enum: [invite_compensate]
+        note:
+          type: string
+          maxLength: 500
+        confirm_token:
+          type: string
+          minLength: 8
+        related_qualification_id:
+          type: string
+          nullable: true
+
+    AdminCompensateResponse:
+      type: object
+      required: [ok, ledger_id, status]
+      properties:
+        ok: { type: boolean, const: true }
+        ledger_id: { type: string }
+        status:
+          type: string
+          enum: [pending, posted, already]
+        idempotency_key: { type: string }
+
+    ErrorResponse:
+      type: object
+      required: [ok, error]
+      properties:
+        ok: { type: boolean, const: false }
+        error:
+          $ref: "#/components/schemas/ErrorBody"
+
+    ErrorBody:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: Machine code from events.md error catalog
+        message:
+          type: string
+          description: 書面語 for console-facing errors; Admin may see English
+        details:
+          type: object
+          additionalProperties: true
+)

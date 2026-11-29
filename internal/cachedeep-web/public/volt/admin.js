@@ -1958,13 +1958,18 @@ function renderDetectors(data) {
   const level = c.level || "unknown";
   const limit = Number(c.limit ?? c.max ?? c.od_account_limit ?? 20) || 20;
   const softMax = Number(c.soft_admit_max) || 0;
+  const unknown = level === "unknown" || c.active == null;
   if (metric) {
-    metric.textContent = `${active} / ${limit}`;
+    metric.textContent = unknown ? `— / ${limit}` : `${active} / ${limit}`;
   }
   if (sub) {
-    const waitBit = waiting > 0 ? ` · 閘道排隊 ${waiting}` : "";
-    const softBit = softMax > 0 ? ` · 軟門檻 ${softMax}` : "";
-    sub.textContent = `全站共用 OD 帳號並行上限 ${limit}${waitBit}${softBit}`;
+    if (unknown) {
+      sub.textContent = `OD 帳號並行上限 ${limit} · 讀數未知`;
+    } else {
+      const waitBit = waiting > 0 ? ` · 閘道排隊 ${waiting}` : "";
+      const softBit = softMax > 0 ? ` · 軟門檻 ${softMax}` : "";
+      sub.textContent = `全站共用 OD 帳號並行上限 ${limit}${waitBit}${softBit}`;
+    }
   }
   if (note) {
     const label = c.label || "—";
@@ -1972,7 +1977,9 @@ function renderDetectors(data) {
   }
   if (meter && bar) {
     meter.dataset.level = level;
-    const pct = Math.min(100, Math.round((active / limit) * 1000) / 10);
+    const pct = unknown
+      ? 0
+      : Math.min(100, Math.round((active / limit) * 1000) / 10);
     bar.style.width = `${pct}%`;
   }
 

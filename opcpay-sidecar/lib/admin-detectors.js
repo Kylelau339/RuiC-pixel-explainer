@@ -3,6 +3,8 @@
  * 1) Concurrent usage vs OpenDesign shared-account concurrency (1 OD account = 20)
  * 2) Server state — routing / new-api / opcpay / caddy
  */
+import http from "node:http";
+import https from "node:https";
 import { newApiBase } from "./newapi.js";
 
 /**
@@ -164,19 +166,84 @@ async function probeNewApi() {
   };
 }
 
-async function probeCaddy() {
-  const hit = await timedFetch(caddyProbeUrl(), {
-    headers: { Host: caddyProbeHost() },
+/**
+ * Probe Caddy with an explicit Host header.
+ * Node fetch/undici forbids overriding Host — use http.request so vhost matches.
+ */
+function probeCaddyHttp({ timeoutMs = 5000 } = {}) {
+  const raw = caddyProbeUrl();
+  let u;
+  try {
+    u = new URL(raw);
+  } catch {
+    return Promise.resolve({
+      ok: false,
+      status: 0,
+      ms: 0,
+      error: "bad_caddy_probe_url",
+    });
+  }
+  const hostHeader = caddyProbeHost();
+  const lib = u.protocol === "https:" ? https : http;
+  const started = Date.now();
+  return new Promise((resolve) => {
+    const req = lib.request(
+      {
+        protocol: u.protocol,
+        hostname: u.hostname,
+        port: u.port || (u.protocol === "https:" ? 443 : 80),
+        path: u.pathname + u.search,
+        method: "GET",
+        headers: {
+          Host: hostHeader,
+          Accept: "*/*",
+          Connection: "close",
+        },
+        timeout: timeoutMs,
+        // Don't follow redirects — 308/301 still means Caddy answered.
+      },
+      (res) => {
+        res.resume();
+        const status = res.statusCode || 0;
+        resolve({
+          ok: status >= 200 && status < 400,
+          status,
+          ms: Date.now() - started,
+        });
+      }
+    );
+    req.on("timeout", () => {
+      req.destroy();
+      resolve({
+        ok: false,
+        status: 0,
+        ms: Date.now() - started,
+        error: "timeout",
+      });
+    });
+    req.on("error", (e) => {
+      resolve({
+        ok: false,
+        status: 0,
+        ms: Date.now() - started,
+        error: String(e?.message || e).slice(0, 160),
+      });
+    });
+    req.end();
   });
-  // 2xx / 3xx count as up (apex often 308→https)
-  const healthy = hit.status >= 200 && hit.status < 400;
+}
+
+async function probeCaddy() {
+  const hit = await probeCaddyHttp();
   return {
     name: "caddy",
     label: "caddy",
-    ok: healthy,
-    state: healthy ? "ok" : "down",
+    ok: hit.ok,
+    state: hit.ok ? "ok" : "down",
     ms: hit.ms,
-    detail: healthy ? `http_${hit.status}` : hit.error || `http_${hit.status}`,
+    detail: hit.ok
+      ? `http_${hit.status}`
+      : hit.error || `http_${hit.status}`,
   };
 }
 
@@ -203,21 +270,25 @@ export async function buildAdminDetectors() {
   ]);
   const opcpay = probeOpcpaySelf();
 
-  const inflight = routing.inflight || {
-    max: null,
-    active: null,
-    waiting: null,
-    wait_ms: null,
-    queue_max: null,
-  };
-  const active = Number(inflight.active) || 0;
-  const softMax = Number(inflight.max) || 0;
-  const waiting = Number(inflight.waiting) || 0;
+  const inflight = routing.inflight;
+  const hasInflight =
+    Boolean(inflight) &&
+    inflight.active != null &&
+    Number.isFinite(Number(inflight.active));
+  const active = hasInflight ? Number(inflight.active) : null;
+  const softMax = hasInflight ? Number(inflight.max) || 0 : null;
+  const waiting = hasInflight ? Number(inflight.waiting) || 0 : null;
   // Primary cap: OD 1-account shared concurrency = 20 (not soft-admit 16).
   const limit = OD_ACCOUNT_CONCURRENCY_LIMIT;
-  const classified = classifyConcurrency(active, limit, {
-    softWaiting: waiting,
-  });
+  const classified = hasInflight
+    ? classifyConcurrency(active, limit, { softWaiting: waiting })
+    : {
+        level: "unknown",
+        label: routing.ok
+          ? "routing 未回報 inflight"
+          : "routing 不可達 — 並行未知",
+        ratio: null,
+      };
 
   const services = [routing, newApi, opcpay, caddy].map(
     ({ name, label, ok, state, ms, detail }) => ({
@@ -245,17 +316,20 @@ export async function buildAdminDetectors() {
       /** OD shared-account cap (primary). */
       max: limit,
       limit,
-      soft_admit_max: softMax || null,
-      wait_ms: inflight.wait_ms ?? null,
-      queue_max: inflight.queue_max ?? null,
+      soft_admit_max: softMax,
+      wait_ms: hasInflight ? inflight.wait_ms ?? null : null,
+      queue_max: hasInflight ? inflight.queue_max ?? null : null,
       ratio: classified.ratio,
       level: classified.level,
       label: classified.label,
       od_plan_hint: limit,
       od_account_limit: limit,
-      source: "routing-proxy.inflight.active vs OD account limit 20",
-      note:
-        "上限 = OD 單帳號共享並行 20（全站用戶共用）。閘道軟門檻 CD_MAX_INFLIGHT 僅作保護，不取代 OD 上限。",
+      source: hasInflight
+        ? "routing-proxy.inflight.active vs OD account limit 20"
+        : "unavailable",
+      note: hasInflight
+        ? "上限 = OD 單帳號共享並行 20（全站用戶共用）。閘道軟門檻 CD_MAX_INFLIGHT 僅作保護，不取代 OD 上限。"
+        : "無法讀取 routing inflight — 不以 0/20 假裝正常。",
     },
     server: {
       overall,

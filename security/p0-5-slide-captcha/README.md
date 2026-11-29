@@ -6,9 +6,9 @@ Checklist §5: challenge must not return plaintext `gap`.
 
 | File | Role |
 |------|------|
-| `slide-captcha.js` | Sidecar challenge/verify — sealed target, SVG images, `getSlideCaptchaStats` |
+| `slide-captcha.js` | Sidecar challenge/verify — sealed target, scenic PNG, `getSlideCaptchaStats` |
 | `auth-rate-limit.js` | Adds `slideVerifyIp` |
-| `slide-captcha.frontend.js` | Image UI; never sends `gap` |
-| `LIVE_PROOF.md` | Public + loopback proof (2026-11-28 Asia/Taipei) |
+| `slide-captcha.frontend.js` | Image UI (280px board); never sends `gap` |
+| `LIVE_PROOF.md` | Public + loopback proof (API-218 + API-223 scenic restore) |
 
 Production deploy is store mirror → `/opt/cachedeep/opcpay-sidecar` + `frontend-live`. Container must export `getSlideCaptchaStats` (admin status overlay depends on it).

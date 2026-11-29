@@ -204,43 +204,98 @@ function roundRectMask(px, py, size, r, cb) {
 }
 
 /**
- * Map CSPRNG bytes into a shared mid-tone envelope. No absolute (x,y) term —
- * a public floor(f(x,y)) would let the piece alone recover gapX (security
- * review on 84dabe7). Same floors for board and hole so brightness cannot
- * isolate the cut either.
+ * Clamp channel to 0–255.
+ * @param {number} n
  */
-function paintMidTone(out, i, n0, n1, n2) {
-  out[i] = 90 + (n0 % 90);
-  out[i + 1] = 70 + (n1 % 90);
-  out[i + 2] = 80 + (n2 % 90);
-  out[i + 3] = 255;
+function clamp8(n) {
+  return n < 0 ? 0 : n > 255 ? 255 : n | 0;
+}
+
+/**
+ * Rasterize a clean gradient + diagonal stripe scene (same visual language as
+ * the pre-CV SVG captcha). Palette + stripe phase from CSPRNG — not a short
+ * public f(x,y) that recovers gapX from the piece alone. No fine grain.
+ * @param {Buffer} out RGBA board buffer
+ * @param {Buffer} rnd CSPRNG bytes (need ≥ 16)
+ */
+function paintScene(out, rnd) {
+  const c1 = [60 + (rnd[0] % 120), 90 + (rnd[1] % 110), 140 + (rnd[2] % 100)];
+  const c2 = [40 + (rnd[3] % 100), 130 + (rnd[4] % 90), 110 + (rnd[5] % 100)];
+  const c3 = [160 + (rnd[6] % 70), 100 + (rnd[7] % 90), 70 + (rnd[8] % 80)];
+  const stripeW = 12 + (rnd[9] % 8);
+  const stripePhase = rnd[10] % stripeW;
+  const rot = 0.35 + (rnd[11] % 40) / 100; // diagonal slope
+
+  // Soft hills (large ellipses) — landmark shapes for human fit.
+  const hills = [];
+  for (let h = 0; h < 4; h++) {
+    const o = 12 + h * 4;
+    hills.push({
+      cx: 20 + ((rnd[o] / 255) * (BOARD_W - 40)),
+      cy: 40 + ((rnd[o + 1] / 255) * (BOARD_H - 50)),
+      rx: 35 + (rnd[o + 2] % 70),
+      ry: 18 + (rnd[o + 3] % 40),
+      shade: 0.55 + (rnd[(o + h) % rnd.length] % 40) / 100,
+    });
+  }
+
+  for (let y = 0; y < BOARD_H; y++) {
+    const vy = y / (BOARD_H - 1);
+    for (let x = 0; x < BOARD_W; x++) {
+      const vx = x / (BOARD_W - 1);
+      // Diagonal two-stop blend, then lift toward c3 in the lower third.
+      const t = Math.min(1, Math.max(0, (vx + vy) / 2));
+      let r = c1[0] + (c2[0] - c1[0]) * t;
+      let g = c1[1] + (c2[1] - c1[1]) * t;
+      let b = c1[2] + (c2[2] - c1[2]) * t;
+      const lift = Math.max(0, (vy - 0.55) / 0.45);
+      r = r + (c3[0] - r) * lift * 0.55;
+      g = g + (c3[1] - g) * lift * 0.55;
+      b = b + (c3[2] - b) * lift * 0.55;
+
+      for (const hill of hills) {
+        const nx = (x - hill.cx) / hill.rx;
+        const ny = (y - hill.cy) / hill.ry;
+        const d = nx * nx + ny * ny;
+        if (d >= 1) continue;
+        const w = (1 - d) * (1 - d);
+        r = r * (1 - w * 0.35) + r * hill.shade * w;
+        g = g * (1 - w * 0.35) + g * hill.shade * w;
+        b = b * (1 - w * 0.25) + b * (hill.shade + 0.08) * w;
+      }
+
+      // Soft diagonal stripe (8% darken) — classic puzzle texture, not static.
+      const stripe = Math.floor(x * Math.cos(rot) + y * Math.sin(rot) + stripePhase);
+      if (stripe % stripeW < 2) {
+        r *= 0.92;
+        g *= 0.92;
+        b *= 0.92;
+      }
+
+      const i = (y * BOARD_W + x) * 4;
+      out[i] = clamp8(r);
+      out[i + 1] = clamp8(g);
+      out[i + 2] = clamp8(b);
+      out[i + 3] = 255;
+    }
+  }
 }
 
 /**
  * Build PNG background (with hole) + piece.
- * Board = bulk CSPRNG mid-tone (no short public seed, no position formula).
- * Single cut: piece = undisturbed patch; hole refilled from a second CSPRNG
- * under the same mid-tone floors (not darkened).
- * Residual piece↔board template match is inherent; burn-on-fail + IP rate brake it.
+ * Board = clean gradient/stripe scene (readable). Single cut: piece =
+ * undisturbed patch; hole darkened so humans see the notch. Template-match
+ * residual is Phase-1 waived; burn-on-fail + IP rate remain the brakes.
  */
 function buildPuzzleImages(targetPct) {
   const gapX = Math.round((targetPct / 100) * (BOARD_W - PIECE));
   const gapY = Math.round((BOARD_H - PIECE) / 2);
   const bg = Buffer.alloc(BOARD_W * BOARD_H * 4);
   const piece = Buffer.alloc(PIECE * PIECE * 4);
-  const boardNoise = crypto.randomBytes(BOARD_W * BOARD_H * 3);
-  const holeNoise = crypto.randomBytes(PIECE * PIECE * 3);
-
-  let ni = 0;
-  for (let y = 0; y < BOARD_H; y++) {
-    for (let x = 0; x < BOARD_W; x++) {
-      paintMidTone(bg, (y * BOARD_W + x) * 4, boardNoise[ni], boardNoise[ni + 1], boardNoise[ni + 2]);
-      ni += 3;
-    }
-  }
+  paintScene(bg, crypto.randomBytes(48));
 
   const r = 10;
-  // Cut piece first, then refill hole with same-luminance independent CSPRNG.
+  // Cut piece first, then darken the hole (classic slide notch).
   roundRectMask(gapX, gapY, PIECE, r, (bx, by, lx, ly) => {
     const bi = (by * BOARD_W + bx) * 4;
     const pi = (ly * PIECE + lx) * 4;
@@ -248,8 +303,20 @@ function buildPuzzleImages(targetPct) {
     piece[pi + 1] = bg[bi + 1];
     piece[pi + 2] = bg[bi + 2];
     piece[pi + 3] = 255;
-    const hi = (ly * PIECE + lx) * 3;
-    paintMidTone(bg, bi, holeNoise[hi], holeNoise[hi + 1], holeNoise[hi + 2]);
+    const edge =
+      lx < 2 || ly < 2 || lx >= PIECE - 2 || ly >= PIECE - 2 ? 0.14 : 0.26;
+    bg[bi] = clamp8(bg[bi] * edge);
+    bg[bi + 1] = clamp8(bg[bi + 1] * edge);
+    bg[bi + 2] = clamp8(bg[bi + 2] * edge);
+  });
+
+  // Light rim on the piece so it stays visible while sliding.
+  roundRectMask(0, 0, PIECE, r, (_bx, _by, lx, ly) => {
+    if (lx > 1 && ly > 1 && lx < PIECE - 2 && ly < PIECE - 2) return;
+    const pi = (ly * PIECE + lx) * 4;
+    piece[pi] = clamp8(piece[pi] * 0.55 + 50);
+    piece[pi + 1] = clamp8(piece[pi + 1] * 0.55 + 50);
+    piece[pi + 2] = clamp8(piece[pi + 2] * 0.55 + 50);
   });
 
   const bgPng = encodePngRGBA(BOARD_W, BOARD_H, bg);

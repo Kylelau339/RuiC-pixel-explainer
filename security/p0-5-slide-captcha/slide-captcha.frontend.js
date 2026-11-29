@@ -2,6 +2,10 @@
  * Self-hosted CN slide captcha UI (拼圖／滑塊).
  * Talks to /api/auth/slide/challenge + /verify — no third-party SDK.
  * Challenge images carry the notch; client never receives plaintext gap.
+ *
+ * API-224: board/bg are locked to the PNG box (no letterbox strip). Verify
+ * offset is taken from the piece’s visual rect vs the bg image, so CSS
+ * shrink/zoom cannot desync visual align from the server percent.
  */
 
 import { t } from "./i18n.js?v=api155-01";
@@ -81,17 +85,51 @@ export async function mountSlideCaptcha(el) {
     return Math.max(1, tw - kw);
   };
 
+  /** Displayed puzzle width (scaled board) — must match bg image box. */
+  const displayBoardW = () => bg.clientWidth || board.clientWidth || bg.naturalWidth || 280;
+  const displayPieceW = () => piece.clientWidth || piece.naturalWidth || 42;
+
+  /**
+   * Offset % from where the piece actually sits on the bg image.
+   * Prefer this at verify time over track-drag bookkeeping.
+   */
+  function visualOffsetPct() {
+    const b = bg.getBoundingClientRect();
+    const p = piece.getBoundingClientRect();
+    const travel = Math.max(1, b.width - p.width);
+    return Math.max(0, Math.min(100, ((p.left - b.left) / travel) * 100));
+  }
+
   function paint(pct) {
     offsetPct = Math.max(0, Math.min(100, pct));
     const px = (offsetPct / 100) * maxTravel();
     knob.style.transform = `translateX(${px}px)`;
     fill.style.width = `${px + knob.clientWidth / 2}px`;
-    // Piece travel must use the PNG board width (280), not a wider CSS box —
-    // otherwise visual hole-align sends the wrong percent (API-223).
-    const boardW = bg.naturalWidth || 280;
-    const pieceW = piece.naturalWidth || piece.clientWidth || 42;
+    const boardW = displayBoardW();
+    const pieceW = displayPieceW();
     const maxPiece = Math.max(1, boardW - pieceW);
     piece.style.left = `${(offsetPct / 100) * maxPiece}px`;
+  }
+
+  function applyGeom() {
+    if (!bg.naturalWidth || !bg.naturalHeight) return;
+    const w = bg.naturalWidth;
+    const h = bg.naturalHeight;
+    // Lock the whole widget to the PNG box; max-width:100% may shrink on
+    // narrow viewports, but bg is absolute-filled so no letterbox strip.
+    wrap.style.width = `${w}px`;
+    board.style.width = `${w}px`;
+    board.style.height = `${h}px`;
+    track.style.width = "100%";
+    // Clear any prior inline bg sizing — CSS absolute inset fills the board.
+    bg.style.width = "";
+    bg.style.height = "";
+    const ph = piece.naturalHeight || 42;
+    const pw = piece.naturalWidth || 42;
+    piece.style.width = `${pw}px`;
+    piece.style.height = `${ph}px`;
+    piece.style.top = `${Math.max(0, Math.round((h - ph) / 2))}px`;
+    paint(offsetPct);
   }
 
   async function load() {
@@ -107,21 +145,6 @@ export async function mountSlideCaptcha(el) {
       }
       bg.src = challenge.bg || "";
       piece.src = challenge.piece || "";
-      // Size/center from PNG — server does not advertise hole geometry.
-      const applyGeom = () => {
-        if (bg.naturalWidth && bg.naturalHeight) {
-          board.style.width = `${bg.naturalWidth}px`;
-          board.style.height = `${bg.naturalHeight}px`;
-          bg.style.width = `${bg.naturalWidth}px`;
-          bg.style.height = `${bg.naturalHeight}px`;
-          const ph = piece.naturalHeight || 42;
-          const pw = piece.naturalWidth || 42;
-          piece.style.width = `${pw}px`;
-          piece.style.height = `${ph}px`;
-          piece.style.top = `${Math.max(0, Math.round((bg.naturalHeight - ph) / 2))}px`;
-          paint(offsetPct);
-        }
-      };
       if (bg.complete && bg.naturalHeight) applyGeom();
       else bg.addEventListener("load", applyGeom, { once: true });
       if (piece.complete && piece.naturalHeight) applyGeom();
@@ -138,8 +161,11 @@ export async function mountSlideCaptcha(el) {
   async function complete() {
     if (!challenge?.token) return;
     status.textContent = t("captcha.verifying");
+    // Visual rect → percent (survives CSS shrink / subpixel / zoom).
+    const offset = visualOffsetPct();
+    offsetPct = offset;
     try {
-      const out = await verifySlide({ token: challenge.token, offset: offsetPct });
+      const out = await verifySlide({ token: challenge.token, offset });
       el.dataset.token = out.ticket || "";
       el.dataset.slideTicket = out.ticket || "";
       wrap.classList.add("is-ok");

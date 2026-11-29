@@ -86,8 +86,10 @@ export async function mountSlideCaptcha(el) {
     const px = (offsetPct / 100) * maxTravel();
     knob.style.transform = `translateX(${px}px)`;
     fill.style.width = `${px + knob.clientWidth / 2}px`;
-    const boardW = board.clientWidth || 280;
-    const pieceW = piece.clientWidth || 42;
+    // Piece travel must use the PNG board width (280), not a wider CSS box —
+    // otherwise visual hole-align sends the wrong percent (API-223).
+    const boardW = bg.naturalWidth || 280;
+    const pieceW = piece.naturalWidth || piece.clientWidth || 42;
     const maxPiece = Math.max(1, boardW - pieceW);
     piece.style.left = `${(offsetPct / 100) * maxPiece}px`;
   }
@@ -107,10 +109,17 @@ export async function mountSlideCaptcha(el) {
       piece.src = challenge.piece || "";
       // Size/center from PNG — server does not advertise hole geometry.
       const applyGeom = () => {
-        if (bg.naturalHeight) {
+        if (bg.naturalWidth && bg.naturalHeight) {
+          board.style.width = `${bg.naturalWidth}px`;
           board.style.height = `${bg.naturalHeight}px`;
+          bg.style.width = `${bg.naturalWidth}px`;
+          bg.style.height = `${bg.naturalHeight}px`;
           const ph = piece.naturalHeight || 42;
+          const pw = piece.naturalWidth || 42;
+          piece.style.width = `${pw}px`;
+          piece.style.height = `${ph}px`;
           piece.style.top = `${Math.max(0, Math.round((bg.naturalHeight - ph) / 2))}px`;
+          paint(offsetPct);
         }
       };
       if (bg.complete && bg.naturalHeight) applyGeom();

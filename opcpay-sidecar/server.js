@@ -1438,7 +1438,7 @@ async function handler(req, res) {
         }
       }
 
-      // Proxy New API register → idempotent welcome 1.5 Deep (server-side only).
+      // Proxy New API register → idempotent welcome 1 Deep (server-side only).
       if (req.method === "POST" && aPath === "/register") {
         const body = await readJson(req);
         const username = String(body.username || "").trim();

@@ -52,4 +52,4 @@ Media: `/cursor/stores/bc-c97b58ef-771b-45e1-8893-8404732cb5d5/media/security/ap
 ## Notes
 
 - Cloud-agent egress rotates AWS NAT IPs, so external `--resolve` forge floods may not hit a single bucket; on-box same-IP proofs are authoritative.
-- Welcome 1.5 left locked per prefs; abuse cut via promo revoke + IP trust.
+- Welcome 1 left locked per prefs; abuse cut via promo revoke + IP trust.

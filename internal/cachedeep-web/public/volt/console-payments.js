@@ -68,7 +68,7 @@ async function payFetch(path, init = {}) {
 }
 
 /**
- * Claim welcome 1.5 Deep if register credit raced (idempotent no-op when already granted).
+ * Claim welcome 1 Deep if register credit raced (idempotent no-op when already granted).
  * Server-side only — never invents balance in the browser.
  */
 export async function claimWelcomeCredit() {

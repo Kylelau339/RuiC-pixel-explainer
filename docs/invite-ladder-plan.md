@@ -32,7 +32,7 @@
 | 項目 | 解讀 |
 |------|------|
 | 首充門檻 | 被邀請人 **OPCPay + Stripe** 累計 `paidCumulativeDeep` **首次跨越 ≥30**（與現有 helper 同義，門檻由 50→30） |
-| 不計入 | welcome 1.5、`FEIYU6767` 5、共用兌換／New API topup redeem、本機制發出的獎勵 Deep |
+| 不計入 | welcome 1、`FEIYU6767` 5、共用兌換／New API topup redeem、本機制發出的獎勵 Deep |
 | 每好友冪等鍵 | 邀請人：`invite_success_inviter:<inviteeId>`（+5）；被邀請人：`invite_success_invitee:<inviteeId>`（+5） |
 | 階梯冪等鍵 | `invite_tier:<inviterId>:3`／`:5`／`:10` |
 | 階梯計數 | 僅計「成功」資格事件且狀態仍有效（未因退款／風控撤銷而作廢） |

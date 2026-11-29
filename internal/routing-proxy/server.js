@@ -799,6 +799,12 @@ function customerQuotaInsufficientError({ locale = "en" } = {}) {
   };
 }
 
+/** SSE frame for customer quota after headers already committed (no second writeHead). */
+function customerQuotaInsufficientSsePayload({ locale = "en" } = {}) {
+  const err = customerQuotaInsufficientError({ locale });
+  return `data: ${JSON.stringify(err.body)}\n\ndata: [DONE]\n\n`;
+}
+
 /** OD / New API wallet or Coding Plan exhaustion (must never reach clients as HTTP 402). */
 function bodyLooksUpstreamQuotaExhausted(text) {
   const t = String(text || "");
@@ -1614,8 +1620,22 @@ async function handleChat(req, res) {
             ) {
               if (clientGone) return;
               if (headersSent) {
-                // Headers already opened as SSE — finish with JSON error frame, not 502.
-                endOpenedSoft(textPeek);
+                // Headers already opened as SSE — branded quota frame, not retryable stream_cut.
+                clearKa();
+                try {
+                  if (!res.writableEnded && !res.destroyed) {
+                    res.write(
+                      Buffer.from(
+                        customerQuotaInsufficientSsePayload({
+                          locale: clientLocale,
+                        })
+                      )
+                    );
+                    res.end();
+                  }
+                } catch {
+                  /* ignore */
+                }
                 return;
               }
               tryWriteCustomerQuotaError(
@@ -2148,7 +2168,12 @@ if (process.argv.includes("--smoke")) {
     branded_status: cq.status,
     branded_code: cq.body.error.code,
     branded_not_502: cq.status !== 502 && cq.status !== 402,
+    sse_quota_code: false,
+    sse_quota_not_retryable: false,
   };
+  const sseQuota = customerQuotaInsufficientSsePayload({ locale: "zh-Hant" });
+  smokeQuota.sse_quota_code = /"code":"insufficient_quota"/.test(sseQuota);
+  smokeQuota.sse_quota_not_retryable = /"retryable":false/.test(sseQuota);
   const quotaOk =
     smokeQuota.customer_preconsume &&
     smokeQuota.customer_user_quota &&
@@ -2157,7 +2182,9 @@ if (process.argv.includes("--smoke")) {
     smokeQuota.upstream_402_not_customer &&
     smokeQuota.branded_status === 403 &&
     smokeQuota.branded_code === "insufficient_quota" &&
-    smokeQuota.branded_not_502;
+    smokeQuota.branded_not_502 &&
+    smokeQuota.sse_quota_code &&
+    smokeQuota.sse_quota_not_retryable;
   console.log(
     JSON.stringify(
       {

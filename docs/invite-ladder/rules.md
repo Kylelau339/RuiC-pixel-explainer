@@ -43,7 +43,7 @@ Units: `1 Deep = $0.1`. Paid SKUs unchanged (CNY packs). Console copy = 書面�
 | Item | Value |
 |------|-------|
 | Success threshold | `paidCumulativeDeep` first crosses **≥ 30** (OPCPay + Stripe only) |
-| Excluded from paid cumulative | welcome 1.5, `FEIYU6767` 5, shared promo / New API topup redeem, **all invite-ladder reward Deep** |
+| Excluded from paid cumulative | welcome 1, `FEIYU6767` 5, shared promo / New API topup redeem, **all invite-ladder reward Deep** |
 | Per-friend amounts | inviter +5, invitee +5 |
 | Tier table | `{3:10, 5:20, 10:50}` Deep |
 | Tier count source | count of `qualification_event` with `status=qualified` for that inviter |

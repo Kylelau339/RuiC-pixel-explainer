@@ -31,7 +31,7 @@ Notation: Deep amounts are numeric; `paidCumulativeDeep` excludes welcome / FEIY
 | B1 | Active relation; invitee buys 30 pack first paid | settlePaid | `qualification_event` qualified; inviter +5; invitee +5 |
 | B2 | Active relation; invitee 20 then +10 (cross 30) | second settle | Qualify on crossing settle only; keys once |
 | B3 | No relation; organic user crosses 30 | settle | No invite qualify; no invite +5 |
-| B4 | Welcome 1.5 only | — | Not qualified |
+| B4 | Welcome 1 only | — | Not qualified |
 | B5 | FEIYU6767 +5 only | — | Not qualified; no relation from code |
 | B6 | Promo redeem only | — | Not qualified |
 | B7 | Ladder reward Deep credited | — | Does not count toward paid cumulative |

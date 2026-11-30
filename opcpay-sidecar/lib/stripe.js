@@ -1,13 +1,16 @@
 /**
- * Stripe Checkout (hosted) for Deep packs.
+ * Stripe Checkout (hosted) for Deep packs — HKD presentment (WeChat + card).
  * Keys from /opt/cachedeep/secrets/stripe.env only — never log values.
+ * Charge = (deep × 0.1 × 1.03) × HKD_PER_USD(7.8). Never CNY on Stripe.
  */
 import Stripe from "stripe";
 import {
   DEEP_PACKS,
   USD_PER_DEEP,
+  HKD_PER_USD,
   roundMoney,
   stripeChargeUsd,
+  stripeChargeHkd,
 } from "./finance.js";
 
 const SUCCESS_URL =
@@ -33,31 +36,35 @@ export function stripeStatus() {
     secret_present: secret,
     webhook_secret_present: webhook,
     publishable_present: publishablePresent,
-    // Prefer server session URL; publishable not required for redirect Checkout.
     packs: DEEP_PACKS.map((p) => ({
       id: p.id,
       deep: p.deep,
-      // OPCPay CNY list (not charged on Stripe — Stripe is USD only).
       cny: p.cny,
-      // Ledger face (deep × 0.1) — UI may also show chargeUsd.
       usdLedger: roundMoney(p.deep * USD_PER_DEEP),
-      // Amount charged at Checkout (deep × 0.1 × 1.03 USD).
-      usd: stripeChargeUsd(p.deep),
+      // Intermediate USD face after +3% (before FX).
+      usdFace: stripeChargeUsd(p.deep),
       chargeUsd: stripeChargeUsd(p.deep),
+      // Checkout presentment (HKD).
+      hkd: stripeChargeHkd(p.deep),
+      chargeHkd: stripeChargeHkd(p.deep),
+      // Back-compat: `usd` previously meant Checkout charge — now HKD is Checkout.
+      // Keep chargeUsd as face; expose chargeHkd as Checkout amount.
     })),
     mode: "payment",
     rail: "stripe",
+    currency: "hkd",
     payment_method_types: ["card", "wechat_pay"],
     pricing: {
       usd_per_deep: USD_PER_DEEP,
       customer_markup: 1.03,
-      note: "Checkout charge = deep × 0.1 × 1.03 USD (USD only; never CNY). Requests card + wechat_pay; this Stripe account accepts WeChat only for hkd/cny presentment — USD sessions keep card (WeChat omitted). Deep credited = pack Deep",
+      hkd_per_usd: HKD_PER_USD,
+      presentment: "hkd",
+      note: "Checkout charge HKD = deep × 0.1 × 1.03 × 7.8 (locked FX; never CNY). Methods: card + WeChat Pay. Deep credited = pack Deep; ledger still USD.",
     },
     wechat_pay: {
       requested: true,
-      usd_presentment: false,
-      supported_presentment_currencies: ["hkd", "cny"],
-      note: "Live probe: wechat_pay + USD rejected; wechat_pay + HKD OK. Policy keeps Checkout USD — Kyle must allow HKD (not CNY) to show WeChat on Checkout.",
+      presentment: "hkd",
+      note: "WeChat enabled on HKD Checkout (this account rejects wechat_pay + USD).",
     },
   };
 }
@@ -73,6 +80,7 @@ export function publicStripeStatus() {
     packs: st.packs,
     mode: st.mode,
     rail: st.rail,
+    currency: st.currency,
     payment_method_types: st.payment_method_types,
     pricing: st.pricing,
     wechat_pay: st.wechat_pay,
@@ -82,7 +90,6 @@ export function publicStripeStatus() {
 export function getStripeClient() {
   const key = process.env.STRIPE_SECRET_KEY?.trim();
   if (!key) return null;
-  // Use account default API version (omit pin so Dashboard upgrades apply).
   return new Stripe(key);
 }
 
@@ -112,7 +119,7 @@ export function resolveStripePack(body = {}) {
 }
 
 /**
- * Create hosted Checkout Session for a Deep pack.
+ * Create hosted Checkout Session for a Deep pack (HKD + card + WeChat).
  * @param {{ userId: string, pack: { id: string, deep: number }, idempotencyKey?: string, customerEmail?: string }} opts
  */
 export async function createCheckoutSession(opts) {
@@ -131,8 +138,9 @@ export async function createCheckoutSession(opts) {
     throw err;
   }
   const ledgerUsd = roundMoney(pack.deep * USD_PER_DEEP);
-  const usd = stripeChargeUsd(pack.deep); // deep × 0.1 × 1.03
-  const unitAmount = Math.round(usd * 100); // cents
+  const usdFace = stripeChargeUsd(pack.deep); // deep × 0.1 × 1.03
+  const hkd = stripeChargeHkd(pack.deep); // × HKD_PER_USD
+  const unitAmount = Math.round(hkd * 100); // HKD cents
   if (!(unitAmount > 0)) {
     const err = new Error("invalid_amount");
     err.status = 400;
@@ -148,19 +156,21 @@ export async function createCheckoutSession(opts) {
     success_url: SUCCESS_URL,
     cancel_url: CANCEL_URL,
     client_reference_id: opts.userId.slice(0, 200),
-    // USD Checkout only (never CNY). Card + WeChat Pay (Kyle: Stripe accepts WeChat).
+    // HKD presentment — enables WeChat on this Stripe account (never CNY).
     payment_method_types: ["card", "wechat_pay"],
     payment_method_options: {
       wechat_pay: { client: "web" },
     },
-    // Deep packs are digital wallet credit — not Managed Payments / physical goods.
     managed_payments: { enabled: false },
     metadata: {
       userId: opts.userId,
       deep: String(pack.deep),
       packId: pack.id,
       rail: "stripe",
-      chargeUsd: String(usd),
+      currency: "hkd",
+      chargeHkd: String(hkd),
+      chargeUsdFace: String(usdFace),
+      hkdPerUsd: String(HKD_PER_USD),
       ledgerUsd: String(ledgerUsd),
       idempotencyKey,
     },
@@ -170,7 +180,9 @@ export async function createCheckoutSession(opts) {
         deep: String(pack.deep),
         packId: pack.id,
         rail: "stripe",
-        chargeUsd: String(usd),
+        currency: "hkd",
+        chargeHkd: String(hkd),
+        chargeUsdFace: String(usdFace),
         ledgerUsd: String(ledgerUsd),
         idempotencyKey,
       },
@@ -179,12 +191,11 @@ export async function createCheckoutSession(opts) {
       {
         quantity: 1,
         price_data: {
-          currency: "usd",
+          currency: "hkd",
           unit_amount: unitAmount,
           product_data: {
             name: `CacheDeep ${pack.deep} Deep`,
-            description: `${pack.deep} Deep credit pack · charged $${usd.toFixed(2)} (includes 3% processing cover; ledger $${ledgerUsd.toFixed(2)})`,
-            // Electronic services / digital credit (helps if Managed Payments is re-enabled).
+            description: `${pack.deep} Deep · HK$${hkd.toFixed(2)} (USD face $${usdFace.toFixed(2)} × ${HKD_PER_USD}; includes 3% cover; ledger $${ledgerUsd.toFixed(2)})`,
             tax_code: "txcd_10000000",
             metadata: {
               packId: pack.id,
@@ -195,7 +206,6 @@ export async function createCheckoutSession(opts) {
         },
       },
     ],
-    // Hosted Checkout receipt email; optional Invoice object for Dashboard branding.
     invoice_creation: {
       enabled: true,
       invoice_data: {
@@ -204,7 +214,7 @@ export async function createCheckoutSession(opts) {
           deep: String(pack.deep),
           packId: pack.id,
           rail: "stripe",
-          chargeUsd: String(usd),
+          chargeHkd: String(hkd),
         },
         description: `CacheDeep ${pack.deep} Deep top-up`,
       },
@@ -227,11 +237,9 @@ export async function createCheckoutSession(opts) {
       Array.isArray(sessionParams.payment_method_types) &&
       sessionParams.payment_method_types.includes("wechat_pay");
     if (wechatBlocked) {
-      // Dashboard may not have WeChat Pay activated yet — keep Checkout on card (USD).
       sessionParams.payment_method_types = ["card"];
       delete sessionParams.payment_method_options;
     }
-    // Some accounts reject invoice_creation; fall back to Checkout receipt email only.
     if (sessionParams.invoice_creation) {
       delete sessionParams.invoice_creation;
       try {
@@ -240,8 +248,10 @@ export async function createCheckoutSession(opts) {
         });
       } catch (e2) {
         const msg2 = String(e2?.message || e2 || "");
-        // Older API / SDK may not know managed_payments — retry without it (tax_code remains).
-        if (sessionParams.managed_payments && /managed_payments|unknown parameter/i.test(msg2 || msg)) {
+        if (
+          sessionParams.managed_payments &&
+          /managed_payments|unknown parameter/i.test(msg2 || msg)
+        ) {
           delete sessionParams.managed_payments;
           session = await stripe.checkout.sessions.create(sessionParams, {
             idempotencyKey: `${idempotencyKey.slice(0, 240)}_nomp`,
@@ -260,7 +270,10 @@ export async function createCheckoutSession(opts) {
           throw e2;
         }
       }
-    } else if (sessionParams.managed_payments && /managed_payments|unknown parameter/i.test(msg)) {
+    } else if (
+      sessionParams.managed_payments &&
+      /managed_payments|unknown parameter/i.test(msg)
+    ) {
       delete sessionParams.managed_payments;
       session = await stripe.checkout.sessions.create(sessionParams, {
         idempotencyKey: `${idempotencyKey.slice(0, 240)}_nomp`,
@@ -277,9 +290,13 @@ export async function createCheckoutSession(opts) {
   return {
     session,
     pack,
-    usd,
+    hkd,
+    usd: usdFace,
+    usdFace,
     ledgerUsd,
-    chargeUsd: usd,
+    chargeHkd: hkd,
+    chargeUsd: usdFace,
+    currency: "hkd",
     idempotencyKey,
   };
 }

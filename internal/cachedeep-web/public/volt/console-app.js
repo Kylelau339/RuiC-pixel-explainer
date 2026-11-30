@@ -87,7 +87,7 @@ import {
 import { formatDeep, usdToDeep, deepToUsd } from "./currency.js?v=deep-01";
 import { t, onLangChange } from "./i18n.js?v=api209d";
 import { bindInviteReferralPoster } from "./invite-referral-popup.js?v=api209d";
-import { stripeChargeUsd } from "./finance-constants.js?v=api234";
+import { stripeChargeHkd } from "./finance-constants.js?v=api234b";
 import { getCachedSiteConfig } from "./site-announce.js?v=api99-revert-01";
 
 const LIVE_REFRESH_MS = 8000;
@@ -2099,18 +2099,18 @@ function syncPayMethodStep() {
   }
   step.hidden = false;
   const usd = Number(pack.usdLedger);
-  const chargeUsd = stripeChargeUsd(pack.deep);
+  const chargeHkd = stripeChargeHkd(pack.deep);
   if (summary) {
     summary.textContent =
       selectedPayRail === "stripe"
-        ? t("rt.pay.selected.usd", { deep: formatDeep(usd, { digits: 0 }), usd: chargeUsd.toFixed(2) })
+        ? t("rt.pay.selected.hkd", { deep: formatDeep(usd, { digits: 0 }), hkd: chargeHkd.toFixed(2) })
         : t("rt.pay.selected.cny", { deep: formatDeep(usd, { digits: 0 }), cny: pack.cny });
   }
   if (continueBtn) {
     continueBtn.disabled = false;
     continueBtn.textContent =
       selectedPayRail === "stripe"
-        ? t("rt.pay.go.stripe", { usd: chargeUsd.toFixed(2) })
+        ? t("rt.pay.go.stripe", { hkd: chargeHkd.toFixed(2) })
         : t("rt.pay.go.alipay", { cny: pack.cny });
   }
   document.querySelectorAll(".cd-pack-tile").forEach((el) => {
@@ -2443,18 +2443,20 @@ async function syncPendingOpcOrders(user, opts = {}) {
       continue; // server should already hide these; never resurrect 確認中
     }
     const deep = Number(p.deep) || 0;
-    const amountUsd =
-      rail === "stripe"
-        ? Number(p.gross_usd) > 0
-          ? Number(p.gross_usd)
-          : stripeChargeUsd(deep)
-        : deepToUsd(deep);
+    // amountUsd = ledger face for Deep display; chargeHkd = Stripe Checkout presentment.
+    const amountUsd = deepToUsd(deep);
     const idPrefix = rail === "stripe" ? "ord_stripe_" : "ord_opc_";
     extras.push({
       id: `${idPrefix}${key}`.slice(0, 48),
       method: rail,
       amountUsd,
       deep,
+      chargeHkd:
+        rail === "stripe"
+          ? Number(p.gross_hkd) > 0
+            ? Number(p.gross_hkd)
+            : stripeChargeHkd(deep)
+          : undefined,
       status: "pending",
       createdAt: createdAt || new Date().toISOString(),
       note: rail === "stripe" ? "awaiting_stripe" : "awaiting_alipay",

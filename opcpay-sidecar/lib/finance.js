@@ -1,7 +1,8 @@
 /**
  * Order economics — mirrors frontend volt/finance-constants.js.
- * OPCPay fee 1.0% (CNY); Stripe charge deep×0.1×1.03 USD; Stripe Admin cost 3.4% of gross.
- * Deep credited = pack Deep (not reduced).
+ * OPCPay fee 1.0% (CNY); Stripe Checkout presentment HKD =
+ *   deep × 0.1 × 1.03 × HKD_PER_USD (locked FX 7.8); Admin rail cost 3.4% of HKD gross.
+ * Deep credited = pack Deep (not reduced). Ledger stays USD under the hood.
  */
 
 export const OPCPAY_FEE_RATE = 0.01;
@@ -9,14 +10,20 @@ export const USD_PER_DEEP = 0.1;
 export const STRIPE_CUSTOMER_MARKUP = 1.03;
 export const STRIPE_FEE_RATE = 0.034;
 
+/**
+ * Locked Stripe presentment FX: HKD per 1 USD of (list×1.03) charge.
+ * Not live FX — near HKD peg (~7.75–7.85). API-234.
+ */
+export const HKD_PER_USD = 7.8;
+
 /** @deprecated Use STRIPE_FEE_RATE */
 export const STRIPE_FEE_STUB = Object.freeze({
   percent: STRIPE_FEE_RATE,
   fixedUsd: 0,
 });
 
-/** Locked Deep packs (碳基圈 listing, max 5). Live product() may refine OPCPay SKUs.
- * 10 Deep CNY ¥7.8 is OPCPay/Alipay only; Stripe charge stays deep×0.1×1.03 USD ($1.03).
+/** Locked Deep packs (碳基圈 listing, max 5).
+ * 10 Deep CNY ¥7.8 is OPCPay/Alipay only; Stripe charges HKD via list×1.03×7.8.
  */
 export const DEEP_PACKS = Object.freeze([
   Object.freeze({ id: "pack_10", deep: 10, cny: 7.8 }),
@@ -30,22 +37,31 @@ export function roundMoney(n) {
   return Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 }
 
-/** Stripe Checkout USD charged (ledger deep×0.1 × 1.03). */
+/** Intermediate USD face after +3% (before HKD FX). Kept for docs / Admin. */
 export function stripeChargeUsd(deep) {
   return roundMoney(Number(deep || 0) * USD_PER_DEEP * STRIPE_CUSTOMER_MARKUP);
+}
+
+/**
+ * Stripe Checkout HKD charged = (deep × 0.1 × 1.03) × HKD_PER_USD.
+ * Presentment currency is HKD (WeChat requires hkd/cny on this account).
+ */
+export function stripeChargeHkd(deep) {
+  return roundMoney(stripeChargeUsd(deep) * HKD_PER_USD);
 }
 
 export function opcpayFee(grossCny) {
   return roundMoney(Number(grossCny || 0) * OPCPAY_FEE_RATE);
 }
 
-export function stripeFee(grossUsd) {
-  return roundMoney(Number(grossUsd || 0) * STRIPE_FEE_RATE);
+/** Stripe Admin cost on Checkout gross (HKD after FX). */
+export function stripeFee(grossHkd) {
+  return roundMoney(Number(grossHkd || 0) * STRIPE_FEE_RATE);
 }
 
 /** @deprecated Alias of stripeFee */
-export function stripeFeeStub(grossUsd) {
-  return stripeFee(grossUsd);
+export function stripeFeeStub(grossHkd) {
+  return stripeFee(grossHkd);
 }
 
 export function feeForRail(gross, rail = "opcpay") {
@@ -61,7 +77,6 @@ export function deepFromChargingOption(option) {
   if (!option || typeof option !== "object") return null;
   const quota = Number(option.quota_amount);
   if (Number.isFinite(quota) && quota > 0) {
-    // POINT quota may already be Deep; COUNT may be packs — prefer matching DEEP_PACKS
     const pack = DEEP_PACKS.find((p) => p.deep === quota);
     if (pack) return pack.deep;
     if (option.quota_unit === "POINT" && quota >= 1) return quota;
@@ -80,11 +95,11 @@ export function deepFromChargingOption(option) {
 /**
  * @param {number} gross
  * @param {number} deep
- * @param {{ rail?: "opcpay"|"stripe", currency?: "CNY"|"USD" }} [opts]
+ * @param {{ rail?: "opcpay"|"stripe", currency?: "CNY"|"HKD"|"USD" }} [opts]
  */
 export function orderEconomics(gross, deep, opts = {}) {
   const rail = opts.rail === "stripe" ? "stripe" : "opcpay";
-  const currency = opts.currency || (rail === "stripe" ? "USD" : "CNY");
+  const currency = opts.currency || (rail === "stripe" ? "HKD" : "CNY");
   const g = Number(gross || 0);
   const d = Number(deep || 0);
   const fee = feeForRail(g, rail);
@@ -116,12 +131,12 @@ export function buildFinanceOrder(input = {}) {
   if (gross == null) {
     gross =
       rail === "stripe"
-        ? stripeChargeUsd(deep)
+        ? stripeChargeHkd(deep)
         : pack
           ? pack.cny
           : 0;
   }
-  const currency = input.currency || (rail === "stripe" ? "USD" : "CNY");
+  const currency = input.currency || (rail === "stripe" ? "HKD" : "CNY");
   const eco = orderEconomics(gross, deep, { rail, currency });
   const idPrefix = rail === "stripe" ? "ord_stripe_" : "ord_opc_";
   return {

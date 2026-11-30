@@ -8,25 +8,25 @@ Durable finance lock for CacheDeep **Admin** (not customer console). Charts and 
 |------|-------|
 | OPCPay fee | JSAPI **0.6%** + Instant **0.4%** = **1.0%** of CNY gross |
 | OPCPay net | `gross × 0.99` (`OPCPAY_FEE_RATE = 0.01`) |
-| Stripe Checkout charge | `deep × 0.1 × 1.03` USD (`STRIPE_CUSTOMER_MARKUP = 1.03`) |
-| Stripe Admin cost | **3.4%** of Stripe gross charged (`STRIPE_FEE_RATE = 0.034`) |
-| Stripe net | `gross − fee` (gross = amount charged with +3%) |
+| Stripe Checkout charge | HKD = `deep × 0.1 × 1.03 × 7.8` (`STRIPE_CUSTOMER_MARKUP`, `HKD_PER_USD`) |
+| Stripe Admin cost | **3.4%** of Stripe **HKD** gross (`STRIPE_FEE_RATE = 0.034`) |
+| Stripe net | `gross − fee` (gross = HKD Checkout amount) |
 | Deep credited | Pack Deep (**not** reduced by markup or fee) |
 | Deep ledger | **1 Deep = 0.1 USD** (New API USD under the hood) |
 | CNY review | **~0.67 CNY / Deep** monthly (`CNY_PER_DEEP`); not live FX |
 
 ## Deep packs (碳基圈 listing, max 5)
 
-| Deep | CNY (OPCPay/Alipay) | Stripe charge USD (`deep×0.1×1.03`) |
-|------|---------------------|--------------------------------------|
-| 10 | **7.8** | **$1.03** |
-| 30 | 20 | $3.09 |
-| 50 | 33.5 | $5.15 |
-| 100 | 66 | $10.30 |
-| 500 | 330 | $51.50 |
+| Deep | CNY (OPCPay/Alipay) | Stripe Checkout HKD (`×1.03×7.8`) |
+|------|---------------------|-----------------------------------|
+| 10 | **7.8** | **HK$8.03** |
+| 30 | 20 | HK$24.10 |
+| 50 | 33.5 | HK$40.17 |
+| 100 | 66 | HK$80.34 |
+| 500 | 330 | HK$401.70 |
 
 Packs are sell SKUs; slight CNY/Deep variance on tiers is intentional listing price.
-**10 Deep · ¥7.8** is OPCPay/Alipay only — Stripe Checkout stays **USD only** (never charge CNY on Stripe). Removed **1000 Deep** to keep the 5-SKU platform limit.
+**10 Deep · ¥7.8** is OPCPay/Alipay only — Stripe Checkout is **HKD** (never CNY). Removed **1000 Deep** to keep the 5-SKU platform limit.
 
 ## Order economics
 

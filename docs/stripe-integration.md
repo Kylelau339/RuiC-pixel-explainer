@@ -17,28 +17,29 @@ Hosted Stripe Checkout for CacheDeep Deep packs. Parallel to OPCPay Alipay. Serv
 | Item | Formula |
 |------|---------|
 | Ledger face | `deep × 0.1` USD (1 Deep = $0.10 New API) |
-| **Checkout charge** | `deep × 0.1 × 1.03` USD (+3% processing cover) |
+| USD face (+3%) | `deep × 0.1 × 1.03` |
+| **Checkout charge (HKD)** | `USD face × HKD_PER_USD` with locked **`HKD_PER_USD = 7.8`** |
 | Deep credited | Pack Deep (**not** reduced) |
-| Admin rail cost | **3.4%** of Stripe gross charged (fee / net on Admin Finance) |
+| Admin rail cost | **3.4%** of Stripe **HKD** gross charged |
 
-| Deep | Ledger USD | Charge USD (+3%) |
-|------|------------|------------------|
-| 10 | $1.00 | **$1.03** |
-| 30 | $3.00 | $3.09 |
-| 50 | $5.00 | $5.15 |
-| 100 | $10.00 | $10.30 |
-| 500 | $50.00 | $51.50 |
+| Deep | Ledger USD | USD face (+3%) | Checkout HKD (×7.8) |
+|------|------------|----------------|---------------------|
+| 10 | $1.00 | $1.03 | **HK$8.03** |
+| 30 | $3.00 | $3.09 | HK$24.10 |
+| 50 | $5.00 | $5.15 | HK$40.17 |
+| 100 | $10.00 | $10.30 | HK$80.34 |
+| 500 | $50.00 | $51.50 | HK$401.70 |
 
-OPCPay CNY packs remain the Alipay rail (incl. **10 Deep · ¥7.8**). Stripe Checkout is **USD only** — never present CNY on Stripe sessions. 10 Deep Stripe charge = standard `10 × 0.1 × 1.03` → **$1.03** (not ¥7.8).
+OPCPay CNY packs remain the Alipay rail (incl. **10 Deep · ¥7.8**). Stripe Checkout is **HKD presentment** (never CNY). FX **7.8** is locked (near HKD peg), not live FX.
 
 ## Payment methods (Checkout)
 
 | Method | How enabled |
 |--------|-------------|
 | Card (+ Apple Pay / Google Pay where available) | `payment_method_types` includes `card`; `managed_payments.enabled=false` |
-| **WeChat Pay** | Requested via `wechat_pay` + `payment_method_options.wechat_pay.client=web` |
+| **WeChat Pay** | `wechat_pay` + `payment_method_options.wechat_pay.client=web` on **HKD** sessions |
 
-**Live account constraint (API-234 smoke):** this Stripe account accepts WeChat presentment only in **`hkd` / `cny`**. USD + `wechat_pay` is rejected (or WeChat is omitted from the session). CacheDeep policy keeps Checkout **USD only / never CNY**, so WeChat does **not** appear on USD Checkout until Kyle allows **HKD** presentment (or another account that supports WeChat+USD). Dashboard: enable WeChat Pay under Payment methods; leave Managed Payments off for digital Deep Checkout.
+This Stripe account accepts WeChat for **`hkd` / `cny` only** — HKD presentment enables WeChat. Dashboard: keep WeChat Pay enabled; leave Managed Payments off for digital Deep Checkout.
 
 Helpers: `stripeChargeUsd` / `STRIPE_FEE_RATE` in `volt/finance-constants.js` and sidecar `lib/finance.js`.
 

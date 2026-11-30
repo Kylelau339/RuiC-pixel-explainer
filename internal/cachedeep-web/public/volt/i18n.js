@@ -2,7 +2,7 @@
  * Shared locale helper for CacheDeep public FE (landing / docs / console / status).
  * Persists in localStorage; overlay.js owns the switcher UI + cd:lang event.
  */
-import { dictionaries, defaultLocale, locales } from "./dictionaries.js?v=api234";
+import { dictionaries, defaultLocale, locales } from "./dictionaries.js?v=api234b";
 
 export const LANG_KEY = "cachedeep-lang";
 

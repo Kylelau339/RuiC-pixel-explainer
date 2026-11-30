@@ -85,7 +85,7 @@ import {
   MODEL as API_MODEL,
 } from "./console-api.js?v=api166";
 import { formatDeep, usdToDeep, deepToUsd } from "./currency.js?v=deep-01";
-import { t, onLangChange } from "./i18n.js?v=api209d";
+import { t, onLangChange } from "./i18n.js?v=api234b";
 import { bindInviteReferralPoster } from "./invite-referral-popup.js?v=api209d";
 import { stripeChargeHkd } from "./finance-constants.js?v=api234b";
 import { getCachedSiteConfig } from "./site-announce.js?v=api99-revert-01";

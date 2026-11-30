@@ -7,7 +7,6 @@
  */
 import http from "node:http";
 import { randomUUID } from "node:crypto";
-import { requireSafeToken } from "./lib/order-id-validate.js";
 import { opcpay, opcpayError } from "opcpay";
 import { bootEnv } from "./lib/env.js";
 import {
@@ -704,8 +703,8 @@ async function handleStripeWebhook(req, res) {
       deep,
       packId,
       rail: "stripe",
-      // Fallback gross matches Checkout markup (deep × 0.1 × 1.03); prefer amount_total.
-      gross: Math.round((deep * 0.1 * 1.03 + Number.EPSILON) * 100) / 100,
+      // Fallback gross = HKD Checkout (deep × 0.1 × 1.03 × 7.8); prefer amount_total.
+      gross: Math.round((deep * 0.1 * 1.03 * 7.8 + Number.EPSILON) * 100) / 100,
       checkoutSessionId: session.id,
       createdAt: new Date().toISOString(),
       status: "STRIPE_CHECKOUT",
@@ -2358,7 +2357,7 @@ async function handler(req, res) {
       if (!pack) {
         return send(req, res, 400, {
           error: "invalid_pack",
-          message: "Provide packId or deep matching locked packs 30/50/100/500/1000",
+          message: "Provide packId or deep matching locked packs 10/30/50/100/500",
           packs: status.packs,
         });
       }
@@ -2403,8 +2402,9 @@ async function handler(req, res) {
         idempotencyKey,
         packId: pack.id,
         deep: pack.deep,
-        gross: created.usd,
+        gross: created.chargeHkd ?? created.hkd,
         rail: "stripe",
+        currency: "HKD",
         checkoutSessionId: created.session.id,
         createdAt: existing?.createdAt || new Date().toISOString(),
         status: "STRIPE_CHECKOUT",
@@ -2418,18 +2418,23 @@ async function handler(req, res) {
         user_id: session.userId,
         pack_id: pack.id,
         deep: pack.deep,
-        usd: created.usd,
-        charge_usd: created.chargeUsd ?? created.usd,
+        currency: "hkd",
+        hkd: created.hkd,
+        charge_hkd: created.chargeHkd ?? created.hkd,
+        usd_face: created.usdFace ?? created.usd,
+        charge_usd_face: created.usdFace ?? created.usd,
         ledger_usd: created.ledgerUsd,
         rail: "stripe",
         cachedeep: {
           deep: pack.deep,
-          usd: created.usd,
-          chargeUsd: created.chargeUsd ?? created.usd,
+          currency: "hkd",
+          hkd: created.hkd,
+          chargeHkd: created.chargeHkd ?? created.hkd,
+          usdFace: created.usdFace ?? created.usd,
           ledgerUsd: created.ledgerUsd,
           packId: pack.id,
           guidance:
-            "Redirect browser to url (Stripe hosted Checkout). Webhook checkout.session.completed credits wallet — page return is not proof of payment. Charge includes 3% processing cover; Deep credited equals pack Deep.",
+            "Redirect browser to url (Stripe hosted Checkout, HKD). Webhook checkout.session.completed credits wallet — page return is not proof of payment. Charge = deep×0.1×1.03×7.8 HKD; Deep credited equals pack Deep.",
         },
       });
     }
@@ -2702,9 +2707,10 @@ async function handler(req, res) {
           sku_id: i.skuId || null,
           deep: i.deep ?? null,
           rail,
-          // OPCPay: CNY gross. Stripe: charged USD (deep × 0.1 × 1.03).
+          // OPCPay: CNY gross. Stripe: charged HKD (deep × 0.1 × 1.03 × 7.8).
           gross_cny: rail === "opcpay" ? (i.gross ?? null) : null,
-          gross_usd: rail === "stripe" ? (i.gross ?? null) : null,
+          gross_hkd: rail === "stripe" ? (i.gross ?? null) : null,
+          gross_usd: null,
           status: i.status || i.purchaseStatus || "READY",
           created_at: i.createdAt || null,
           settled: Boolean(i.settled),

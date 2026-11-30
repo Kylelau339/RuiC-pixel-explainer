@@ -2358,7 +2358,7 @@ async function handler(req, res) {
       if (!pack) {
         return send(req, res, 400, {
           error: "invalid_pack",
-          message: "Provide packId or deep matching locked packs 30/50/100/500/1000",
+          message: "Provide packId or deep matching locked packs 10/30/50/100/500",
           packs: status.packs,
         });
       }

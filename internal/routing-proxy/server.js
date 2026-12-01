@@ -671,13 +671,16 @@ function isRetryableHttpStatus(status) {
   return status === 502 || status === 503 || status === 504;
 }
 
-/** Customer auth failures (bad CacheDeep token) — never treat as upstream account death. */
+/**
+ * Customer auth failures (bad CacheDeep token) — never treat as upstream account death.
+ * Do NOT key off `"type":"new_api_error"`: New API uses that envelope for many
+ * upstream failures (402 wallet, no-channel 503, …). Matching it blocked API-235
+ * failover re-issue and API-210 soft scrub (security review on PR #27).
+ */
 function bodyLooksCustomerAuthFailure(text) {
   const t = String(text || "");
-  return (
-    /invalid token|access token.*(invalid|expired)|未提供令牌|令牌无效|令牌無效|token.?expired|authentication.?failed.*user/i.test(
-      t
-    ) || /"type"\s*:\s*"new_api_error"/i.test(t)
+  return /invalid token|access token.*(invalid|expired)|未提供令牌|令牌无效|令牌無效|token.?expired|authentication.?failed.*user|user.*(unauthorized|not found)|"code"\s*:\s*"(invalid_token|token_expired|unauthorized)"/i.test(
+    t
   );
 }
 

@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+import json, os, sqlite3, time
+from urllib.parse import urlparse
+
+db = os.environ.get("CD_NEWAPI_DB", "/opt/cachedeep/new-api/data/one-api.db")
+out = os.environ.get(
+    "CD_UPSTREAM_CHANNELS_STATUS",
+    "/opt/cachedeep/config/upstream-channels-status.json",
+)
+con = sqlite3.connect(db)
+cur = con.cursor()
+cur2 = con.cursor()
+rows = list(
+    cur.execute(
+        "SELECT id, name, status, priority, weight, tag, base_url, other_info, used_quota, models FROM channels ORDER BY id"
+    )
+)
+channels = []
+for cid, name, status, priority, weight, tag, base, other_info, used_quota, models in rows:
+    info = {}
+    try:
+        info = json.loads(other_info or "{}") or {}
+    except Exception:
+        pass
+    reason = str(info.get("status_reason") or "")[:160]
+    low = reason.lower()
+    if status == 1:
+        state, level = "active", "ok"
+    elif status == 3 and (
+        "402" in low
+        or "insufficient" in low
+        or "quota is exhausted" in low
+        or info.get("api235_hold")
+    ):
+        state, level = "exhausted", "down"
+    elif status == 3:
+        state, level = "auto_disabled", "down"
+    elif status == 2:
+        state, level = "manual_disabled", "down"
+    else:
+        state, level = f"status_{status}", "unknown"
+    host = urlparse(base or "").hostname or ""
+    provider = (
+        "od"
+        if "open-design" in host
+        else (host.split(".")[-2] if host and "." in host else (host or "unknown"))
+    )
+    en_abs = cur2.execute(
+        "SELECT COUNT(*) FROM abilities WHERE channel_id=? AND enabled=1", (cid,)
+    ).fetchone()[0]
+    channels.append(
+        {
+            "id": cid,
+            "name": name,
+            "tag": tag,
+            "provider": provider,
+            "host": host,
+            "status": status,
+            "state": state,
+            "level": level,
+            "priority": priority,
+            "weight": weight,
+            "abilities_enabled": en_abs,
+            "models": (models or "").split(",") if models else [],
+            "used_quota": used_quota,
+            "reason": reason,
+            "reset_at": info.get("reset_at"),
+        }
+    )
+active = sum(1 for c in channels if c["state"] == "active")
+exhausted = sum(1 for c in channels if c["state"] == "exhausted")
+payload = {
+    "ok": True,
+    "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    "source": "new-api.channels",
+    "active": active,
+    "exhausted": exhausted,
+    "disabled_or_other": len(channels) - active,
+    "total": len(channels),
+    "level": "ok" if active >= 1 else "down",
+    "label": f"{active} 作用中 / {len(channels)} 通道"
+    + (f" · {exhausted} 額度耗盡" if exhausted else ""),
+    "channels": channels,
+    "note": "金鑰不入此檔；僅運維可見狀態。備援耗盡時請儲值或等 Coding Plan 重置，並跑 od-channel-health-reaper.sh。",
+}
+con.close()
+os.makedirs(os.path.dirname(out), exist_ok=True)
+tmp = out + ".tmp"
+with open(tmp, "w", encoding="utf-8") as f:
+    json.dump(payload, f, ensure_ascii=False, indent=2)
+    f.write("\n")
+os.replace(tmp, out)
+print(out, "active", active, "total", len(channels))

@@ -21,13 +21,22 @@
  *   keep API-181 soft resume; document limits (client abort ≠ our edge)
  * - API-210: never pass upstream OD/New API wallet 402 to clients — soft-map to
  *   CacheDeep 503; New API RetryTimes handles account1→account2 failover
+ * - API-228: customer Deep / pre-consume shortfall → CacheDeep 403
+ *   `insufficient_quota` (never gateway 502; never soft-map as upstream OD 402/503)
  * - API-212: open SSE headers (+ early : cd-open KA) as soon as upstream is 2xx —
  *   do NOT wait for first body byte (WorkBuddy/agents ~30s response-start timeout)
+ * - API-232: prepend `[cd-debug] ts=… msg=…` on **last user turn only**
+ *   (system + history byte-stable for DeepSeek prompt-cache); same ids in logs;
+ *   ComplexityScore strips the prefix
+ * - API-235: proxy re-issues on upstream **account-unusable** (402/auth/quota/
+ *   no-channel/5xx drain) so New API can pick the next healthy channel after
+ *   auto-disable — never leave clients stuck on a dead account. Customer Deep
+ *   shortfall (API-228) and client invalid-token stay non-retry.
  * - API-149: free-window 階梯 RPM + usage ledger
  *
  * Upstream pools still share one channel until Kyle splits eco/vision URLs.
- * Multi-OD channel failover is New API (API-153); this proxy retries New API so
- * a brief flap / "no available channel" race can succeed on the next attempt.
+ * Multi-OD / multi-upstream failover is New API channels (API-153); this proxy
+ * retries New API so flaps and post-disable races can succeed on the next try.
  */
 
 import http from "node:http";
@@ -35,6 +44,7 @@ import dns from "node:dns";
 import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { decidePool } from "./lib/score.js";
+import { applyPayloadLastUserDebugPrefix } from "./lib/debug-prefix.js";
 import { recordRoute, snapshot, aggregateJsonlSince } from "./lib/counters.js";
 import {
   checkFreeApiRpm,
@@ -326,6 +336,13 @@ const SOFT_MESSAGES = {
     hard: "CacheDeep 無法完成此請求，請稍後再試。",
     stream_cut: "CacheDeep 串流回應中斷，請稍後重試本輪。",
   },
+};
+
+/** Customer wallet / Deep shortfall (docs: insufficient_quota — Deep 不足，請儲值). */
+const CUSTOMER_QUOTA_MESSAGES = {
+  en: "Insufficient Deep balance. Please top up and retry.",
+  "zh-Hans": "Deep 不足，请储值后再试。",
+  "zh-Hant": "Deep 不足，請儲值後再試。",
 };
 
 function resolveClientLocale(acceptLanguage) {
@@ -650,9 +667,18 @@ function sleep(ms) {
 function isRetryableHttpStatus(status) {
   // Intentionally NOT 520–524: each OD CF 524 costs ~100s; re-issuing multiplies wait.
   // Soft-map those instead (API-192).
-  // Intentionally NOT 402: New API owns multi-OD retry (RetryTimes + AutomaticRetryStatusCodes).
-  // Proxy soft-maps exhausted 402 so clients never see Payment Required.
+  // 402 / auth account death: see shouldRetryUpstreamResponse (API-235) — peek body first.
   return status === 502 || status === 503 || status === 504;
+}
+
+/** Customer auth failures (bad CacheDeep token) — never treat as upstream account death. */
+function bodyLooksCustomerAuthFailure(text) {
+  const t = String(text || "");
+  return (
+    /invalid token|access token.*(invalid|expired)|未提供令牌|令牌无效|令牌無效|token.?expired|authentication.?failed.*user/i.test(
+      t
+    ) || /"type"\s*:\s*"new_api_error"/i.test(t)
+  );
 }
 
 /** Cloudflare edge gateway timeouts / origin-unreachable class (OD front door). */
@@ -663,15 +689,13 @@ function isCfEdgeTimeoutStatus(status) {
 /**
  * HTTP status clients should see for soft errors.
  * Never pass CF 52x through — customers misread as CacheDeep Cloudflare 524.
+ * API-228: never emit gateway 502 on the soft path (map to 503).
  */
 function softHttpStatus(upstreamStatus) {
-  if (
-    upstreamStatus === 502 ||
-    upstreamStatus === 503 ||
-    upstreamStatus === 504
-  ) {
+  if (upstreamStatus === 503 || upstreamStatus === 504) {
     return upstreamStatus;
   }
+  // 502 and everything else (402 / 52x / …) → CacheDeep 503
   return 503;
 }
 
@@ -737,9 +761,72 @@ function bodyLooksNoAvailableChannel(text) {
   );
 }
 
+/**
+ * Customer CacheDeep wallet shortfall from New API pre-consume / user quota gate.
+ * Distinct from upstream OD Coding Plan / account wallet exhaustion (API-210).
+ */
+function bodyLooksCustomerQuotaInsufficient(text) {
+  const t = String(text || "");
+  return (
+    /not enough quota to pre-consume/i.test(t) ||
+    /insufficient user quota/i.test(t) ||
+    /"code"\s*:\s*"insufficient_user_quota"/i.test(t) ||
+    /用戶額度不足|用户额度不足|額度不足，剩餘|额度不足，剩余/i.test(t)
+  );
+}
+
+function isCustomerQuotaInsufficient(status, bodyText) {
+  // Upstream OD Payment Required stays on the soft-503 path (API-210).
+  if (status === 402) return false;
+  if (!(status >= 400 && status < 500)) return false;
+  return bodyLooksCustomerQuotaInsufficient(bodyText);
+}
+
+/**
+ * CacheDeep-branded customer balance error. HTTP 403 + insufficient_quota.
+ * Never 402 (product rule) and never gateway 502.
+ */
+function customerQuotaInsufficientError({ locale = "en" } = {}) {
+  const loc = CUSTOMER_QUOTA_MESSAGES[locale] ? locale : "en";
+  const message = CUSTOMER_QUOTA_MESSAGES[loc];
+  const message_en = CUSTOMER_QUOTA_MESSAGES.en;
+  const message_zh =
+    locale === "zh-Hant"
+      ? CUSTOMER_QUOTA_MESSAGES["zh-Hant"]
+      : CUSTOMER_QUOTA_MESSAGES["zh-Hans"];
+  return {
+    status: 403,
+    headers: {
+      "content-type": "application/json",
+      "x-cd-retryable": "0",
+      "x-cd-soft-locale": loc,
+      "x-cd-quota": "insufficient",
+    },
+    body: {
+      error: {
+        message,
+        message_en,
+        message_zh,
+        type: "insufficient_quota",
+        code: "insufficient_quota",
+        retryable: false,
+        detail: "customer_quota_insufficient",
+      },
+    },
+  };
+}
+
+/** SSE frame for customer quota after headers already committed (no second writeHead). */
+function customerQuotaInsufficientSsePayload({ locale = "en" } = {}) {
+  const err = customerQuotaInsufficientError({ locale });
+  return `data: ${JSON.stringify(err.body)}\n\ndata: [DONE]\n\n`;
+}
+
 /** OD / New API wallet or Coding Plan exhaustion (must never reach clients as HTTP 402). */
 function bodyLooksUpstreamQuotaExhausted(text) {
   const t = String(text || "");
+  // Customer Deep shortfall is a different path (API-228) — do not soft-map as OD wallet.
+  if (bodyLooksCustomerQuotaInsufficient(t)) return false;
   return (
     /insufficient_balance|insufficient[_\s-]?quota|wallet balance is insufficient|coding plan quota is exhausted|credit balance is too low|you exceeded your current quota|payment.?required/i.test(
       t
@@ -751,7 +838,40 @@ function isUpstreamWalletExhausted(status, bodyText) {
   if (status === 402) return true;
   // Never remap successful completions whose assistant text happens to mention quota phrases.
   if (!(status >= 400)) return false;
+  if (isCustomerQuotaInsufficient(status, bodyText)) return false;
   return bodyLooksUpstreamQuotaExhausted(bodyText);
+}
+
+/**
+ * Provider/account death signals (OD or future upstreams) — channel should be skipped.
+ * Provider-agnostic on purpose (API-235 pluggable multi-upstream).
+ */
+function bodyLooksUpstreamAccountUnusable(text) {
+  const t = String(text || "");
+  if (bodyLooksCustomerQuotaInsufficient(t) || bodyLooksCustomerAuthFailure(t)) {
+    return false;
+  }
+  return (
+    bodyLooksUpstreamQuotaExhausted(t) ||
+    /invalid_api_key|incorrect api key|authentication_error|permission_error|account (has been )?deactivated|organization has been disabled|your account is not authorized|permission denied|security token included in the request is invalid|operation not allowed|coding plan quota is exhausted/i.test(
+      t
+    ) ||
+    /"code"\s*:\s*"(invalid_api_key|account_deactivated|authentication_error)"/i.test(
+      t
+    )
+  );
+}
+
+function isUpstreamAccountUnusable(status, bodyText) {
+  if (isCustomerQuotaInsufficient(status, bodyText)) return false;
+  if (bodyLooksCustomerAuthFailure(bodyText)) return false;
+  if (status === 402) return true;
+  if (!(status >= 400)) return false;
+  // 401/403/407 only when body looks like upstream account death (not customer token).
+  if (status === 401 || status === 403 || status === 407) {
+    return bodyLooksUpstreamAccountUnusable(bodyText);
+  }
+  return bodyLooksUpstreamAccountUnusable(bodyText);
 }
 
 function bodyLooksTransientUpstream(text) {
@@ -759,6 +879,7 @@ function bodyLooksTransientUpstream(text) {
   return (
     bodyLooksNoAvailableChannel(t) ||
     bodyLooksUpstreamQuotaExhausted(t) ||
+    bodyLooksUpstreamAccountUnusable(t) ||
     /bad gateway|service unavailable|gateway timeout|upstream.*(error|fail|timeout)|connection.*(reset|refused)|temporarily unavailable/i.test(
       t
     ) ||
@@ -766,6 +887,35 @@ function bodyLooksTransientUpstream(text) {
       t
     )
   );
+}
+
+/**
+ * API-235: should the proxy re-issue to New API so multi-channel failover can win?
+ * Never retry customer Deep shortfall or customer invalid-token.
+ */
+function shouldRetryUpstreamResponse(status, bodyText) {
+  if (isCustomerQuotaInsufficient(status, bodyText)) return false;
+  if (bodyLooksCustomerAuthFailure(bodyText)) return false;
+  if (isRetryableHttpStatus(status)) return true;
+  if (status >= 400 && bodyLooksNoAvailableChannel(bodyText)) return true;
+  if (isUpstreamAccountUnusable(status, bodyText)) return true;
+  if (status >= 500 && bodyLooksTransientUpstream(bodyText)) return true;
+  return false;
+}
+
+function shouldPeekForRetry(status) {
+  if (isRetryableHttpStatus(status)) return true;
+  // May be account-unusable / no-channel — need body before deciding.
+  if (
+    status === 401 ||
+    status === 402 ||
+    status === 403 ||
+    status === 407 ||
+    (status >= 500 && status <= 599 && !isCfEdgeTimeoutStatus(status))
+  ) {
+    return true;
+  }
+  return false;
 }
 
 /** Pull a short human message from upstream JSON/text for soft-error detail. */
@@ -906,20 +1056,36 @@ function streamHasAssistantDelta(text) {
 }
 
 function shouldSoftMapError(status, bodyText) {
+  // API-228: customer Deep shortfall gets a dedicated 403 — never soft 503 / 502.
+  if (isCustomerQuotaInsufficient(status, bodyText)) return false;
+  if (bodyLooksCustomerAuthFailure(bodyText)) return false;
   if (isRetryableHttpStatus(status)) return true;
   if (isCfEdgeTimeoutStatus(status)) return true;
-  // API-210: scrub OD/New API wallet 402 (and equivalent body codes) → soft 503
+  // API-210 / API-235: scrub upstream wallet / account-unusable → soft 503
   if (isUpstreamWalletExhausted(status, bodyText)) return true;
+  if (isUpstreamAccountUnusable(status, bodyText)) return true;
   if (status >= 500 && bodyLooksTransientUpstream(bodyText)) return true;
   // Distributor / ability drain (any status) — never leak group/model channel text
   if (status >= 400 && bodyLooksNoAvailableChannel(bodyText)) return true;
   return false;
 }
 
+/** Write CacheDeep customer-quota JSON if body matches; returns true when handled. */
+function tryWriteCustomerQuotaError(res, outHeaders, status, bodyText, locale) {
+  if (!isCustomerQuotaInsufficient(status, bodyText)) return false;
+  const err = customerQuotaInsufficientError({ locale });
+  const headers = { ...(outHeaders || {}), ...err.headers };
+  const buf = Buffer.from(JSON.stringify(err.body));
+  headers["content-length"] = String(buf.length);
+  res.writeHead(err.status, headers);
+  res.end(buf);
+  return true;
+}
+
 /**
- * Fetch New API with short retries on 502/503/connection flaps.
- * Re-issuing the request lets New API multi-channel failover (API-153) pick another OD.
- * Does not invent success bodies.
+ * Fetch New API with short retries on flaps + account-unusable (API-235).
+ * Re-issuing lets New API multi-channel failover pick another upstream account
+ * after auto-disable — does not invent success bodies.
  */
 async function fetchUpstreamWithRetry(target, init, { retries = UPSTREAM_RETRIES } = {}) {
   let lastErr = null;
@@ -935,7 +1101,8 @@ async function fetchUpstreamWithRetry(target, init, { retries = UPSTREAM_RETRIES
       lastRes = res;
       lastErr = null;
 
-      if (!isRetryableHttpStatus(res.status) || i === maxAttempts - 1) {
+      // Fast path: success / non-candidate statuses keep the body streamable.
+      if (!shouldPeekForRetry(res.status)) {
         return {
           response: res,
           buffer: null,
@@ -949,9 +1116,22 @@ async function fetchUpstreamWithRetry(target, init, { retries = UPSTREAM_RETRIES
       const buf = Buffer.from(await res.arrayBuffer());
       lastBuf = buf;
       const text = buf.toString("utf8");
-      const waitMs = bodyLooksNoAvailableChannel(text)
-        ? NO_CHANNEL_RETRY_MS
-        : UPSTREAM_RETRY_MS * (i + 1);
+      const canRetry =
+        i < maxAttempts - 1 && shouldRetryUpstreamResponse(res.status, text);
+      if (!canRetry) {
+        return {
+          response: res,
+          buffer: buf,
+          attempts,
+          error: null,
+          retried: attempts > 1,
+        };
+      }
+      const waitMs =
+        bodyLooksNoAvailableChannel(text) ||
+        isUpstreamAccountUnusable(res.status, text)
+          ? NO_CHANNEL_RETRY_MS
+          : UPSTREAM_RETRY_MS * (i + 1);
       await sleep(waitMs);
       continue;
     } catch (e) {
@@ -1048,6 +1228,18 @@ async function proxy(req, res, { rewriteBody, filterModels } = {}) {
   }
 
   const textPeek = outBuf.toString("utf8").slice(0, 4000);
+  // API-228: customer Deep shortfall → branded 403 (before soft-map / raw passthrough)
+  if (
+    tryWriteCustomerQuotaError(
+      res,
+      outHeaders,
+      upstream.status,
+      textPeek,
+      clientLocale
+    )
+  ) {
+    return;
+  }
   if (shouldSoftMapError(upstream.status, textPeek)) {
     const soft = softUnavailableError({
       status: upstream.status,
@@ -1149,12 +1341,35 @@ async function handleChat(req, res) {
   }
 
   // API-170: never honor client x-cd-force-pool / x-cd-force-* (eco/vision abuse)
+  // Score on the **pre-prefix** payload so API-232 debug header cannot skew eco routing.
   const decision = decidePool(payload);
   const upstreamModel = mapUpstreamModel(decision.pool);
+
+  // API-232: last user turn only — system + history stay byte-stable for prompt-cache.
+  const debug = applyPayloadLastUserDebugPrefix(payload);
   const next = {
-    ...payload,
+    ...debug.payload,
     model: upstreamModel,
   };
+  if (debug.msgId) {
+    try {
+      console.log(
+        JSON.stringify({
+          event: "cd_msg_debug",
+          ts: debug.ts,
+          msg: debug.msgId,
+          applied: debug.applied,
+          skipped: debug.skipped,
+          index: debug.index,
+          pool: decision.pool,
+          auth_fp: authFp,
+        })
+      );
+    } catch {
+      /* never fail request on log */
+    }
+  }
+
   // API-171: no artificial clamp by default; sanitize garbage; reject only >1e9
   const maxTok = sanitizeChatMaxTokens(next);
   if (!maxTok.ok) {
@@ -1178,6 +1393,8 @@ async function handleChat(req, res) {
     vision_reply_hint: decision.vision_reply_hint || null,
     max_tokens_clamped: maxTok.clamped,
     max_tokens_sanitized: maxTok.sanitized,
+    debug_ts: debug.ts,
+    debug_msg: debug.msgId,
   };
 
   const rewriteBody = Buffer.from(JSON.stringify(next));
@@ -1267,6 +1484,31 @@ async function handleChat(req, res) {
         ? fetched.buffer
         : Buffer.from(await upstream.arrayBuffer());
     const textPeek = errBuf.toString("utf8").slice(0, 4000);
+    // API-228: customer Deep / pre-consume shortfall — branded 403, never soft 503/502
+    if (isCustomerQuotaInsufficient(upstream.status, textPeek)) {
+      try {
+        recordRoute({
+          pool: decision.pool,
+          reason: decision.reason,
+          client_model: clientModel,
+          upstream_model: upstreamModel,
+          status: 403,
+          auth_fp: authFp,
+          debug_ts: routeMeta.debug_ts,
+          debug_msg: routeMeta.debug_msg,
+        });
+      } catch {
+        /* ignore */
+      }
+      tryWriteCustomerQuotaError(
+        res,
+        outHeaders,
+        upstream.status,
+        textPeek,
+        clientLocale
+      );
+      return;
+    }
     if (shouldSoftMapError(upstream.status, textPeek)) {
       try {
         recordRoute({
@@ -1276,6 +1518,8 @@ async function handleChat(req, res) {
           upstream_model: upstreamModel,
           status: upstream.status,
           auth_fp: authFp,
+          debug_ts: routeMeta.debug_ts,
+          debug_msg: routeMeta.debug_msg,
         });
       } catch {
         /* ignore */
@@ -1309,6 +1553,8 @@ async function handleChat(req, res) {
       upstream_model: upstreamModel,
       status: upstream.status,
       auth_fp: authFp,
+      debug_ts: routeMeta.debug_ts,
+      debug_msg: routeMeta.debug_msg,
     });
   } catch {
     /* never fail the request on metrics */
@@ -1492,6 +1738,41 @@ async function handleChat(req, res) {
                 ? retryFetched.buffer
                 : Buffer.from(await retryFetched.response.arrayBuffer());
             const textPeek = errBuf.toString("utf8").slice(0, 4000);
+            if (
+              isCustomerQuotaInsufficient(
+                retryFetched.response.status,
+                textPeek
+              )
+            ) {
+              if (clientGone) return;
+              if (headersSent) {
+                // Headers already opened as SSE — branded quota frame, not retryable stream_cut.
+                clearKa();
+                try {
+                  if (!res.writableEnded && !res.destroyed) {
+                    res.write(
+                      Buffer.from(
+                        customerQuotaInsufficientSsePayload({
+                          locale: clientLocale,
+                        })
+                      )
+                    );
+                    res.end();
+                  }
+                } catch {
+                  /* ignore */
+                }
+                return;
+              }
+              tryWriteCustomerQuotaError(
+                res,
+                outHeaders,
+                retryFetched.response.status,
+                textPeek,
+                clientLocale
+              );
+              return;
+            }
             if (shouldSoftMapError(retryFetched.response.status, textPeek)) {
               if (clientGone) return;
               if (headersSent) {
@@ -1747,6 +2028,17 @@ async function handleChat(req, res) {
       : Buffer.from(await finalUpstream.arrayBuffer());
   // Soft-map "no available channel" / CF 52x even if status was oddly non-503
   const textPeek = outBuf.toString("utf8").slice(0, 4000);
+  if (
+    tryWriteCustomerQuotaError(
+      res,
+      outHeaders,
+      finalUpstream.status,
+      textPeek,
+      clientLocale
+    )
+  ) {
+    return;
+  }
   if (shouldSoftMapError(finalUpstream.status, textPeek)) {
     const soft = softUnavailableError({
       status: finalUpstream.status,
@@ -1791,6 +2083,16 @@ const server = http.createServer(async (req, res) => {
           upstream_retries: UPSTREAM_RETRIES,
           upstream_retry_ms: UPSTREAM_RETRY_MS,
           no_channel_retry_ms: NO_CHANNEL_RETRY_MS,
+          // API-235: proxy re-issue on account-unusable / no-channel
+          failover_retry_on: [
+            "502",
+            "503",
+            "504",
+            "402_wallet",
+            "auth_account_unusable",
+            "no_available_channel",
+            "5xx_transient",
+          ],
           // API-180 long-stream knobs
           client_keepalive_ms: CLIENT_KEEPALIVE_MS,
           sse_keepalive_ms: SSE_KEEPALIVE_MS,
@@ -1939,14 +2241,48 @@ const server = http.createServer(async (req, res) => {
       })();
       res.on("close", releaseOnce);
       res.on("finish", releaseOnce);
-      await proxy(req, res);
+      // API-232: if body has chat-style messages[], prefix last user only (cache-safe).
+      let rewriteBody;
+      try {
+        const raw = await readBody(req);
+        let payload = {};
+        try {
+          payload = raw.length ? JSON.parse(raw.toString("utf8")) : {};
+        } catch {
+          rewriteBody = raw;
+          payload = null;
+        }
+        if (payload && Array.isArray(payload.messages)) {
+          const debug = applyPayloadLastUserDebugPrefix(payload);
+          if (debug.msgId) {
+            console.log(
+              JSON.stringify({
+                event: "cd_msg_debug",
+                ts: debug.ts,
+                msg: debug.msgId,
+                applied: debug.applied,
+                skipped: debug.skipped,
+                index: debug.index,
+                path: url.pathname,
+              })
+            );
+          }
+          rewriteBody = Buffer.from(JSON.stringify(debug.payload));
+        } else if (payload != null) {
+          rewriteBody = Buffer.from(JSON.stringify(payload));
+        }
+      } catch {
+        /* fall through — proxy will read empty / fail open */
+      }
+      await proxy(req, res, rewriteBody != null ? { rewriteBody } : {});
       return;
     }
 
     await proxy(req, res);
   } catch (e) {
+    // API-228: never emit gateway 502 from the soft-error path (use 503).
     const soft = softUnavailableError({
-      status: 502,
+      status: 503,
       detail: e?.message || "routing_proxy_error",
       retryable: true,
     });
@@ -1984,17 +2320,111 @@ if (process.argv.includes("--smoke")) {
       },
     ],
   });
+  // API-232: last-user debug prefix (cache-safe) + score strip
+  const {
+    applyLastUserDebugPrefix,
+    stripDebugPrefixFromText,
+    textHasDebugPrefix,
+  } = await import("./lib/debug-prefix.js");
+  const { flattenContentForScore } = await import("./lib/score.js");
+  const histSys = "You are helpful.";
+  const histUser = "old turn";
+  const histAsst = "old reply";
+  const newUser = "hello world";
+  const prefixed = applyLastUserDebugPrefix(
+    [
+      { role: "system", content: histSys },
+      { role: "user", content: histUser },
+      { role: "assistant", content: histAsst },
+      { role: "user", content: newUser },
+    ],
+    { ts: "2026-11-30T01:55:00Z", msgId: "cdmsg_smoke01" }
+  );
+  const again = applyLastUserDebugPrefix(prefixed.messages, {
+    ts: "2026-11-30T01:56:00Z",
+    msgId: "cdmsg_smoke02",
+  });
+  const scoreWithPrefix = decidePool({
+    messages: [
+      {
+        role: "user",
+        content:
+          "[cd-debug] ts=2026-11-30T01:55:00Z msg=cdmsg_smoke01\n\n你好",
+      },
+    ],
+  });
+  const scoreBare = decidePool({ messages: [{ role: "user", content: "你好" }] });
+  const smoke232 = {
+    applied: prefixed.applied === true,
+    last_starts_with_marker: textHasDebugPrefix(
+      String(prefixed.messages[3].content || "")
+    ),
+    history_untouched:
+      prefixed.messages[0].content === histSys &&
+      prefixed.messages[1].content === histUser &&
+      prefixed.messages[2].content === histAsst,
+    no_double_prefix: again.skipped === true && again.applied === false,
+    strip_ok:
+      stripDebugPrefixFromText(String(prefixed.messages[3].content)) ===
+      newUser,
+    score_unaffected:
+      scoreWithPrefix.pool === scoreBare.pool &&
+      scoreWithPrefix.score === scoreBare.score,
+    flatten_strips:
+      flattenContentForScore(
+        "[cd-debug] ts=2026-11-30T01:55:00Z msg=cdmsg_x\n\n你好"
+      ).trim() === "你好",
+  };
+  const api232Ok = Object.values(smoke232).every(Boolean);
+  // API-228: customer quota vs upstream OD wallet must not share soft-map path
+  const customerBody =
+    '{"error":{"message":"Not enough quota to pre-consume for this request: ＄0.01 remaining, ＄0.02 required","type":"new_api_error","code":"insufficient_user_quota"}}';
+  const customerBody2 =
+    '{"error":{"message":"Insufficient user quota, remaining quota: ＄0.000000","type":"new_api_error","code":"insufficient_user_quota"}}';
+  const upstream402 =
+    '{"error":{"message":"Insufficient balance","code":"insufficient_balance"}}';
+  const cq = customerQuotaInsufficientError({ locale: "zh-Hant" });
+  const smokeQuota = {
+    customer_preconsume: isCustomerQuotaInsufficient(403, customerBody),
+    customer_user_quota: isCustomerQuotaInsufficient(403, customerBody2),
+    customer_not_soft: !shouldSoftMapError(403, customerBody),
+    upstream_402_soft: shouldSoftMapError(402, upstream402),
+    upstream_402_not_customer: !isCustomerQuotaInsufficient(402, upstream402),
+    branded_status: cq.status,
+    branded_code: cq.body.error.code,
+    branded_not_502: cq.status !== 502 && cq.status !== 402,
+    sse_quota_code: false,
+    sse_quota_not_retryable: false,
+  };
+  const sseQuota = customerQuotaInsufficientSsePayload({ locale: "zh-Hant" });
+  smokeQuota.sse_quota_code = /"code":"insufficient_quota"/.test(sseQuota);
+  smokeQuota.sse_quota_not_retryable = /"retryable":false/.test(sseQuota);
+  const quotaOk =
+    smokeQuota.customer_preconsume &&
+    smokeQuota.customer_user_quota &&
+    smokeQuota.customer_not_soft &&
+    smokeQuota.upstream_402_soft &&
+    smokeQuota.upstream_402_not_customer &&
+    smokeQuota.branded_status === 403 &&
+    smokeQuota.branded_code === "insufficient_quota" &&
+    smokeQuota.branded_not_502 &&
+    smokeQuota.sse_quota_code &&
+    smokeQuota.sse_quota_not_retryable;
   console.log(
     JSON.stringify(
       {
         trivial: { pool: trivial.pool, model: mapUpstreamModel(trivial.pool) },
         vision: { pool: vision.pool, model: mapUpstreamModel(vision.pool) },
+        api232_prefix: smoke232,
+        api232_ok: api232Ok,
+        api228_quota: smokeQuota,
+        api228_ok: quotaOk,
       },
       null,
       2
     )
   );
-  process.exit(0);
+  process.exit(quotaOk && api232Ok ? 0 : 1);
 }
 
 // API-180: Node 18+ defaults requestTimeout=300s — that forces "Continue" on long agent turns.

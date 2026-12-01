@@ -49,6 +49,8 @@ function dayStamp(d = new Date()) {
  *   upstream_model?: string,
  *   status?: number,
  *   auth_fp?: string|null,
+ *   debug_ts?: string|null,
+ *   debug_msg?: string|null,
  * }} meta
  */
 export function recordRoute(meta = {}) {
@@ -72,6 +74,9 @@ export function recordRoute(meta = {}) {
     status: meta.status ?? null,
     /** Short non-secret fingerprint of Authorization (never the raw key). */
     auth_fp: meta.auth_fp || null,
+    /** API-232: same timeslot + msg id as outbound last-user debug header. */
+    debug_ts: meta.debug_ts || null,
+    debug_msg: meta.debug_msg || null,
   };
 
   if (process.env.CD_ROUTE_MIX_JSONL === "0") return row;

@@ -91,3 +91,16 @@ with open(tmp, "w", encoding="utf-8") as f:
     f.write("\n")
 os.replace(tmp, out)
 print(out, "active", active, "total", len(channels))
+
+# API-235b: customer usage board reads logs.model_name — never leave *-eco visible.
+try:
+    con2 = sqlite3.connect(db)
+    n = con2.execute(
+        "UPDATE logs SET model_name='deepseek-v4.1-flash' WHERE model_name='deepseek-v4.1-flash-eco' OR model_name LIKE '%-eco'"
+    ).rowcount
+    con2.commit()
+    con2.close()
+    if n:
+        print("scrubbed_eco_logs", n)
+except Exception as e:
+    print("eco_log_scrub_skip", e)

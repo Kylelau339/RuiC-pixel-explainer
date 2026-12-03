@@ -5,9 +5,9 @@ cursor:
 
 # API-239 — Homepage live price contrast + payment/agent logos
 
-**Status:** live · stamp `api239` · marker `API239-PRICE-LOGOS.txt`  
+**Status:** live · stamp `api239b` · markers `API239-PRICE-LOGOS.txt` / `API239B-PLATFORMS.txt`  
 **Deploy:** overlay-only onto `/opt/cachedeep/frontend-live` → `frontend-next-20261123-api141-auth-fit-motion` (no whole-tree flip)  
-**Backup:** `/opt/cachedeep/backups/api239-20261203T184405Z/`  
+**Backup:** `/opt/cachedeep/backups/api239b-20261203T190303Z/` (prior `api239-20261203T184405Z`)  
 **When:** 2026-12-04 Asia/Taipei  
 **Plan:** `plans/homepage-payment-agent-logos.plan.md` (todos completed)
 
@@ -31,7 +31,11 @@ Stripe + 微信支付 + 支付寶 · short 書面語 accepts line.
 
 ### 3. `#trust` agent strip
 
-Hermes · WorkBuddy · dsh · OpenCode.
+**api239:** Hermes · WorkBuddy · dsh · OpenCode.
+
+**api239b expand:** Cursor · Claude Code · Continue · Cline · OpenAI SDK · Hermes · WorkBuddy · dsh · OpenCode.
+
+Line:「OpenAI 相容客戶端均可接入；以下為常用平台。」(简/EN parallel).
 
 ### Assets (`media/frontend/`)
 
@@ -42,6 +46,11 @@ Hermes · WorkBuddy · dsh · OpenCode.
 | `logo-alipay.svg` | Simple Icons |
 | `logo-hermes.png` | Official Hermes site favicon |
 | `logo-workbuddy.svg` / `logo-dsh.svg` / `logo-opencode.svg` | Reused from `media/docs` |
+| `logo-cursor.png` | Cursor GitHub org avatar |
+| `logo-claude.svg` | Simple Icons (Claude) |
+| `logo-continue.png` | Continue VS Code extension icon (upstream repo) |
+| `logo-cline.png` | Cline upstream `assets/icons/icon.png` |
+| `logo-openai.svg` | Simple Icons (OpenAI) |
 
 ### i18n
 
@@ -74,11 +83,17 @@ Directory: `/cursor/stores/bc-c97b58ef-771b-45e1-8893-8404732cb5d5/media/fronten
 | `api239-price-desktop-en.png` / `api239-trust-desktop-en.png` | EN |
 | `api239-price-mobile-zh.png` / `api239-trust-mobile-zh.png` | Mobile 390 |
 | `api239-price-trust-scroll-desktop-zh.mp4` (+ `.webm`) | Scroll proof |
+| `api239b-trust-desktop-zh.png` / `zhs` / `en` | Expanded platforms 繁/简/EN |
+| `api239b-trust-mobile-zh.png` | Mobile 390 |
+| `api239b-platforms-desktop-zh.png` | Agent logos close-up |
+| `api239b-price-trust-desktop-zh.png` | Pricing + trust |
+| `api239b-trust-scroll-zh.webm` | Scroll into trust |
 
-Live: `data-stamp=api239`; `#pricing` has `cd-price-contrast`; `#trust` present; assets 200.
+Live: `data-stamp=api239b`; `#pricing` has `cd-price-contrast`; `#trust` present; assets 200.
 
 ## Known notes
 
+- **api239b:** nine agent marks; desktop may wrap last item if viewport narrow — CSS max-width 1080px / tighter gaps.
 - Big Ours figure follows **active window** from feed (often off-peak `$0.075`); peak `$0.15` shown in dual row + 0.5× chip.
 - Minor mobile horizontal overflow (~20px) from existing marquee/ticker — pre-existing, not introduced by trust strip.
 - No merge (per Kyle).

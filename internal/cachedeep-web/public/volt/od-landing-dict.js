@@ -121,7 +121,7 @@ export const odDict = {
     "od.trust.wechat": "微信支付",
     "od.trust.alipay": "支付寶",
     "od.trust.agentLabel": "適用平台",
-    "od.trust.agentLine": "Hermes、WorkBuddy、dsh、OpenCode 等均可接入。",
+    "od.trust.agentLine": "OpenAI 相容客戶端均可接入；以下為常用平台。",
 
     "od.calc.h": "估算帳單",
     "od.calc.sub": "USD<br/>離峰標準檔",
@@ -325,7 +325,7 @@ export const odDict = {
     "od.trust.wechat": "微信支付",
     "od.trust.alipay": "支付宝",
     "od.trust.agentLabel": "适用平台",
-    "od.trust.agentLine": "Hermes、WorkBuddy、dsh、OpenCode 等均可接入。",
+    "od.trust.agentLine": "OpenAI 兼容客户端均可接入；以下为常用平台。",
 
     "od.calc.h": "估算账单",
     "od.calc.sub": "USD<br/>离峰标准档",
@@ -530,7 +530,7 @@ export const odDict = {
     "od.trust.wechat": "WeChat Pay",
     "od.trust.alipay": "Alipay",
     "od.trust.agentLabel": "Works with",
-    "od.trust.agentLine": "Connect via Hermes, WorkBuddy, dsh, and OpenCode.",
+    "od.trust.agentLine": "Any OpenAI-compatible client works — common platforms below.",
 
     "od.calc.h": "Estimate bill",
     "od.calc.sub": "USD<br/>off-peak standard",

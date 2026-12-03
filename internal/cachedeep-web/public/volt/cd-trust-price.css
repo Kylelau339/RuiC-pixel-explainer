@@ -310,3 +310,31 @@
     transition: none;
   }
 }
+
+
+.cd-trust-logos--agents {
+  gap: 14px 22px;
+  max-width: 1080px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.cd-trust-logos--agents li {
+  min-width: 0;
+}
+
+.cd-trust-logos--agents .name {
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.cd-trust-logos--agents .mark-agent {
+  height: 28px;
+  width: 28px;
+}
+
+@media (max-width: 860px) {
+  .cd-trust-logos--agents {
+    gap: 14px 18px;
+  }
+}

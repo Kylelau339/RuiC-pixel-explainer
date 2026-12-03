@@ -5,9 +5,9 @@ cursor:
 
 # API-239 — Homepage live price contrast + payment/agent logos
 
-**Status:** live · stamp `api239b` · markers `API239-PRICE-LOGOS.txt` / `API239B-PLATFORMS.txt`  
+**Status:** live · stamp `api239c` · markers `API239-PRICE-LOGOS.txt` / `API239B-PLATFORMS.txt` / `API239C-POLISH.txt`  
 **Deploy:** overlay-only onto `/opt/cachedeep/frontend-live` → `frontend-next-20261123-api141-auth-fit-motion` (no whole-tree flip)  
-**Backup:** `/opt/cachedeep/backups/api239b-20261203T190303Z/` (prior `api239-20261203T184405Z`)  
+**Backup:** `/opt/cachedeep/backups/api239c-20261203T190826Z/` (priors `api239b-…` / `api239-…`)  
 **When:** 2026-12-04 Asia/Taipei  
 **Plan:** `plans/homepage-payment-agent-logos.plan.md` (todos completed)
 
@@ -93,6 +93,7 @@ Live: `data-stamp=api239b`; `#pricing` has `cd-price-contrast`; `#trust` present
 
 ## Known notes
 
+- **api239c:** Bugbot polish — compact active-window money formatting; official `/ 1M` unit no longer inherits line-through.
 - **api239b:** nine agent marks; desktop may wrap last item if viewport narrow — CSS max-width 1080px / tighter gaps.
 - Big Ours figure follows **active window** from feed (often off-peak `$0.075`); peak `$0.15` shown in dual row + 0.5× chip.
 - Minor mobile horizontal overflow (~20px) from existing marquee/ticker — pre-existing, not introduced by trust strip.

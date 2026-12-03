@@ -101,6 +101,9 @@
   font-size: clamp(28px, 3.2vw, 40px);
   font-weight: 700;
   color: var(--ink-mute);
+}
+
+.cd-pc-official .cd-pc-hero > span:first-child {
   text-decoration: line-through;
   text-decoration-thickness: 2px;
   text-decoration-color: color-mix(in srgb, var(--ink-mute) 70%, transparent);

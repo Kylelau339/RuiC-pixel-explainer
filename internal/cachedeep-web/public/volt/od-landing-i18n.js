@@ -3,7 +3,7 @@
  * Shares cachedeep-lang with free-days poster / rest of site.
  */
 import { LANG_KEY, persistLang } from "./i18n.js?v=api140-i18n-02";
-import { odDict, odLocales, odDefaultLocale } from "./od-landing-dict.js?v=api239b";
+import { odDict, odLocales, odDefaultLocale } from "./od-landing-dict.js?v=api239c";
 
 function getLang() {
   let stored = "";

@@ -223,14 +223,21 @@ export function applyPricingToDom(pricing, root = document) {
   const oursPeak = std.peak || FALLBACK_PRICING.standard.peak;
   const oursOff = std.off_peak || FALLBACK_PRICING.standard.off_peak;
   const money = (n, d = 2) => `$${Number(n).toFixed(d)}`;
+  // Compact hero amounts: avoid $0.150 / $0.0030 when peak window is active.
+  const moneyCompact = (n, maxFrac = 4) => {
+    const x = Number(n);
+    if (!Number.isFinite(x)) return "";
+    const s = x.toFixed(maxFrac).replace(/\.?0+$/, "");
+    return `$${s}`;
+  };
 
   root.querySelectorAll("[data-cd-price]").forEach((el) => {
     const key = el.getAttribute("data-cd-price");
     const map = {
       // Active-window compact (landing card / legacy)
-      "standard.miss": money(std.input_miss, 3),
-      "standard.hit": money(std.input_cache_hit, 4),
-      "standard.out": money(std.output, 2),
+      "standard.miss": moneyCompact(std.input_miss, 3),
+      "standard.hit": moneyCompact(std.input_cache_hit, 4),
+      "standard.out": moneyCompact(std.output, 2),
       // Docs full breakdown
       "ours.peak.miss": money(oursPeak.input_miss, 2),
       "ours.peak.hit": money(oursPeak.input_cache_hit, 3),

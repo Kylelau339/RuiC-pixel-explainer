@@ -29,7 +29,6 @@ import {
   POLL_MIN_MS,
   OPC_CONFIRM_TTL_MS,
   opcConfirmTimeoutMsg,
-  OPC_CONFIRM_TIMEOUT_MSG,
   clearPaySession,
   } from "./console-payments.js?v=api215";
 import { qrDataUrl } from "./qr-lite.js?v=stripe-01";
@@ -2270,8 +2269,7 @@ function expireOpcConfirmPoll(key, job = {}) {
     }
   });
   flash(opcConfirmTimeoutMsg());
-  setOpcStatus(opcConfirmTimeoutMsg,
-  OPC_CONFIRM_TIMEOUT_MSG, true);
+  setOpcStatus(opcConfirmTimeoutMsg(), true);
   render();
 }
 

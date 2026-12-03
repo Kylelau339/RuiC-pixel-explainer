@@ -1063,7 +1063,10 @@ export async function redeemTopupCode(code) {
 export function mapSelfToConsoleUser(self, tokenItems = [], usageRows = []) {
   const balanceUsd = quotaToUsd(self.quota);
   const usedUsd = quotaToUsd(self.used_quota);
-  const usage = Array.isArray(usageRows) ? usageRows : [];
+  const usage = (Array.isArray(usageRows) ? usageRows : []).map((row) => {
+    if (!row || typeof row !== "object") return row;
+    return { ...row, model: publicFacingModelName(row.model || row.model_name || row.raw?.model_name) };
+  });
   const todayKey = (() => {
     const d = new Date();
     const y = d.getFullYear();

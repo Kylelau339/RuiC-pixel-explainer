@@ -1053,36 +1053,19 @@ export async function fetchSelfQuotaData({
 }
 
 /**
- * Prompt share of (prompt+completion) from recent consume-log rows.
- * quota_data.token_used is prompt+completion; hit% denom must be prompt-only.
- * @param {object[]} usageRows
- * @returns {number} in (0,1]; defaults to 1 when unknown
- */
-export function estimatePromptShareFromUsage(usageRows) {
-  let prompt = 0;
-  let completion = 0;
-  (Array.isArray(usageRows) ? usageRows : []).forEach((row) => {
-    prompt += Math.max(0, Number(row?.promptTokens) || 0);
-    completion += Math.max(0, Number(row?.completionTokens) || 0);
-  });
-  const total = prompt + completion;
-  if (!(total > 0)) return 1;
-  // Clamp so a weird sample cannot invert hit% math.
-  return Math.min(1, Math.max(0.5, prompt / total));
-}
-
-/**
  * Roll New API quota_data rows into local-calendar daily buckets.
- * spend = quota→USD; calls = count; hitTokens = cache_read_tokens;
- * promptTokens = token_used × promptShare (token_used is prompt+completion).
+ * spend = quota→USD; calls = count; hitTokens = cache_read_tokens.
+ *
+ * Hit-rate denom: quota_data has no prompt/completion split — `token_used` is
+ * prompt+completion. Using it as the denom is slightly conservative vs docs
+ * (`cache ÷ prompt`, typically &lt;1pp low). Do NOT invent a prompt share from the
+ * latest log page and clip cache_read to it — that can discard real hits and
+ * snap Overview 命中率 / orange bars to 100% when today's mix ≠ a past day.
+ *
  * @param {object[]} rows
- * @param {{ promptShare?: number }} [opts]
  * @returns {Array<{ key: string, when: string, spend: number, calls: number, tokens: number, promptTokens: number, hitTokens: number, completionTokens: number }>}
  */
-export function rollupQuotaDataByDay(rows, { promptShare = 1 } = {}) {
-  const shareRaw = Number(promptShare);
-  const share =
-    Number.isFinite(shareRaw) && shareRaw > 0 ? Math.min(1, Math.max(0.5, shareRaw)) : 1;
+export function rollupQuotaDataByDay(rows) {
   const byKey = new Map();
   (Array.isArray(rows) ? rows : []).forEach((row) => {
     if (!row || typeof row !== "object") return;
@@ -1109,14 +1092,12 @@ export function rollupQuotaDataByDay(rows, { promptShare = 1 } = {}) {
     const count = Number(row.count) || 0;
     const tokenUsed = Math.max(0, Number(row.token_used) || 0);
     const cacheRead = Math.max(0, Number(row.cache_read_tokens) || 0);
-    const promptTok = Math.round(tokenUsed * share);
-    const completionTok = Math.max(0, tokenUsed - promptTok);
     prev.spend += quotaToUsd(quota);
     prev.calls += count;
     prev.tokens += tokenUsed;
-    prev.promptTokens += promptTok;
-    prev.completionTokens += completionTok;
-    prev.hitTokens += Math.min(cacheRead, promptTok || cacheRead);
+    // Measured fields only — never clip cache_read to an estimated prompt.
+    prev.promptTokens += tokenUsed;
+    prev.hitTokens += cacheRead;
     byKey.set(key, prev);
   });
   return [...byKey.values()]

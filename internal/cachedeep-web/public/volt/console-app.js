@@ -66,7 +66,6 @@ import {
   fetchSelfUsageLogs,
   fetchSelfQuotaData,
   rollupQuotaDataByDay,
-  estimatePromptShareFromUsage,
   redeemTopupCode,
   deleteToken,
   setTokenStatus,
@@ -87,7 +86,7 @@ import {
   LLM_BASE,
   MODEL as API_MODEL,
   publicFacingModelName
-} from "./console-api.js?v=api238b";
+} from "./console-api.js?v=api238c";
 import { formatDeep, usdToDeep, deepToUsd } from "./currency.js?v=deep-01";
 import { t, onLangChange } from "./i18n.js?v=api234b";
 import { bindInviteReferralPoster } from "./invite-referral-popup.js?v=api209d";
@@ -418,9 +417,8 @@ async function refreshFromApi() {
     try {
       // Overview charts/heatmap/today KPIs need full-day rollups, not the 100-row log page.
       const quota = await fetchSelfQuotaData({ defaultTime: "day" });
-      // quota_data.token_used = prompt+completion; scale to prompt for hit% denom.
-      const promptShare = estimatePromptShareFromUsage(usageRows);
-      dailyStats = rollupQuotaDataByDay(quota.items || [], { promptShare });
+      // Measured quota_data only (no prompt-share invent / cache clip).
+      dailyStats = rollupQuotaDataByDay(quota.items || []);
     } catch {
       // Keep prior dailyStats if any; charts will fall back to usage rows.
       if (!dailyStats.length) dailyStats = [];

@@ -414,6 +414,57 @@ function readBody(req) {
   });
 }
 
+/**
+ * Customer-facing API must never accept or expose internal *-eco ids.
+ * Parse JSON when present, reject explicit eco calls, and normalize the
+ * public model id so every /v1 text path follows the same contract.
+ * @param {Buffer|null|undefined} raw
+ * @returns {{
+ *   ok: true,
+ *   payload: Record<string, unknown> | null,
+ *   body: Buffer | null,
+ *   changed: boolean,
+ * } | { ok: false, status: number, body: Record<string, unknown> }}
+ */
+function enforcePublicModelBody(raw) {
+  if (!raw || !raw.length) {
+    return { ok: true, payload: null, body: raw ?? null, changed: false };
+  }
+  let payload = null;
+  try {
+    payload = JSON.parse(raw.toString("utf8"));
+  } catch {
+    return { ok: true, payload: null, body: raw, changed: false };
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return { ok: true, payload: null, body: raw, changed: false };
+  }
+  const model = payload.model;
+  if (typeof model === "string" && (model === ECO_MODEL || model.endsWith("-eco"))) {
+    return {
+      ok: false,
+      status: 400,
+      body: {
+        error: {
+          message: `Unknown model. Use ${PUBLIC_MODEL}.`,
+          type: "invalid_request_error",
+        },
+      },
+    };
+  }
+  let changed = false;
+  if (typeof model === "string" && model !== PUBLIC_MODEL) {
+    payload.model = PUBLIC_MODEL;
+    changed = true;
+  }
+  return {
+    ok: true,
+    payload,
+    body: changed ? Buffer.from(JSON.stringify(payload)) : raw,
+    changed,
+  };
+}
+
 function filterModelsPayload(buf) {
   try {
     const json = JSON.parse(buf.toString("utf8"));
@@ -1125,28 +1176,26 @@ async function handleChat(req, res) {
   res.on("finish", releaseOnce);
 
   const raw = await readBody(req);
-  let payload = {};
-  try {
-    payload = raw.length ? JSON.parse(raw.toString("utf8")) : {};
-  } catch {
+  const publicModel = enforcePublicModelBody(raw);
+  if (!publicModel.ok) {
     res.writeHead(400, { "content-type": "application/json" });
-    res.end(JSON.stringify({ error: { message: "invalid_json" } }));
+    res.end(JSON.stringify(publicModel.body));
     return;
+  }
+  let payload = {};
+  if (publicModel.payload) {
+    payload = publicModel.payload;
+  } else {
+    try {
+      payload = raw.length ? JSON.parse(raw.toString("utf8")) : {};
+    } catch {
+      res.writeHead(400, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { message: "invalid_json" } }));
+      return;
+    }
   }
 
   const clientModel = payload.model || PUBLIC_MODEL;
-  if (clientModel === ECO_MODEL || String(clientModel).endsWith("-eco")) {
-    res.writeHead(400, { "content-type": "application/json" });
-    res.end(
-      JSON.stringify({
-        error: {
-          message: `Unknown model. Use ${PUBLIC_MODEL}.`,
-          type: "invalid_request_error",
-        },
-      })
-    );
-    return;
-  }
 
   // API-170: never honor client x-cd-force-pool / x-cd-force-* (eco/vision abuse)
   const decision = decidePool(payload);
@@ -1939,7 +1988,18 @@ const server = http.createServer(async (req, res) => {
       })();
       res.on("close", releaseOnce);
       res.on("finish", releaseOnce);
-      await proxy(req, res);
+      let rewriteBody = null;
+      if (!isChatCompletions(url.pathname)) {
+        const raw = await readBody(req);
+        const publicModel = enforcePublicModelBody(raw);
+        if (!publicModel.ok) {
+          res.writeHead(publicModel.status, { "content-type": "application/json" });
+          res.end(JSON.stringify(publicModel.body));
+          return;
+        }
+        rewriteBody = publicModel.body;
+      }
+      await proxy(req, res, { rewriteBody });
       return;
     }
 

@@ -3,14 +3,9 @@
  * Gate: cumulative OPCPay+Stripe Deep first crosses ≥ 50.
  * Idempotent fence: invite-ladder credited_keys["first_topup_bonus:<userId>"].
  *
- * Two-phase (invite lock NOT held across New API HTTP):
- *   1) claim `newapi_started` under invite-ladder lock
- *   2) creditNewApiDeep with AbortSignal timeout (unlocked)
- *   3) re-lock: finalize done / release preflight / mark ambiguous
- *
- * Fence lives in invite-ladder store (not credits.json) so unlocked
- * welcome/creditDeep RMW cannot drop it after add_quota. Missing fence
- * after a dispatch attempt → ambiguous (never re-POSTs add_quota).
+ * Same fencing pattern as fencedPaidSkuNewApiCredit / grantLadderReward:
+ * hold invite-ladder lock for claim → abort-bounded add_quota → finalize.
+ * Fence is NOT in credits.json (unlocked creditDeep RMW cannot drop it).
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -25,15 +20,21 @@ import { creditNewApiDeep, isPreflightCreditError } from "./newapi.js";
 
 export const FIRST_TOPUP_BONUS_DEEP = 10;
 export const FIRST_TOPUP_BONUS_MIN = 50;
+
 /**
- * Steal a newapi_started key left by crash mid-add_quota (do not re-call add_quota).
- * Must be >= CREDIT_TIMEOUT_MS so an in-flight abort-bounded call is never stolen.
+ * Crash recovery for newapi_started left after process death.
+ * Must exceed credit hold: CREDIT_TIMEOUT_MS (abort) + lock wait margin.
+ * Only reachable after the owning critical section released (process crash).
  */
 export const STALE_STARTED_MS = (() => {
   const n = Number(process.env.CD_FIRST_TOPUP_STALE_RESERVED_MS);
-  const floor = CREDIT_TIMEOUT_MS + 30_000;
+  const floor = CREDIT_TIMEOUT_MS + DEFAULT_LOCK_MARGIN_MS();
   return Number.isFinite(n) && n >= floor ? n : floor;
 })();
+
+function DEFAULT_LOCK_MARGIN_MS() {
+  return 30_000;
+}
 
 export function firstTopupBonusKey(userId) {
   const id = toNewApiUserId(userId) || String(userId || "").trim();
@@ -66,6 +67,22 @@ function readLegacyCreditsGrant(key) {
     return data?.creditedKeys?.[key] || null;
   } catch {
     return null;
+  }
+}
+
+/** Clear legacy credits.json fence after migrate so it cannot re-drive add_quota. */
+function clearLegacyCreditsGrant(key) {
+  try {
+    const file = path.join(dataDir(), "credits.json");
+    if (!fs.existsSync(file)) return;
+    const data = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (!data?.creditedKeys?.[key]) return;
+    delete data.creditedKeys[key];
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+    fs.renameSync(tmp, file);
+  } catch {
+    /* best-effort */
   }
 }
 
@@ -110,6 +127,23 @@ function readFence(store, key) {
   return ensureCreditedKeys(store)[key] || null;
 }
 
+function markDone(credited, key, { payUid, deep, relatedOrderId, at, stolen }) {
+  const usd = Math.round((deep * 0.1 + Number.EPSILON) * 100) / 100;
+  const done = {
+    userId: payUid,
+    deep,
+    usd,
+    at: at || new Date().toISOString(),
+    completedAt: new Date().toISOString(),
+    status: "done",
+    relatedOrderId: relatedOrderId || null,
+    localApplied: true,
+  };
+  if (stolen) done.stolen = true;
+  credited[key] = done;
+  return done;
+}
+
 /**
  * @param {{
  *   userId: string|number,
@@ -143,7 +177,8 @@ export async function grantFirstTopupBonus(opts) {
       ? String(opts.relatedOrderId).trim()
       : null;
   const payUid = `cd_uid_${apiId}`;
-  const lockWaitMs = CREDIT_TIMEOUT_MS + 30_000;
+  // Cover abort-bounded New API + finalize under one lock acquisition wait.
+  const lockWaitMs = CREDIT_TIMEOUT_MS + DEFAULT_LOCK_MARGIN_MS();
 
   const buildOrder = ({ at, relatedId, amount }) => {
     const d = amount != null ? Number(amount) : deep;
@@ -210,38 +245,32 @@ export async function grantFirstTopupBonus(opts) {
     };
   }
 
-  const lockBusy = (reason = "lock_busy") => ({
-    ok: false,
-    error: "in_flight",
-    reason,
-    retryable: true,
-    user_id: apiId,
-    idempotency_key: key,
-  });
-
-  // —— Phase 1: claim under lock (short hold) ————————————————————————————
-  let claim;
+  let outcome;
   try {
-    claim = await mutateInviteLadderLockedAsync(
+    outcome = await mutateInviteLadderLockedAsync(
       async (store, { flush }) => {
         const credited = ensureCreditedKeys(store);
-        const existing = credited[key];
-        const st = grantStatus(existing);
+        let existing = credited[key];
 
-        // Migrate legacy credits.json done → invite-ladder fence
+        // Migrate ANY legacy credits.json fence (done / ambiguous / in-flight).
         if (!existing) {
           const legacy = readLegacyCreditsGrant(key);
-          if (legacy && (grantStatus(legacy) === "done" || !legacy.status)) {
+          if (legacy) {
+            const lst = grantStatus(legacy);
             const migrated = {
               ...legacy,
-              status: "done",
-              relatedOrderId: legacy.relatedOrderId || relatedOrderId || null,
+              status: lst || "done",
+              relatedOrderId:
+                legacy.relatedOrderId || relatedOrderId || null,
             };
             credited[key] = migrated;
             flush();
-            return { kind: "already", grant: migrated };
+            clearLegacyCreditsGrant(key);
+            existing = migrated;
           }
         }
+
+        const st = grantStatus(existing);
 
         if (existing && (st === "done" || !existing.status)) {
           return { kind: "already", grant: existing };
@@ -254,30 +283,21 @@ export async function grantFirstTopupBonus(opts) {
           if (age < STALE_STARTED_MS) {
             return { kind: "in_flight", grant: existing };
           }
-          // Crash mid-add_quota: never re-call New API — local ledger only.
+          // Process crash mid-add_quota: never re-call New API.
           creditDeep(payUid, Number(existing.deep) || deep, key);
-          const done = {
-            userId: payUid,
+          const done = markDone(credited, key, {
+            payUid,
             deep: Number(existing.deep) || deep,
-            usd:
-              Number(existing.usd) ||
-              Math.round(
-                ((Number(existing.deep) || deep) * 0.1 + Number.EPSILON) * 100
-              ) / 100,
-            at: existing.at || new Date().toISOString(),
-            completedAt: new Date().toISOString(),
-            status: "done",
             relatedOrderId: existing.relatedOrderId || relatedOrderId || null,
-            localApplied: true,
+            at: existing.at,
             stolen: true,
-          };
-          credited[key] = done;
+          });
           flush();
           return { kind: "stolen", grant: done };
         }
 
         const nowIso = new Date().toISOString();
-        const claimRow = {
+        credited[key] = {
           userId: payUid,
           deep,
           usd: Math.round((deep * 0.1 + Number.EPSILON) * 100) / 100,
@@ -286,158 +306,74 @@ export async function grantFirstTopupBonus(opts) {
           status: "newapi_started",
           relatedOrderId: relatedOrderId || null,
         };
-        credited[key] = claimRow;
         flush();
-        return { kind: "claimed", grant: claimRow };
-      },
-      { timeoutMs: lockWaitMs }
-    );
-  } catch (e) {
-    if (
-      e?.code === "invite_ladder_lock_timeout" ||
-      /lock_timeout/.test(e?.message || "")
-    ) {
-      return lockBusy("lock_busy_claim");
-    }
-    throw e;
-  }
 
-  if (claim.kind === "in_flight") {
-    return {
-      ok: false,
-      error: "in_flight",
-      reason: "newapi_started",
-      retryable: true,
-      user_id: apiId,
-      idempotency_key: key,
-      credit: claim.grant,
-    };
-  }
+        let newApiCredit;
+        try {
+          newApiCredit = await creditWithAbortTimeout((signal) =>
+            creditNewApiDeep(apiId, deep, key, { signal })
+          );
+        } catch (e) {
+          const row = credited[key];
+          if (row) {
+            row.status = "ambiguous";
+            row.ambiguousAt = new Date().toISOString();
+            row.newApiError = e?.code || e?.message || "FIRST_TOPUP_CREDIT_TIMEOUT";
+            credited[key] = row;
+            flush();
+          }
+          return {
+            kind: "ambiguous",
+            grant: credited[key],
+            newApiCredit: {
+              ok: false,
+              error: e?.code || "FIRST_TOPUP_CREDIT_TIMEOUT",
+              ambiguous: true,
+            },
+          };
+        }
 
-  if (claim.kind === "already" || claim.kind === "stolen") {
-    ensureOrder(claim.grant);
-    const balance = getCreditBalance(payUid);
-    return {
-      ok: true,
-      already: true,
-      stolen: claim.kind === "stolen" || undefined,
-      deep: Number(claim.grant.deep) || deep,
-      user_id: apiId,
-      related_order_id: claim.grant.relatedOrderId || null,
-      idempotency_key: key,
-      credit: claim.grant,
-      balance_deep: balance.deep,
-      newApiCredit: {
-        ok: true,
-        already: true,
-        skipped: true,
-        note:
-          claim.kind === "stolen"
-            ? "stale_newapi_started_finalized_local_only"
-            : undefined,
-      },
-    };
-  }
-
-  if (claim.kind === "ambiguous") {
-    return {
-      ok: false,
-      already: true,
-      error: "newapi_credit_ambiguous",
-      detail: claim.grant?.newApiError || claim.grant?.reason,
-      user_id: apiId,
-      deep,
-      idempotency_key: key,
-      credit: claim.grant,
-      retryable: false,
-    };
-  }
-
-  // —— Phase 2: New API outside lock (abort-bounded) ————————————————
-  let newApiCredit;
-  let dispatchTimedOut = false;
-  try {
-    newApiCredit = await creditWithAbortTimeout((signal) =>
-      creditNewApiDeep(apiId, deep, key, { signal })
-    );
-  } catch (e) {
-    if (e?.code === "FIRST_TOPUP_CREDIT_TIMEOUT") {
-      dispatchTimedOut = true;
-      newApiCredit = {
-        ok: false,
-        error: "FIRST_TOPUP_CREDIT_TIMEOUT",
-        ambiguous: true,
-      };
-    } else {
-      throw e;
-    }
-  }
-
-  // —— Phase 3: finalize under lock ————————————————————————————————
-  let outcome;
-  try {
-    outcome = await mutateInviteLadderLockedAsync(
-      async (store, { flush }) => {
-        const credited = ensureCreditedKeys(store);
         const row = credited[key];
-
-        // Fence missing after dispatch → fail closed (never re-POST add_quota).
         if (!row) {
-          const ambiguous = {
+          // Should not happen under exclusive lock; fail closed anyway.
+          credited[key] = {
             userId: payUid,
             deep,
-            usd: Math.round((deep * 0.1 + Number.EPSILON) * 100) / 100,
-            at: new Date().toISOString(),
             status: "ambiguous",
             ambiguousAt: new Date().toISOString(),
-            reason: "fence_lost_after_dispatch",
-            newApiError: newApiCredit?.error || null,
+            reason: "fence_lost_under_lock",
             newApiOk: Boolean(newApiCredit?.ok),
             relatedOrderId: relatedOrderId || null,
           };
-          credited[key] = ambiguous;
           flush();
-          return { kind: "ambiguous", grant: ambiguous, newApiCredit };
-        }
-
-        if (grantStatus(row) === "done") {
-          return { kind: "already", grant: row, newApiCredit };
-        }
-        if (grantStatus(row) === "ambiguous") {
-          return { kind: "ambiguous", grant: row, newApiCredit };
+          return {
+            kind: "ambiguous",
+            grant: credited[key],
+            newApiCredit,
+          };
         }
 
         if (!newApiCredit?.ok) {
-          if (!dispatchTimedOut && isPreflightCreditError(newApiCredit)) {
+          if (isPreflightCreditError(newApiCredit)) {
             delete credited[key];
             flush();
             return { kind: "released", newApiCredit };
           }
           row.status = "ambiguous";
           row.ambiguousAt = new Date().toISOString();
-          row.newApiError =
-            newApiCredit?.error ||
-            (dispatchTimedOut
-              ? "FIRST_TOPUP_CREDIT_TIMEOUT"
-              : "newapi_credit_failed");
+          row.newApiError = newApiCredit?.error || "newapi_credit_failed";
           credited[key] = row;
           flush();
           return { kind: "ambiguous", grant: row, newApiCredit };
         }
 
-        // New API OK — local ledger + done
         creditDeep(payUid, deep, key);
-        const done = {
-          userId: payUid,
+        const done = markDone(credited, key, {
+          payUid,
           deep,
-          usd: Math.round((deep * 0.1 + Number.EPSILON) * 100) / 100,
-          at: row.at || new Date().toISOString(),
-          completedAt: new Date().toISOString(),
-          status: "done",
           relatedOrderId: row.relatedOrderId || relatedOrderId || null,
-          localApplied: true,
-        };
-        credited[key] = done;
+          at: row.at,
+        });
         flush();
         return { kind: "done", grant: done, newApiCredit };
       },
@@ -448,56 +384,28 @@ export async function grantFirstTopupBonus(opts) {
       e?.code === "invite_ladder_lock_timeout" ||
       /lock_timeout/.test(e?.message || "")
     ) {
-      // Dispatch may have succeeded — fail closed; do not retry add_quota.
-      try {
-        await mutateInviteLadderLockedAsync(
-          async (store, { flush }) => {
-            const credited = ensureCreditedKeys(store);
-            const row = credited[key];
-            if (!row) {
-              credited[key] = {
-                userId: payUid,
-                deep,
-                status: "ambiguous",
-                ambiguousAt: new Date().toISOString(),
-                reason: "lock_busy_after_dispatch",
-                newApiOk: Boolean(newApiCredit?.ok),
-                relatedOrderId: relatedOrderId || null,
-              };
-              flush();
-              return;
-            }
-            if (grantStatus(row) === "done" || grantStatus(row) === "ambiguous") {
-              return;
-            }
-            if (newApiCredit?.ok || dispatchTimedOut) {
-              row.status = "ambiguous";
-              row.ambiguousAt = new Date().toISOString();
-              row.reason = "lock_busy_after_dispatch";
-              row.newApiOk = Boolean(newApiCredit?.ok);
-              credited[key] = row;
-              flush();
-            }
-          },
-          { timeoutMs: 5_000 }
-        );
-      } catch {
-        /* ignore */
-      }
       return {
         ok: false,
-        already: true,
-        error: "newapi_credit_ambiguous",
-        reason: "lock_busy_after_dispatch",
-        detail: "Fence may have been credited; not retrying add_quota",
+        error: "in_flight",
+        reason: "lock_busy",
+        retryable: true,
         user_id: apiId,
-        deep,
         idempotency_key: key,
-        retryable: false,
-        newApiCredit,
       };
     }
     throw e;
+  }
+
+  if (outcome.kind === "in_flight") {
+    return {
+      ok: false,
+      error: "in_flight",
+      reason: "newapi_started",
+      retryable: true,
+      user_id: apiId,
+      idempotency_key: key,
+      credit: outcome.grant,
+    };
   }
 
   if (outcome.kind === "released") {
@@ -528,12 +436,17 @@ export async function grantFirstTopupBonus(opts) {
     };
   }
 
-  if (outcome.kind === "already" || outcome.kind === "done") {
+  if (
+    outcome.kind === "already" ||
+    outcome.kind === "done" ||
+    outcome.kind === "stolen"
+  ) {
     ensureOrder(outcome.grant);
     const balance = getCreditBalance(payUid);
     return {
       ok: true,
-      already: outcome.kind === "already",
+      already: outcome.kind === "already" || outcome.kind === "stolen",
+      stolen: outcome.kind === "stolen" || undefined,
       deep: Number(outcome.grant.deep) || deep,
       user_id: apiId,
       related_order_id: outcome.grant.relatedOrderId || null,
@@ -541,7 +454,15 @@ export async function grantFirstTopupBonus(opts) {
       credit: outcome.grant,
       balance_deep: balance.deep,
       newApiCredit:
-        outcome.newApiCredit || { ok: true, already: true, skipped: true },
+        outcome.newApiCredit ||
+        (outcome.kind === "stolen"
+          ? {
+              ok: true,
+              already: true,
+              skipped: true,
+              note: "stale_newapi_started_finalized_local_only",
+            }
+          : { ok: true, already: true, skipped: true }),
     };
   }
 

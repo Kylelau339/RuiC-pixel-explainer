@@ -1041,7 +1041,10 @@ function setTab(id) {
   history.replaceState(null, "", `#${tab}`);
   if (tab === "users") void loadUsers();
   if (tab === "providers") void loadProviders();
-  if (tab === "ops") void loadRouteMix();
+  if (tab === "ops") {
+    void loadRouteMix();
+    void refreshDetectors();
+  }
   if (tab === "redeem") {
     void loadPromos();
     void loadRedemptions();
@@ -1558,6 +1561,24 @@ const FORGONE_KIND_LABEL = {
 
 const ROUTE_MIX_RANGES = ["24h", "7d", "30d"];
 
+/** Ops「平均快取命中率」日／週 → route-mix window. */
+const HIT_RANGE_TO_ROUTE = { day: "24h", week: "7d" };
+const ROUTE_TO_HIT_RANGE = { "24h": "day", "7d": "week" };
+
+function hitRangeLabel(routeRange) {
+  if (routeRange === "24h") return "日";
+  if (routeRange === "7d") return "週";
+  return routeRange || "—";
+}
+
+function syncHitRangeButtons(routeRange) {
+  const hitKey = ROUTE_TO_HIT_RANGE[routeRange] || null;
+  $all("[data-hit-range]").forEach((btn) => {
+    const key = btn.getAttribute("data-hit-range");
+    btn.setAttribute("aria-pressed", String(hitKey != null && key === hitKey));
+  });
+}
+
 function moneyUsd(n, digits = 4) {
   const v = Number(n || 0);
   return `$${v.toFixed(digits)}`;
@@ -1923,7 +1944,7 @@ function renderRouteMix(data) {
     const hitEl = $("#opsHitRate");
     const hitSub = $("#opsHitRateSub");
     if (hitEl) hitEl.textContent = "—";
-    if (hitSub) hitSub.textContent = "hit ÷ (hit+miss) · 真實權杖";
+    if (hitSub) hitSub.textContent = "cache_tokens ÷ prompt_tokens · 真實權杖";
     const mixMount = $("#chartRouteMix");
     const burnMount = $("#chartPackBurn");
     if (mixMount) mixMount.innerHTML = `<div class="cd-ops_empty">讀取失敗</div>`;
@@ -1970,16 +1991,29 @@ function renderRouteMix(data) {
   if (!(data.models || []).length) {
     rows.innerHTML = `<tr><td colspan="7">此區間尚無消耗紀錄</td></tr>`;
   }
-  const overallPct = tokenHitPct(sumHit, sumPrompt);
+
+  const apiHit = data.cache_hit;
+  const overallPct =
+    apiHit && apiHit.avg_rate_pct != null
+      ? Number(apiHit.avg_rate_pct)
+      : tokenHitPct(sumHit, sumPrompt);
+  const hitTokShow =
+    apiHit && apiHit.hit_tokens != null ? Number(apiHit.hit_tokens) : sumHit;
+  const promptTokShow =
+    apiHit && apiHit.prompt_tokens != null
+      ? Number(apiHit.prompt_tokens)
+      : sumPrompt;
   const hitEl = $("#opsHitRate");
   const hitSub = $("#opsHitRateSub");
+  const rangeZh = data.range_label || hitRangeLabel(range);
   if (hitEl) hitEl.textContent = fmtHitPct(overallPct);
   if (hitSub) {
     hitSub.textContent =
-      sumPrompt > 0
-        ? `${range} · ${sumHit.toLocaleString()} / ${sumPrompt.toLocaleString()} 輸入權杖`
-        : "hit ÷ (hit+miss) · 真實權杖";
+      promptTokShow > 0
+        ? `${rangeZh}平均 · ${hitTokShow.toLocaleString()} / ${promptTokShow.toLocaleString()} 輸入權杖`
+        : "cache_tokens ÷ prompt_tokens · 真實權杖";
   }
+  syncHitRangeButtons(range);
 
   if (packNote) {
     const p = data.economics?.pack || {};
@@ -2026,6 +2060,7 @@ function renderRouteMix(data) {
       String(btn.getAttribute("data-route-range") === range)
     );
   });
+  syncHitRangeButtons(range);
 }
 
 async function fetchRouteMixRange(range, session, retried = false) {
@@ -2052,6 +2087,120 @@ async function fetchRouteMixRange(range, session, retried = false) {
     throw new Error(data.error || `route-mix ${res.status}`);
   }
   return data;
+}
+
+/** API-230: OD concurrency + server health detectors */
+async function fetchAdminDetectors(session, retried = false) {
+  const res = await fetch("/api/admin/detectors", {
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${session.accessToken}`,
+      "New-Api-User": String(session.userId),
+    },
+    credentials: "include",
+    cache: "no-store",
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && !retried && loadConsoleSession()) {
+    try {
+      const next = await refreshAccessToken();
+      return fetchAdminDetectors(next, true);
+    } catch {
+      /* fall through */
+    }
+  }
+  if (!res.ok || data.ok === false) {
+    throw new Error(data.error || `detectors ${res.status}`);
+  }
+  return data;
+}
+
+function renderDetectors(data) {
+  const c = data?.concurrency || {};
+  const metric = $("#opsConcurrency");
+  const sub = $("#opsConcurrencySub");
+  const note = $("#opsConcurrencyNote");
+  const meter = $("#opsConcurrencyMeter");
+  const bar = $("#opsConcurrencyBar");
+  const active = Number(c.active) || 0;
+  const max = Number(c.max) || 0;
+  const waiting = Number(c.waiting) || 0;
+  const level = c.level || "unknown";
+  const limit = Number(c.limit ?? c.max ?? c.od_account_limit ?? 20) || 20;
+  const softMax = Number(c.soft_admit_max) || 0;
+  const unknown = level === "unknown" || c.active == null;
+  if (metric) {
+    metric.textContent = unknown ? `— / ${limit}` : `${active} / ${limit}`;
+  }
+  if (sub) {
+    if (unknown) {
+      sub.textContent = `OD 帳號並行上限 ${limit} · 讀數未知`;
+    } else {
+      const waitBit = waiting > 0 ? ` · 閘道排隊 ${waiting}` : "";
+      const softBit = softMax > 0 ? ` · 軟門檻 ${softMax}` : "";
+      sub.textContent = `全站共用 OD 帳號並行上限 ${limit}${waitBit}${softBit}`;
+    }
+  }
+  if (note) {
+    const label = c.label || "—";
+    note.textContent = `${label}${c.note ? ` · ${c.note}` : ""}`;
+  }
+  if (meter && bar) {
+    meter.dataset.level = level;
+    const pct = unknown
+      ? 0
+      : Math.min(100, Math.round((active / limit) * 1000) / 10);
+    bar.style.width = `${pct}%`;
+  }
+
+  const health = $("#opsHealth");
+  const healthSub = $("#opsHealthSub");
+  if (health) {
+    health.innerHTML = "";
+    const services = data?.server?.services || [];
+    if (!services.length) {
+      const el = document.createElement("span");
+      el.dataset.ok = "unknown";
+      el.innerHTML = `<i></i>server · unknown`;
+      health.appendChild(el);
+    } else {
+      services.forEach((s) => {
+        const el = document.createElement("span");
+        const st = s.state || (s.ok ? "ok" : "down");
+        el.dataset.ok = st;
+        const ms =
+          typeof s.ms === "number" && s.name !== "opcpay" ? ` · ${s.ms}ms` : "";
+        el.innerHTML = `<i></i>${escapeHtml(s.label || s.name)} · ${escapeHtml(st)}${ms}`;
+        health.appendChild(el);
+      });
+    }
+  }
+  if (healthSub) {
+    const overall = data?.server?.overall || "unknown";
+    healthSub.textContent = `overall · ${overall} · routing / new-api / opcpay / caddy`;
+  }
+}
+
+async function refreshDetectors() {
+  const session = loadConsoleSession();
+  if (!session?.accessToken) return;
+  try {
+    const data = await fetchAdminDetectors(session);
+    renderDetectors(data);
+  } catch (e) {
+    const health = $("#opsHealth");
+    if (health) {
+      health.innerHTML = "";
+      const el = document.createElement("span");
+      el.dataset.ok = "down";
+      el.innerHTML = `<i></i>detectors · ${escapeHtml(e.message || String(e))}`;
+      health.appendChild(el);
+    }
+    if ($("#opsConcurrency")) $("#opsConcurrency").textContent = "—";
+    if ($("#opsConcurrencyNote")) {
+      $("#opsConcurrencyNote").textContent = e.message || "detectors failed";
+    }
+  }
 }
 
 async function prefetchForgoneRanges(session, primaryRange) {
@@ -2112,18 +2261,11 @@ function renderOps(pricing, source) {
   $("#opsSellable").textContent = formatDeepShort(deepSold, 0);
   $("#opsSellableSub").textContent = "Finance 已付 Deep（live orders）";
 
-  const health = $("#opsHealth");
-  health.innerHTML = "";
-  [
-    ["primary", "ok"],
-    ["backup", "unknown"],
-    ["vision", "unknown"],
-  ].forEach(([name, ok]) => {
-    const el = document.createElement("span");
-    el.dataset.ok = ok;
-    el.innerHTML = `<i></i>${name} · ${ok}`;
-    health.appendChild(el);
-  });
+  // API-230: server state + OD concurrency filled by refreshDetectors()
+  if ($("#opsHealth") && !$("#opsHealth").children.length) {
+    $("#opsHealth").innerHTML =
+      '<span data-ok="unknown"><i></i>server · 讀取中</span>';
+  }
 
   const campEl = $("#opsCampaign");
   if (active) {
@@ -2482,6 +2624,7 @@ async function boot() {
     loadRedemptions().catch(() => {}),
     loadRouteMix().catch(() => {}),
     loadProviders().catch(() => {}),
+    refreshDetectors().catch(() => {}),
   ]);
   renderOps(pricing, source);
   renderCampaigns();
@@ -3308,8 +3451,21 @@ function wireRouteMix() {
       void loadRouteMix(range);
     });
   });
+  $all("[data-hit-range]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const hit = btn.getAttribute("data-hit-range") || "day";
+      const range = HIT_RANGE_TO_ROUTE[hit] || "24h";
+      void loadRouteMix(range);
+    });
+  });
   $("#routeMixRefresh")?.addEventListener("click", () => {
     void loadRouteMix();
+  });
+}
+
+function wireDetectors() {
+  $("#opsDetectorsRefresh")?.addEventListener("click", () => {
+    void refreshDetectors();
   });
 }
 
@@ -3323,6 +3479,7 @@ wireFinance();
 wireUsers();
 wireInvite();
 wireRouteMix();
+wireDetectors();
 wireProviders();
 boot().catch((e) => {
   console.warn("[cd-admin] boot", e);

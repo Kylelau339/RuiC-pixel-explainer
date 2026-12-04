@@ -205,6 +205,7 @@ import {
   consumeEmailChangeChallenge,
 } from "./lib/email-change.js";
 import { buildRouteMixReport } from "./lib/route-mix.js";
+import { buildAdminDetectors } from "./lib/admin-detectors.js";
 import { buildUserUsageReport } from "./lib/user-usage.js";
 import {
   buildHistory,
@@ -886,6 +887,15 @@ async function handler(req, res) {
         const report = await buildRouteMixReport(url.searchParams.get("range") || "24h");
         return send(req, res, 200, {
           ...report,
+          admin: { id: me.id, username: me.username, role: me.role },
+        });
+      }
+      if (req.method === "GET" && adminPath === "/detectors") {
+        const me = await requireAdminOrSend(req, res);
+        if (!me) return;
+        const detectors = await buildAdminDetectors();
+        return send(req, res, 200, {
+          ...detectors,
           admin: { id: me.id, username: me.username, role: me.role },
         });
       }

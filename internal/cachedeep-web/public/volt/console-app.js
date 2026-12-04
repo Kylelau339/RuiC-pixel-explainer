@@ -1,0 +1,4274 @@
+/**
+ * CacheDeep customer console — live New API auth/keys/balance + Deep display.
+ * Model: deepseek-v4.1-flash. Force light / zh-Hant via page + overlay.
+ */
+import {
+  ensurePaySession,
+  claimWelcomeCredit,
+  fetchOpcPayProduct,
+  packsFromProduct,
+  startOpcPayPurchase,
+  startStripeCheckout,
+  fetchStripeStatus,
+  queryOpcPayTransaction,
+  resolvePurchaseEntry,
+  fetchPayBalance,
+  fetchFreeCards,
+  fetchInvitees,
+  activateFreeCard,
+  fetchInviteProgram,
+  fetchInviteSummary,
+  retryInviteSummary,
+  fetchPayOrders,
+  recordRedeemOrder,
+  redeemSharedPromo,
+  promoRedeemErrorMessage,
+  fetchPendingPurchases,
+  opcStatusLabel,
+  orderStatusLabel,
+  POLL_MIN_MS,
+  OPC_CONFIRM_TTL_MS,
+  opcConfirmTimeoutMsg,
+  OPC_CONFIRM_TIMEOUT_MSG,
+  clearPaySession,
+  } from "./console-payments.js?v=api215";
+import { qrDataUrl } from "./qr-lite.js?v=stripe-01";
+import {
+  bootAuthChrome,
+  getUsernameCheckState,
+  showAuthPanel,
+  passwordStrength,
+  bindSettingsPasswordMeter,
+  readCaptchaOk,
+  readCaptchaToken,
+  resetCaptcha,
+  checkClientRateLimit,
+  clearClientRateLimit,
+  setVerifyHint,
+  captchaPayload,
+  sendAuthMail,
+  startResendCountdown,
+  otpCooldownSec,
+  } from "./console-auth.js?v=api163";
+import {
+  loadApiSession,
+  clearApiSession,
+  loginUser,
+  logoutUser,
+  registerUser,
+  sendVerificationEmail,
+  sendPasswordResetEmail,
+  fetchSelf,
+  fetchApiStatus,
+  listTokens,
+  createTokenWithKey,
+  updateToken,
+  fetchSelfUsageLogs,
+  redeemTopupCode,
+  deleteToken,
+  setTokenStatus,
+  revealTokenKey,
+  mapSelfToConsoleUser,
+  ensureAffCode,
+  savePendingRegister,
+  loadPendingRegister,
+  resolvePendingRegister,
+  hydrateSignupFormFromPending,
+  updateSelfPassword,
+  requestEmailChange,
+  confirmEmailChange,
+  bootSessionRefresh,
+  scheduleProactiveRefresh,
+  revokeOtherSessions,
+  usdToQuota,
+  LLM_BASE,
+  MODEL as API_MODEL,
+  publicFacingModelName
+} from "./console-api.js?v=api235c";
+import { formatDeep, usdToDeep, deepToUsd } from "./currency.js?v=deep-01";
+import { t, onLangChange } from "./i18n.js?v=api234b";
+import { bindInviteReferralPoster } from "./invite-referral-popup.js?v=api209d";
+import { stripeChargeHkd } from "./finance-constants.js?v=api234b";
+import { getCachedSiteConfig } from "./site-announce.js?v=api99-revert-01";
+
+const LIVE_REFRESH_MS = 8000;
+/** @type {ReturnType<typeof setInterval> | null} */
+let liveRefreshTimer = null;
+/** @type {string} */
+let liveRefreshTab = "";
+/** In-flight guards — debounce multi-click on slow CN links. */
+let loginInFlight = false;
+let signupInFlight = false;
+let verifyInFlight = false;
+let keyCreateInFlight = false;
+let quickKeyInFlight = false;
+/** Last usage-log fetch error (null when ok / no session). */
+let usageFetchError = null;
+
+/** New API Turnstile flag — gated by server `turnstile_check`. */
+let apiTurnstileRequired = false;
+async function refreshTurnstilePolicy() {
+  try {
+    const st = await fetchApiStatus();
+    apiTurnstileRequired = Boolean(st?.data?.turnstile_check);
+  } catch {
+    apiTurnstileRequired = false;
+  }
+}
+function captchaRequiredOk(panel) {
+  // CacheDeep owns captcha (Turnstile or CN slide). Always require widget when mounted.
+  const host = panel?.querySelector?.("[data-captcha]");
+  if (!host) return true;
+  return readCaptchaOk(panel) && Boolean(readCaptchaToken(panel));
+}
+
+/** Only forward Cloudflare Turnstile tokens to New API — never puzzle/slide tickets. */
+function turnstileForNewApi(panel) {
+  const host = panel?.querySelector?.("[data-captcha]");
+  const kind = String(host?.dataset?.captchaKind || host?.dataset?.captchaMode || "");
+  if (kind === "slide" || kind === "puzzle") return undefined;
+  const tok = readCaptchaToken(panel);
+  return tok && tok !== "mock_checkbox_ok" ? tok : undefined;
+}
+
+function applyCooldownToButton(btn, retryAfterSec, label) {
+  startResendCountdown(btn, retryAfterSec ?? otpCooldownSec(), label);
+}
+
+/**
+ * Browser cache for session UI only. Auth / keys / balance are New API
+ * (no local user registry as source of truth).
+ */
+const STORE = "cachedeep-console-v4";
+const MODEL = API_MODEL || "deepseek-v4.1-flash";
+const BASE_URL = LLM_BASE;
+const TABS = ["dash", "quick", "tokens", "usage", "credits", "invite", "settings"];
+
+/** Invite program + ladder feature flags (OpenAPI InviteProgram). */
+let INVITE_PROGRAM = {
+  activeType: "cache_hit_free_3d",
+  minTopupDeep: 50,
+  minTopupUsd: 5,
+  unusedExpiresDays: 180,
+  activeWindowDays: 3,
+  inviteeBonusDeep: 5,
+  firstTopupBonusDeep: 10,
+  successMinDeep: 30,
+  perFriendInviterDeep: 5,
+  perFriendInviteeDeep: 5,
+  hitCardEnabled: false,
+  rewardsEnabled: true,
+  inviteLadderUiEnabled: true,
+  grayscalePercent: 100,
+};
+
+/** Last successful invite summary from GET /invite/summary. */
+let INVITE_SUMMARY = {
+  success_count: null,
+  next_tier_remaining: null,
+  invite_link: "",
+  sync_state: "ready",
+  loaded: false,
+  error: null,
+  loading: false,
+};
+
+async function refreshInviteProgram() {
+  try {
+    const data = await fetchInviteProgram();
+    const p = data?.program || data;
+    if (p && typeof p === "object") {
+      INVITE_PROGRAM = {
+        ...INVITE_PROGRAM,
+        activeType: p.activeType || INVITE_PROGRAM.activeType,
+        minTopupDeep: Number(p.minTopupDeep) || INVITE_PROGRAM.minTopupDeep,
+        minTopupUsd: Number(p.minTopupUsd) || INVITE_PROGRAM.minTopupUsd,
+        unusedExpiresDays:
+          Number(p.unusedExpiresDays) || INVITE_PROGRAM.unusedExpiresDays,
+        activeWindowDays:
+          Number(p.activeWindowDays) || INVITE_PROGRAM.activeWindowDays,
+        inviteeBonusDeep:
+          Number(p.inviteeBonusDeep) ||
+          Number(p.perFriendInviteeDeep) ||
+          INVITE_PROGRAM.inviteeBonusDeep,
+        firstTopupBonusDeep:
+          Number(p.firstTopupBonusDeep) || INVITE_PROGRAM.firstTopupBonusDeep,
+        successMinDeep:
+          Number(p.successMinDeep) || INVITE_PROGRAM.successMinDeep,
+        perFriendInviterDeep:
+          Number(p.perFriendInviterDeep) || INVITE_PROGRAM.perFriendInviterDeep,
+        perFriendInviteeDeep:
+          Number(p.perFriendInviteeDeep) || INVITE_PROGRAM.perFriendInviteeDeep,
+        hitCardEnabled: false,
+        rewardsEnabled: p.rewardsEnabled !== false,
+        inviteLadderUiEnabled: p.inviteLadderUiEnabled !== false,
+        grayscalePercent:
+          Number.isFinite(Number(p.grayscalePercent))
+            ? Number(p.grayscalePercent)
+            : 100,
+      };
+    }
+  } catch {
+    /* keep defaults */
+  }
+}
+
+async function refreshInviteSummary({ retry = false } = {}) {
+  INVITE_SUMMARY = { ...INVITE_SUMMARY, loading: true, error: null };
+  renderInvitePanel();
+  try {
+    await ensurePaySession({
+      userId: userRecord(ensureSeed(load()))?.id,
+      username: userRecord(ensureSeed(load()))?.username,
+    });
+    const data = retry ? await retryInviteSummary() : await fetchInviteSummary();
+    if (!data?.ok) {
+      throw new Error(data?.error?.message || data?.error || "summary_failed");
+    }
+    INVITE_SUMMARY = {
+      success_count: Number(data.success_count) || 0,
+      next_tier_remaining:
+        data.next_tier_remaining == null
+          ? 0
+          : Math.max(0, Number(data.next_tier_remaining) || 0),
+      invite_link: String(data.invite_link || "").trim(),
+      sync_state: ["ready", "syncing", "error"].includes(data.sync_state)
+        ? data.sync_state
+        : "ready",
+      loaded: true,
+      error: null,
+      loading: false,
+    };
+  } catch (e) {
+    INVITE_SUMMARY = {
+      ...INVITE_SUMMARY,
+      loading: false,
+      loaded: false,
+      error: e?.message || "summary_failed",
+    };
+  }
+  renderInvitePanel();
+  return INVITE_SUMMARY;
+}
+
+function load() {
+  try {
+    return JSON.parse(localStorage.getItem(STORE) || "{}");
+  } catch {
+    return {};
+  }
+}
+function save(state) {
+  // Never persist a local account registry — New API is canonical.
+  if (state && "users" in state) delete state.users;
+  localStorage.setItem(STORE, JSON.stringify(state));
+}
+function uid(prefix) {
+  return `${prefix}_${Math.random().toString(36).slice(2, 8)}${Date.now().toString(36).slice(-3)}`;
+}
+function ensureSeed(state) {
+  // Drop legacy localStorage account seeds (demo / offline registry).
+  if (state.users) delete state.users;
+  if (!state.session) state.session = null;
+  if (!state.liveUser) state.liveUser = null;
+  if (!state.pendingVerify) state.pendingVerify = null;
+  if (!state.dismissedAnnouncementId) state.dismissedAnnouncementId = null;
+  return state;
+}
+function userRecord(state) {
+  const api = loadApiSession();
+  if (!api) return null;
+  if (state.liveUser && Number(state.liveUser.id) === Number(api.userId)) {
+    return state.liveUser;
+  }
+  // Minimal stub until refreshFromApi fills balance/keys from New API
+  return (
+    state.liveUser || {
+      id: api.userId,
+      username: api.username,
+      email: api.email || "",
+      emailVerified: true,
+      balance: 0,
+      usedLifetime: 0,
+      todayCalls: 0,
+      todayCredits: 0,
+      avgLatencyMs: 0,
+      lifetimeRequests: 0,
+      health: "healthy",
+      keys: [],
+      usage: [],
+      orders: [],
+      inviteCode: api.affCode || "",
+      invitees: [],
+      freeCards: [],
+      firstTopupUsd: 0,
+    }
+  );
+}
+
+/** Merge sidecar free-cards onto console user (server is source of truth). */
+async function mergeFreeCardsFromSidecar(user) {
+  if (!user) return user;
+  try {
+    await ensurePaySession({
+      userId: user.id,
+      username: user.username || user.email,
+    });
+    const data = await fetchFreeCards();
+    user.freeCards = Array.isArray(data?.cards) ? data.cards : [];
+    user.rebates = Array.isArray(data?.rebates) ? data.rebates : [];
+    user.activeFreeCard = Boolean(data?.active_card);
+    if (data?.program?.activeType) {
+      INVITE_PROGRAM = {
+        ...INVITE_PROGRAM,
+        activeType: data.program.activeType,
+        minTopupDeep: Number(data.program.minTopupDeep) || INVITE_PROGRAM.minTopupDeep,
+        minTopupUsd: Number(data.program.minTopupUsd) || INVITE_PROGRAM.minTopupUsd,
+        unusedExpiresDays:
+          Number(data.program.unusedExpiresDays) || INVITE_PROGRAM.unusedExpiresDays,
+        activeWindowDays:
+          Number(data.program.activeWindowDays) || INVITE_PROGRAM.activeWindowDays,
+      };
+    }
+  } catch {
+    // Keep previous cards if sidecar unreachable — never wipe to []
+    if (!Array.isArray(user.freeCards)) user.freeCards = [];
+    if (!Array.isArray(user.rebates)) user.rebates = [];
+  }
+  return user;
+}
+
+/** Merge referred friends into liveUser.invitees (sidecar + New API admin). */
+async function mergeInviteesFromSidecar(user) {
+  if (!user) return user;
+  try {
+    await ensurePaySession({
+      userId: user.id,
+      username: user.username || user.email,
+    });
+    const data = await fetchInvitees();
+    if (Array.isArray(data?.invitees)) {
+      user.invitees = data.invitees.map((inv) => ({
+        email: inv.email || inv.username || t("rt.noEmail"),
+        registered: inv.registered !== false,
+        firstTopupUsd: Number(inv.firstTopupUsd) || 0,
+        paidCumulativeDeep: Number(inv.paidCumulativeDeep) || 0,
+        rewarded: Boolean(inv.rewarded),
+        rewardType: inv.rewardType || null,
+        cardStatus: inv.cardStatus || null,
+        earnedDeep: Number(inv.earnedDeep) || 0,
+        rebateDeep: Number(inv.rebateDeep) || 0,
+        cardRebateDeep: Number(inv.cardRebateDeep) || 0,
+      }));
+    }
+    user.inviteEarnings = {
+      totalEarnedDeep: Number(data?.earnings?.totalEarnedDeep) || 0,
+      cardsHeld: Number(data?.earnings?.cardsHeld) || 0,
+      cardsActive: Number(data?.earnings?.cardsActive) || 0,
+      cardsUsed: Number(data?.earnings?.cardsUsed) || 0,
+    };
+    if (data?.program?.minTopupUsd != null || data?.program?.activeType) {
+      INVITE_PROGRAM = {
+        ...INVITE_PROGRAM,
+        activeType: data.program.activeType || INVITE_PROGRAM.activeType,
+        minTopupDeep:
+          Number(data.program.minTopupDeep) || INVITE_PROGRAM.minTopupDeep,
+        minTopupUsd:
+          Number(data.program.minTopupUsd) || INVITE_PROGRAM.minTopupUsd,
+        inviteeBonusDeep:
+          Number(data.program.inviteeBonusDeep) ||
+          INVITE_PROGRAM.inviteeBonusDeep ||
+          5,
+        firstTopupBonusDeep:
+          Number(data.program.firstTopupBonusDeep) ||
+          INVITE_PROGRAM.firstTopupBonusDeep ||
+          10,
+      };
+    }
+  } catch {
+    if (!Array.isArray(user.invitees)) user.invitees = [];
+  }
+  return user;
+}
+
+/** Pull self + tokens + usage logs from New API into local liveUser cache. */
+async function refreshFromApi() {
+  const api = loadApiSession();
+  if (!api) return null;
+  const state = ensureSeed(load());
+  try {
+    const self = await fetchSelf();
+    const listed = await listTokens({ page: 0, pageSize: 50 });
+    const items = listed?.items || [];
+    let usageRows = [];
+    try {
+      const logs = await fetchSelfUsageLogs({ page: 1, pageSize: 500 });
+      usageRows = logs.items || [];
+      usageFetchError = null;
+    } catch (err) {
+      usageFetchError = err?.message || "usage_logs_unavailable";
+      // Keep prior rows if any; do not invent mock data.
+      usageRows = Array.isArray(state.liveUser?.usage) ? state.liveUser.usage : [];
+    }
+    const mapped = mapSelfToConsoleUser(self, items, usageRows);
+    // Legacy accounts (e.g. root bootstrap) may lack aff_code — mint via stock GET /api/user/aff.
+    if (!mapped.inviteCode) {
+      mapped.inviteCode = await ensureAffCode("");
+    }
+    // Preserve any one-shot revealed keys from this browser session
+    const prevKeys = state.liveUser?.keys || [];
+    mapped.keys = mapped.keys.map((k) => {
+      const prev = prevKeys.find((p) => String(p.id) === String(k.id));
+      if (prev?.token && !prev.token.includes("*")) return { ...k, token: prev.token };
+      return k;
+    });
+    // Preserve freeCards across New API refresh until sidecar merge fills them
+    mapped.freeCards = Array.isArray(state.liveUser?.freeCards)
+      ? state.liveUser.freeCards
+      : [];
+    mapped.rebates = Array.isArray(state.liveUser?.rebates)
+      ? state.liveUser.rebates
+      : [];
+    mapped.activeFreeCard = Boolean(state.liveUser?.activeFreeCard);
+    mapped.invitees = Array.isArray(state.liveUser?.invitees)
+      ? state.liveUser.invitees
+      : [];
+    mapped.firstTopupUsd = Number(state.liveUser?.firstTopupUsd) || 0;
+    // Preserve local order history across New API refresh (API has no order list).
+    mapped.orders = mergeOrders(
+      Array.isArray(state.liveUser?.orders) ? state.liveUser.orders : [],
+      []
+    );
+    mapped.redeemHistory = Array.isArray(state.liveUser?.redeemHistory)
+      ? state.liveUser.redeemHistory
+      : [];
+    await mergeFreeCardsFromSidecar(mapped);
+    await mergeInviteesFromSidecar(mapped);
+    await mergeOrdersFromSidecar(mapped);
+    state.liveUser = mapped;
+    state.session = String(mapped.username || mapped.id);
+    save(state);
+    return mapped;
+  } catch (err) {
+    // apiFetch already tried /api/user/auth/refresh once on 401.
+    // Clear localStorage only when refresh could not restore the session.
+    if (err?.status === 401 || err?.code === "AUTH_UNAUTHORIZED") {
+      clearApiSession();
+      state.liveUser = null;
+      state.session = null;
+      save(state);
+      stopLiveRefresh();
+    }
+    throw err;
+  }
+}
+
+function stopLiveRefresh() {
+  if (liveRefreshTimer) {
+    clearInterval(liveRefreshTimer);
+    liveRefreshTimer = null;
+  }
+  liveRefreshTab = "";
+}
+
+/** Auto-refresh balance + usage while on 總覽 / 數據看板 / 餘額. */
+function syncLiveRefresh(tab) {
+  const want = tab === "dash" || tab === "usage" || tab === "credits";
+  if (!want || !loadApiSession()) {
+    stopLiveRefresh();
+    return;
+  }
+  if (liveRefreshTimer && liveRefreshTab === tab) return;
+  stopLiveRefresh();
+  liveRefreshTab = tab;
+  liveRefreshTimer = setInterval(async () => {
+    if (document.hidden) return;
+    try {
+      await refreshFromApi();
+      // Live poll must NOT full-render (keys stagger / chart SVG / credits→withUser loop).
+      paintLive();
+    } catch {
+      /* keep previous paint */
+    }
+  }, LIVE_REFRESH_MS);
+}
+
+async function bindPaySession(user) {
+  if (!user) return;
+  await ensurePaySession({
+    userId: user.id,
+    username: user.username || user.email,
+  });
+}
+
+function requireVerified(user) {
+  return Boolean(user?.emailVerified);
+}
+
+function showAuthError(id, msg) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.hidden = !msg;
+  el.textContent = msg || "";
+}
+function maskKey(k) {
+  if (!k || k.length < 12) return k;
+  return `${k.slice(0, 7)}…${k.slice(-4)}`;
+}
+function daysFrom(iso, days) {
+  const d = new Date(iso);
+  d.setDate(d.getDate() + days);
+  return d.toISOString();
+}
+/** Display layer: Deep only (1 Deep = 0.1 USD ledger → ×10). */
+function fmtMoney(n) {
+  return formatDeep(n);
+}
+
+/** Format latency ms → formal zh seconds (e.g. 4.0 秒 / 12 秒). */
+function formatLatency(ms) {
+  const n = Number(ms) || 0;
+  if (!(n > 0)) return "—";
+  const sec = n / 1000;
+  if (sec < 10) return t("rt.sec", { n: sec.toFixed(1) });
+  return t("rt.sec", { n: Math.round(sec) });
+}
+
+/** Latency band class (Kyle): green ≤50s, orange/yellow 51–90s, red ≥91s. */
+function latencyBandClass(ms) {
+  const n = Number(ms) || 0;
+  if (!(n > 0)) return "";
+  // Inclusive green through 50.0s (ms <= 50000); warn through 90.0s; else red.
+  if (n <= 50000) return "is-lat-ok";
+  if (n <= 90000) return "is-lat-warn";
+  return "is-lat-bad";
+}
+
+/** Integer token counts with thousands separators. */
+function formatTokenCount(n) {
+  const v = Math.max(0, Math.round(Number(n) || 0));
+  return v.toLocaleString("zh-Hant");
+}
+
+/** Two-line Token cell: prompt / completion + muted 快取↓ when &gt;0. */
+function formatUsageTokensCell(u) {
+  const prompt = formatTokenCount(u.promptTokens ?? 0);
+  const completion = formatTokenCount(u.completionTokens ?? 0);
+  const cache = Math.max(0, Number(u.cacheTokens) || 0);
+  const cacheLine =
+    cache > 0
+      ? `<span class="cd-usage-tokens_cache">${t("rt.cache.down", { n: formatTokenCount(cache) })}</span>`
+      : "";
+  return `<div class="cd-usage-tokens"><span class="cd-usage-tokens_io">${prompt} / ${completion}</span>${cacheLine}</div>`;
+}
+
+/** Digits for Deep display of tiny per-order hit costs. */
+function hitCostDigits(usd) {
+  const deep = Math.abs(usdToDeep(usd));
+  // Sub-0.01 Deep is common for hit-only portions — keep enough digits to differ by order.
+  if (deep > 0 && deep < 0.01) return 4;
+  if (deep > 0 && deep < 0.1) return 3;
+  return 2;
+}
+function fmtWhen(iso) {
+  try {
+    return new Date(iso).toLocaleString("zh-Hant", { hour12: false });
+  } catch {
+    return iso;
+  }
+}
+
+/** Demo announcement from Admin campaigns (entry modal). */
+function mockAnnouncement() {
+  return {
+    id: "ann_launch_2026",
+    title: t("rt.ann.title"),
+    body: t("rt.ann.body"),
+    cta: t("rt.ann.cta"),
+    ctaTab: "invite",
+  };
+}
+
+function flash(msg, ms = 3600) {
+  const el = document.getElementById("stubMsg");
+  if (!el) return;
+  el.hidden = false;
+  el.textContent = msg;
+  clearTimeout(flash._t);
+  const hold = Number(ms) > 0 ? Number(ms) : 3600;
+  flash._t = setTimeout(() => {
+    el.hidden = true;
+  }, hold);
+}
+
+/**
+ * Credits redeem feedback must appear NEXT TO the form.
+ * #stubMsg sits above the tab nav — invisible when scrolled to 兌換碼 →
+ * Kyle saw only a brief flash / “no response”.
+ * Sticky until the next redeem attempt (no auto-hide).
+ * @param {string} msg
+ * @param {"ok"|"err"|"pending"|""} [kind]
+ */
+function flashRedeem(msg, kind = "") {
+  const el = document.getElementById("redeemStatus");
+  if (el) {
+    el.hidden = !msg;
+    el.textContent = msg || "";
+    el.classList.remove("is-ok", "is-err", "is-pending");
+    if (kind === "ok") el.classList.add("is-ok");
+    else if (kind === "err") el.classList.add("is-err");
+    else if (kind === "pending") el.classList.add("is-pending");
+    try {
+      el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    } catch {
+      /* ignore */
+    }
+  }
+  // Mirror to top stub for a11y / other tabs — but do not auto-hide redeem panel.
+  if (msg) flash(msg, 12000);
+}
+
+function healthLabel(h) {
+  if (h === "elevated") return { text: t("rt.health.elevated"), cls: "is-warn" };
+  if (h === "maintenance") return { text: t("rt.health.maintenance"), cls: "is-bad" };
+  return { text: t("rt.health.ok"), cls: "is-ok" };
+}
+
+function limitLabel(n) {
+  const v = Number(n) || 0;
+  return v > 0 ? fmtMoney(v) : t("rt.unlimited");
+}
+
+/** Local calendar day key YYYY-MM-DD. */
+function dayKey(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function startOfLocalDay(d = new Date()) {
+  const x = new Date(d);
+  x.setHours(0, 0, 0, 0);
+  return x;
+}
+
+/**
+ * Honest upstream cache hit rate from New API mapped tokens.
+ * hit% = Σ cache_tokens / Σ prompt_tokens (= hit / (hit+miss)).
+ * Never invent hits from call counts or CacheRatio billing.
+ */
+function tokenHitRate(hitTokens, promptTokens) {
+  const hit = Math.max(0, Number(hitTokens) || 0);
+  const prompt = Math.max(0, Number(promptTokens) || 0);
+  if (!(prompt > 0)) return null;
+  return Math.min(1, hit / prompt);
+}
+
+function formatHitPct(rate) {
+  if (rate == null || !Number.isFinite(rate)) return "—";
+  return `${Math.round(rate * 100)}%`;
+}
+
+/** Aggregate last 7 calendar days from user.usage (cost / calls / cache tokens). */
+function aggregateUsageSeries(user) {
+  const usage = Array.isArray(user?.usage) ? user.usage : [];
+  const empty = usage.length === 0;
+  const today = startOfLocalDay();
+  const days = [];
+  for (let i = 6; i >= 0; i -= 1) {
+    const d = new Date(today);
+    d.setDate(today.getDate() - i);
+    days.push({
+      key: dayKey(d),
+      date: d,
+      label: weekdayLabel(d),
+      dateLabel: shortDateLabel(d),
+      spend: 0,
+      calls: 0,
+      /** Requests with any cache_tokens > 0 (traffic chart bar only). */
+      hits: 0,
+      hitTokens: 0,
+      promptTokens: 0,
+      hitRate: 0,
+    });
+  }
+  const byKey = Object.fromEntries(days.map((row) => [row.key, row]));
+  usage.forEach((row) => {
+    const when = row?.when ? new Date(row.when) : null;
+    if (!when || Number.isNaN(when.getTime())) return;
+    const key = dayKey(when);
+    const bucket = byKey[key];
+    if (!bucket) return;
+    bucket.spend += Number(row.cost) || 0;
+    bucket.calls += 1;
+    const prompt = Math.max(0, Number(row.promptTokens) || 0);
+    const cacheTok = Math.max(0, Number(row.cacheTokens) || 0);
+    bucket.promptTokens += prompt;
+    bucket.hitTokens += Math.min(cacheTok, prompt || cacheTok);
+    if (row.cache === "hit" || cacheTok > 0) bucket.hits += 1;
+  });
+  days.forEach((row) => {
+    row.spend = +row.spend.toFixed(4);
+    row.hitRate = tokenHitRate(row.hitTokens, row.promptTokens) || 0;
+  });
+  return { empty, days };
+}
+
+/** Heatmap week count: prefer ~1y; shrink toward 26w when history is short. */
+const HEATMAP_MAX_WEEKS = 53;
+const HEATMAP_MIN_WEEKS = 26;
+
+function monthLabelShort(d) {
+  try {
+    return d.toLocaleDateString("zh-Hant", { month: "short" });
+  } catch {
+    return t("rt.month", { n: d.getMonth() + 1 });
+  }
+}
+
+function fullDateLabel(d) {
+  try {
+    return d.toLocaleDateString("zh-Hant", { year: "numeric", month: "long", day: "numeric", weekday: "short" });
+  } catch {
+    return dayKey(d);
+  }
+}
+
+/** Map positive values → intensity 1..4 via quartile thresholds; 0 stays 0. */
+function intensityLevel(value, thresholds) {
+  const v = Number(value) || 0;
+  if (v <= 0) return 0;
+  if (v <= thresholds[0]) return 1;
+  if (v <= thresholds[1]) return 2;
+  if (v <= thresholds[2]) return 3;
+  return 4;
+}
+
+function quartileThresholds(values) {
+  const sorted = values.filter((v) => v > 0).sort((a, b) => a - b);
+  if (!sorted.length) return [0, 0, 0];
+  const at = (p) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))];
+  return [at(0.25), at(0.5), at(0.75)];
+}
+
+/**
+ * GitHub-style contribution grid from loaded usage logs (tokens/day).
+ * Columns = weeks (Sun→Sat rows); empty days stay level 0 (gray).
+ */
+function aggregateContributionHeatmap(user, { maxWeeks = HEATMAP_MAX_WEEKS, minWeeks = HEATMAP_MIN_WEEKS } = {}) {
+  const usage = Array.isArray(user?.usage) ? user.usage : [];
+  const byDay = new Map();
+  usage.forEach((row) => {
+    const when = row?.when ? new Date(row.when) : null;
+    if (!when || Number.isNaN(when.getTime())) return;
+    const key = dayKey(when);
+    const prev = byDay.get(key) || { tokens: 0, calls: 0 };
+    const tokens =
+      Number(row.tokens) ||
+      (Number(row.promptTokens) || 0) + (Number(row.completionTokens) || 0);
+    prev.tokens += Math.max(0, tokens);
+    prev.calls += 1;
+    byDay.set(key, prev);
+  });
+
+  const today = startOfLocalDay();
+  // Align end column to this week's Sunday…Saturday (GitHub layout).
+  const endSat = new Date(today);
+  endSat.setDate(today.getDate() + ((6 - today.getDay() + 7) % 7));
+  endSat.setHours(0, 0, 0, 0);
+
+  let earliest = null;
+  byDay.forEach((_v, key) => {
+    const d = new Date(`${key}T00:00:00`);
+    if (Number.isNaN(d.getTime())) return;
+    if (!earliest || d < earliest) earliest = d;
+  });
+
+  let weeks = maxWeeks;
+  if (earliest) {
+    const spanDays = Math.floor((endSat - earliest) / 86400000) + 1;
+    const needed = Math.ceil(spanDays / 7) + 1;
+    weeks = Math.min(maxWeeks, Math.max(minWeeks, needed));
+  } else {
+    weeks = minWeeks;
+  }
+
+  const totalDays = weeks * 7;
+  const start = new Date(endSat);
+  start.setDate(endSat.getDate() - (totalDays - 1));
+
+  const days = [];
+  for (let i = 0; i < totalDays; i += 1) {
+    const d = new Date(start);
+    d.setDate(start.getDate() + i);
+    const key = dayKey(d);
+    const bucket = byDay.get(key);
+    const tokens = bucket?.tokens || 0;
+    const calls = bucket?.calls || 0;
+    const inFuture = d > today;
+    days.push({
+      key,
+      date: d,
+      dateLabel: fullDateLabel(d),
+      shortLabel: shortDateLabel(d),
+      tokens,
+      calls,
+      active: !inFuture && (tokens > 0 || calls > 0),
+      inRange: !inFuture,
+      level: 0,
+    });
+  }
+
+  const thresholds = quartileThresholds(days.filter((d) => d.inRange).map((d) => d.tokens));
+  days.forEach((row) => {
+    if (!row.inRange) {
+      row.level = -1;
+      return;
+    }
+    row.level = intensityLevel(row.tokens, thresholds);
+  });
+
+  let lifetimeTokens = 0;
+  let peak = null;
+  days.forEach((row) => {
+    if (!row.inRange) return;
+    lifetimeTokens += row.tokens;
+    if (!peak || row.tokens > peak.tokens || (row.tokens === peak.tokens && row.calls > peak.calls)) {
+      peak = row;
+    }
+  });
+  if (peak && peak.tokens <= 0) peak = null;
+
+  // Streaks: consecutive calendar days with any usage.
+  let longestStreak = 0;
+  let run = 0;
+  days.forEach((row) => {
+    if (!row.inRange) return;
+    if (row.active) {
+      run += 1;
+      if (run > longestStreak) longestStreak = run;
+    } else {
+      run = 0;
+    }
+  });
+
+  let currentStreak = 0;
+  const inRangeDays = days.filter((d) => d.inRange);
+  for (let i = inRangeDays.length - 1; i >= 0; i -= 1) {
+    const row = inRangeDays[i];
+    if (row.active) {
+      currentStreak += 1;
+      continue;
+    }
+    // Today with no usage yet does not break an ongoing streak.
+    if (row.key === dayKey(today) && currentStreak === 0) continue;
+    break;
+  }
+
+  return {
+    empty: byDay.size === 0,
+    weeks,
+    days,
+    thresholds,
+    lifetimeTokens,
+    peak,
+    currentStreak,
+    longestStreak,
+  };
+}
+
+function weekdayLabel(d) {
+  try {
+    return d.toLocaleDateString("zh-Hant", { weekday: "short" });
+  } catch {
+    return [t("rt.weekday.0"), t("rt.weekday.1"), t("rt.weekday.2"), t("rt.weekday.3"), t("rt.weekday.4"), t("rt.weekday.5"), t("rt.weekday.6")][d.getDay()];
+  }
+}
+
+function shortDateLabel(d) {
+  try {
+    return d.toLocaleDateString("zh-Hant", { month: "numeric", day: "numeric" });
+  } catch {
+    return `${d.getMonth() + 1}/${d.getDate()}`;
+  }
+}
+
+function niceTicks(max, count = 3) {
+  const m = Math.max(max, 0.01);
+  const raw = m / Math.max(count - 1, 1);
+  const pow = 10 ** Math.floor(Math.log10(raw));
+  const step = Math.ceil(raw / pow) * pow;
+  const top = step * Math.max(count - 1, 1);
+  const ticks = [];
+  for (let i = 0; i < count; i += 1) ticks.push(+(i * step).toFixed(4));
+  if (ticks[ticks.length - 1] < m) ticks[ticks.length - 1] = +top.toFixed(4);
+  return { ticks, top: Math.max(ticks[ticks.length - 1], m) };
+}
+
+function pathFromPoints(pts, h, padBottom) {
+  if (!pts.length) return { line: "", area: "" };
+  const line = pts.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+  const area = `${line} L${pts[pts.length - 1].x.toFixed(1)},${(h - padBottom).toFixed(1)} L${pts[0].x.toFixed(1)},${(h - padBottom).toFixed(1)} Z`;
+  return { line, area };
+}
+
+function animateCount(el, target, { money = false, suffix = "", duration = 700 } = {}) {
+  if (!el) return;
+  const to = Number(target) || 0;
+  const from = Number(el.dataset.countFrom || 0);
+  // Skip no-op tweens — live refresh used to re-run 700ms rAF every tick.
+  if (from === to && el.dataset.countReady === "1") {
+    el.textContent = money ? fmtMoney(to) : `${Math.round(to)}${suffix}`;
+    return;
+  }
+  const start = performance.now();
+  const tick = (now) => {
+    const t = Math.min(1, (now - start) / duration);
+    const eased = 1 - Math.pow(1 - t, 3);
+    const val = from + (to - from) * eased;
+    el.textContent = money ? fmtMoney(val) : `${Math.round(val)}${suffix}`;
+    if (t < 1) requestAnimationFrame(tick);
+    else {
+      el.textContent = money ? fmtMoney(to) : `${Math.round(to)}${suffix}`;
+      el.dataset.countFrom = String(to);
+      el.dataset.countReady = "1";
+    }
+  };
+  requestAnimationFrame(tick);
+}
+
+/** One-shot chart paint animation (first paint only). */
+let chartsDidAnimate = false;
+let chartSeriesDim = { calls: false, hits: false };
+
+function chartTooltipEl() {
+  return document.getElementById("chartTooltip");
+}
+
+function hideChartTooltip() {
+  const tip = chartTooltipEl();
+  if (!tip) return;
+  tip.hidden = true;
+  tip.textContent = "";
+}
+
+function showChartTooltip(html, clientX, clientY, anchorEl) {
+  const tip = chartTooltipEl();
+  if (!tip) return;
+  tip.hidden = false;
+  tip.innerHTML = html;
+  const pad = 12;
+  let x = clientX;
+  let y = clientY;
+  if (anchorEl && (clientX == null || clientY == null)) {
+    const r = anchorEl.getBoundingClientRect();
+    x = r.left + r.width / 2;
+    y = r.top;
+  }
+  const tw = tip.offsetWidth || 140;
+  const th = tip.offsetHeight || 48;
+  const left = Math.min(window.innerWidth - tw - pad, Math.max(pad, x - tw / 2));
+  const top = Math.max(pad, y - th - 14);
+  tip.style.left = `${left}px`;
+  tip.style.top = `${top}px`;
+}
+
+function chartEmptyMarkup(msg) {
+  return `<div class="cd-chart_empty" role="status">${msg}</div>`;
+}
+
+function bindSpendInteractions(mount, days) {
+  const svg = mount.querySelector("svg");
+  if (!svg) return;
+  const clearActive = () => {
+    svg.querySelectorAll(".cd-chart_point.is-active, .cd-chart_crosshair.is-on").forEach((el) => {
+      el.classList.remove("is-active", "is-on");
+    });
+    hideChartTooltip();
+  };
+  mount.querySelectorAll("[data-day-i]").forEach((el) => {
+    const i = Number(el.getAttribute("data-day-i"));
+    const row = days[i];
+    if (!row) return;
+    const activate = (evt) => {
+      clearActive();
+      el.classList.add("is-active");
+      const cross = svg.querySelector(`.cd-chart_crosshair[data-day-i="${i}"]`);
+      cross?.classList.add("is-on");
+      const cx = evt?.clientX;
+      const cy = evt?.clientY;
+      showChartTooltip(
+        `<strong>${row.dateLabel}</strong><span>${fmtMoney(row.spend)}</span>`,
+        cx,
+        cy,
+        el
+      );
+    };
+    el.addEventListener("pointerenter", activate);
+    el.addEventListener("focus", () => activate(null));
+    el.addEventListener("pointerleave", clearActive);
+    el.addEventListener("blur", clearActive);
+  });
+  svg.addEventListener("pointerleave", clearActive);
+}
+
+function bindTrafficInteractions(mount, days) {
+  const svg = mount.querySelector("svg");
+  if (!svg) return;
+  const clearActive = () => {
+    svg.querySelectorAll(".cd-chart_bar-group.is-active").forEach((el) => el.classList.remove("is-active"));
+    hideChartTooltip();
+  };
+  mount.querySelectorAll(".cd-chart_bar-group").forEach((el) => {
+    const i = Number(el.getAttribute("data-day-i"));
+    const row = days[i];
+    if (!row) return;
+    const activate = (evt) => {
+      clearActive();
+      el.classList.add("is-active");
+      const rate = formatHitPct(tokenHitRate(row.hitTokens, row.promptTokens));
+      const hitTok = formatTokenCount(row.hitTokens || 0);
+      const promptTok = formatTokenCount(row.promptTokens || 0);
+      showChartTooltip(
+        `<strong>${row.dateLabel}</strong><span>${t("rt.heat.tip.calls", { date: row.dateLabel, calls: row.calls, hits: row.hits, rate, hitTok, promptTok })}</span>`,
+        evt?.clientX,
+        evt?.clientY,
+        el
+      );
+    };
+    el.addEventListener("pointerenter", activate);
+    el.addEventListener("focus", () => activate(null));
+    el.addEventListener("pointerleave", clearActive);
+    el.addEventListener("blur", clearActive);
+  });
+  svg.addEventListener("pointerleave", clearActive);
+}
+
+function bindTrafficLegend(fig, mount) {
+  const legend = document.getElementById("chartCallsLegend");
+  if (!legend || !fig) return;
+  legend.hidden = false;
+  legend.querySelectorAll("[data-series]").forEach((btn) => {
+    const series = btn.getAttribute("data-series");
+    btn.classList.toggle("is-active", !chartSeriesDim[series]);
+    btn.setAttribute("aria-pressed", chartSeriesDim[series] ? "false" : "true");
+    btn.onpointerenter = () => {
+      mount.classList.add("is-dimming");
+      mount.classList.toggle("is-dim-calls", series === "hits");
+      mount.classList.toggle("is-dim-hits", series === "calls");
+    };
+    btn.onpointerleave = () => {
+      mount.classList.remove("is-dimming", "is-dim-calls", "is-dim-hits");
+    };
+    btn.onclick = () => {
+      chartSeriesDim[series] = !chartSeriesDim[series];
+      btn.classList.toggle("is-active", !chartSeriesDim[series]);
+      btn.setAttribute("aria-pressed", chartSeriesDim[series] ? "false" : "true");
+      mount.classList.toggle("is-hide-calls", chartSeriesDim.calls);
+      mount.classList.toggle("is-hide-hits", chartSeriesDim.hits);
+    };
+  });
+  mount.classList.toggle("is-hide-calls", chartSeriesDim.calls);
+  mount.classList.toggle("is-hide-hits", chartSeriesDim.hits);
+}
+
+function bindHeatmapInteractions(mount, days) {
+  if (!mount) return;
+  const clearActive = () => {
+    mount.querySelectorAll(".cd-heatmap_cell.is-active").forEach((el) => el.classList.remove("is-active"));
+    hideChartTooltip();
+  };
+  mount.querySelectorAll(".cd-heatmap_cell[data-day-i]").forEach((el) => {
+    const i = Number(el.getAttribute("data-day-i"));
+    const row = days[i];
+    if (!row || row.level < 0) return;
+    const activate = (evt) => {
+      clearActive();
+      el.classList.add("is-active");
+      const tok = formatTokenCount(row.tokens);
+      const calls = row.calls;
+      showChartTooltip(
+        `<strong>${row.dateLabel}</strong><span>${t("rt.heat.tip.tokens", { date: row.dateLabel, tok, calls })}</span>`,
+        evt?.clientX,
+        evt?.clientY,
+        el
+      );
+    };
+    el.addEventListener("pointerenter", activate);
+    el.addEventListener("focus", () => activate(null));
+    el.addEventListener("pointerleave", clearActive);
+    el.addEventListener("blur", clearActive);
+  });
+  mount.addEventListener("pointerleave", clearActive);
+}
+
+/**
+ * Stretch 用量熱圖 across the Activity card: columns = 1fr × weeks,
+ * cell height tracks column width so squares fill the full card width.
+ */
+function layoutHeatmapWidth(mount, weekCount) {
+  if (!mount || !(weekCount > 0)) return;
+  mount.style.setProperty("--heat-weeks", String(weekCount));
+  mount.dataset.heatWeeks = String(weekCount);
+  const weeksEl = mount.querySelector(".cd-heatmap_weeks");
+  const scroll = mount.closest(".cd-heatmap_scroll") || mount.parentElement;
+  const cellGap = 3;
+  const widthSource = weeksEl || scroll || mount;
+  const avail = Math.max(0, widthSource.clientWidth || 0);
+  const cell = Math.max(11, Math.floor((avail - Math.max(0, weekCount - 1) * cellGap) / weekCount));
+  mount.style.setProperty("--heat-cell", `${cell}px`);
+}
+
+function ensureHeatmapResize(mount, weekCount) {
+  if (!mount) return;
+  layoutHeatmapWidth(mount, weekCount);
+  // Second pass after layout paints so clientWidth is real (avoids stuck 11px).
+  requestAnimationFrame(() => {
+    layoutHeatmapWidth(mount, weekCount);
+    requestAnimationFrame(() => layoutHeatmapWidth(mount, weekCount));
+  });
+  if (typeof ResizeObserver === "undefined") return;
+  const scroll = mount.closest(".cd-heatmap_scroll") || mount.parentElement;
+  if (!scroll) return;
+  if (mount._heatRo) mount._heatRo.disconnect();
+  const ro = new ResizeObserver(() => layoutHeatmapWidth(mount, weekCount));
+  mount._heatRo = ro;
+  ro.observe(scroll);
+  if (mount.querySelector(".cd-heatmap_weeks")) {
+    ro.observe(mount.querySelector(".cd-heatmap_weeks"));
+  }
+}
+
+function renderContributionHeatmap(heat) {
+  const mount = document.getElementById("contribHeatmap");
+  const fig = document.getElementById("contribHeatmapFig");
+  if (!mount || !fig) return;
+
+  const days = heat?.days || [];
+  fig.classList.toggle("is-empty", Boolean(heat?.empty));
+  const heatSig = `${heat?.empty ? 1 : 0}|${heat?.lifetimeTokens || 0}|${heat?.currentStreak || 0}|${days
+    .map((d) => `${d.level}:${d.tokens || 0}:${d.calls || 0}`)
+    .join(",")}`;
+  if (mount.dataset.heatSig === heatSig && mount.querySelector(".cd-heatmap_cells")) {
+    ensureHeatmapResize(mount, heat?.weeks || Math.ceil(days.length / 7) || HEATMAP_MIN_WEEKS);
+    return;
+  }
+  mount.dataset.heatSig = heatSig;
+
+  const wdayLabels = [t("rt.weekday.0"), t("rt.weekday.1"), t("rt.weekday.2"), t("rt.weekday.3"), t("rt.weekday.4"), t("rt.weekday.5"), t("rt.weekday.6")];
+  const wdayHtml = wdayLabels
+    .map((label, i) => {
+      // Show Mon / Wed / Fri only (GitHub-style density).
+      const show = i === 1 || i === 3 || i === 5;
+      return `<span class="cd-heatmap_wday${show ? "" : " is-blank"}">${label}</span>`;
+    })
+    .join("");
+
+  const weekCount = heat?.weeks || Math.ceil(days.length / 7);
+  const monthMarks = [];
+  let lastMonth = -1;
+  for (let w = 0; w < weekCount; w += 1) {
+    const cell = days[w * 7];
+    if (!cell) {
+      monthMarks.push("");
+      continue;
+    }
+    const m = cell.date.getMonth();
+    if (m !== lastMonth) {
+      monthMarks.push(monthLabelShort(cell.date));
+      lastMonth = m;
+    } else {
+      monthMarks.push("");
+    }
+  }
+
+  const monthsHtml = monthMarks.map((label) => `<span class="cd-heatmap_month">${label}</span>`).join("");
+  const cellsHtml = days
+    .map((row, i) => {
+      if (row.level < 0) {
+        return `<span class="cd-heatmap_cell is-out" aria-hidden="true"></span>`;
+      }
+      const level = row.level;
+      const aria = t("rt.heat.day", { date: row.dateLabel, tokens: formatTokenCount(row.tokens), calls: row.calls });
+      return `<button type="button" class="cd-heatmap_cell is-l${level}" data-day-i="${i}" data-level="${level}" aria-label="${aria}"></button>`;
+    })
+    .join("");
+
+  mount.style.setProperty("--heat-weeks", String(weekCount));
+  mount.dataset.heatWeeks = String(weekCount);
+  mount.innerHTML = `
+    <div class="cd-heatmap_wdays" aria-hidden="true">${wdayHtml}</div>
+    <div class="cd-heatmap_weeks">
+      <div class="cd-heatmap_months" aria-hidden="true">${monthsHtml}</div>
+      <div class="cd-heatmap_cells">${cellsHtml}</div>
+    </div>
+  `;
+  mount.setAttribute(
+    "aria-label",
+    heat?.empty
+      ? t("rt.heat.empty")
+      : t("rt.heat.aria", { weeks: weekCount, tokens: formatTokenCount(heat.lifetimeTokens) })
+  );
+
+  const lifeEl = document.getElementById("heatLifetimeTokens");
+  const peakEl = document.getElementById("heatPeakDay");
+  const curEl = document.getElementById("heatCurrentStreak");
+  const longEl = document.getElementById("heatLongestStreak");
+  if (lifeEl) lifeEl.textContent = formatTokenCount(heat?.lifetimeTokens || 0);
+  if (peakEl) {
+    peakEl.textContent = heat?.peak
+      ? `${heat.peak.shortLabel} · ${formatTokenCount(heat.peak.tokens)}`
+      : "—";
+  }
+  if (curEl) curEl.textContent = t("rt.heat.days", { n: heat?.currentStreak || 0 });
+  if (longEl) longEl.textContent = t("rt.heat.days", { n: heat?.longestStreak || 0 });
+
+  bindHeatmapInteractions(mount, days);
+  ensureHeatmapResize(mount, weekCount);
+}
+
+function renderSpendChart(days, { animate = false, empty = false } = {}) {
+  const mount = document.getElementById("chartSpend");
+  const fig = document.getElementById("chartSpendFig") || mount?.closest(".cd-chart");
+  if (!mount) return;
+  if (empty) {
+    if (fig) fig.classList.add("is-empty");
+    mount.innerHTML = chartEmptyMarkup(t("rt.chart.empty"));
+    return;
+  }
+  if (fig) fig.classList.remove("is-empty");
+  const seriesSig = days.map((d) => `${d.label}:${Number(d.spend) || 0}`).join("|");
+  if (!animate && mount.dataset.seriesSig === seriesSig && mount.querySelector("svg")) {
+    return;
+  }
+  mount.dataset.seriesSig = seriesSig;
+  const w = 360;
+  const h = 168;
+  const padL = 40;
+  const padR = 12;
+  const padT = 12;
+  const padB = 28;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const maxSpend = Math.max(...days.map((d) => d.spend), 0);
+  const { ticks, top } = niceTicks(maxSpend, 3);
+  const step = days.length > 1 ? plotW / (days.length - 1) : plotW;
+  const pts = days.map((d, i) => {
+    const x = padL + i * step;
+    const y = padT + plotH - (top ? (d.spend / top) * plotH : 0);
+    return { x, y, ...d, i };
+  });
+  const { line, area } = pathFromPoints(pts, h, padB);
+  const guides = ticks
+    .map((t) => {
+      const y = padT + plotH - (top ? (t / top) * plotH : 0);
+      return `<line class="cd-chart_guide" x1="${padL}" x2="${w - padR}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}"></line>
+        <text class="cd-chart_tick" x="${padL - 6}" y="${(y + 3).toFixed(1)}" text-anchor="end">${(() => { const d = usdToDeep(t); return d % 1 === 0 ? d.toFixed(0) : d.toFixed(2); })()}</text>`;
+    })
+    .join("");
+  const xLabels = pts
+    .map(
+      (p) =>
+        `<text class="cd-chart_xlabel" x="${p.x.toFixed(1)}" y="${h - 8}" text-anchor="middle">${p.label}</text>`
+    )
+    .join("");
+  const points = pts
+    .map((p) => {
+      const aria = t("rt.spend.point", { date: p.dateLabel, spend: fmtMoney(p.spend) });
+      return `<g class="cd-chart_point" data-day-i="${p.i}" tabindex="0" role="listitem" aria-label="${aria}">
+        <line class="cd-chart_crosshair" data-day-i="${p.i}" x1="${p.x.toFixed(1)}" x2="${p.x.toFixed(1)}" y1="${padT}" y2="${(h - padB).toFixed(1)}"></line>
+        <circle class="cd-chart_hitpad" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="14"></circle>
+        <circle class="cd-chart_dot" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.5"></circle>
+      </g>`;
+    })
+    .join("");
+  const total = days.reduce((s, d) => s + d.spend, 0);
+  const trend = t("rt.spend.trend", { total: fmtMoney(total), max: fmtMoney(maxSpend) });
+  mount.innerHTML = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${trend}">
+    ${guides}
+    <path class="cd-chart_area" d="${area}"></path>
+    <path class="cd-chart_path" pathLength="1" d="${line}"></path>
+    ${xLabels}
+    <g role="list" aria-label=t("rt.spend.aria")>${points}</g>
+  </svg>`;
+  if (fig) {
+    fig.classList.toggle("is-animating", animate);
+    if (animate) {
+      void fig.offsetWidth;
+      fig.classList.add("is-animating");
+    }
+  }
+  bindSpendInteractions(mount, days);
+}
+
+function renderCallsChart(days, { animate = false, empty = false } = {}) {
+  const mount = document.getElementById("chartCalls");
+  const fig = document.getElementById("chartCallsFig") || mount?.closest(".cd-chart");
+  const legend = document.getElementById("chartCallsLegend");
+  if (!mount) return;
+  if (empty) {
+    if (fig) fig.classList.add("is-empty");
+    if (legend) legend.hidden = true;
+    mount.innerHTML = chartEmptyMarkup(t("rt.chart.empty"));
+    return;
+  }
+  if (fig) fig.classList.remove("is-empty");
+  const seriesSig = days
+    .map((d) => `${d.label}:${Number(d.calls) || 0}:${Number(d.hits) || 0}`)
+    .join("|");
+  if (!animate && mount.dataset.seriesSig === seriesSig && mount.querySelector("svg")) {
+    if (legend) legend.hidden = false;
+    return;
+  }
+  mount.dataset.seriesSig = seriesSig;
+  const w = 360;
+  const h = 168;
+  const padL = 36;
+  const padR = 12;
+  const padT = 12;
+  const padB = 28;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const maxCalls = Math.max(...days.map((d) => d.calls), 1);
+  const { ticks, top } = niceTicks(maxCalls, 3);
+  const groupW = plotW / days.length;
+  const barW = Math.min(18, groupW * 0.32);
+  const guides = ticks
+    .map((t) => {
+      const y = padT + plotH - (top ? (t / top) * plotH : 0);
+      return `<line class="cd-chart_guide" x1="${padL}" x2="${w - padR}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}"></line>
+        <text class="cd-chart_tick" x="${padL - 6}" y="${(y + 3).toFixed(1)}" text-anchor="end">${Math.round(t)}</text>`;
+    })
+    .join("");
+  const groups = days
+    .map((d, i) => {
+      const cx = padL + i * groupW + groupW / 2;
+      const callsH = Math.max(d.calls ? 3 : 0, (d.calls / top) * plotH);
+      const hitsH = Math.max(d.hits ? 2 : 0, (d.hits / top) * plotH);
+      const callsY = padT + plotH - callsH;
+      const hitsY = padT + plotH - hitsH;
+      const xCalls = cx - barW - 1.5;
+      const xHits = cx + 1.5;
+      const rate = formatHitPct(tokenHitRate(d.hitTokens, d.promptTokens));
+      const aria = t("rt.calls.point", { date: d.dateLabel, calls: d.calls, hits: d.hits, rate, hitTok: formatTokenCount(d.hitTokens || 0), promptTok: formatTokenCount(d.promptTokens || 0) });
+      return `<g class="cd-chart_bar-group" data-day-i="${i}" tabindex="0" role="listitem" aria-label="${aria}">
+        <rect class="cd-chart_bar is-calls" data-bar-y="${callsY.toFixed(1)}" data-bar-h="${callsH.toFixed(1)}" x="${xCalls.toFixed(1)}" y="${(padT + plotH).toFixed(1)}" width="${barW.toFixed(1)}" height="0" rx="3"></rect>
+        <rect class="cd-chart_bar is-hits" data-bar-y="${hitsY.toFixed(1)}" data-bar-h="${hitsH.toFixed(1)}" x="${xHits.toFixed(1)}" y="${(padT + plotH).toFixed(1)}" width="${barW.toFixed(1)}" height="0" rx="3"></rect>
+        <text class="cd-chart_xlabel" x="${cx.toFixed(1)}" y="${h - 8}" text-anchor="middle">${d.label}</text>
+      </g>`;
+    })
+    .join("");
+  const totalCalls = days.reduce((s, d) => s + d.calls, 0);
+  const totalHits = days.reduce((s, d) => s + d.hits, 0);
+  const trend = t("rt.calls.trend", { calls: totalCalls, hits: totalHits });
+  mount.innerHTML = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${trend}">
+    ${guides}
+    <g role="list" aria-label=t("rt.calls.aria")>${groups}</g>
+  </svg>`;
+  const paintBars = (animated) => {
+    mount.querySelectorAll("[data-bar-h]").forEach((el, i) => {
+      const targetH = Number(el.getAttribute("data-bar-h"));
+      const targetY = Number(el.getAttribute("data-bar-y"));
+      if (!animated) {
+        el.setAttribute("height", String(targetH));
+        el.setAttribute("y", String(targetY));
+        return;
+      }
+      const delay = i * 35;
+      setTimeout(() => {
+        el.style.transition = "height 0.55s cubic-bezier(0.22, 1, 0.36, 1), y 0.55s cubic-bezier(0.22, 1, 0.36, 1)";
+        el.setAttribute("height", String(targetH));
+        el.setAttribute("y", String(targetY));
+      }, delay);
+    });
+  };
+  if (fig) {
+    fig.classList.toggle("is-animating", animate);
+    if (animate) void fig.offsetWidth;
+  }
+  requestAnimationFrame(() => paintBars(animate));
+  bindTrafficInteractions(mount, days);
+  bindTrafficLegend(fig, mount);
+}
+
+function setTab(name, { animate = true } = {}) {
+  const tab = TABS.includes(name) ? name : "dash";
+  document.querySelectorAll("[data-console-tab]").forEach((btn) => {
+    btn.classList.toggle("is-active", btn.getAttribute("data-console-tab") === tab);
+  });
+  document.querySelectorAll("[data-console-panel]").forEach((panel) => {
+    const match = panel.getAttribute("data-console-panel") === tab;
+    const wasHidden = panel.hidden;
+    panel.hidden = !match;
+    panel.classList.remove("is-entering");
+    if (match && animate && wasHidden) {
+      void panel.offsetWidth;
+      panel.classList.add("is-entering");
+    }
+  });
+  try {
+    history.replaceState(null, "", `#${tab}`);
+  } catch {
+    /* ignore */
+  }
+  syncLiveRefresh(tab);
+  if (tab === "invite" && loadApiSession()) {
+    void refreshInviteSummary();
+  }
+}
+
+function renderAnnouncementModal(state) {
+  const ann = mockAnnouncement();
+  const modal = document.getElementById("entryModal");
+  if (!modal) return;
+  if (!state.session || state.dismissedAnnouncementId === ann.id) {
+    modal.hidden = true;
+    return;
+  }
+  document.getElementById("entryModalTitle").textContent = ann.title;
+  document.getElementById("entryModalBody").textContent = ann.body;
+  modal.hidden = false;
+  const go = document.getElementById("entryModalCta");
+  go.onclick = () => {
+    state.dismissedAnnouncementId = ann.id;
+    save(state);
+    modal.hidden = true;
+    setTab(ann.ctaTab || "invite");
+  };
+  document.getElementById("entryModalDismiss").onclick = () => {
+    state.dismissedAnnouncementId = ann.id;
+    save(state);
+    modal.hidden = true;
+  };
+}
+
+function ensureActivationCard() {
+  let el = document.getElementById("cdActivation");
+  if (el) return el;
+  const dash = document.querySelector('[data-console-panel="dash"]');
+  const host =
+    dash?.querySelector(".cd-dash_head") ||
+    dash?.querySelector("h2")?.parentElement ||
+    dash;
+  if (!host) return null;
+  el = document.createElement("aside");
+  el.id = "cdActivation";
+  el.className = "cd-activation";
+  el.hidden = true;
+  el.innerHTML = `
+    <h3 data-i18n="console.activate.title">${t("console.activate.title")}</h3>
+    <ol class="cd-activation_steps">
+      <li data-step="verify"><span data-i18n="console.activate.verify">${t("console.activate.verify")}</span></li>
+      <li data-step="key"><span data-i18n="console.activate.key">${t("console.activate.key")}</span></li>
+      <li data-step="curl"><span data-i18n="console.activate.curl">${t("console.activate.curl")}</span></li>
+      <li data-step="spend"><span data-i18n="console.activate.spend">${t("console.activate.spend")}</span></li>
+    </ol>
+    <div class="cd-activation_actions">
+      <button type="button" class="volt-btn" data-act="quick">${t("console.activate.cta.quick")}</button>
+      <button type="button" class="volt-btn is-ghost" data-act="key">${t("console.activate.cta.key")}</button>
+    </div>
+    <pre class="cd-activation_curl" hidden></pre>
+  `;
+  host.insertAdjacentElement("afterend", el);
+  el.querySelector('[data-act="quick"]')?.addEventListener("click", () => setTab("quick"));
+  el.querySelector('[data-act="key"]')?.addEventListener("click", () => setTab("tokens"));
+  return el;
+}
+
+function renderActivation(user) {
+  const el = ensureActivationCard();
+  if (!el) return;
+  const keys = (user.keys || []).filter((k) => k.status === "active");
+  const hasUsage = (user.lifetimeRequests || 0) > 0 || (user.todayCalls || 0) > 0;
+  const need = !user.emailVerified || keys.length === 0 || !hasUsage;
+  el.hidden = !need;
+  if (!need) return;
+  el.querySelectorAll("[data-step]").forEach((li) => {
+    const step = li.getAttribute("data-step");
+    let done = false;
+    if (step === "verify") done = Boolean(user.emailVerified);
+    if (step === "key") done = keys.length > 0;
+    if (step === "curl" || step === "spend") done = hasUsage;
+    li.classList.toggle("is-done", done);
+  });
+  const pre = el.querySelector(".cd-activation_curl");
+  if (pre && keys.length) {
+    pre.hidden = false;
+    pre.textContent = `curl ${BASE_URL}/chat/completions \\
+  -H "Authorization: Bearer ${maskKey(keys[0].token || "sk-…")}" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model":"${MODEL}","messages":[{"role":"user","content":"hi"}]}'`;
+  } else if (pre) {
+    pre.hidden = true;
+  }
+}
+
+function renderDash(user) {
+  animateCount(document.getElementById("kpiBalance"), user.balance, { money: true });
+  animateCount(document.getElementById("kpiTodayCredits"), user.todayCredits, { money: true });
+  {
+    const latEl = document.getElementById("kpiLatency");
+    if (latEl) {
+      const avgMs = user.avgLatencyMs ?? 0;
+      latEl.textContent = formatLatency(avgMs);
+      latEl.classList.remove("is-lat-ok", "is-lat-warn", "is-lat-bad", "cd-usage-latency");
+      const band = latencyBandClass(avgMs);
+      if (band) {
+        latEl.classList.add("cd-usage-latency", band);
+      }
+    }
+  }
+  document.getElementById("kpiUsed").textContent = fmtMoney(user.usedLifetime);
+  document.getElementById("kpiTodayCalls").textContent = String(user.todayCalls ?? 0);
+  const lifetimeEl = document.getElementById("kpiLifetimeCalls");
+  if (lifetimeEl) lifetimeEl.textContent = String(user.lifetimeRequests ?? 0);
+  const keys = (user.keys || []).filter((k) => k.status !== "deleted");
+  document.getElementById("kpiKeys").textContent = String(keys.filter((k) => k.status === "active").length);
+  const series = aggregateUsageSeries(user);
+  const totalHitTok = series.days.reduce((s, d) => s + (d.hitTokens || 0), 0);
+  const totalPromptTok = series.days.reduce((s, d) => s + (d.promptTokens || 0), 0);
+  document.getElementById("kpiHitRate").textContent = series.empty
+    ? "—"
+    : formatHitPct(tokenHitRate(totalHitTok, totalPromptTok));
+  const h = healthLabel(user.health || "healthy");
+  const chip = document.getElementById("healthChip");
+  chip.textContent = h.text;
+  chip.className = `cd-health ${h.cls}`;
+  const animate = !chartsDidAnimate && !series.empty;
+  renderSpendChart(series.days, { animate, empty: series.empty });
+  renderCallsChart(series.days, { animate, empty: series.empty });
+  renderContributionHeatmap(aggregateContributionHeatmap(user));
+  if (animate) chartsDidAnimate = true;
+  renderActivation(user);
+}
+
+/** @type {'chooser' | 'normal' | 'dsh' | 'opencode' | 'workbuddy'} */
+let quickView = "chooser";
+
+const QUICK_VIEWS = new Set(["normal", "dsh", "opencode", "workbuddy"]);
+
+function setQuickView(next) {
+  quickView = QUICK_VIEWS.has(next) ? next : "chooser";
+  const chooser = document.getElementById("quickChooser");
+  const normal = document.getElementById("quickPathNormal");
+  const dsh = document.getElementById("quickPathDsh");
+  const opencode = document.getElementById("quickPathOpencode");
+  const workbuddy = document.getElementById("quickPathWorkbuddy");
+  if (chooser) chooser.hidden = quickView !== "chooser";
+  if (normal) normal.hidden = quickView !== "normal";
+  if (dsh) dsh.hidden = quickView !== "dsh";
+  if (opencode) opencode.hidden = quickView !== "opencode";
+  if (workbuddy) workbuddy.hidden = quickView !== "workbuddy";
+}
+
+function renderQuick(user) {
+  const keys = (user.keys || []).filter((k) => k.status === "active");
+  const sample = keys[0]?.token || "sk-••••";
+  const snip = document.getElementById("quickSnippet");
+  if (snip) {
+    snip.textContent = `curl ${BASE_URL}/chat/completions \\
+  -H "Authorization: Bearer ${maskKey(sample)}" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model":"${MODEL}","messages":[{"role":"user","content":"hi"}]}'`;
+  }
+  const base = document.getElementById("quickBase");
+  const model = document.getElementById("quickModel");
+  const baseDsh = document.getElementById("quickBaseDsh");
+  const modelDsh = document.getElementById("quickModelDsh");
+  if (base) base.textContent = BASE_URL;
+  if (model) model.textContent = MODEL;
+  if (baseDsh) baseDsh.textContent = BASE_URL;
+  if (modelDsh) modelDsh.textContent = MODEL;
+  setQuickView(quickView);
+}
+
+function keysListSignature(keys) {
+  return (keys || [])
+    .map((k) =>
+      [
+        k.id,
+        k.name,
+        k.status,
+        k.token,
+        k.quotaUsd,
+        k.dailyLimit,
+        k.onLimit,
+        k.usedUsd ?? k.dailyUsed ?? 0,
+        k.dailyUsed ?? 0,
+      ].join(":")
+    )
+    .join("|");
+}
+
+function renderTokens(user, { stagger = false } = {}) {
+  const keyList = document.getElementById("keyList");
+  const keyEmpty = document.getElementById("keyEmpty");
+  if (!keyList) return;
+  const keys = (user.keys || []).filter((k) => k.status !== "deleted");
+  const sig = keysListSignature(keys);
+  if (!keys.length) {
+    if (keyEmpty) keyEmpty.hidden = false;
+    keyList.hidden = true;
+    keyList.innerHTML = "";
+    keyList.dataset.keysSig = "";
+    keyList.classList.remove("is-enter");
+    return;
+  }
+  if (keyEmpty) keyEmpty.hidden = true;
+  keyList.hidden = false;
+  // Avoid wiping cards (and restarting opacity:0 stagger) when nothing changed.
+  if (keyList.dataset.keysSig === sig && keyList.children.length === keys.length) {
+    return;
+  }
+  const firstPaint = !keyList.dataset.keysSig;
+  keyList.dataset.keysSig = sig;
+  keyList.classList.toggle("is-enter", Boolean(stagger && firstPaint));
+  keyList.innerHTML = "";
+  keys.forEach((k) => {
+    const row = document.createElement("div");
+    row.className = "token-row token-row--full";
+    const usedUsd = Number(k.usedUsd ?? k.dailyUsed ?? 0);
+    const overAlert = k.dailyLimit && Number(k.dailyUsed ?? 0) >= k.dailyLimit * 0.8;
+    const hardStop = k.onLimit === "stop" && k.dailyLimit && Number(k.dailyUsed ?? 0) >= k.dailyLimit;
+    // DOM order: identity → key → actions → meta (meta spans full width below).
+    row.innerHTML = `
+      <div class="token-identity">
+        <strong>${escapeHtml(k.name)}</strong>
+        <div class="volt-muted">${k.status}${hardStop ? t("rt.token.hardStop") : overAlert ? t("rt.token.near") : ""}</div>
+      </div>
+      <code class="token-key" title="${escapeHtml(k.token)}">${maskKey(k.token)}</code>
+      <div class="token-actions">
+        <button class="volt-btn is-ghost" type="button" data-copy-key="${k.id}">${t("common.copy")}</button>
+        <button class="volt-btn is-ghost" type="button" data-edit-key="${k.id}">${t("rt.token.edit")}</button>
+        <button class="volt-btn is-ghost" type="button" data-disable="${k.id}" ${k.status !== "active" ? "disabled" : ""}>
+          ${k.status === "active" ? t("rt.token.disable") : t("rt.token.disabled")}
+        </button>
+        <button class="volt-btn is-ghost" type="button" data-delete-key="${k.id}">${t("rt.token.delete")}</button>
+      </div>
+      <div class="token-meta" aria-label=t("rt.token.meta")>
+        <span class="token-chip">${t("rt.token.quotaChip", { v: limitLabel(k.quotaUsd) })}</span>
+        <span class="token-chip">${t("rt.token.usedChip", { v: fmtMoney(usedUsd) })}</span>
+        <span class="token-chip">${t("rt.token.dailyChip", { v: limitLabel(k.dailyLimit) })}</span>
+        <span class="token-chip">${k.onLimit === "stop" ? t("rt.token.onStop") : t("rt.token.onAlert")}</span>
+      </div>`;
+    keyList.appendChild(row);
+  });
+  if (keyList.classList.contains("is-enter")) {
+    window.setTimeout(() => keyList.classList.remove("is-enter"), 700);
+  }
+}
+
+function setLimitMode(kind, mode) {
+  const field = document.querySelector(`[data-limit="${kind}"]`);
+  if (!field) return;
+  const unlimited = mode === "unlimited";
+  field.classList.toggle("is-unlimited", unlimited);
+  field.querySelectorAll(`[data-limit-mode="${kind}"]`).forEach((btn) => {
+    const on = btn.getAttribute("data-mode") === mode;
+    btn.classList.toggle("is-active", on);
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  const input = document.getElementById(kind === "quota" ? "keyQuota" : "keyDaily");
+  if (input) {
+    input.disabled = unlimited;
+    if (unlimited) input.removeAttribute("required");
+    else input.setAttribute("required", "required");
+  }
+}
+
+function setOnLimit(mode) {
+  const group = document.getElementById("keyOnLimit");
+  if (!group) return;
+  group.querySelectorAll("[data-on-limit]").forEach((btn) => {
+    const on = btn.getAttribute("data-on-limit") === mode;
+    btn.classList.toggle("is-active", on);
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  group.dataset.value = mode === "stop" ? "stop" : "alert";
+}
+
+function readLimitValue(kind) {
+  const field = document.querySelector(`[data-limit="${kind}"]`);
+  if (!field || field.classList.contains("is-unlimited")) return 0;
+  const input = document.getElementById(kind === "quota" ? "keyQuota" : "keyDaily");
+  const deep = Number(input?.value);
+  if (!(Number.isFinite(deep) && deep > 0)) return 0;
+  return deepToUsd(deep);
+}
+
+function readOnLimit() {
+  return document.getElementById("keyOnLimit")?.dataset.value === "stop" ? "stop" : "alert";
+}
+
+function resetKeyForm() {
+  document.getElementById("keyName").value = "";
+  // Defaults in Deep (1 Deep = 0.1 USD): 500 Deep = $50, 50 Deep = $5
+  document.getElementById("keyQuota").value = String(usdToDeep(50));
+  document.getElementById("keyDaily").value = String(usdToDeep(5));
+  document.getElementById("keyEditId").value = "";
+  setLimitMode("quota", "custom");
+  setLimitMode("daily", "custom");
+  setOnLimit("alert");
+  const submit = document.getElementById("keyFormSubmit");
+  const cancel = document.getElementById("keyFormCancel");
+  if (submit) submit.textContent = t("rt.token.create");
+  if (cancel) cancel.hidden = true;
+}
+
+function fillKeyForm(key) {
+  document.getElementById("keyName").value = key.name || "";
+  document.getElementById("keyEditId").value = key.id;
+  const quota = Number(key.quotaUsd) || 0;
+  const daily = Number(key.dailyLimit) || 0;
+  setLimitMode("quota", quota > 0 ? "custom" : "unlimited");
+  setLimitMode("daily", daily > 0 ? "custom" : "unlimited");
+  if (quota > 0) document.getElementById("keyQuota").value = String(usdToDeep(quota));
+  if (daily > 0) document.getElementById("keyDaily").value = String(usdToDeep(daily));
+  setOnLimit(key.onLimit === "stop" ? "stop" : "alert");
+  const submit = document.getElementById("keyFormSubmit");
+  const cancel = document.getElementById("keyFormCancel");
+  if (submit) submit.textContent = t("rt.token.save");
+  if (cancel) cancel.hidden = false;
+  document.getElementById("keyForm")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function usageTableSignature(usage) {
+  return (usage || [])
+    .map((u) =>
+      [
+        u.when,
+        publicFacingModelName(u.model),
+        u.promptTokens ?? u.tokens ?? "",
+        u.completionTokens ?? "",
+        u.cache,
+        u.cost,
+        u.latencyMs,
+        u.cacheHitCost,
+        u.listHitCost,
+        u.freeCard ? 1 : 0,
+      ].join(":")
+    )
+    .join("|");
+}
+
+function renderUsage(user) {
+  const body = document.getElementById("usageBody");
+  const usageEmpty = document.getElementById("usageEmpty");
+  if (!body) return;
+  const usage = user.usage || [];
+  const sig = `${usageFetchError ? "err" : "ok"}|${usageTableSignature(usage)}`;
+  if (!usage.length) {
+    if (body.dataset.usageSig === sig) return;
+    body.dataset.usageSig = sig;
+    body.innerHTML = "";
+    usageEmpty.hidden = false;
+    usageEmpty.textContent = usageFetchError
+      ? t("rt.usage.loadFail")
+      : t("rt.usage.empty");
+    return;
+  }
+  if (body.dataset.usageSig === sig && body.children.length === usage.length) {
+    usageEmpty.hidden = true;
+    return;
+  }
+  body.dataset.usageSig = sig;
+  body.innerHTML = "";
+  usageEmpty.hidden = true;
+  usage.forEach((u) => {
+    const tr = document.createElement("tr");
+    let hitCell = "—";
+    if (u.cache === "hit") {
+      const hitFree =
+        Boolean(getCachedSiteConfig()?.promo?.cacheHitFree) ||
+        Boolean(user.activeFreeCard) ||
+        Boolean(u.freeCard) ||
+        Number(u.cacheHitCost) === 0;
+      // Per-order would-be / actual hit cost — never the $/1M rate badge.
+      const listCost = Number(u.listHitCost);
+      const actualCost = Number(u.cacheHitCost);
+      const wouldBe =
+        Number.isFinite(listCost) && listCost > 0
+          ? listCost
+          : Number.isFinite(actualCost) && actualCost > 0
+            ? actualCost
+            : 0;
+      if (hitFree) {
+        const struck =
+          wouldBe > 0
+            ? `<s>${formatDeep(wouldBe, { digits: hitCostDigits(wouldBe) })}</s> `
+            : "";
+        hitCell = `<span class="cd-free-chip" title=t("rt.usage.freeHit")>${struck}${t("rt.usage.free", { deep: formatDeep(0, { digits: 0 }) })}</span>`;
+      } else {
+        hitCell = formatDeep(actualCost || 0, { digits: hitCostDigits(actualCost || 0) });
+      }
+    } else {
+      hitCell = t("rt.usage.miss");
+    }
+    const latBand = latencyBandClass(u.latencyMs);
+    const latClass = latBand ? `cd-usage-latency ${latBand}` : "cd-usage-latency";
+    tr.innerHTML = `
+      <td>${fmtWhen(u.when)}</td>
+      <td><code>${publicFacingModelName(u.model)}</code></td>
+      <td>${formatUsageTokensCell(u)}</td>
+      <td>${hitCell}</td>
+      <td>${fmtMoney(u.cost)}</td>
+      <td><span class="${latClass}">${formatLatency(u.latencyMs)}</span></td>`;
+    if (u.freeCard || user.activeFreeCard) tr.classList.add("is-free-card-row");
+    body.appendChild(tr);
+  });
+}
+
+/** @type {Array<{skuId:string,name:string,deep:number,cny:number,usdLedger:number}>} */
+let opcLivePacks = [];
+/** Avoid re-fetching / rebuilding pack tiles on every live render. */
+let opcPacksLoaded = false;
+/** @type {Promise<void> | null} */
+let opcPacksInflight = null;
+/** @type {string | null} */
+let selectedPackSku = null;
+/** @type {'opcpay'|'stripe'} */
+let selectedPayRail = "opcpay";
+/** Stripe live when server reports configured (secrets stay on VPS only). */
+let stripeConfigured = false;
+/** @type {ReturnType<typeof setInterval> | null} */
+let opcPollTimer = null;
+/** @type {string | null} */
+let opcPollKey = null;
+const OPC_PENDING_POLL_KEY = "cachedeep-opc-pending-poll-v1";
+
+/**
+ * Merge order lists by idempotencyKey/id — keep newest status (paid wins).
+ * @param {object[]} prev
+ * @param {object[]} next
+ */
+function mergeOrders(prev, next) {
+  const out = new Map();
+  const statusRank = (s) =>
+    s === "paid"
+      ? 3
+      : s === "failed" || s === "refunded" || s === "expired"
+        ? 2
+        : 1;
+  // Prefer explicit rails over generic stubs (stripe > opcpay).
+  const methodRank = (m) => (m === "stripe" ? 2 : m === "opcpay" ? 1 : 0);
+  const put = (o) => {
+    if (!o || typeof o !== "object") return;
+    const key =
+      (o.idempotencyKey && String(o.idempotencyKey)) ||
+      (o.id && String(o.id)) ||
+      "";
+    if (!key) return;
+    const existing = out.get(key);
+    if (!existing) {
+      out.set(key, { ...o });
+      return;
+    }
+    const srNext = statusRank(o.status);
+    const srPrev = statusRank(existing.status);
+    let preferNext = srNext > srPrev;
+    if (srNext === srPrev) {
+      preferNext = methodRank(o.method) >= methodRank(existing.method);
+    }
+    const merged = preferNext ? { ...existing, ...o } : { ...o, ...existing };
+    // Never let an opcpay stub clobber an existing Stripe row identity.
+    if (existing.method === "stripe" && o.method === "opcpay") {
+      merged.method = "stripe";
+      merged.id = existing.id;
+      if (existing.note && (!merged.note || merged.note === "awaiting_alipay")) {
+        merged.note = existing.note;
+      }
+      if (existing.amountUsd != null) merged.amountUsd = existing.amountUsd;
+    } else if (o.method === "stripe" && existing.method === "opcpay") {
+      merged.method = "stripe";
+      merged.id = o.id || existing.id;
+      if (o.note) merged.note = o.note;
+      if (o.amountUsd != null) merged.amountUsd = o.amountUsd;
+    }
+    out.set(key, merged);
+  };
+  (prev || []).forEach(put);
+  (next || []).forEach(put);
+  return Array.from(out.values()).sort((a, b) =>
+    String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
+  );
+}
+
+function readPendingPollJob() {
+  try {
+    const raw = sessionStorage.getItem(OPC_PENDING_POLL_KEY);
+    if (!raw) return null;
+    const job = JSON.parse(raw);
+    if (!job?.idempotencyKey) return null;
+    return job;
+  } catch {
+    return null;
+  }
+}
+
+function writePendingPollJob(job) {
+  try {
+    if (!job?.idempotencyKey) {
+      sessionStorage.removeItem(OPC_PENDING_POLL_KEY);
+      return;
+    }
+    sessionStorage.setItem(OPC_PENDING_POLL_KEY, JSON.stringify(job));
+  } catch {
+    /* ignore quota */
+  }
+}
+
+function clearPendingPollJob(key) {
+  const cur = readPendingPollJob();
+  if (!key || cur?.idempotencyKey === key) {
+    writePendingPollJob(null);
+  }
+}
+/** @type {ReturnType<typeof setTimeout> | null} */
+let sessionChipHideTimer = null;
+let sessionChipShownForUser = null;
+
+function setOpcStatus(text, show = true) {
+  const el = document.getElementById("opcPayStatus");
+  if (el) {
+    el.hidden = !show;
+    el.textContent = text || "";
+  }
+  const modalStatus = document.getElementById("payModalStatus");
+  if (modalStatus) {
+    modalStatus.hidden = !show;
+    modalStatus.textContent = text || "";
+  }
+}
+
+/** @type {{ httpsUrl: string, deepLink: string } | null} */
+let activePayEntry = null;
+
+function qrImageSrc(payload) {
+  try {
+    return qrDataUrl(payload, { cell: 5, margin: 2 });
+  } catch {
+    return "";
+  }
+}
+
+function closePayModal() {
+  const modal = document.getElementById("payModal");
+  if (!modal) return;
+  modal.hidden = true;
+  const img = document.getElementById("payModalQrImg");
+  const frame = document.getElementById("payModalQrFrame");
+  const fallback = document.getElementById("payModalQrFallback");
+  if (img) {
+    img.hidden = true;
+    img.removeAttribute("src");
+  }
+  if (frame) {
+    frame.hidden = true;
+    frame.removeAttribute("src");
+  }
+  if (fallback) fallback.hidden = true;
+  activePayEntry = null;
+}
+
+/**
+ * Show in-console Alipay entry: QR / HTTPS page — never blank-navigate alipays://.
+ * @param {{ purchaseUrl?: string, purchaseQrCode?: string, deep?: number, cny?: number }} purchase
+ */
+function openPayModal(purchase) {
+  const modal = document.getElementById("payModal");
+  if (!modal) return;
+  const resolved = resolvePurchaseEntry(purchase);
+  activePayEntry = {
+    httpsUrl: resolved.httpsUrl,
+    deepLink: resolved.deepLink,
+  };
+
+  const summary = document.getElementById("payModalSummary");
+  if (summary) {
+    const deep = purchase.deep != null ? formatDeep(deepToUsd(purchase.deep), { digits: 0 }) : "";
+    const cny = purchase.cny != null ? ` · ¥${purchase.cny}` : "";
+    summary.textContent = deep
+      ? t("rt.pay.scanDeep", { deep, cny })
+      : t("rt.pay.scan");
+  }
+
+  const img = document.getElementById("payModalQrImg");
+  const frame = document.getElementById("payModalQrFrame");
+  const fallback = document.getElementById("payModalQrFallback");
+  if (img) {
+    img.hidden = true;
+    img.removeAttribute("src");
+  }
+  if (frame) {
+    frame.hidden = true;
+    frame.removeAttribute("src");
+  }
+  if (fallback) fallback.hidden = true;
+
+  // Prefer local QR of purchase entry (alipays:// or https). Never navigate this tab.
+  const qrPayload = resolved.deepLink || resolved.httpsUrl;
+  const dataUrl = qrPayload ? qrImageSrc(qrPayload) : "";
+  if (dataUrl && img) {
+    img.src = dataUrl;
+    img.hidden = false;
+  } else if (resolved.httpsUrl && frame) {
+    // Fallback: embed Alipay HTTPS QR page when local encode fails.
+    frame.src = resolved.httpsUrl;
+    frame.hidden = false;
+  } else if (fallback) {
+    fallback.hidden = false;
+  }
+
+  const openApp = document.getElementById("payModalOpenApp");
+  if (openApp) {
+    if (resolved.isAlipays && resolved.deepLink) {
+      openApp.href = resolved.deepLink;
+      openApp.hidden = false;
+    } else if (resolved.httpsUrl) {
+      openApp.href = resolved.httpsUrl;
+      openApp.hidden = false;
+    } else {
+      openApp.removeAttribute("href");
+      openApp.hidden = true;
+    }
+  }
+
+  const openHttps = document.getElementById("payModalOpenHttps");
+  if (openHttps) {
+    openHttps.hidden = !resolved.httpsUrl;
+  }
+
+  modal.hidden = false;
+
+  // Mobile: also attempt app deep-link without navigating this tab away.
+  if (resolved.openedApp && resolved.deepLink) {
+    const win = window.open(resolved.deepLink, "_blank", "noopener");
+    if (!win) {
+      // Popup blocked — modal QR remains the path.
+      setOpcStatus(t("rt.pay.scanOrOpen"), true);
+    }
+  }
+}
+
+function syncStripeRailUi() {
+  const stripeBtn = document.getElementById("payRailStripe");
+  const label = document.getElementById("payRailStripeLabel");
+  if (!stripeBtn) return;
+  if (stripeConfigured) {
+    stripeBtn.disabled = false;
+    stripeBtn.removeAttribute("aria-disabled");
+    stripeBtn.classList.remove("is-soon");
+    stripeBtn.title = t("rt.pay.stripe.card");
+    if (label) label.textContent = t("rt.pay.stripe.host");
+  } else {
+    stripeBtn.disabled = true;
+    stripeBtn.setAttribute("aria-disabled", "true");
+    stripeBtn.classList.add("is-soon");
+    stripeBtn.title = t("rt.pay.soon");
+    if (label) label.textContent = "Coming soon";
+    if (selectedPayRail === "stripe") selectedPayRail = "opcpay";
+  }
+  const opcBtn = document.getElementById("payRailOpc");
+  [opcBtn, stripeBtn].forEach((el) => {
+    if (!el) return;
+    const rail = el.getAttribute("data-rail");
+    const on = rail === selectedPayRail && !el.disabled;
+    el.classList.toggle("is-selected", on);
+    el.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+}
+
+function selectPayRail(rail) {
+  if (rail === "stripe" && !stripeConfigured) return;
+  if (rail !== "opcpay" && rail !== "stripe") return;
+  selectedPayRail = rail;
+  syncPayMethodStep();
+}
+
+function syncPayMethodStep() {
+  const step = document.getElementById("payMethodStep");
+  const summary = document.getElementById("payPackSummary");
+  const continueBtn = document.getElementById("payContinueBtn");
+  const pack = opcLivePacks.find((p) => p.skuId === selectedPackSku);
+  syncStripeRailUi();
+  if (!step) return;
+  if (!pack) {
+    step.hidden = true;
+    if (continueBtn) continueBtn.disabled = true;
+    return;
+  }
+  step.hidden = false;
+  const usd = Number(pack.usdLedger);
+  const chargeHkd = stripeChargeHkd(pack.deep);
+  if (summary) {
+    summary.textContent =
+      selectedPayRail === "stripe"
+        ? t("rt.pay.selected.hkd", { deep: formatDeep(usd, { digits: 0 }), hkd: chargeHkd.toFixed(2) })
+        : t("rt.pay.selected.cny", { deep: formatDeep(usd, { digits: 0 }), cny: pack.cny });
+  }
+  if (continueBtn) {
+    continueBtn.disabled = false;
+    continueBtn.textContent =
+      selectedPayRail === "stripe"
+        ? t("rt.pay.go.stripe", { hkd: chargeHkd.toFixed(2) })
+        : t("rt.pay.go.alipay", { cny: pack.cny });
+  }
+  document.querySelectorAll(".cd-pack-tile").forEach((el) => {
+    const on = el.getAttribute("data-opc-sku") === selectedPackSku;
+    el.classList.toggle("is-selected", on);
+    el.setAttribute("aria-selected", on ? "true" : "false");
+  });
+}
+
+function selectPack(skuId) {
+  selectedPackSku = skuId || null;
+  syncPayMethodStep();
+}
+
+async function refreshStripeStatus() {
+  try {
+    const st = await fetchStripeStatus();
+    stripeConfigured = Boolean(st?.configured);
+  } catch {
+    stripeConfigured = false;
+  }
+  syncStripeRailUi();
+  syncPayMethodStep();
+}
+
+function paintOpcPackTiles() {
+  const pkgBox = document.getElementById("opcPackages");
+  if (!pkgBox) return;
+  if (!opcLivePacks.length) {
+    pkgBox.innerHTML = `<span class="volt-muted">${t("rt.pay.packs.empty")}</span>`;
+    return;
+  }
+  const skuSig = opcLivePacks.map((p) => p.skuId).join("|");
+  const existingSig = pkgBox.dataset.skuSig || "";
+  if (existingSig === skuSig && pkgBox.querySelectorAll("[data-opc-sku]").length) {
+    // Update selection classes only — do not rebuild (stops flicker).
+    pkgBox.querySelectorAll("[data-opc-sku]").forEach((el) => {
+      const on = el.getAttribute("data-opc-sku") === selectedPackSku;
+      el.classList.toggle("is-selected", on);
+      el.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    syncPayMethodStep();
+    return;
+  }
+  pkgBox.innerHTML = "";
+  pkgBox.dataset.skuSig = skuSig;
+  if (selectedPackSku && !opcLivePacks.some((p) => p.skuId === selectedPackSku)) {
+    selectedPackSku = null;
+  }
+  const featuredDeep = 100;
+  const valueDeep = 500;
+  opcLivePacks.forEach((p) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "cd-pack-tile";
+    btn.dataset.opcSku = p.skuId;
+    btn.setAttribute("role", "option");
+    btn.setAttribute("aria-selected", selectedPackSku === p.skuId ? "true" : "false");
+    if (selectedPackSku === p.skuId) btn.classList.add("is-selected");
+    if (p.deep === featuredDeep) btn.classList.add("is-featured");
+    if (p.deep === valueDeep) btn.classList.add("is-value");
+    const perDeep =
+      p.deep > 0 ? (Number(p.cny) / Number(p.deep)).toFixed(2).replace(/\.?0+$/, "") : "—";
+    const badge =
+      p.deep === featuredDeep
+        ? `<span class="cd-pack-tile_badge">${t("rt.pay.badge.rec")}</span>`
+        : p.deep === valueDeep
+          ? `<span class="cd-pack-tile_badge cd-pack-tile_badge--value">${t("rt.pay.badge.value")}</span>`
+          : "";
+    btn.innerHTML = `
+      ${badge}
+      <strong>${escapeHtml(String(p.deep))} <span class="cd-pack-tile_unit-label">Deep</span></strong>
+      <em class="cd-pack-tile_price">¥${escapeHtml(String(p.cny))}</em>
+      <span class="cd-pack-tile_hint">${t("rt.pay.perDeep", { v: escapeHtml(perDeep) })}</span>`;
+    pkgBox.appendChild(btn);
+  });
+  syncPayMethodStep();
+}
+
+async function refreshOpcPacks(user, { force = false } = {}) {
+  const pkgBox = document.getElementById("opcPackages");
+  if (!pkgBox) return;
+  if (opcPacksLoaded && opcLivePacks.length && !force) {
+    paintOpcPackTiles();
+    return;
+  }
+  if (opcPacksInflight && !force) {
+    await opcPacksInflight;
+    paintOpcPackTiles();
+    return;
+  }
+  const run = (async () => {
+    if (!opcLivePacks.length) {
+      pkgBox.innerHTML = `<span class="volt-muted">${t("rt.pay.packs.loading")}</span>`;
+      delete pkgBox.dataset.skuSig;
+    }
+    try {
+      await bindPaySession(user);
+      void refreshStripeStatus();
+      const product = await fetchOpcPayProduct();
+      opcLivePacks = packsFromProduct(product);
+      opcPacksLoaded = true;
+      paintOpcPackTiles();
+    } catch (e) {
+      opcPacksLoaded = false;
+      pkgBox.innerHTML = `<span class="volt-muted">${t("rt.pay.packs.fail", { err: escapeHtml(e.message || "error") })}</span>`;
+      delete pkgBox.dataset.skuSig;
+      selectPack(null);
+    }
+  })();
+  opcPacksInflight = run.finally(() => {
+    if (opcPacksInflight === run) opcPacksInflight = null;
+  });
+  await opcPacksInflight;
+}
+
+function stopOpcPoll() {
+  if (opcPollTimer) {
+    clearInterval(opcPollTimer);
+    opcPollTimer = null;
+  }
+  opcPollKey = null;
+}
+
+/**
+ * Age out a pending OPCPay order when confirmation TTL elapses.
+ * Does not claim the user was unpaid — only that confirmation timed out.
+ * @param {string} key
+ * @param {{ deep?: number, expectedUsd?: number }} [job]
+ */
+function expireOpcConfirmPoll(key, job = {}) {
+  if (!key) return;
+  stopOpcPoll();
+  clearPendingPollJob(key);
+  closePayModal();
+  withUser((user) => {
+    const existing = (user.orders || []).find(
+      (o) => o.idempotencyKey === key && o.method === "opcpay"
+    );
+    if (existing && existing.status === "pending") {
+      existing.status = "expired";
+      existing.note = "confirm_timeout";
+    } else if (!existing) {
+      user.orders = user.orders || [];
+      const deep = Number(job.deep) || 0;
+      user.orders.unshift({
+        id: `ord_opc_${key}`.slice(0, 48),
+        method: "opcpay",
+        amountUsd: job.expectedUsd ?? deepToUsd(deep),
+        deep,
+        status: "expired",
+        createdAt: new Date().toISOString(),
+        note: "confirm_timeout",
+        idempotencyKey: key,
+      });
+    }
+  });
+  flash(opcConfirmTimeoutMsg());
+  setOpcStatus(opcConfirmTimeoutMsg,
+  OPC_CONFIRM_TIMEOUT_MSG, true);
+  render();
+}
+
+/**
+ * Poll transactionQuery ≥15s. Never treat page return as paid.
+ * Hard stop after OPC_CONFIRM_TTL_MS (30m) from purchase createdAt.
+ * @param {{ idempotencyKey: string, deep?: number, expectedUsd?: number, createdAt?: string }} job
+ */
+function startOpcPoll(job) {
+  const key = job?.idempotencyKey;
+  if (!key) return;
+  if (opcPollTimer && opcPollKey === key) return;
+  const createdAtMs = (() => {
+    const parsed = Date.parse(job?.createdAt || "");
+    return Number.isFinite(parsed) ? parsed : Date.now();
+  })();
+  if (Date.now() - createdAtMs >= OPC_CONFIRM_TTL_MS) {
+    expireOpcConfirmPoll(key, job);
+    return;
+  }
+  stopOpcPoll();
+  opcPollKey = key;
+  writePendingPollJob({
+    idempotencyKey: key,
+    deep: job.deep,
+    expectedUsd: job.expectedUsd,
+    createdAt: new Date(createdAtMs).toISOString(),
+  });
+  setOpcStatus(t("rt.pay.confirming"), true);
+
+  const tick = async () => {
+    if (Date.now() - createdAtMs >= OPC_CONFIRM_TTL_MS) {
+      expireOpcConfirmPoll(key, job);
+      return;
+    }
+    try {
+      const tx = await queryOpcPayTransaction({ idempotencyKey: key });
+      const status = tx.status;
+      setOpcStatus(t("rt.pay.status", { status: opcStatusLabel(status) }), true);
+      if (status === "PAID") {
+        stopOpcPoll();
+        clearPendingPollJob(key);
+        closePayModal();
+        const settlement = tx.cachedeep?.settlement;
+        const deep = settlement?.deep ?? job.deep ?? 0;
+        const usd = deepToUsd(deep);
+        withUser((user, state) => {
+          if (settlement?.ok) {
+            const existing = (user.orders || []).find(
+              (o) => o.idempotencyKey === key && o.method === "opcpay"
+            );
+            if (existing?.status === "paid") {
+              flash(t("rt.pay.already"));
+              setOpcStatus(t("rt.pay.done"), true);
+              return;
+            }
+            user.orders = user.orders || [];
+            if (existing) {
+              existing.status = "paid";
+              existing.note = `opc:${key}`;
+              existing.amountUsd = usd;
+              existing.deep = deep;
+            } else {
+              user.orders.unshift({
+                id: settlement.order?.id || `ord_opc_${key}`,
+                method: "opcpay",
+                amountUsd: usd,
+                deep,
+                status: "paid",
+                createdAt: new Date().toISOString(),
+                note: `opc:${key}`,
+                idempotencyKey: key,
+                skuId: settlement.order?.skuId,
+              });
+            }
+            user.firstTopupUsd = Math.max(user.firstTopupUsd || 0, usd);
+            void maybeGrantInviteReward(user, state);
+            if (settlement?.inviteGrant?.ok && !settlement.inviteGrant.already) {
+              flash(t("rt.pay.confirmed.invite", { deep: formatDeep(usd) }));
+            } else {
+              flash(t("rt.pay.confirmed", { deep: formatDeep(usd) }));
+            }
+            setOpcStatus(t("rt.pay.credited", { deep: formatDeep(usd) }), true);
+          } else if (settlement?.credit?.already) {
+            const existing = (user.orders || []).find(
+              (o) => o.idempotencyKey === key && o.method === "opcpay"
+            );
+            if (existing) existing.status = "paid";
+            flash(t("rt.pay.already"));
+            setOpcStatus(t("rt.pay.done"), true);
+          } else {
+            flash(t("rt.pay.settling", { err: settlement?.error || t("rt.pay.waitRefresh") }));
+          }
+        });
+        // Sync wallet from New API (source of truth) after settle.
+        try {
+          await refreshFromApi();
+        } catch {
+          /* keep local paint */
+        }
+        render();
+        return;
+      }
+      if (status === "REFUNDED") {
+        stopOpcPoll();
+        clearPendingPollJob(key);
+        withUser((user) => {
+          const existing = (user.orders || []).find(
+            (o) => o.idempotencyKey === key && o.method === "opcpay"
+          );
+          if (existing) existing.status = "refunded";
+        });
+        flash(t("rt.pay.refunded"));
+        setOpcStatus(t("rt.pay.refunded"), true);
+        render();
+      }
+      // PENDING / UNKNOWN → keep polling until TTL (UNKNOWN ≠ unpaid)
+    } catch (e) {
+      if (Date.now() - createdAtMs >= OPC_CONFIRM_TTL_MS) {
+        expireOpcConfirmPoll(key, job);
+        return;
+      }
+      setOpcStatus(t("rt.pay.retry"), true);
+    }
+  };
+
+  tick();
+  opcPollTimer = setInterval(tick, POLL_MIN_MS);
+}
+
+/** @type {number} */
+let lastPendingSyncAt = 0;
+/** @type {Promise<void> | null} */
+let pendingSyncInflight = null;
+
+/**
+ * Hydrate pending OPCPay rows from sidecar + sessionStorage, then resume poll.
+ * @param {object} user
+ * @param {{ force?: boolean }} [opts]
+ */
+async function syncPendingOpcOrders(user, opts = {}) {
+  if (!user) return;
+  const force = Boolean(opts.force);
+  const now = Date.now();
+  if (!force && now - lastPendingSyncAt < 10_000 && opcPollTimer) return;
+  if (pendingSyncInflight) return pendingSyncInflight;
+  lastPendingSyncAt = now;
+  pendingSyncInflight = (async () => {
+  const now = Date.now();
+  let serverPending = [];
+  try {
+    const data = await fetchPendingPurchases();
+    serverPending = Array.isArray(data?.pending) ? data.pending : [];
+  } catch {
+    serverPending = [];
+  }
+  const extras = [];
+  for (const p of serverPending) {
+    const key = p.idempotency_key || p.idempotencyKey;
+    if (!key) continue;
+    const rail = p.rail === "stripe" ? "stripe" : "opcpay";
+    const createdAt = p.created_at || null;
+    const createdMs = Date.parse(createdAt || "");
+    // OPCPay Alipay confirm TTL only — Stripe waits on webhook (no Alipay poll TTL expire here).
+    if (
+      rail === "opcpay" &&
+      Number.isFinite(createdMs) &&
+      now - createdMs >= OPC_CONFIRM_TTL_MS
+    ) {
+      continue; // server should already hide these; never resurrect 確認中
+    }
+    const deep = Number(p.deep) || 0;
+    // amountUsd = ledger face for Deep display; chargeHkd = Stripe Checkout presentment.
+    const amountUsd = deepToUsd(deep);
+    const idPrefix = rail === "stripe" ? "ord_stripe_" : "ord_opc_";
+    extras.push({
+      id: `${idPrefix}${key}`.slice(0, 48),
+      method: rail,
+      amountUsd,
+      deep,
+      chargeHkd:
+        rail === "stripe"
+          ? Number(p.gross_hkd) > 0
+            ? Number(p.gross_hkd)
+            : stripeChargeHkd(deep)
+          : undefined,
+      status: "pending",
+      createdAt: createdAt || new Date().toISOString(),
+      note: rail === "stripe" ? "awaiting_stripe" : "awaiting_alipay",
+      idempotencyKey: key,
+      skuId: p.sku_id || null,
+    });
+  }
+  // sessionStorage poll job is OPCPay-only (Alipay confirm loop).
+  const stored = readPendingPollJob();
+  if (stored?.idempotencyKey) {
+    const storedCreatedMs = Date.parse(stored.createdAt || "");
+    if (
+      Number.isFinite(storedCreatedMs) &&
+      now - storedCreatedMs >= OPC_CONFIRM_TTL_MS
+    ) {
+      clearPendingPollJob(stored.idempotencyKey);
+      extras.push({
+        id: `ord_opc_${stored.idempotencyKey}`.slice(0, 48),
+        method: "opcpay",
+        amountUsd: stored.expectedUsd ?? deepToUsd(stored.deep || 0),
+        deep: stored.deep || 0,
+        status: "expired",
+        createdAt: stored.createdAt,
+        note: "confirm_timeout",
+        idempotencyKey: stored.idempotencyKey,
+      });
+    } else {
+      extras.push({
+        id: `ord_opc_${stored.idempotencyKey}`.slice(0, 48),
+        method: "opcpay",
+        amountUsd: stored.expectedUsd ?? deepToUsd(stored.deep || 0),
+        deep: stored.deep || 0,
+        status: "pending",
+        createdAt: stored.createdAt || new Date().toISOString(),
+        note: "awaiting_alipay",
+        idempotencyKey: stored.idempotencyKey,
+      });
+    }
+  }
+  // Local pending OPCPay rows older than TTL → 已逾時 (do not keep 確認中 forever).
+  // Stripe pending stays until webhook / separate handling — never Alipay-poll expire.
+  // Quiet: avoid full render() — caller / live paint owns the DOM update.
+  withUser((u) => {
+    let changed = false;
+    for (const o of u.orders || []) {
+      if (o?.method !== "opcpay" || o.status !== "pending") continue;
+      const t = Date.parse(o.createdAt || "");
+      if (Number.isFinite(t) && now - t >= OPC_CONFIRM_TTL_MS) {
+        o.status = "expired";
+        o.note = "confirm_timeout";
+        changed = true;
+        if (o.idempotencyKey) clearPendingPollJob(o.idempotencyKey);
+      }
+    }
+    if (extras.length) {
+      const before = ordersTableSignature(u.orders);
+      u.orders = mergeOrders(u.orders || [], extras);
+      if (ordersTableSignature(u.orders) !== before) changed = true;
+    }
+    return changed;
+  }, { quiet: true });
+  const state = ensureSeed(load());
+  const fresh = userRecord(state);
+  if (fresh) {
+    user.orders = fresh.orders;
+    paintOrdersBody(fresh.orders);
+  }
+
+  // Never start Alipay poll for Stripe rows (webhook settles; page return ≠ paid).
+  const pending = (user.orders || []).find(
+    (o) => o.method === "opcpay" && o.status === "pending" && o.idempotencyKey
+  );
+  if (pending) {
+    startOpcPoll({
+      idempotencyKey: pending.idempotencyKey,
+      deep: pending.deep,
+      expectedUsd: pending.amountUsd,
+      createdAt: pending.createdAt,
+    });
+  }
+  })().finally(() => {
+    pendingSyncInflight = null;
+  });
+  return pendingSyncInflight;
+}
+
+/** Build console order row from a successful 兌換碼. */
+function redeemOrderFromResult(code, res, userId) {
+  const trimmed = String(code || "").trim();
+  const creditUsd = Number(res?.credit ?? res?.deepUsd) || 0;
+  const deep =
+    res?.deep != null
+      ? Number(res.deep)
+      : Math.round((usdToDeep(creditUsd) + Number.EPSILON) * 100) / 100;
+  return {
+    id: trimmed || `ord_redeem_${Date.now().toString(36)}`,
+    method: "redeem",
+    amountUsd: creditUsd,
+    deep,
+    status: "paid",
+    createdAt: new Date().toISOString(),
+    note: trimmed ? t("rt.order.redeem", { code: trimmed }) : t("rt.order.redeemShort"),
+    redeemCode: trimmed,
+    idempotencyKey: `redeem:${userId || "user"}:${trimmed.toUpperCase()}`,
+  };
+}
+
+/** Fold legacy redeemHistory + sidecar orders into liveUser.orders. */
+async function mergeOrdersFromSidecar(user) {
+  if (!user) return user;
+  const fromHistory = (user.redeemHistory || []).map((h) =>
+    redeemOrderFromResult(h.code, { credit: h.credit }, user.id)
+  );
+  let fromServer = [];
+  try {
+    await ensurePaySession({
+      userId: user.id,
+      username: user.username || user.email,
+    });
+    const data = await fetchPayOrders();
+    fromServer = Array.isArray(data?.orders) ? data.orders : [];
+  } catch {
+    // Keep local rows if sidecar unreachable.
+  }
+  user.orders = mergeOrders(user.orders || [], [...fromHistory, ...fromServer]);
+  return user;
+}
+
+function ordersTableSignature(orders) {
+  return (orders || [])
+    .map((o) =>
+      [o.id, o.method, o.status, o.amountUsd, o.createdAt, o.redeemCode || "", o.note || ""].join(":")
+    )
+    .join("|");
+}
+
+function paintOrdersBody(orders) {
+  const tbody = document.getElementById("ordersBody");
+  if (!tbody) return;
+  const list = orders || [];
+  const sig = ordersTableSignature(list);
+  if (tbody.dataset.ordersSig === sig) return;
+  tbody.dataset.ordersSig = sig;
+  tbody.innerHTML = "";
+  list.forEach((o) => {
+    const tr = document.createElement("tr");
+    const st = o.status || "pending";
+    const orderId =
+      o.method === "redeem"
+        ? o.redeemCode || o.id || o.note || "—"
+        : o.id || "";
+    tr.innerHTML = `
+      <td><code>${escapeHtml(String(orderId))}</code></td>
+      <td>${methodLabel(o.method)}</td>
+      <td>${fmtMoney(o.amountUsd)}</td>
+      <td><span class="cd-status cd-status--${escapeHtml(st)}">${escapeHtml(orderStatusLabel(st, o.method))}</span></td>
+      <td>${fmtWhen(o.createdAt)}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+function renderCredits(user, { hydrate = true } = {}) {
+  document.getElementById("creditsBalance").textContent = fmtMoney(user.balance);
+  document.getElementById("creditsSpent").textContent = fmtMoney(user.usedLifetime);
+  paintOrdersBody(user.orders);
+  if (!hydrate) return;
+  void refreshOpcPacks(user);
+  void syncPendingOpcOrders(user);
+  // Quiet sidecar fold — never withUser→render (that re-entered every paint and flashed the page).
+  void mergeOrdersFromSidecar(user).then((u) => {
+    if (!u) return;
+    const before = ordersTableSignature(userRecord(ensureSeed(load()))?.orders);
+    withUser((cur) => {
+      const merged = mergeOrders(cur.orders || [], u.orders || []);
+      const nextSig = ordersTableSignature(merged);
+      if (nextSig === ordersTableSignature(cur.orders)) return false;
+      cur.orders = merged;
+      return true;
+    }, { quiet: true });
+    const fresh = userRecord(ensureSeed(load()));
+    if (!fresh || document.getElementById("appView")?.hidden) return;
+    if (ordersTableSignature(fresh.orders) === before) return;
+    paintOrdersBody(fresh.orders);
+  });
+}
+
+function methodLabel(m) {
+  const map = {
+    redeem: t("rt.order.redeemShort"),
+    admin_credit: t("rt.order.admin"),
+    stripe: "Stripe",
+    opcpay: "OPCPay",
+    first_topup_bonus: t("rt.order.firstBonus"),
+    invitee_first_topup: t("rt.order.inviteeBonus"),
+  };
+  return map[m] || m;
+}
+
+function inviteConsoleUrl(code) {
+  const origin = location.origin;
+  const trimmed = String(code || "").trim();
+  if (!trimmed) return `${origin}/console/`;
+  return `${origin}/console/?invite=${encodeURIComponent(trimmed)}`;
+}
+
+/** Paint Invite panel from INVITE_SUMMARY — exactly three business slots + statuses. */
+function renderInvitePanel() {
+  const slots = document.getElementById("inviteSlots");
+  const statusBar = document.getElementById("inviteStatusBar");
+  const errorBar = document.getElementById("inviteErrorBar");
+  const successEl = document.getElementById("inviteSuccessCount");
+  const nextEl = document.getElementById("inviteNextRemaining");
+  const linkOut = document.getElementById("inviteLinkOut");
+  const copyBtn = document.getElementById("copyInviteBtn");
+  const emptyHint = document.getElementById("inviteEmptyHint");
+  const promiseBody = document.getElementById("invitePromiseBody");
+  if (promiseBody && !promiseBody.dataset.locked) {
+    promiseBody.textContent = t("console.invite.ladderLead");
+  }
+
+  if (INVITE_PROGRAM.inviteLadderUiEnabled === false) {
+    if (slots) slots.hidden = true;
+    if (errorBar) {
+      errorBar.hidden = false;
+      const errText = document.getElementById("inviteErrorText");
+      if (errText) errText.textContent = t("console.invite.disabled");
+    }
+    return;
+  }
+
+  if (INVITE_SUMMARY.loading || (!INVITE_SUMMARY.loaded && !INVITE_SUMMARY.error)) {
+    if (slots) {
+      slots.hidden = false;
+      slots.dataset.inviteState = "loading";
+    }
+    if (successEl) successEl.textContent = t("console.invite.loading");
+    if (nextEl) nextEl.textContent = t("console.invite.loading");
+    if (linkOut) linkOut.textContent = "—";
+    if (copyBtn) {
+      copyBtn.disabled = true;
+      copyBtn.setAttribute("aria-disabled", "true");
+    }
+    if (emptyHint) emptyHint.hidden = true;
+    if (statusBar) statusBar.hidden = true;
+    if (errorBar) errorBar.hidden = true;
+    return;
+  }
+
+  if (INVITE_SUMMARY.error) {
+    if (slots) slots.hidden = true;
+    if (statusBar) statusBar.hidden = true;
+    if (errorBar) errorBar.hidden = false;
+    const errText = document.getElementById("inviteErrorText");
+    if (errText) errText.textContent = t("console.invite.loadFail");
+    return;
+  }
+
+  if (slots) {
+    slots.hidden = false;
+    slots.dataset.inviteState = INVITE_SUMMARY.sync_state || "ready";
+  }
+  if (errorBar) errorBar.hidden = true;
+
+  const syncing = INVITE_SUMMARY.sync_state === "syncing";
+  const syncErr = INVITE_SUMMARY.sync_state === "error";
+  if (statusBar) {
+    if (syncing) {
+      statusBar.hidden = false;
+      statusBar.textContent = t("console.invite.syncing");
+    } else if (syncErr) {
+      statusBar.hidden = false;
+      statusBar.textContent = t("console.invite.syncError");
+    } else {
+      statusBar.hidden = true;
+      statusBar.textContent = "";
+    }
+  }
+
+  if (successEl) {
+    successEl.textContent = syncing
+      ? t("console.invite.syncing")
+      : String(INVITE_SUMMARY.success_count ?? 0);
+  }
+  if (nextEl) {
+    if (syncing) {
+      nextEl.textContent = t("console.invite.syncing");
+    } else if (
+      Number(INVITE_SUMMARY.success_count) >= 10 ||
+      Number(INVITE_SUMMARY.next_tier_remaining) === 0
+    ) {
+      nextEl.textContent = t("console.invite.maxTier");
+    } else {
+      nextEl.textContent = String(INVITE_SUMMARY.next_tier_remaining ?? "—");
+    }
+  }
+
+  const link = String(INVITE_SUMMARY.invite_link || "").trim();
+  const linkOk =
+    link &&
+    /^https:\/\/(www\.)?cachedeep\.com\//i.test(link) &&
+    !link.endsWith("/console/");
+  // Allow same-origin preview hosts during local overlay; still require non-empty path token.
+  const linkUsable =
+    Boolean(link) &&
+    (linkOk ||
+      (link.includes("/console/") && /[?&]invite=/.test(link)));
+
+  if (linkOut) {
+    linkOut.textContent = linkUsable
+      ? link
+      : t("console.invite.emptyHint");
+  }
+  if (copyBtn) {
+    if (linkUsable) {
+      copyBtn.disabled = false;
+      copyBtn.removeAttribute("aria-disabled");
+    } else {
+      copyBtn.disabled = true;
+      copyBtn.setAttribute("aria-disabled", "true");
+    }
+  }
+  if (emptyHint) emptyHint.hidden = Boolean(linkUsable);
+}
+
+/** @deprecated Use renderInvitePanel — kept name for paint() call sites. */
+function renderInvite(_user) {
+  renderInvitePanel();
+}
+
+function renderSettings(user) {
+  const emailEl = document.getElementById("setEmail");
+  const userEl = document.getElementById("setUsername");
+  if (emailEl) emailEl.value = user.email || "";
+  if (userEl) userEl.value = user.username || "";
+}
+
+/** @type {{ email: string } | null} */
+let pendingEmailChange = null;
+
+function openEmailChangeModal() {
+  const modal = document.getElementById("emailChangeModal");
+  if (!modal) return;
+  pendingEmailChange = null;
+  const req = document.getElementById("emailChangeRequestForm");
+  const conf = document.getElementById("emailChangeConfirmForm");
+  if (req) req.hidden = false;
+  if (conf) conf.hidden = true;
+  const neu = document.getElementById("emailChangeNew");
+  const code = document.getElementById("emailChangeCode");
+  if (neu) neu.value = "";
+  if (code) code.value = "";
+  const hint = document.getElementById("emailChangeMockHint");
+  if (hint) {
+    hint.hidden = true;
+    hint.textContent = "";
+  }
+  const sent = document.getElementById("emailChangeSentTo");
+  if (sent) {
+    sent.hidden = true;
+    sent.textContent = "";
+  }
+  modal.hidden = false;
+}
+
+function closeEmailChangeModal() {
+  const modal = document.getElementById("emailChangeModal");
+  if (modal) modal.hidden = true;
+  pendingEmailChange = null;
+}
+
+function showEmailChangeConfirmStep(email, mockCode) {
+  pendingEmailChange = { email };
+  const req = document.getElementById("emailChangeRequestForm");
+  const conf = document.getElementById("emailChangeConfirmForm");
+  if (req) req.hidden = true;
+  if (conf) conf.hidden = false;
+  const sent = document.getElementById("emailChangeSentTo");
+  if (sent) {
+    sent.hidden = false;
+    sent.textContent = t("rt.verify.sentTo", { email });
+  }
+  const hint = document.getElementById("emailChangeMockHint");
+  if (hint) {
+    if (mockCode) {
+      hint.hidden = false;
+      hint.textContent = t("rt.verify.mock", { code: mockCode });
+    } else {
+      hint.hidden = true;
+      hint.textContent = "";
+    }
+  }
+  document.getElementById("emailChangeCode")?.focus();
+}
+
+function escapeHtml(s) {
+  return String(s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function clearSessionChipTimers() {
+  if (sessionChipHideTimer) {
+    clearTimeout(sessionChipHideTimer);
+    sessionChipHideTimer = null;
+  }
+}
+
+function hideSessionStatusChip() {
+  clearSessionChipTimers();
+  const banner = document.getElementById("welcomeBanner");
+  const sessionChip = document.getElementById("sessionChip");
+  if (banner && !banner.hidden) {
+    banner.classList.add("is-hiding");
+    window.setTimeout(() => {
+      banner.hidden = true;
+      banner.classList.remove("is-hiding");
+    }, 340);
+  }
+  if (sessionChip && !sessionChip.hidden) {
+    sessionChip.classList.add("is-hiding");
+    window.setTimeout(() => {
+      sessionChip.hidden = true;
+      sessionChip.classList.remove("is-hiding");
+    }, 300);
+  }
+}
+
+function scheduleSessionStatusChip(userKey) {
+  const banner = document.getElementById("welcomeBanner");
+  const sessionChip = document.getElementById("sessionChip");
+  if (!banner || !sessionChip) return;
+
+  if (sessionChipShownForUser !== userKey) {
+    sessionChipShownForUser = userKey;
+    clearSessionChipTimers();
+    banner.hidden = false;
+    banner.classList.remove("is-hiding");
+    sessionChip.hidden = false;
+    sessionChip.classList.remove("is-hiding");
+    sessionChipHideTimer = setTimeout(() => {
+      hideSessionStatusChip();
+    }, 4000);
+  }
+}
+
+function render() {
+  const state = ensureSeed(load());
+  const user = userRecord(state);
+  const authView = document.getElementById("authView");
+  const appView = document.getElementById("appView");
+  const sessionChip = document.getElementById("sessionChip");
+  const logoutBtn = document.getElementById("logoutBtn");
+
+  const userBar = document.getElementById("consoleUserBar");
+  const userNameEl = document.getElementById("consoleUserName");
+
+  if (!user) {
+    authView.hidden = false;
+    appView.hidden = true;
+    sessionChip.hidden = true;
+    sessionChip.classList.remove("is-hiding");
+    logoutBtn.hidden = true;
+    if (userBar) userBar.hidden = true;
+    if (userNameEl) userNameEl.textContent = "";
+    clearSessionChipTimers();
+    sessionChipShownForUser = null;
+    const banner = document.getElementById("welcomeBanner");
+    if (banner) {
+      banner.hidden = true;
+      banner.classList.remove("is-hiding");
+      banner.textContent = "";
+    }
+    document.getElementById("entryModal").hidden = true;
+    document.getElementById("consoleHero")?.classList.remove("is-app");
+    return;
+  }
+
+  authView.hidden = true;
+  appView.hidden = false;
+  logoutBtn.hidden = false;
+  const displayName = String(user.username || user.email || "").trim();
+  if (userBar && userNameEl) {
+    userNameEl.textContent = displayName || "—";
+    userBar.hidden = !displayName;
+    userBar.title = displayName ? t("rt.account.current", { name: displayName }) : "";
+  }
+  document.getElementById("consoleHero")?.classList.add("is-app");
+  document.getElementById("sessionEmail").textContent = displayName;
+  const verifiedNote = user.emailVerified ? "" : t("rt.account.unverified");
+  const welcomeBanner = document.getElementById("welcomeBanner");
+  welcomeBanner.textContent =
+    t("rt.lead.signedIn", { name: displayName || "—", model: MODEL, verified: verifiedNote, api: BASE_URL });
+  scheduleSessionStatusChip(String(user.id || user.email || user.username || "user"));
+
+  const verifyBanner = document.getElementById("verifyGateBanner");
+  if (verifyBanner) verifyBanner.hidden = true;
+
+  renderDash(user);
+  renderQuick(user);
+  renderTokens(user, { stagger: true });
+  renderUsage(user);
+  renderCredits(user, { hydrate: true });
+  renderInvite(user);
+  renderSettings(user);
+  renderAnnouncementModal(state);
+
+  const hash = (location.hash || "").replace("#", "");
+  // Never re-trigger panel enter animation on routine paints.
+  if (TABS.includes(hash)) setTab(hash, { animate: false });
+}
+
+/**
+ * Live poll paint — update balance/usage/credits only.
+ * Skips keys/invite rebuild, panel enter, and credits hydrate loops.
+ */
+function paintLive() {
+  const state = ensureSeed(load());
+  const user = userRecord(state);
+  if (!user) return;
+  const authView = document.getElementById("authView");
+  const appView = document.getElementById("appView");
+  if (!appView || appView.hidden) return;
+  if (authView) authView.hidden = true;
+  renderDash(user);
+  renderUsage(user);
+  renderCredits(user, { hydrate: false });
+  // Soft-update keys meta without stagger when usage counters change.
+  renderTokens(user, { stagger: false });
+}
+
+function withUser(mutator, { quiet = false } = {}) {
+  const state = ensureSeed(load());
+  const user = userRecord(state);
+  if (!user) return;
+  const result = mutator(user, state);
+  save(state);
+  if (quiet) return result;
+  if (result === false) return result;
+  render();
+  return result;
+}
+
+/**
+ * Invite ladder rewards settle server-side; refresh three-slot summary after PAID.
+ */
+async function maybeGrantInviteReward(_invitee, _state) {
+  await refreshInviteSummary();
+}
+
+function bind() {
+  document.querySelectorAll("[data-console-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => setTab(btn.getAttribute("data-console-tab")));
+  });
+  // API-209c: Invite page inline N°07 poster (locale-matched; not a modal).
+  bindInviteReferralPoster();
+
+  document.getElementById("signupForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    showAuthError("signupError", "");
+    showAuthPanel("signup", { pin: true });
+    const panel = document.getElementById("signupForm");
+    const submitBtn = panel?.querySelector('button[type="submit"]');
+    if (submitBtn?.disabled || signupInFlight) return;
+    const turnstileToken = readCaptchaToken(panel);
+    if (!captchaRequiredOk(panel)) {
+      showAuthError("signupError", t("rt.flash.captcha"));
+      return;
+    }
+    const rate = checkClientRateLimit("signup");
+    if (!rate.ok) {
+      showAuthError("signupError", t("rt.flash.rate", { n: Math.ceil(rate.retryAfterMs / 1000) }));
+      return;
+    }
+    const email = document.getElementById("signupEmail").value.trim().toLowerCase();
+    const username = document.getElementById("signupUser").value.trim().toLowerCase();
+    const pass = document.getElementById("signupPass").value;
+    const pass2 = document.getElementById("signupPass2").value;
+    if (!/^[a-z0-9_\-.]{3,32}$/i.test(username)) {
+      showAuthError("signupError", t("rt.flash.username"));
+      return;
+    }
+    const unameState = getUsernameCheckState();
+    if (
+      unameState.available === false &&
+      unameState.username === username &&
+      unameState.reason === "taken"
+    ) {
+      showAuthError("signupError", t("auth.username.taken"));
+      return;
+    }
+    if (passwordStrength(pass) === "weak") {
+      showAuthError("signupError", t("rt.flash.pw.weak"));
+      return;
+    }
+    if (pass !== pass2) {
+      showAuthError("signupError", t("rt.flash.pw.mismatch"));
+      return;
+    }
+    const aff = (document.getElementById("signupReferral")?.value || "").trim();
+    const cap = captchaPayload(panel);
+    signupInFlight = true;
+    if (submitBtn) submitBtn.disabled = true;
+    // Persist BEFORE mail await — mobile users often background the tab for OTP;
+    // sessionStorage-only was wiped → false「找不到待驗證註冊資料」on confirm.
+    savePendingRegister({
+      username,
+      password: pass,
+      email,
+      aff_code: aff || undefined,
+      turnstile: turnstileForNewApi(panel),
+    });
+    const stateEarly = ensureSeed(load());
+    stateEarly.pendingVerify = username;
+    stateEarly.session = null;
+    stateEarly.liveUser = null;
+    save(stateEarly);
+    document.getElementById("verifyEmailOut").textContent = email;
+    try {
+      const mailed = await sendAuthMail({
+        kind: "verify_email",
+        to: email,
+        captcha_kind: cap.captcha_kind,
+        turnstileToken: cap.turnstileToken || turnstileToken,
+        slideTicket: cap.slideTicket,
+      });
+      if (!mailed.ok) {
+        if (mailed.error === "otp_cooldown" || mailed.error === "rate_limited") {
+          // Still open verify — a prior code may be valid; pending is already saved.
+          showAuthPanel("verify", { pin: true });
+          const n = mailed.retryAfterSec || otpCooldownSec();
+          flash(
+            mailed.error === "rate_limited"
+              ? t("rt.flash.rate", { n })
+              : t("rt.flash.wait.send", { n })
+          );
+          applyCooldownToButton(
+            document.getElementById("resendVerifyBtn"),
+            n,
+            t("auth.resend")
+          );
+          return;
+        }
+        // API-164: do not fall back to captcha-free /api/verification.
+        throw new Error(mailed.error || "send_failed");
+      } else {
+        applyCooldownToButton(
+          document.getElementById("resendVerifyBtn"),
+          mailed.retryAfterSec || otpCooldownSec(),
+          t("auth.resend")
+        );
+      }
+      // Re-save after mail (turnstile may have rotated) without dropping password.
+      savePendingRegister({
+        username,
+        password: pass,
+        email,
+        aff_code: aff || undefined,
+        turnstile: turnstileForNewApi(panel),
+      });
+      setVerifyHint({ mock: false, code: null });
+      resetCaptcha(panel);
+      showAuthPanel("verify", { pin: true });
+      flash(t("rt.flash.verify.sent"));
+    } catch (err) {
+      // Keep pending so user can still open verify / retry without retyping.
+      showAuthError("signupError", t("rt.flash.verify.sendFail", { err: err.message || "unknown" }));
+      resetCaptcha(panel);
+      hydrateSignupFormFromPending();
+      showAuthPanel("signup", { pin: true });
+    } finally {
+      signupInFlight = false;
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  });
+
+  document.getElementById("loginForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    showAuthError("authError", "");
+    // Pin login so a stale ?auth=signup never flips the panel mid-submit.
+    showAuthPanel("login", { pin: true });
+    const panel = document.getElementById("loginForm");
+    const submitBtn = panel?.querySelector('button[type="submit"]');
+    if (submitBtn?.disabled || loginInFlight) return;
+    if (!captchaRequiredOk(panel)) {
+      showAuthError("authError", t("rt.flash.captcha"));
+      return;
+    }
+    const rate = checkClientRateLimit("login");
+    if (!rate.ok) {
+      showAuthError("authError", t("rt.flash.login.rate", { n: Math.ceil(rate.retryAfterMs / 1000) }));
+      return;
+    }
+    const username = document.getElementById("loginUser").value.trim().toLowerCase();
+    const pass = document.getElementById("loginPass").value;
+    loginInFlight = true;
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      await loginUser({ username, password: pass, turnstile: turnstileForNewApi(panel) });
+      clearClientRateLimit("login");
+      const user = await refreshFromApi();
+      resetCaptcha(panel);
+      try {
+        await bindPaySession(user);
+      } catch {
+        /* pay session optional at login */
+      }
+      render();
+      setTab("dash");
+      flash(t("rt.flash.login.ok"));
+    } catch (err) {
+      showAuthPanel("login", { pin: true });
+      showAuthError("authError", err.message || t("rt.flash.login.bad"));
+      resetCaptcha(panel);
+    } finally {
+      loginInFlight = false;
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  });
+
+  document.getElementById("forgotForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    showAuthError("forgotError", "");
+    document.getElementById("forgotOk").hidden = true;
+    const panel = document.getElementById("forgotForm");
+    const turnstileToken = readCaptchaToken(panel);
+    if (!captchaRequiredOk(panel)) {
+      showAuthError("forgotError", t("rt.flash.captcha"));
+      return;
+    }
+    const rate = checkClientRateLimit("forgot");
+    if (!rate.ok) {
+      showAuthError("forgotError", t("rt.flash.req.rate", { n: Math.ceil(rate.retryAfterMs / 1000) }));
+      return;
+    }
+    const email = document.getElementById("forgotEmail").value.trim().toLowerCase();
+    const cap = captchaPayload(panel);
+    const submitBtn = panel.querySelector('button[type="submit"]');
+    try {
+      const mailed = await sendAuthMail({
+        kind: "password_reset",
+        to: email,
+        captcha_kind: cap.captcha_kind,
+        turnstileToken: cap.turnstileToken || turnstileToken,
+        slideTicket: cap.slideTicket,
+      });
+      if (!mailed.ok) {
+        if (mailed.error === "otp_cooldown" || mailed.error === "rate_limited") {
+          const n = mailed.retryAfterSec || otpCooldownSec();
+          showAuthError(
+            "forgotError",
+            mailed.error === "rate_limited"
+              ? t("rt.flash.rate", { n })
+              : t("rt.flash.wait.reset", { n })
+          );
+          applyCooldownToButton(submitBtn, n, t("rt.flash.reset.send"));
+          return;
+        }
+        // API-164: stay on /api/auth/send-reset — no captcha-free fallback.
+        throw new Error(mailed.error || "send_failed");
+      } else {
+        applyCooldownToButton(
+          submitBtn,
+          mailed.retryAfterSec || otpCooldownSec(),
+          t("rt.flash.reset.send")
+        );
+      }
+    } catch (err) {
+      showAuthError("forgotError", t("rt.flash.reset.fail", { err: err.message || "unknown" }));
+      resetCaptcha(panel);
+      return;
+    }
+    const ok = document.getElementById("forgotOk");
+    ok.hidden = false;
+    ok.textContent =
+      t("rt.flash.reset.ok");
+    resetCaptcha(panel);
+  });
+
+  document.getElementById("verifyForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    showAuthError("verifyError", "");
+    showAuthPanel("verify", { pin: true });
+    const verifyPanel = document.getElementById("verifyForm");
+    const verifyBtn = verifyPanel?.querySelector('button[type="submit"]');
+    if (verifyBtn?.disabled || verifyInFlight) return;
+    // New API emails 6-char alphanumeric OTPs (e.g. 4f9cde); normalize case.
+    const codeEl = document.getElementById("verifyCode");
+    const code = String(codeEl?.value || "")
+      .trim()
+      .replace(/[^A-Za-z0-9]/g, "")
+      .slice(0, 6)
+      .toLowerCase();
+    if (codeEl) codeEl.value = code;
+    if (!/^[a-z0-9]{6}$/.test(code)) {
+      showAuthError("verifyError", t("rt.flash.verify.needCode"));
+      return;
+    }
+    const pending = resolvePendingRegister();
+    if (!pending?.username || !pending?.password || !pending?.email) {
+      hydrateSignupFormFromPending();
+      showAuthPanel("signup", { pin: true });
+      showAuthError("signupError", t("rt.flash.verify.noPending"));
+      showAuthError("verifyError", t("rt.flash.verify.noPending"));
+      return;
+    }
+    // Ensure storage layers are warm before the (slow) register round-trip.
+    savePendingRegister(pending);
+    verifyInFlight = true;
+    if (verifyBtn) verifyBtn.disabled = true;
+    try {
+      await registerUser({
+        username: pending.username,
+        password: pending.password,
+        email: pending.email,
+        verification_code: code,
+        aff_code: pending.aff_code,
+        turnstile: pending.turnstile,
+      });
+      await loginUser({
+        username: pending.username,
+        password: pending.password,
+      });
+      // Soft edge (API-166): new account should only keep this session.
+      await revokeOtherSessions();
+      savePendingRegister(null);
+      const state = ensureSeed(load());
+      state.pendingVerify = null;
+      save(state);
+      const user = await refreshFromApi();
+      try {
+        await bindPaySession(user);
+        await claimWelcomeCredit();
+      } catch {
+        /* optional — register path already grants; this is idempotent retry */
+      }
+      // Re-read balance after welcome credit settles.
+      try {
+        await refreshFromApi();
+      } catch {
+        /* ignore */
+      }
+      flash(t("rt.flash.register.ok"));
+      render();
+      setTab("credits");
+    } catch (err) {
+      // Keep pending for retries — never clear on wrong OTP / network.
+      savePendingRegister(pending);
+      showAuthPanel("verify", { pin: true });
+      showAuthError("verifyError", err.message || t("rt.flash.verify.bad"));
+    } finally {
+      verifyInFlight = false;
+      if (verifyBtn) verifyBtn.disabled = false;
+    }
+  });
+
+  document.getElementById("resendVerifyBtn").addEventListener("click", async () => {
+    const pending = resolvePendingRegister();
+    const btn = document.getElementById("resendVerifyBtn");
+    if (!pending?.email) {
+      hydrateSignupFormFromPending();
+      showAuthPanel("signup", { pin: true });
+      flash(t("rt.flash.verify.noEmail"));
+      return;
+    }
+    try {
+      // API-164: stay on /api/auth/* — never fall back to captcha-free /api/verification.
+      const mailed = await sendAuthMail({
+        kind: "verify_email",
+        to: pending.email,
+        purpose: "resend_verify",
+      });
+      if (!mailed.ok) {
+        if (mailed.error === "otp_cooldown" || mailed.error === "rate_limited") {
+          const n = mailed.retryAfterSec || otpCooldownSec();
+          applyCooldownToButton(btn, n, t("auth.resend"));
+          flash(
+            mailed.error === "rate_limited"
+              ? t("rt.flash.rate", { n })
+              : t("rt.flash.wait.resend", { n })
+          );
+          return;
+        }
+        if (
+          mailed.error === "captcha_failed" ||
+          mailed.error === "missing_captcha" ||
+          mailed.error === "missing_slide_ticket"
+        ) {
+          // Grant expired (e.g. sidecar restart) — return to signup for a fresh captcha send.
+          hydrateSignupFormFromPending();
+          showAuthPanel("signup", { pin: true });
+          flash(t("rt.flash.captcha"));
+          return;
+        }
+        flash(t("rt.flash.resend.fail", { err: mailed.error || "send_failed" }));
+        return;
+      }
+      setVerifyHint({ mock: false, code: null });
+      applyCooldownToButton(btn, mailed?.retryAfterSec || otpCooldownSec(), t("auth.resend"));
+      flash(t("rt.flash.resend.ok"));
+    } catch (err) {
+      flash(t("rt.flash.resend.fail", { err: err.message || "unknown" }));
+    }
+  });
+
+  document.getElementById("logoutBtn").addEventListener("click", async () => {
+    try {
+      await logoutUser();
+    } catch {
+      clearApiSession();
+    }
+    await clearPaySession();
+    const state = ensureSeed(load());
+    state.session = null;
+    state.liveUser = null;
+    save(state);
+    chartsDidAnimate = false;
+    hideChartTooltip();
+    render();
+  });
+
+  document.querySelectorAll("[data-limit-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      setLimitMode(btn.getAttribute("data-limit-mode"), btn.getAttribute("data-mode"));
+    });
+  });
+  document.querySelectorAll("[data-on-limit]").forEach((btn) => {
+    btn.addEventListener("click", () => setOnLimit(btn.getAttribute("data-on-limit")));
+  });
+  document.getElementById("keyFormCancel")?.addEventListener("click", () => resetKeyForm());
+  setLimitMode("quota", "custom");
+  setLimitMode("daily", "custom");
+  setOnLimit("alert");
+
+  document.getElementById("keyForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const submitBtn = document.getElementById("keyFormSubmit");
+    if (submitBtn?.disabled || keyCreateInFlight) return;
+    const name = document.getElementById("keyName").value.trim() || "key";
+    const quotaUsd = readLimitValue("quota");
+    const editId = document.getElementById("keyEditId").value;
+    const quotaCustom = !document.querySelector('[data-limit="quota"]')?.classList.contains("is-unlimited");
+    if (quotaCustom && !(quotaUsd > 0)) {
+      flash(t("rt.flash.token.quota"));
+      return;
+    }
+    const state = ensureSeed(load());
+    const user = userRecord(state);
+    if (!user) return;
+    if (!requireVerified(user)) {
+      flash(t("rt.flash.email.verifyKeys"));
+      return;
+    }
+    keyCreateInFlight = true;
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      if (editId) {
+        await updateToken({
+          id: Number(editId),
+          name,
+          remain_quota: quotaCustom ? usdToQuota(quotaUsd) : 0,
+          unlimited_quota: !quotaCustom,
+          expired_time: -1,
+        });
+        flash(t("rt.flash.token.updated", { name }));
+      } else {
+        const created = await createTokenWithKey({
+          name,
+          remain_quota: quotaCustom ? usdToQuota(quotaUsd) : usdToQuota(20),
+          unlimited_quota: !quotaCustom,
+        });
+        if (created.key) {
+          await refreshFromApi();
+          const st2 = ensureSeed(load());
+          if (st2.liveUser) {
+            const row = (st2.liveUser.keys || []).find((k) => String(k.id) === String(created.id));
+            if (row) row.token = created.key;
+            save(st2);
+          }
+          flash(t("rt.flash.token.createdOnce", { name }));
+          navigator.clipboard?.writeText(created.key).catch(() => {});
+        } else {
+          flash(t("rt.flash.token.created", { name }));
+        }
+      }
+      await refreshFromApi();
+      resetKeyForm();
+      render();
+      setTab("tokens");
+    } catch (err) {
+      flash(t("rt.flash.token.fail", { err: err.message || "error" }));
+      try {
+        await refreshFromApi();
+        render();
+      } catch {
+        /* list may still show tokens created before a late failure */
+      }
+    } finally {
+      keyCreateInFlight = false;
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  });
+
+  async function createQuickstartKey() {
+    if (quickKeyInFlight) return;
+    const state = ensureSeed(load());
+    const user = userRecord(state);
+    if (!user) return;
+    if (!requireVerified(user)) {
+      flash(t("rt.flash.email.verifyKeys"));
+      return;
+    }
+    const quickBtns = [
+      document.getElementById("quickCreateKey"),
+      document.getElementById("quickCreateKeyDsh"),
+      document.getElementById("quickCreateKeyOpencode"),
+      document.getElementById("quickCreateKeyWorkbuddy"),
+    ].filter(Boolean);
+    quickKeyInFlight = true;
+    quickBtns.forEach((b) => {
+      b.disabled = true;
+    });
+    try {
+      const created = await createTokenWithKey({
+        name: "quickstart",
+        remain_quota: usdToQuota(20),
+        unlimited_quota: false,
+        idempotent: true,
+      });
+      await refreshFromApi();
+      if (created.key) {
+        const st = ensureSeed(load());
+        const row = (st.liveUser?.keys || []).find((k) => String(k.id) === String(created.id));
+        if (row) row.token = created.key;
+        save(st);
+        navigator.clipboard?.writeText(created.key).catch(() => {});
+      }
+      flash(t("rt.flash.quick.ok"));
+      render();
+      setTab("tokens");
+    } catch (err) {
+      flash(t("rt.flash.quick.fail", { err: err.message || "error" }));
+      try {
+        await refreshFromApi();
+        render();
+      } catch {
+        /* ignore */
+      }
+    } finally {
+      quickKeyInFlight = false;
+      quickBtns.forEach((b) => {
+        b.disabled = false;
+      });
+    }
+  }
+
+  document.getElementById("quickCreateKey")?.addEventListener("click", () => {
+    createQuickstartKey();
+  });
+  document.getElementById("quickCreateKeyDsh")?.addEventListener("click", () => {
+    createQuickstartKey();
+  });
+  document.getElementById("quickCreateKeyOpencode")?.addEventListener("click", () => {
+    createQuickstartKey();
+  });
+  document.getElementById("quickCreateKeyWorkbuddy")?.addEventListener("click", () => {
+    createQuickstartKey();
+  });
+
+  document.getElementById("quickPickNormal")?.addEventListener("click", () => {
+    setQuickView("normal");
+  });
+  document.getElementById("quickPickDsh")?.addEventListener("click", () => {
+    setQuickView("dsh");
+  });
+  document.getElementById("quickPickOpencode")?.addEventListener("click", () => {
+    setQuickView("opencode");
+  });
+  document.getElementById("quickPickWorkbuddy")?.addEventListener("click", () => {
+    setQuickView("workbuddy");
+  });
+  document.querySelectorAll("[data-quick-back]").forEach((btn) => {
+    btn.addEventListener("click", () => setQuickView("chooser"));
+  });
+
+  document.getElementById("keyList").addEventListener("click", async (e) => {
+    const disable = e.target.closest("[data-disable]");
+    const del = e.target.closest("[data-delete-key]");
+    const copy = e.target.closest("[data-copy-key]");
+    const edit = e.target.closest("[data-edit-key]");
+    if (disable) {
+      const id = disable.getAttribute("data-disable");
+      try {
+        await setTokenStatus(id, 2);
+        await refreshFromApi();
+        render();
+      } catch (err) {
+        flash(err.message || t("rt.flash.token.disableFail"));
+      }
+    }
+    if (del) {
+      const id = del.getAttribute("data-delete-key");
+      try {
+        await deleteToken(id);
+        await refreshFromApi();
+        render();
+      } catch (err) {
+        flash(err.message || t("rt.flash.token.deleteFail"));
+      }
+    }
+    if (copy) {
+      const id = copy.getAttribute("data-copy-key");
+      const state = ensureSeed(load());
+      const user = userRecord(state);
+      let key = (user?.keys || []).find((k) => String(k.id) === String(id));
+      try {
+        if (!key?.token || key.token.includes("*")) {
+          const full = await revealTokenKey(id);
+          if (full && state.liveUser) {
+            const row = (state.liveUser.keys || []).find((k) => String(k.id) === String(id));
+            if (row) row.token = full;
+            save(state);
+            key = row || { token: full };
+          }
+        }
+        if (!key?.token) {
+          flash(t("rt.flash.token.noFull"));
+          return;
+        }
+        await navigator.clipboard?.writeText(key.token);
+        flash(t("rt.flash.token.copied"));
+        render();
+      } catch (err) {
+        flash(err.message || key?.token || t("rt.flash.token.copyFail"));
+      }
+    }
+    if (edit) {
+      const id = edit.getAttribute("data-edit-key");
+      const state = ensureSeed(load());
+      const user = userRecord(state);
+      const key = (user?.keys || []).find((k) => String(k.id) === String(id));
+      if (!key) return;
+      fillKeyForm(key);
+      setTab("tokens");
+      flash(t("rt.flash.token.editing", { name: key.name }));
+    }
+  });
+
+  document.getElementById("redeemForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const code = document.getElementById("redeemCode").value;
+    const submitBtn = document.getElementById("redeemSubmitBtn");
+    const state = ensureSeed(load());
+    const user = userRecord(state);
+    if (!user || !loadApiSession()) {
+      flashRedeem(t("rt.flash.login.required"), "err");
+      return;
+    }
+    if (!requireVerified(user)) {
+      flashRedeem(t("rt.flash.email.verifyRedeem"), "err");
+      return;
+    }
+    const trimmedCode = String(code || "").trim();
+    if (!trimmedCode) {
+      flashRedeem(t("rt.flash.redeem.empty"), "err");
+      return;
+    }
+    // Shared promo first (sidecar); unknown → New API one-shot hex topup.
+    // Never silent-catch pay-session failures into New API (false「請先登入」/ empty result).
+    const payUser = {
+      userId: user.id,
+      username: user.username || user.email,
+    };
+    if (submitBtn) submitBtn.disabled = true;
+    flashRedeem(t("rt.flash.redeem.busy"), "pending");
+    let res;
+    try {
+      await ensurePaySession(payUser);
+      let promoRes = await redeemSharedPromo(trimmedCode);
+      // Pay cookie race / stale cookie: re-bind session once, then retry redeem.
+      if (
+        !promoRes.ok &&
+        (promoRes.code === "login_required" ||
+          promoRes.code === "no_session" ||
+          promoRes.status === 401)
+      ) {
+        await ensurePaySession(payUser);
+        promoRes = await redeemSharedPromo(trimmedCode);
+      }
+      if (promoRes.ok) {
+        res = promoRes;
+      } else if (promoRes.code === "not_promo" || promoRes.status === 404) {
+        res = await redeemTopupCode(trimmedCode);
+      } else {
+        flashRedeem(
+          promoRes.error ||
+            promoRedeemErrorMessage(promoRes.code, t("rt.flash.redeem.fail")),
+          "err"
+        );
+        return;
+      }
+    } catch (err) {
+      const errCode = err?.body?.error || err?.message || "";
+      // Session bind failed — do not pretend this is a New API hex code.
+      flashRedeem(
+        promoRedeemErrorMessage(
+          errCode,
+          err?.message || t("rt.flash.pay.session")
+        ),
+        "err"
+      );
+      return;
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
+    if (!res.ok) {
+      flashRedeem(res.error || t("rt.flash.redeem.fail"), "err");
+      return;
+    }
+    document.getElementById("redeemCode").value = "";
+    const localOrder = redeemOrderFromResult(trimmedCode, res, user.id);
+    try {
+      if (res.source !== "promo") {
+        await ensurePaySession({
+          userId: user.id,
+          username: user.username || user.email,
+        });
+        await recordRedeemOrder({
+          code: trimmedCode,
+          creditUsd: Number(res.credit) || 0,
+          deep: localOrder.deep,
+          quota: res.quota,
+        });
+      }
+    } catch {
+      // Local order still persists in liveUser.orders.
+    }
+    try {
+      const next = await refreshFromApi();
+      if (next) {
+        next.redeemHistory = next.redeemHistory || [];
+        next.redeemHistory.unshift({
+          code: trimmedCode,
+          at: localOrder.createdAt,
+          credit: res.credit,
+        });
+        next.orders = mergeOrders(next.orders || [], [localOrder]);
+        next.firstTopupUsd = Math.max(next.firstTopupUsd || 0, res.credit);
+        const st = ensureSeed(load());
+        st.liveUser = next;
+        save(st);
+        await maybeGrantInviteReward(next, st);
+        await mergeOrdersFromSidecar(next);
+        st.liveUser = next;
+        save(st);
+      } else {
+        withUser((u) => {
+          u.orders = mergeOrders(u.orders || [], [localOrder]);
+          u.redeemHistory = u.redeemHistory || [];
+          u.redeemHistory.unshift({
+            code: trimmedCode,
+            at: localOrder.createdAt,
+            credit: res.credit,
+          });
+          return true;
+        });
+      }
+      render();
+      // Re-apply after render — status node is outside re-rendered tables but keep sticky.
+      flashRedeem(t("rt.flash.redeem.ok", { deep: formatDeep(res.credit) }), "ok");
+    } catch (err) {
+      withUser((u) => {
+        u.orders = mergeOrders(u.orders || [], [localOrder]);
+        return true;
+      });
+      render();
+      flashRedeem(
+        t("rt.flash.redeem.balanceFail", { err: err.message || err }),
+        "err"
+      );
+    }
+  });
+
+  document.getElementById("welcomeBanner")?.addEventListener("click", () => {
+    hideSessionStatusChip();
+  });
+
+  document.getElementById("opcPackages").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-opc-sku]");
+    if (!btn) return;
+    const skuId = btn.getAttribute("data-opc-sku");
+    const pack = opcLivePacks.find((p) => p.skuId === skuId);
+    if (!pack) {
+      flash(t("rt.flash.pack.stale"));
+      return;
+    }
+    selectPack(skuId);
+  });
+
+  document.querySelector(".cd-pay-rails")?.addEventListener("click", (e) => {
+    const railBtn = e.target.closest("[data-rail]");
+    if (!railBtn || railBtn.disabled) return;
+    selectPayRail(railBtn.getAttribute("data-rail"));
+  });
+
+  document.getElementById("payContinueBtn")?.addEventListener("click", async () => {
+    const skuId = selectedPackSku;
+    const pack = opcLivePacks.find((p) => p.skuId === skuId);
+    const btn = document.getElementById("payContinueBtn");
+    if (!pack || !btn) {
+      flash(t("rt.flash.pack.pick"));
+      return;
+    }
+    btn.disabled = true;
+    try {
+      const state = ensureSeed(load());
+      const user = userRecord(state);
+      if (!user) return;
+      if (!requireVerified(user)) {
+        flash(t("rt.flash.email.verifyTopup"));
+        return;
+      }
+      await bindPaySession(user);
+
+      if (selectedPayRail === "stripe") {
+        if (!stripeConfigured) {
+          flash(t("rt.flash.stripe.soon"));
+          return;
+        }
+        const checkout = await startStripeCheckout({
+          deep: pack.deep,
+          packId: `pack_${pack.deep}`,
+          email: user.email || undefined,
+        });
+        const deep = checkout.deep ?? pack.deep;
+        const usd = checkout.usd ?? deepToUsd(deep);
+        withUser((u) => {
+          u.orders = u.orders || [];
+          u.orders.unshift({
+            id: `ord_stripe_${checkout.idempotencyKey}`.slice(0, 48),
+            method: "stripe",
+            amountUsd: usd,
+            deep,
+            status: "pending",
+            createdAt: new Date().toISOString(),
+            note: "awaiting_stripe",
+            idempotencyKey: checkout.idempotencyKey,
+            sessionId: checkout.sessionId,
+            packId: checkout.packId,
+          });
+        });
+        flash(t("rt.flash.stripe.going"));
+        setOpcStatus(t("rt.flash.stripe.redirect"), true);
+        window.location.assign(checkout.url);
+        return;
+      }
+
+      const purchase = await startOpcPayPurchase({ skuId });
+      const deep = purchase.deep ?? pack.deep;
+      const usd = deepToUsd(deep);
+      withUser((u) => {
+        u.orders = u.orders || [];
+        u.orders.unshift({
+          id: `ord_opc_${purchase.idempotencyKey}`.slice(0, 48),
+          method: "opcpay",
+          amountUsd: usd,
+          deep,
+          status: "pending",
+          createdAt: new Date().toISOString(),
+          note: "awaiting_alipay",
+          idempotencyKey: purchase.idempotencyKey,
+          skuId,
+        });
+      });
+      flash(t("rt.flash.alipay.wait"));
+      setOpcStatus(t("rt.flash.alipay.waiting"), true);
+      openPayModal({
+        purchaseUrl: purchase.purchaseUrl,
+        purchaseQrCode: purchase.purchaseQrCode,
+        deep,
+        cny: purchase.grossCny ?? pack.cny,
+      });
+      startOpcPoll({
+        idempotencyKey: purchase.idempotencyKey,
+        deep,
+        expectedUsd: usd,
+        createdAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      flash(t("rt.flash.topup.fail", { err: err.message || "error" }));
+      setOpcStatus("", false);
+      closePayModal();
+    } finally {
+      syncPayMethodStep();
+    }
+  });
+
+  document.getElementById("payModalClose")?.addEventListener("click", () => {
+    closePayModal();
+  });
+  document.getElementById("payModal")?.addEventListener("click", (e) => {
+    if (e.target === e.currentTarget) closePayModal();
+  });
+  document.getElementById("payModalOpenHttps")?.addEventListener("click", () => {
+    const url = activePayEntry?.httpsUrl;
+    if (!url) {
+      flash(t("rt.flash.pay.noPage"));
+      return;
+    }
+    // HTTPS Alipay page only — never open alipays:// as a bare browser tab.
+    window.open(url, "_blank", "noopener");
+  });
+  document.getElementById("payModalCopy")?.addEventListener("click", async () => {
+    const url = activePayEntry?.httpsUrl || activePayEntry?.deepLink;
+    if (!url) {
+      flash(t("rt.flash.pay.noLink"));
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      flash(t("rt.flash.pay.linkCopied"));
+    } catch {
+      flash(url);
+    }
+  });
+  document.getElementById("keyEmptyCta")?.addEventListener("click", () => {
+    document.getElementById("keyName")?.focus();
+    document.getElementById("keyForm")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+
+  document.getElementById("copyInviteBtn")?.addEventListener("click", async () => {
+    const btn = document.getElementById("copyInviteBtn");
+    if (btn?.disabled) {
+      flash(t("rt.flash.invite.noCode"));
+      return;
+    }
+    const link = String(INVITE_SUMMARY.invite_link || "").trim();
+    if (!link || !/[?&]invite=/.test(link)) {
+      flash(t("rt.flash.invite.noCode"));
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(link);
+      flash(t("rt.flash.invite.copied"));
+    } catch {
+      flash(t("rt.flash.invite.copyFail"));
+      // Leave link visible in the mono-out for manual select.
+      document.getElementById("inviteLinkOut")?.focus?.();
+    }
+  });
+
+  document.getElementById("inviteRetryBtn")?.addEventListener("click", () => {
+    void refreshInviteSummary({ retry: true });
+  });
+
+  document.getElementById("freeCardMount")?.addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-activate-card]");
+    if (!btn) return;
+    const id = btn.getAttribute("data-activate-card");
+    btn.disabled = true;
+    try {
+      await ensurePaySession({
+        userId: userRecord(ensureSeed(load()))?.id,
+        username: userRecord(ensureSeed(load()))?.username,
+      });
+      const result = await activateFreeCard(id);
+      const card = result?.card;
+      withUser((user) => {
+        if (!card) return;
+        const list = user.freeCards || [];
+        const idx = list.findIndex((c) => c.id === card.id);
+        if (idx >= 0) list[idx] = card;
+        else list.unshift(card);
+        user.freeCards = list;
+        user.activeFreeCard =
+          card.status === "active" ||
+          list.some((c) => c.status === "active");
+        flash(
+          result.already
+            ? t("rt.flash.card.active")
+            : t("rt.flash.card.activated")
+        );
+      });
+    } catch (err) {
+      const code = err?.body?.error || err.message;
+      if (code === "expired") flash(t("rt.flash.card.expired"));
+      else flash(t("rt.flash.card.fail", { err: code || "error" }));
+      // Refresh from server so status stays truthful
+      try {
+        const state = ensureSeed(load());
+        const user = userRecord(state);
+        if (user) {
+          await mergeFreeCardsFromSidecar(user);
+          state.liveUser = user;
+          save(state);
+          render();
+        }
+      } catch {
+        /* ignore */
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  bindSettingsPasswordMeter();
+
+  document.getElementById("changeEmailBtn")?.addEventListener("click", () => {
+    if (!loadApiSession()) {
+      flash(t("rt.flash.login.required"));
+      return;
+    }
+    openEmailChangeModal();
+  });
+  document.getElementById("emailChangeCancelBtn")?.addEventListener("click", closeEmailChangeModal);
+  document.getElementById("emailChangeBackBtn")?.addEventListener("click", () => {
+    const req = document.getElementById("emailChangeRequestForm");
+    const conf = document.getElementById("emailChangeConfirmForm");
+    if (conf) conf.hidden = true;
+    if (req) req.hidden = false;
+    pendingEmailChange = null;
+  });
+  document.getElementById("emailChangeModal")?.addEventListener("click", (e) => {
+    if (e.target === e.currentTarget) closeEmailChangeModal();
+  });
+
+  async function sendEmailChangeCode(email) {
+    const data = await requestEmailChange({ email });
+    showEmailChangeConfirmStep(email, data?.mock && data?.code ? data.code : null);
+    const resendBtn = document.getElementById("emailChangeResendBtn");
+    if (resendBtn) {
+      startResendCountdown(
+        resendBtn,
+        Number(data?.cooldownSec || otpCooldownSec()),
+        t("rt.flash.email.resend")
+      );
+    }
+    flash(data?.mock ? t("rt.flash.email.mock") : t("rt.flash.email.sentNew"));
+    return data;
+  }
+
+  document.getElementById("emailChangeRequestForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const email = document.getElementById("emailChangeNew")?.value.trim().toLowerCase() || "";
+    if (!email || !email.includes("@")) {
+      flash(t("rt.flash.email.invalid"));
+      return;
+    }
+    const cur = document.getElementById("setEmail")?.value.trim().toLowerCase() || "";
+    if (cur && email === cur) {
+      flash(t("rt.flash.email.same"));
+      return;
+    }
+    const btn = document.getElementById("emailChangeSendBtn");
+    if (btn) btn.disabled = true;
+    try {
+      await sendEmailChangeCode(email);
+    } catch (err) {
+      const code = err?.body?.error || err?.message || "";
+      if (code === "otp_cooldown") {
+        flash(t("rt.flash.email.wait", { n: err?.body?.retryAfterSec || "…" }));
+      } else if (code === "email_in_use") {
+        flash(t("rt.flash.email.inUse"));
+      } else if (code === "same_email") {
+        flash(t("rt.flash.email.same"));
+      } else {
+        flash(t("rt.flash.email.sendFail", { err: err.message || code || "error" }));
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  document.getElementById("emailChangeResendBtn")?.addEventListener("click", async () => {
+    const email =
+      pendingEmailChange?.email ||
+      document.getElementById("emailChangeNew")?.value.trim().toLowerCase() ||
+      "";
+    if (!email) {
+      flash(t("rt.flash.email.needNew"));
+      return;
+    }
+    const btn = document.getElementById("emailChangeResendBtn");
+    if (btn) btn.disabled = true;
+    try {
+      await sendEmailChangeCode(email);
+    } catch (err) {
+      const code = err?.body?.error || err?.message || "";
+      if (code === "otp_cooldown") {
+        flash(t("rt.flash.email.wait", { n: err?.body?.retryAfterSec || "…" }));
+      } else {
+        flash(t("rt.flash.email.resendFail", { err: err.message || code || "error" }));
+      }
+    } finally {
+      if (btn && !btn.dataset.cdCountdown) btn.disabled = false;
+    }
+  });
+
+  document.getElementById("emailChangeConfirmForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const email =
+      pendingEmailChange?.email ||
+      document.getElementById("emailChangeNew")?.value.trim().toLowerCase() ||
+      "";
+    const code = document.getElementById("emailChangeCode")?.value.trim() || "";
+    if (!email || !/^[A-Za-z0-9]{6}$/.test(code)) {
+      flash(t("rt.flash.email.needCode"));
+      return;
+    }
+    const btn = document.getElementById("emailChangeConfirmBtn");
+    if (btn) btn.disabled = true;
+    try {
+      const data = await confirmEmailChange({ email, code });
+      const nextEmail = data?.email || email;
+      withUser((user) => {
+        user.email = nextEmail;
+      });
+      closeEmailChangeModal();
+      flash(t("rt.flash.email.updated"));
+    } catch (err) {
+      const codeErr = err?.body?.error || err?.message || "";
+      if (codeErr === "invalid_code" || codeErr === "otp_expired") {
+        flash(t("rt.flash.email.badCode"));
+      } else {
+        flash(t("rt.flash.email.changeFail", { err: err.message || codeErr || "error" }));
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  document.getElementById("passwordForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!loadApiSession()) {
+      flash(t("rt.flash.login.required"));
+      return;
+    }
+    const current = document.getElementById("setCurrentPassword")?.value || "";
+    const next = document.getElementById("setNewPassword")?.value || "";
+    const confirm = document.getElementById("setConfirmPassword")?.value || "";
+    if (!current) {
+      flash(t("rt.flash.pw.needCurrent"));
+      return;
+    }
+    if (passwordStrength(next, { minLen: 8 }) === "weak") {
+      flash(t("rt.flash.pw.weakNew"));
+      return;
+    }
+    if (next !== confirm) {
+      flash(t("rt.flash.pw.mismatchNew"));
+      return;
+    }
+    if (next === current) {
+      flash(t("rt.flash.pw.same"));
+      return;
+    }
+    const btn = document.getElementById("passwordSubmitBtn");
+    if (btn) btn.disabled = true;
+    try {
+      await updateSelfPassword({
+        original_password: current,
+        password: next,
+      });
+      document.getElementById("passwordForm")?.reset();
+      bindSettingsPasswordMeter();
+      flash(t("rt.flash.pw.updated"));
+    } catch (err) {
+      const code = String(err?.code || err?.body?.code || "");
+      const msg = String(err?.message || err?.body?.message || "");
+      const low = msg.toLowerCase();
+      if (
+        code === "CURRENT_PASSWORD_INVALID" ||
+        code === "SECURITY_VERIFICATION_FAILED" ||
+        low.includes("original") ||
+        msg.includes("原密码") ||
+        msg.includes("原密碼") ||
+        msg.includes("incorrect") ||
+        msg.includes("Current password")
+      ) {
+        flash(t("rt.flash.pw.wrong"));
+      } else if (code === "SECURITY_PROOF_REQUIRED" || code === "SECURITY_PROOF_INVALID") {
+        flash(t("rt.flash.pw.secure"));
+      } else if (code === "PASSWORD_POLICY_REJECTED") {
+        flash(msg || t("rt.flash.pw.policy"));
+      } else {
+        flash(t("rt.flash.pw.fail", { err: msg || code || "error" }));
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  document.getElementById("deleteAccountBtn")?.addEventListener("click", async () => {
+    if (!confirm(t("rt.flash.logout.confirm"))) return;
+    try {
+      await logoutUser();
+    } catch {
+      clearApiSession();
+    }
+    await clearPaySession();
+    const state = ensureSeed(load());
+    state.session = null;
+    state.liveUser = null;
+    save(state);
+    render();
+    flash(t("rt.flash.logout.ok"));
+  });
+
+  const params = new URLSearchParams(location.search);
+
+  // Prefill referral from ?invite=
+  const invitePrefill = params.get("invite");
+  const referralInput = document.getElementById("signupReferral");
+  if (invitePrefill && referralInput && !referralInput.value) {
+    referralInput.value = invitePrefill;
+  }
+
+  // Alipay / Stripe return: open credits (return ≠ paid; webhook settles Stripe)
+  const payReturn = params.get("pay");
+  if (
+    payReturn === "return" ||
+    payReturn === "stripe_return" ||
+    payReturn === "stripe_cancel" ||
+    params.get("tab") === "credits"
+  ) {
+    if (loadApiSession()) {
+      location.hash = "credits";
+      if (payReturn === "stripe_return") {
+        setOpcStatus(t("rt.flash.stripe.return"), true);
+        withUser((user) => {
+          const sid = params.get("session_id");
+          const pending = (user.orders || []).find(
+            (o) =>
+              o.method === "stripe" &&
+              o.status === "pending" &&
+              (!sid || o.sessionId === sid)
+          );
+          if (pending) pending.note = "stripe_return_awaiting_webhook";
+        });
+      } else if (payReturn === "stripe_cancel") {
+        setOpcStatus(t("rt.flash.stripe.cancel"), true);
+      } else if (payReturn === "return") {
+        setOpcStatus(t("rt.flash.pay.returnConfirm"), true);
+        // Force pending hydrate + poll resume after Alipay callback.
+        lastPendingSyncAt = 0;
+      }
+    }
+  }
+
+  // ?auth= only seeds the visible panel when logged out — never wipe session
+  // (homepage CTAs use /console/?auth=signup; clearing here caused 1–2 min / nav logout).
+  const authMode = params.get("auth");
+  const authModeValid =
+    authMode && ["login", "signup", "forgot", "verify"].includes(authMode) ? authMode : null;
+
+  void (async () => {
+    await refreshTurnstilePolicy();
+    await refreshInviteProgram();
+    await bootAuthChrome();
+    // Rehydrate signup fields when switching back from verify/login.
+    document.querySelectorAll("[data-auth-goto]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = btn.getAttribute("data-auth-goto");
+        if (target === "signup" || target === "verify") {
+          hydrateSignupFormFromPending();
+        }
+      });
+    });
+    if (loadApiSession()) {
+      try {
+        await bootSessionRefresh();
+        scheduleProactiveRefresh();
+        const user = await refreshFromApi();
+        try {
+          await bindPaySession(user);
+        } catch {
+          /* optional */
+        }
+        render();
+        void refreshInviteSummary();
+      } catch {
+        render();
+      }
+      return;
+    }
+    const pending = loadPendingRegister();
+    if (pending) {
+      hydrateSignupFormFromPending(pending);
+      const wantVerify =
+        authModeValid === "verify" || Boolean(ensureSeed(load()).pendingVerify);
+      if (wantVerify) {
+        showAuthPanel("verify", { pin: true, syncUrl: true });
+        return;
+      }
+    }
+    if (authModeValid) {
+      showAuthPanel(/** @type {'login'|'signup'|'forgot'|'verify'} */ (authModeValid), {
+        pin: false,
+        syncUrl: authModeValid !== "login",
+      });
+    }
+  })();
+}
+
+bind();
+render();
+onLangChange(() => {
+  try {
+    render();
+  } catch {
+    /* ignore */
+  }
+});

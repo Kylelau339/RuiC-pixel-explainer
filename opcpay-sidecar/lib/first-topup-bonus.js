@@ -252,20 +252,26 @@ export async function grantFirstTopupBonus(opts) {
         if (existing && (st === "done" || st === "ambiguous" || !existing.status)) {
           return { kind: "already", grant: existing };
         }
-        if (existing && st === "reserved") {
+        if (existing && (st === "reserved" || st === "newapi_started")) {
           const age = reservedAgeMs(existing);
           if (age < STALE_RESERVED_MS) {
             return { kind: "in_flight", grant: existing };
           }
-          // Stale reserved (crash / finalize lock timeout): finish local only.
-          // Do NOT call add_quota again — prior attempt may already have credited.
-          const stolen = finalizeLocalDone(data, {
-            key,
-            apiId,
-            deep: Number(existing.deep) || deep,
-            relatedOrderId: existing.relatedOrderId || relatedOrderId || null,
-          });
-          return { kind: "stolen", ...stolen };
+          if (st === "reserved") {
+            // Never dispatched add_quota — drop claim so we can retry safely.
+            delete data.creditedKeys[key];
+            writeCredits(data);
+            // fall through to create a fresh reserved below
+          } else {
+            // newapi_started stale: add_quota may have landed — finalize local only.
+            const stolen = finalizeLocalDone(data, {
+              key,
+              apiId,
+              deep: Number(existing.deep) || deep,
+              relatedOrderId: existing.relatedOrderId || relatedOrderId || null,
+            });
+            return { kind: "stolen", ...stolen };
+          }
         }
         data.creditedKeys[key] = {
           userId: `cd_uid_${apiId}`,
@@ -333,7 +339,7 @@ export async function grantFirstTopupBonus(opts) {
         ok: true,
         already: true,
         skipped: true,
-        note: "stale_reserved_finalized_local_only",
+        note: "stale_newapi_started_finalized_local_only",
       },
     };
   }
@@ -362,6 +368,25 @@ export async function grantFirstTopupBonus(opts) {
     };
   }
 
+  // Mark newapi_started before dispatch so a crash mid-call is distinct from
+  // "never called" reserved (stale reserved can safely retry add_quota).
+  try {
+    await mutateInviteLadderLockedAsync(
+      async () => {
+        const data = readCredits();
+        const row = data.creditedKeys?.[key];
+        if (!row || grantStatus(row) !== "reserved") return;
+        row.status = "newapi_started";
+        row.newApiStartedAt = new Date().toISOString();
+        data.creditedKeys[key] = row;
+        writeCredits(data);
+      },
+      { timeoutMs: CREDIT_TIMEOUT_MS + 30_000 }
+    );
+  } catch {
+    /* proceed — worst case stays reserved and can be cleared when stale */
+  }
+
   const note = key;
   const newApiCredit = await creditNewApiDeep(apiId, deep, note);
 
@@ -388,7 +413,7 @@ export async function grantFirstTopupBonus(opts) {
             writeCredits(data);
             return { kind: "released", newApiCredit };
           }
-          // Ambiguous / post-fetch failure — keep reserved so we never add_quota again.
+          // Ambiguous / post-fetch failure — never retry add_quota.
           row.status = "ambiguous";
           row.ambiguousAt = new Date().toISOString();
           row.newApiError = newApiCredit?.error || "newapi_credit_failed";

@@ -387,11 +387,8 @@ function loadFinanceOrders() {
  */
 async function mergeLiveOpcPayOrders() {
   try {
-    const q = String(financeState.userQuery || "").trim();
-    const path = q
-      ? `/admin/orders?q=${encodeURIComponent(q)}`
-      : "/admin/orders";
-    const data = await payAdminFetch(path);
+    // Always load the full feed; client-side filter keeps clear/edit correct.
+    const data = await payAdminFetch("/admin/orders");
     const live = Array.isArray(data?.orders) ? data.orders : [];
     financeState.orders = live.slice();
     try {
@@ -401,7 +398,11 @@ async function mergeLiveOpcPayOrders() {
     }
     const note = document.querySelector(".cd-finance_locknote");
     if (note) {
-      note.textContent = `OPCPay 1% CNY · Stripe charge deep×0.1×${STRIPE_CUSTOMER_MARKUP} · Stripe cost ${(STRIPE_FEE_RATE * 100).toFixed(1)}% · 1 Deep = $0.1 · live ${live.length} order(s)${q ? ` · 搜尋「${q}」` : ""}`;
+      const q = String(financeState.userQuery || "").trim();
+      const shown = q
+        ? live.filter((o) => orderMatchesClientQuery(o, q)).length
+        : live.length;
+      note.textContent = `OPCPay 1% CNY · Stripe charge deep×0.1×${STRIPE_CUSTOMER_MARKUP} · Stripe cost ${(STRIPE_FEE_RATE * 100).toFixed(1)}% · 1 Deep = $0.1 · live ${live.length} order(s)${q ? ` · 顯示 ${shown}（搜尋「${q}」）` : ""}`;
     }
   } catch (e) {
     const note = document.querySelector(".cd-finance_locknote");
@@ -896,23 +897,28 @@ function ensureFinanceUserSearch() {
   const input = $("#financeUserSearch");
   const btn = $("#financeUserSearchBtn");
   let timer = null;
-  const run = () => {
+  const applyQuery = () => {
     financeState.userQuery = String(input?.value || "").trim();
-    void mergeLiveOpcPayOrders().then(() => renderFinance());
+    renderFinance();
+    const note = document.querySelector(".cd-finance_locknote");
+    if (note && Array.isArray(financeState.orders)) {
+      const q = financeState.userQuery;
+      const shown = q
+        ? financeState.orders.filter((o) => orderMatchesClientQuery(o, q)).length
+        : financeState.orders.length;
+      note.textContent = `OPCPay 1% CNY · Stripe charge deep×0.1×${STRIPE_CUSTOMER_MARKUP} · Stripe cost ${(STRIPE_FEE_RATE * 100).toFixed(1)}% · 1 Deep = $0.1 · live ${financeState.orders.length} order(s)${q ? ` · 顯示 ${shown}（搜尋「${q}」）` : ""}`;
+    }
   };
-  btn?.addEventListener("click", run);
+  btn?.addEventListener("click", applyQuery);
   input?.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter") {
       ev.preventDefault();
-      run();
+      applyQuery();
     }
   });
   input?.addEventListener("input", () => {
     clearTimeout(timer);
-    timer = setTimeout(() => {
-      financeState.userQuery = String(input.value || "").trim();
-      renderFinance();
-    }, 200);
+    timer = setTimeout(applyQuery, 200);
   });
 }
 

@@ -847,9 +847,12 @@ async function postLedgerCredit(store, row, signal) {
     let inviterId = null;
     let inviteeId = null;
     const key = String(row.idempotency_key || "");
+    const reason = String(row.reason || "");
     const mInv = /^invite_success_inviter:(.+)$/i.exec(key);
     const mIee = /^invite_success_invitee:(.+)$/i.exec(key);
     const mTier = /^invite_tier:(\d+):(\d+)$/i.exec(key);
+    const isTier =
+      Boolean(mTier) || reason.startsWith("invite_tier_");
     if (mInv) {
       inviteeId = String(mInv[1]);
       inviterId = String(row.user_id);
@@ -862,41 +865,51 @@ async function postLedgerCredit(store, row, signal) {
       } catch {
         inviterId = null;
       }
-    } else if (mTier) {
-      inviterId = String(mTier[1]);
-    } else if (row.reason === "invite_success_inviter") {
+    } else if (isTier) {
+      // Cumulative milestone — inviter only; never pin to the friend who crossed.
+      inviterId = mTier ? String(mTier[1]) : String(row.user_id);
+      inviteeId = null;
+    } else if (reason === "invite_success_inviter") {
       inviterId = String(row.user_id);
-    } else if (row.reason === "invite_success_invitee") {
+    } else if (reason === "invite_success_invitee") {
       inviteeId = String(row.user_id);
     }
-    // qualification may carry both sides
-    try {
-      const store = readInviteLadderStore();
-      const qual =
-        row.qualification_id && store?.qualifications
-          ? Object.values(store.qualifications).find(
-              (q) => String(q?.id) === String(row.qualification_id)
-            )
-          : null;
-      if (qual) {
-        inviterId = inviterId || (qual.inviter_id != null ? String(qual.inviter_id) : null);
-        inviteeId = inviteeId || (qual.invitee_id != null ? String(qual.invitee_id) : null);
-      }
-      if (row.relation_id && store?.relations) {
-        const rel =
-          store.relations[inviteeId] ||
-          Object.values(store.relations).find(
-            (r) => String(r?.id) === String(row.relation_id)
-          );
-        if (rel) {
+    // Dual +5 may carry both sides from qualification; tiers must not.
+    if (!isTier) {
+      try {
+        const store = readInviteLadderStore();
+        const qual =
+          row.qualification_id && store?.qualifications
+            ? Object.values(store.qualifications).find(
+                (q) => String(q?.id) === String(row.qualification_id)
+              )
+            : null;
+        if (qual) {
           inviterId =
-            inviterId || (rel.inviter_id != null ? String(rel.inviter_id) : null);
+            inviterId ||
+            (qual.inviter_id != null ? String(qual.inviter_id) : null);
           inviteeId =
-            inviteeId || (rel.invitee_id != null ? String(rel.invitee_id) : null);
+            inviteeId ||
+            (qual.invitee_id != null ? String(qual.invitee_id) : null);
         }
+        if (row.relation_id && store?.relations) {
+          const rel =
+            store.relations[inviteeId] ||
+            Object.values(store.relations).find(
+              (r) => String(r?.id) === String(row.relation_id)
+            );
+          if (rel) {
+            inviterId =
+              inviterId ||
+              (rel.inviter_id != null ? String(rel.inviter_id) : null);
+            inviteeId =
+              inviteeId ||
+              (rel.invitee_id != null ? String(rel.invitee_id) : null);
+          }
+        }
+      } catch {
+        /* best-effort */
       }
-    } catch {
-      /* best-effort */
     }
     appendOrder({
       id: `ord_il_${row.id}`.slice(0, 64),
@@ -923,8 +936,8 @@ async function postLedgerCredit(store, row, signal) {
         fromUserId: inviterId,
         toUserId: inviteeId,
       },
-      relationId: row.relation_id || null,
-      qualificationId: row.qualification_id || null,
+      relationId: isTier ? null : row.relation_id || null,
+      qualificationId: isTier ? null : row.qualification_id || null,
       tradeNo: null,
       skuId: null,
       checkoutSessionId: null,

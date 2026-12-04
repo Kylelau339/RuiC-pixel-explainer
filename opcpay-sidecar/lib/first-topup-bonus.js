@@ -90,8 +90,37 @@ export async function grantFirstTopupBonus(opts) {
       ? String(opts.relatedOrderId).trim()
       : null;
 
+  const buildOrder = (at) => ({
+    id: `ord_ftb_${apiId}`.slice(0, 64),
+    createdAt: at || new Date().toISOString(),
+    packId: null,
+    packLabel: `首充獎勵 +${deep} Deep`,
+    deep,
+    gross: 0,
+    fee: 0,
+    net: 0,
+    usdLedger: Math.round((deep * 0.1 + Number.EPSILON) * 100) / 100,
+    feeRate: 0,
+    currency: "USD",
+    rail: "first_topup_bonus",
+    status: "paid",
+    note: relatedOrderId
+      ? `首充獎勵 +${deep} Deep · 觸發訂單 ${relatedOrderId}`
+      : `首充獎勵 +${deep} Deep`,
+    userId: `cd_uid_${apiId}`,
+    idempotencyKey: key,
+    relatedOrderId,
+    tradeNo: null,
+    skuId: null,
+    checkoutSessionId: null,
+  });
+
   const existing = getFirstTopupBonusGrant(apiId);
   if (existing) {
+    // Recover missing ord_ftb_* if creditDeep landed but appendOrder did not.
+    appendOrder(
+      buildOrder(existing.at || null)
+    );
     const balance = getCreditBalance(`cd_uid_${apiId}`);
     return {
       ok: true,
@@ -122,7 +151,10 @@ export async function grantFirstTopupBonus(opts) {
     };
   }
 
-  const note = "first_topup_bonus";
+  // Same order as welcome.js: New API first, then persist creditedKeys so a
+  // failed/preflight credit can safely retry. add_quota is not idempotent;
+  // creditedKeys is the durable once-gate after success.
+  const note = key;
   const newApiCredit = await creditNewApiDeep(apiId, deep, note);
   if (!newApiCredit?.ok) {
     return {
@@ -137,32 +169,7 @@ export async function grantFirstTopupBonus(opts) {
   }
 
   const credit = creditDeep(`cd_uid_${apiId}`, deep, key);
-  if (!credit.already) {
-    appendOrder({
-      id: `ord_ftb_${apiId}`.slice(0, 64),
-      createdAt: credit.credit?.at || new Date().toISOString(),
-      packId: null,
-      packLabel: `首充獎勵 +${deep} Deep`,
-      deep,
-      gross: 0,
-      fee: 0,
-      net: 0,
-      usdLedger: Math.round((deep * 0.1 + Number.EPSILON) * 100) / 100,
-      feeRate: 0,
-      currency: "USD",
-      rail: "first_topup_bonus",
-      status: "paid",
-      note: relatedOrderId
-        ? `首充獎勵 +${deep} Deep · 觸發訂單 ${relatedOrderId}`
-        : `首充獎勵 +${deep} Deep`,
-      userId: `cd_uid_${apiId}`,
-      idempotencyKey: key,
-      relatedOrderId,
-      tradeNo: null,
-      skuId: null,
-      checkoutSessionId: null,
-    });
-  }
+  appendOrder(buildOrder(credit.credit?.at || null));
 
   return {
     ok: true,

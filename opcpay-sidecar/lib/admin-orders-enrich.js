@@ -70,7 +70,8 @@ function isPaidRail(o) {
 
 /**
  * Find the paid purchase that triggered a first-topup / invitee bonus.
- * Prefer explicit relatedOrderId; else crossing snapshot; else nearest prior paid.
+ * Prefer explicit relatedOrderId; else ≥50 crossing snapshot; else nearest
+ * paid order at/before the bonus (never a later top-up).
  * @param {object} bonusOrder
  * @param {object[]} allOrders
  * @returns {object|null}
@@ -84,6 +85,8 @@ export function findRelatedPaidOrder(bonusOrder, allOrders) {
   const aliases = userIdAliases(bonusOrder.userId);
   if (!aliases.size) return null;
   const bonusAt = Date.parse(bonusOrder.createdAt || "") || 0;
+  // Clock skew: allow sibling settle a few seconds after bonus stamp.
+  const skewMs = 5_000;
   const candidates = allOrders.filter((o) => {
     if (!isPaidRail(o)) return false;
     if (!aliases.has(String(o.userId || ""))) return false;
@@ -92,40 +95,59 @@ export function findRelatedPaidOrder(bonusOrder, allOrders) {
   });
   if (!candidates.length) return null;
 
-  const crossing = candidates.filter((o) => {
+  // Prefer the settle that first crossed ≥50 when present on snapshot.
+  const cross50 = candidates.find((o) => {
     const snap = o.inviteCrossingSnapshot;
     if (!snap) return false;
     const before = Number(snap.paidBeforeDeep) || 0;
     const after = Number(snap.paidAfterDeep) || 0;
-    // Organic first-topup gate is ≥50; invite success gate ≥30 — either can annotate.
-    return before < after && after > before;
-  });
-  // Prefer the settle that first crossed ≥50 when present on snapshot.
-  const cross50 = crossing.find((o) => {
-    const snap = o.inviteCrossingSnapshot;
-    const before = Number(snap?.paidBeforeDeep) || 0;
-    const after = Number(snap?.paidAfterDeep) || 0;
     return before < 50 && after >= 50;
   });
   if (cross50) return cross50;
 
-  // Same-timestamp sibling (ord_ftb_N + OPCPAY) — pick closest createdAt ≤ bonus.
+  // Only consider paid orders at or before the bonus (+small skew).
+  const prior = candidates.filter((o) => {
+    const t = Date.parse(o.createdAt || "") || 0;
+    if (!bonusAt) return true;
+    return t <= bonusAt + skewMs;
+  });
+  if (!prior.length) return null;
+
   let best = null;
   let bestDelta = Number.POSITIVE_INFINITY;
-  for (const o of candidates) {
+  for (const o of prior) {
     const t = Date.parse(o.createdAt || "") || 0;
-    const delta = Math.abs(t - bonusAt);
-    // Prefer orders at or before the bonus within 2 minutes.
-    if (t <= bonusAt + 120_000 && delta < bestDelta) {
+    const delta = bonusAt ? Math.max(0, bonusAt - t) : 0;
+    if (delta < bestDelta) {
       best = o;
       bestDelta = delta;
     }
   }
-  return best || candidates[0] || null;
+  return best;
+}
+
+function isInviteRewardOrder(order) {
+  const rail = String(order?.rail || "");
+  const key = String(order?.idempotencyKey || "");
+  if (INVITE_RAIL_RE.test(rail)) return true;
+  if (
+    INVITE_SUCCESS_INVITER_RE.test(key) ||
+    INVITE_SUCCESS_INVITEE_RE.test(key) ||
+    INVITE_TIER_KEY_RE.test(key) ||
+    key.startsWith("invitee_first_topup:")
+  ) {
+    return true;
+  }
+  if (order?.parties?.role && INVITE_RAIL_RE.test(String(order.parties.role))) {
+    return true;
+  }
+  return false;
 }
 
 /**
  * Parse invite parties from order fields / idempotency key / ladder relations.
+ * Relation lookup only for invite reward rails — never decorate ordinary top-ups.
+ * Tier rewards expose inviter only (not bound to one friend).
  * @param {object} order
  * @param {Record<string, object>|null} relations
  * @returns {{ inviterId: string|null, inviteeId: string|null, role: string|null }}
@@ -145,6 +167,33 @@ export function resolveInviteParties(order, relations = null) {
     null;
   let role = order?.parties?.role || null;
 
+  const mTierKey = INVITE_TIER_KEY_RE.exec(key);
+  const isTier =
+    Boolean(mTierKey) ||
+    /^invite_tier_\d+$/i.test(rail) ||
+    /^invite_tier_\d+$/i.test(String(role || ""));
+
+  if (isTier) {
+    inviterId =
+      inviterId ||
+      (mTierKey ? normalizeApiUserId(mTierKey[1]) : null) ||
+      normalizeApiUserId(order?.userId);
+    // Cumulative tier — do not pin to whichever friend qualified this settle.
+    inviteeId = null;
+    role =
+      role ||
+      (mTierKey ? `invite_tier_${mTierKey[2]}` : rail) ||
+      "invite_tier";
+    return { inviterId, inviteeId, role };
+  }
+
+  if (!isInviteRewardOrder(order) && !inviterId && !inviteeId) {
+    if (rail === "first_topup_bonus") {
+      return { inviterId: null, inviteeId: null, role: "first_topup_bonus" };
+    }
+    return { inviterId: null, inviteeId: null, role: null };
+  }
+
   const mInviter = INVITE_SUCCESS_INVITER_RE.exec(key) || INVITE_SUCCESS_INVITER_RE.exec(rail);
   if (mInviter) {
     inviteeId = inviteeId || normalizeApiUserId(mInviter[1]);
@@ -156,39 +205,28 @@ export function resolveInviteParties(order, relations = null) {
     inviteeId = inviteeId || normalizeApiUserId(mInvitee[1]);
     role = role || "invite_success_invitee";
   }
-  const mTierKey = INVITE_TIER_KEY_RE.exec(key);
-  if (mTierKey) {
-    inviterId = inviterId || normalizeApiUserId(mTierKey[1]);
-    role = role || `invite_tier_${mTierKey[2]}`;
-  } else if (/^invite_tier_\d+$/i.test(rail)) {
-    inviterId = inviterId || normalizeApiUserId(order?.userId);
-    role = role || rail;
-  }
 
-  if ((!inviterId || !inviteeId) && relations && typeof relations === "object") {
-    const uid = normalizeApiUserId(order?.userId);
+  // Relation fill only when this row is already an invite reward.
+  if (
+    isInviteRewardOrder(order) &&
+    (!inviterId || !inviteeId) &&
+    relations &&
+    typeof relations === "object"
+  ) {
     if (inviteeId && relations[inviteeId]) {
       inviterId =
         inviterId || normalizeApiUserId(relations[inviteeId].inviter_id);
-    } else if (uid && relations[uid]) {
-      // Order user is invitee
-      inviteeId = inviteeId || uid;
-      inviterId = inviterId || normalizeApiUserId(relations[uid].inviter_id);
-    } else if (uid) {
-      // Order user may be inviter — scan relations
-      for (const rel of Object.values(relations)) {
-        if (normalizeApiUserId(rel?.inviter_id) === uid) {
-          inviterId = inviterId || uid;
-          if (!inviteeId) inviteeId = normalizeApiUserId(rel?.invitee_id);
-          break;
-        }
-      }
+    } else if (inviteeId) {
+      /* keep invitee; inviter may stay null */
     }
   }
 
   if (rail === "invitee_first_topup" || key.startsWith("invitee_first_topup:")) {
     inviteeId = inviteeId || normalizeApiUserId(order?.userId);
     role = role || "invitee_first_topup";
+    if (!inviterId && relations && inviteeId && relations[inviteeId]) {
+      inviterId = normalizeApiUserId(relations[inviteeId].inviter_id);
+    }
   }
   if (rail === "first_topup_bonus") {
     role = role || "first_topup_bonus";
@@ -265,10 +303,12 @@ export async function enrichAdminOrders(orders, opts = {}) {
 
     const from = userBrief(partiesRaw.inviterId, userMap);
     const to = userBrief(partiesRaw.inviteeId, userMap);
+    // Never show invite labels on ordinary paid top-ups.
     const showParties =
-      INVITE_RAIL_RE.test(rail) ||
-      Boolean(o.parties) ||
-      Boolean(partiesRaw.inviterId && partiesRaw.inviteeId);
+      isInviteRewardOrder(o) &&
+      (Boolean(partiesRaw.inviterId && partiesRaw.inviteeId) ||
+        (/^invite_tier/i.test(String(partiesRaw.role || rail)) &&
+          Boolean(partiesRaw.inviterId)));
 
     const enriched = {
       ...o,
@@ -291,17 +331,22 @@ export async function enrichAdminOrders(orders, opts = {}) {
     };
 
     if (showParties && (from || to)) {
+      const isTier = /^invite_tier/i.test(String(partiesRaw.role || rail));
+      let label = null;
+      if (isTier) {
+        label = from?.username || from?.id
+          ? `階梯 · 邀請人 ${from?.username || from?.id}`
+          : null;
+      } else if (from || to) {
+        label = `${from?.username || from?.id || "?"} → ${to?.username || to?.id || "?"}`;
+      }
       enriched.parties = {
         role: partiesRaw.role,
         fromUserId: partiesRaw.inviterId,
         toUserId: partiesRaw.inviteeId,
         from,
         to,
-        // 邀請人 → 被邀請人（ops: 誰送／因邊個）
-        label:
-          from?.username || to?.username
-            ? `${from?.username || from?.id || "?"} → ${to?.username || to?.id || "?"}`
-            : null,
+        label,
       };
       if (!enriched.inviterId && partiesRaw.inviterId) {
         enriched.inviterId = partiesRaw.inviterId;

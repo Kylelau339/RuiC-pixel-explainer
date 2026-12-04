@@ -1,12 +1,11 @@
 /**
- * First paid top-up bonus (+10 Deep) — API-118 / API-240 relatedOrder link.
+ * First paid top-up bonus (+10 Deep) — API-118 / API-240.
  * Gate: cumulative OPCPay+Stripe Deep first crosses ≥ 50.
  * Idempotent: creditedKeys["first_topup_bonus:<userId>"].
- * No legacy backfill: only grants on the settle that crosses the threshold.
  *
- * Credit fence (API-240 security): reserve key under invite-ladder lock BEFORE
- * New API add_quota. Preflight failure releases; ambiguous keeps reserved
- * (no retry); success finalizes local ledger + finance order.
+ * Fence: claim `newapi_started` under invite-ladder lock, call add_quota while
+ * the lock heartbeat is held, then finalize/release in the same critical section.
+ * No fail-open path between claim and New API.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -16,8 +15,8 @@ import { creditNewApiDeep, isPreflightCreditError } from "./newapi.js";
 
 export const FIRST_TOPUP_BONUS_DEEP = 10;
 export const FIRST_TOPUP_BONUS_MIN = 50;
-/** Steal a reserved key left by crash / finalize lock timeout (do not re-call add_quota). */
-export const STALE_RESERVED_MS = (() => {
+/** Steal a newapi_started key left by crash mid-add_quota (do not re-call add_quota). */
+export const STALE_STARTED_MS = (() => {
   const n = Number(process.env.CD_FIRST_TOPUP_STALE_RESERVED_MS);
   return Number.isFinite(n) && n > 0 ? n : 120_000;
 })();
@@ -47,27 +46,16 @@ function writeCredits(data) {
   fs.renameSync(tmp, creditsPath());
 }
 
-/**
- * @param {string|number} userId
- * @returns {string}
- */
 export function firstTopupBonusKey(userId) {
   const id = toNewApiUserId(userId) || String(userId || "").trim();
   return `first_topup_bonus:${id}`;
 }
 
-/**
- * @param {string|number} userId
- */
 export function getFirstTopupBonusGrant(userId) {
   const key = firstTopupBonusKey(userId);
   return readCredits().creditedKeys?.[key] || null;
 }
 
-/**
- * True when this settle is the first time paid cumulative crosses the min.
- * @param {{ paidBeforeDeep: number, paidAfterDeep: number, minDeep?: number }} opts
- */
 export function crossesPaidThreshold(opts) {
   const min =
     Number(opts.minDeep) > 0 ? Number(opts.minDeep) : FIRST_TOPUP_BONUS_MIN;
@@ -81,16 +69,12 @@ function grantStatus(row) {
   return String(row.status || "done").toLowerCase();
 }
 
-function reservedAgeMs(row, now = Date.now()) {
-  const t = Date.parse(row?.at || row?.reservedAt || "");
+function startedAgeMs(row, now = Date.now()) {
+  const t = Date.parse(row?.newApiStartedAt || row?.at || "");
   if (!Number.isFinite(t)) return Number.POSITIVE_INFINITY;
   return now - t;
 }
 
-/**
- * Apply local wallet + mark creditedKeys done (no New API).
- * @returns {{ grant: object, balanceDeep: number }}
- */
 function finalizeLocalDone(data, { key, apiId, deep, relatedOrderId }) {
   const payUid = `cd_uid_${apiId}`;
   if (!data.users || typeof data.users !== "object") data.users = {};
@@ -98,7 +82,6 @@ function finalizeLocalDone(data, { key, apiId, deep, relatedOrderId }) {
     data.creditedKeys = {};
   }
   const prev = data.creditedKeys[key] || {};
-  // Avoid double-adding local Deep if a prior steal already bumped the wallet.
   const alreadyLocal =
     String(prev.status || "") === "done" || prev.localApplied === true;
   const usd = Math.round((deep * 0.1 + Number.EPSILON) * 100) / 100;
@@ -113,8 +96,7 @@ function finalizeLocalDone(data, { key, apiId, deep, relatedOrderId }) {
     userRow.updatedAt = new Date().toISOString();
     data.users[payUid] = userRow;
   }
-  const frozenRelated =
-    prev.relatedOrderId || relatedOrderId || null;
+  const frozenRelated = prev.relatedOrderId || relatedOrderId || null;
   const done = {
     userId: payUid,
     deep: Number(prev.deep) || deep,
@@ -127,13 +109,10 @@ function finalizeLocalDone(data, { key, apiId, deep, relatedOrderId }) {
   };
   data.creditedKeys[key] = done;
   writeCredits(data);
-  const balanceDeep = data.users[payUid]?.deep || 0;
-  return { grant: done, balanceDeep };
+  return { grant: done, balanceDeep: data.users[payUid]?.deep || 0 };
 }
 
 /**
- * Grant +10 Deep once when paid cumulative first crosses ≥ 50.
- *
  * @param {{
  *   userId: string|number,
  *   paidBeforeDeep: number,
@@ -196,17 +175,15 @@ export async function grantFirstTopupBonus(opts) {
     };
   };
 
-  /** Recover missing finance row without attaching a later settle's order id. */
   const recoverOrderIfMissing = (grant) => {
     const orders = listOrders();
     const exists = orders.some(
       (o) =>
         o.id === `ord_ftb_${apiId}`.slice(0, 64) ||
-        (o.idempotencyKey === key && String(o.status || "").toLowerCase() === "paid")
+        (o.idempotencyKey === key &&
+          String(o.status || "").toLowerCase() === "paid")
     );
     if (exists) return;
-    // Prefer stored relatedOrderId from grant; never use this call's relatedOrderId
-    // (later settles pass a different purchase id).
     const storedRelated =
       grant?.relatedOrderId != null ? String(grant.relatedOrderId) : null;
     appendOrder(
@@ -226,7 +203,7 @@ export async function grantFirstTopupBonus(opts) {
     })
   ) {
     const existingEarly = getFirstTopupBonusGrant(apiId);
-    if (existingEarly && String(existingEarly.status || "done") === "done") {
+    if (existingEarly && grantStatus(existingEarly) === "done") {
       recoverOrderIfMissing(existingEarly);
     }
     return {
@@ -238,10 +215,9 @@ export async function grantFirstTopupBonus(opts) {
     };
   }
 
-  // --- Reserve under exclusive lock (serialize concurrent settles) ---
-  let reserveOutcome;
+  let outcome;
   try {
-    reserveOutcome = await mutateInviteLadderLockedAsync(
+    outcome = await mutateInviteLadderLockedAsync(
       async () => {
         const data = readCredits();
         if (!data.creditedKeys || typeof data.creditedKeys !== "object") {
@@ -249,43 +225,80 @@ export async function grantFirstTopupBonus(opts) {
         }
         const existing = data.creditedKeys[key];
         const st = grantStatus(existing);
-        if (existing && (st === "done" || st === "ambiguous" || !existing.status)) {
+
+        if (existing && (st === "done" || !existing.status)) {
           return { kind: "already", grant: existing };
         }
-        if (existing && (st === "reserved" || st === "newapi_started")) {
-          const age = reservedAgeMs(existing);
-          if (age < STALE_RESERVED_MS) {
+        if (existing && st === "ambiguous") {
+          return { kind: "ambiguous", grant: existing };
+        }
+        if (existing && (st === "newapi_started" || st === "reserved")) {
+          const age = startedAgeMs(existing);
+          if (age < STALE_STARTED_MS) {
             return { kind: "in_flight", grant: existing };
           }
-          if (st === "reserved") {
-            // Never dispatched add_quota — drop claim so we can retry safely.
-            delete data.creditedKeys[key];
-            writeCredits(data);
-            // fall through to create a fresh reserved below
-          } else {
-            // newapi_started stale: add_quota may have landed — finalize local only.
-            const stolen = finalizeLocalDone(data, {
-              key,
-              apiId,
-              deep: Number(existing.deep) || deep,
-              relatedOrderId: existing.relatedOrderId || relatedOrderId || null,
-            });
-            return { kind: "stolen", ...stolen };
-          }
+          // Crash mid-add_quota / finalize: never re-call add_quota.
+          const stolen = finalizeLocalDone(data, {
+            key,
+            apiId,
+            deep: Number(existing.deep) || deep,
+            relatedOrderId: existing.relatedOrderId || relatedOrderId || null,
+          });
+          return { kind: "stolen", ...stolen };
         }
+
+        // Claim + dispatch under the same lock (heartbeat kept by mutate…).
+        const nowIso = new Date().toISOString();
         data.creditedKeys[key] = {
           userId: `cd_uid_${apiId}`,
           deep,
           usd: Math.round((deep * 0.1 + Number.EPSILON) * 100) / 100,
-          at: new Date().toISOString(),
-          status: "reserved",
+          at: nowIso,
+          newApiStartedAt: nowIso,
+          status: "newapi_started",
           relatedOrderId: relatedOrderId || null,
         };
         if (!data.users || typeof data.users !== "object") data.users = {};
         writeCredits(data);
-        return { kind: "reserved", relatedOrderId };
+
+        const newApiCredit = await creditNewApiDeep(apiId, deep, key);
+
+        // Re-read — another path should not have mutated, but be defensive.
+        const latest = readCredits();
+        if (!latest.creditedKeys || typeof latest.creditedKeys !== "object") {
+          latest.creditedKeys = {};
+        }
+        const row = latest.creditedKeys[key];
+        if (!row) {
+          return { kind: "missing", newApiCredit };
+        }
+        if (grantStatus(row) === "done") {
+          return { kind: "already", grant: row, newApiCredit };
+        }
+
+        if (!newApiCredit?.ok) {
+          if (isPreflightCreditError(newApiCredit)) {
+            delete latest.creditedKeys[key];
+            writeCredits(latest);
+            return { kind: "released", newApiCredit };
+          }
+          row.status = "ambiguous";
+          row.ambiguousAt = new Date().toISOString();
+          row.newApiError = newApiCredit?.error || "newapi_credit_failed";
+          latest.creditedKeys[key] = row;
+          writeCredits(latest);
+          return { kind: "ambiguous", grant: row, newApiCredit };
+        }
+
+        const finalized = finalizeLocalDone(latest, {
+          key,
+          apiId,
+          deep,
+          relatedOrderId: row.relatedOrderId || relatedOrderId || null,
+        });
+        return { kind: "done", ...finalized, newApiCredit };
       },
-      { timeoutMs: CREDIT_TIMEOUT_MS + 30_000 }
+      { timeoutMs: CREDIT_TIMEOUT_MS + 60_000 }
     );
   } catch (e) {
     if (
@@ -304,200 +317,82 @@ export async function grantFirstTopupBonus(opts) {
     throw e;
   }
 
-  if (reserveOutcome.kind === "in_flight") {
+  if (outcome.kind === "in_flight") {
     return {
       ok: false,
       error: "in_flight",
-      reason: "reserved",
+      reason: "newapi_started",
       retryable: true,
       user_id: apiId,
       idempotency_key: key,
-      credit: reserveOutcome.grant,
+      credit: outcome.grant,
     };
   }
 
-  if (reserveOutcome.kind === "stolen") {
-    const grant = reserveOutcome.grant;
-    appendOrder(
-      buildOrder({
-        at: grant.at,
-        relatedId: grant.relatedOrderId || null,
-        amount: Number(grant.deep) || deep,
-      })
-    );
-    return {
-      ok: true,
-      already: true,
-      stolen: true,
-      deep: Number(grant.deep) || deep,
-      user_id: apiId,
-      related_order_id: grant.relatedOrderId || null,
-      idempotency_key: key,
-      credit: grant,
-      balance_deep: reserveOutcome.balanceDeep,
-      newApiCredit: {
-        ok: true,
-        already: true,
-        skipped: true,
-        note: "stale_newapi_started_finalized_local_only",
-      },
-    };
-  }
-
-  if (reserveOutcome.kind === "already") {
-    const grant = reserveOutcome.grant;
-    // Only recover order for completed grants; never stamp a later relatedOrderId.
-    if (grantStatus(grant) === "done") {
-      recoverOrderIfMissing(grant);
-    }
-    const balance = getCreditBalance(`cd_uid_${apiId}`);
-    const ambiguous = grantStatus(grant) === "ambiguous";
-    return {
-      ok: !ambiguous,
-      already: true,
-      deep: Number(grant.deep) || deep,
-      user_id: apiId,
-      related_order_id: grant.relatedOrderId || null,
-      idempotency_key: key,
-      credit: grant,
-      balance_deep: balance.deep,
-      newApiCredit: { ok: true, already: true, skipped: true },
-      status: grant.status || "done",
-      error: ambiguous ? "newapi_credit_ambiguous" : undefined,
-      retryable: false,
-    };
-  }
-
-  // Mark newapi_started before dispatch so a crash mid-call is distinct from
-  // "never called" reserved (stale reserved can safely retry add_quota).
-  try {
-    await mutateInviteLadderLockedAsync(
-      async () => {
-        const data = readCredits();
-        const row = data.creditedKeys?.[key];
-        if (!row || grantStatus(row) !== "reserved") return;
-        row.status = "newapi_started";
-        row.newApiStartedAt = new Date().toISOString();
-        data.creditedKeys[key] = row;
-        writeCredits(data);
-      },
-      { timeoutMs: CREDIT_TIMEOUT_MS + 30_000 }
-    );
-  } catch {
-    /* proceed — worst case stays reserved and can be cleared when stale */
-  }
-
-  const note = key;
-  const newApiCredit = await creditNewApiDeep(apiId, deep, note);
-
-  // --- Finalize / release under lock ---
-  let finalize;
-  try {
-    finalize = await mutateInviteLadderLockedAsync(
-      async () => {
-        const data = readCredits();
-        if (!data.creditedKeys || typeof data.creditedKeys !== "object") {
-          data.creditedKeys = {};
-        }
-        const row = data.creditedKeys[key];
-        if (!row) {
-          return { kind: "missing" };
-        }
-        if (String(row.status || "") === "done") {
-          return { kind: "already", grant: row };
-        }
-
-        if (!newApiCredit?.ok) {
-          if (isPreflightCreditError(newApiCredit)) {
-            delete data.creditedKeys[key];
-            writeCredits(data);
-            return { kind: "released", newApiCredit };
-          }
-          // Ambiguous / post-fetch failure — never retry add_quota.
-          row.status = "ambiguous";
-          row.ambiguousAt = new Date().toISOString();
-          row.newApiError = newApiCredit?.error || "newapi_credit_failed";
-          data.creditedKeys[key] = row;
-          writeCredits(data);
-          return { kind: "ambiguous", grant: row, newApiCredit };
-        }
-
-        // Success — apply local wallet + mark done (relatedOrderId frozen at reserve).
-        const finalized = finalizeLocalDone(data, {
-          key,
-          apiId,
-          deep,
-          relatedOrderId: row.relatedOrderId || relatedOrderId || null,
-        });
-        return { kind: "done", ...finalized };
-      },
-      { timeoutMs: CREDIT_TIMEOUT_MS + 30_000 }
-    );
-  } catch (e) {
-    if (
-      e?.code === "invite_ladder_lock_timeout" ||
-      /lock_timeout/.test(e?.message || "")
-    ) {
-      return {
-        ok: false,
-        error: "in_flight",
-        reason: "lock_busy_finalize",
-        retryable: true,
-        user_id: apiId,
-        idempotency_key: key,
-        newApiCredit,
-      };
-    }
-    throw e;
-  }
-
-  if (finalize.kind === "released") {
+  if (outcome.kind === "released") {
     return {
       ok: false,
-      error: newApiCredit?.error || "newapi_credit_failed",
-      detail: newApiCredit?.detail || newApiCredit?.error,
+      error: outcome.newApiCredit?.error || "newapi_credit_failed",
+      detail: outcome.newApiCredit?.detail || outcome.newApiCredit?.error,
       user_id: apiId,
       deep,
       idempotency_key: key,
-      newApiCredit,
+      newApiCredit: outcome.newApiCredit,
       retryable: true,
     };
   }
 
-  if (finalize.kind === "ambiguous") {
+  if (outcome.kind === "ambiguous") {
     return {
       ok: false,
+      already: true,
       error: "newapi_credit_ambiguous",
-      detail: newApiCredit?.error || newApiCredit?.detail,
+      detail: outcome.newApiCredit?.error || outcome.grant?.newApiError,
       user_id: apiId,
       deep,
       idempotency_key: key,
-      newApiCredit,
-      credit: finalize.grant,
+      credit: outcome.grant,
+      newApiCredit: outcome.newApiCredit,
       retryable: false,
     };
   }
 
-  if (finalize.kind === "already" || finalize.kind === "done") {
-    const grant = finalize.grant;
-    appendOrder(
-      buildOrder({
-        at: grant.at,
-        relatedId: grant.relatedOrderId || null,
-        amount: Number(grant.deep) || deep,
-      })
-    );
+  if (
+    outcome.kind === "already" ||
+    outcome.kind === "done" ||
+    outcome.kind === "stolen"
+  ) {
+    const grant = outcome.grant;
+    if (grantStatus(grant) === "done") {
+      appendOrder(
+        buildOrder({
+          at: grant.at,
+          relatedId: grant.relatedOrderId || null,
+          amount: Number(grant.deep) || deep,
+        })
+      );
+    }
     const balance = getCreditBalance(`cd_uid_${apiId}`);
     return {
       ok: true,
-      already: finalize.kind === "already",
+      already: outcome.kind === "already" || outcome.kind === "stolen",
+      stolen: outcome.kind === "stolen" || undefined,
       deep: Number(grant.deep) || deep,
       user_id: apiId,
       related_order_id: grant.relatedOrderId || null,
       idempotency_key: key,
       credit: grant,
       balance_deep: balance.deep,
-      newApiCredit,
+      newApiCredit:
+        outcome.newApiCredit ||
+        (outcome.kind === "stolen"
+          ? {
+              ok: true,
+              already: true,
+              skipped: true,
+              note: "stale_newapi_started_finalized_local_only",
+            }
+          : { ok: true, already: true, skipped: true }),
     };
   }
 
@@ -506,6 +401,5 @@ export async function grantFirstTopupBonus(opts) {
     error: "finalize_failed",
     user_id: apiId,
     idempotency_key: key,
-    newApiCredit,
   };
 }

@@ -21,6 +21,8 @@
  *   keep API-181 soft resume; document limits (client abort ≠ our edge)
  * - API-210: never pass upstream OD/New API wallet 402 to clients — soft-map to
  *   CacheDeep 503; New API RetryTimes handles account1→account2 failover
+ * - API-228: customer Deep / pre-consume shortfall → CacheDeep 403
+ *   `insufficient_quota` (never gateway 502; never soft-map as upstream OD 402/503)
  * - API-212: open SSE headers (+ early : cd-open KA) as soon as upstream is 2xx —
  *   do NOT wait for first body byte (WorkBuddy/agents ~30s response-start timeout)
  * - API-149: free-window 階梯 RPM + usage ledger
@@ -326,6 +328,13 @@ const SOFT_MESSAGES = {
     hard: "CacheDeep 無法完成此請求，請稍後再試。",
     stream_cut: "CacheDeep 串流回應中斷，請稍後重試本輪。",
   },
+};
+
+/** Customer wallet / Deep shortfall (docs: insufficient_quota — Deep 不足，請儲值). */
+const CUSTOMER_QUOTA_MESSAGES = {
+  en: "Insufficient Deep balance. Please top up and retry.",
+  "zh-Hans": "Deep 不足，请储值后再试。",
+  "zh-Hant": "Deep 不足，請儲值後再試。",
 };
 
 function resolveClientLocale(acceptLanguage) {
@@ -663,15 +672,13 @@ function isCfEdgeTimeoutStatus(status) {
 /**
  * HTTP status clients should see for soft errors.
  * Never pass CF 52x through — customers misread as CacheDeep Cloudflare 524.
+ * API-228: never emit gateway 502 on the soft path (map to 503).
  */
 function softHttpStatus(upstreamStatus) {
-  if (
-    upstreamStatus === 502 ||
-    upstreamStatus === 503 ||
-    upstreamStatus === 504
-  ) {
+  if (upstreamStatus === 503 || upstreamStatus === 504) {
     return upstreamStatus;
   }
+  // 502 and everything else (402 / 52x / …) → CacheDeep 503
   return 503;
 }
 
@@ -737,9 +744,72 @@ function bodyLooksNoAvailableChannel(text) {
   );
 }
 
+/**
+ * Customer CacheDeep wallet shortfall from New API pre-consume / user quota gate.
+ * Distinct from upstream OD Coding Plan / account wallet exhaustion (API-210).
+ */
+function bodyLooksCustomerQuotaInsufficient(text) {
+  const t = String(text || "");
+  return (
+    /not enough quota to pre-consume/i.test(t) ||
+    /insufficient user quota/i.test(t) ||
+    /"code"\s*:\s*"insufficient_user_quota"/i.test(t) ||
+    /用戶額度不足|用户额度不足|額度不足，剩餘|额度不足，剩余/i.test(t)
+  );
+}
+
+function isCustomerQuotaInsufficient(status, bodyText) {
+  // Upstream OD Payment Required stays on the soft-503 path (API-210).
+  if (status === 402) return false;
+  if (!(status >= 400 && status < 500)) return false;
+  return bodyLooksCustomerQuotaInsufficient(bodyText);
+}
+
+/**
+ * CacheDeep-branded customer balance error. HTTP 403 + insufficient_quota.
+ * Never 402 (product rule) and never gateway 502.
+ */
+function customerQuotaInsufficientError({ locale = "en" } = {}) {
+  const loc = CUSTOMER_QUOTA_MESSAGES[locale] ? locale : "en";
+  const message = CUSTOMER_QUOTA_MESSAGES[loc];
+  const message_en = CUSTOMER_QUOTA_MESSAGES.en;
+  const message_zh =
+    locale === "zh-Hant"
+      ? CUSTOMER_QUOTA_MESSAGES["zh-Hant"]
+      : CUSTOMER_QUOTA_MESSAGES["zh-Hans"];
+  return {
+    status: 403,
+    headers: {
+      "content-type": "application/json",
+      "x-cd-retryable": "0",
+      "x-cd-soft-locale": loc,
+      "x-cd-quota": "insufficient",
+    },
+    body: {
+      error: {
+        message,
+        message_en,
+        message_zh,
+        type: "insufficient_quota",
+        code: "insufficient_quota",
+        retryable: false,
+        detail: "customer_quota_insufficient",
+      },
+    },
+  };
+}
+
+/** SSE frame for customer quota after headers already committed (no second writeHead). */
+function customerQuotaInsufficientSsePayload({ locale = "en" } = {}) {
+  const err = customerQuotaInsufficientError({ locale });
+  return `data: ${JSON.stringify(err.body)}\n\ndata: [DONE]\n\n`;
+}
+
 /** OD / New API wallet or Coding Plan exhaustion (must never reach clients as HTTP 402). */
 function bodyLooksUpstreamQuotaExhausted(text) {
   const t = String(text || "");
+  // Customer Deep shortfall is a different path (API-228) — do not soft-map as OD wallet.
+  if (bodyLooksCustomerQuotaInsufficient(t)) return false;
   return (
     /insufficient_balance|insufficient[_\s-]?quota|wallet balance is insufficient|coding plan quota is exhausted|credit balance is too low|you exceeded your current quota|payment.?required/i.test(
       t
@@ -751,6 +821,7 @@ function isUpstreamWalletExhausted(status, bodyText) {
   if (status === 402) return true;
   // Never remap successful completions whose assistant text happens to mention quota phrases.
   if (!(status >= 400)) return false;
+  if (isCustomerQuotaInsufficient(status, bodyText)) return false;
   return bodyLooksUpstreamQuotaExhausted(bodyText);
 }
 
@@ -906,6 +977,8 @@ function streamHasAssistantDelta(text) {
 }
 
 function shouldSoftMapError(status, bodyText) {
+  // API-228: customer Deep shortfall gets a dedicated 403 — never soft 503 / 502.
+  if (isCustomerQuotaInsufficient(status, bodyText)) return false;
   if (isRetryableHttpStatus(status)) return true;
   if (isCfEdgeTimeoutStatus(status)) return true;
   // API-210: scrub OD/New API wallet 402 (and equivalent body codes) → soft 503
@@ -914,6 +987,18 @@ function shouldSoftMapError(status, bodyText) {
   // Distributor / ability drain (any status) — never leak group/model channel text
   if (status >= 400 && bodyLooksNoAvailableChannel(bodyText)) return true;
   return false;
+}
+
+/** Write CacheDeep customer-quota JSON if body matches; returns true when handled. */
+function tryWriteCustomerQuotaError(res, outHeaders, status, bodyText, locale) {
+  if (!isCustomerQuotaInsufficient(status, bodyText)) return false;
+  const err = customerQuotaInsufficientError({ locale });
+  const headers = { ...(outHeaders || {}), ...err.headers };
+  const buf = Buffer.from(JSON.stringify(err.body));
+  headers["content-length"] = String(buf.length);
+  res.writeHead(err.status, headers);
+  res.end(buf);
+  return true;
 }
 
 /**
@@ -1048,6 +1133,18 @@ async function proxy(req, res, { rewriteBody, filterModels } = {}) {
   }
 
   const textPeek = outBuf.toString("utf8").slice(0, 4000);
+  // API-228: customer Deep shortfall → branded 403 (before soft-map / raw passthrough)
+  if (
+    tryWriteCustomerQuotaError(
+      res,
+      outHeaders,
+      upstream.status,
+      textPeek,
+      clientLocale
+    )
+  ) {
+    return;
+  }
   if (shouldSoftMapError(upstream.status, textPeek)) {
     const soft = softUnavailableError({
       status: upstream.status,
@@ -1267,6 +1364,29 @@ async function handleChat(req, res) {
         ? fetched.buffer
         : Buffer.from(await upstream.arrayBuffer());
     const textPeek = errBuf.toString("utf8").slice(0, 4000);
+    // API-228: customer Deep / pre-consume shortfall — branded 403, never soft 503/502
+    if (isCustomerQuotaInsufficient(upstream.status, textPeek)) {
+      try {
+        recordRoute({
+          pool: decision.pool,
+          reason: decision.reason,
+          client_model: clientModel,
+          upstream_model: upstreamModel,
+          status: 403,
+          auth_fp: authFp,
+        });
+      } catch {
+        /* ignore */
+      }
+      tryWriteCustomerQuotaError(
+        res,
+        outHeaders,
+        upstream.status,
+        textPeek,
+        clientLocale
+      );
+      return;
+    }
     if (shouldSoftMapError(upstream.status, textPeek)) {
       try {
         recordRoute({
@@ -1492,6 +1612,41 @@ async function handleChat(req, res) {
                 ? retryFetched.buffer
                 : Buffer.from(await retryFetched.response.arrayBuffer());
             const textPeek = errBuf.toString("utf8").slice(0, 4000);
+            if (
+              isCustomerQuotaInsufficient(
+                retryFetched.response.status,
+                textPeek
+              )
+            ) {
+              if (clientGone) return;
+              if (headersSent) {
+                // Headers already opened as SSE — branded quota frame, not retryable stream_cut.
+                clearKa();
+                try {
+                  if (!res.writableEnded && !res.destroyed) {
+                    res.write(
+                      Buffer.from(
+                        customerQuotaInsufficientSsePayload({
+                          locale: clientLocale,
+                        })
+                      )
+                    );
+                    res.end();
+                  }
+                } catch {
+                  /* ignore */
+                }
+                return;
+              }
+              tryWriteCustomerQuotaError(
+                res,
+                outHeaders,
+                retryFetched.response.status,
+                textPeek,
+                clientLocale
+              );
+              return;
+            }
             if (shouldSoftMapError(retryFetched.response.status, textPeek)) {
               if (clientGone) return;
               if (headersSent) {
@@ -1747,6 +1902,17 @@ async function handleChat(req, res) {
       : Buffer.from(await finalUpstream.arrayBuffer());
   // Soft-map "no available channel" / CF 52x even if status was oddly non-503
   const textPeek = outBuf.toString("utf8").slice(0, 4000);
+  if (
+    tryWriteCustomerQuotaError(
+      res,
+      outHeaders,
+      finalUpstream.status,
+      textPeek,
+      clientLocale
+    )
+  ) {
+    return;
+  }
   if (shouldSoftMapError(finalUpstream.status, textPeek)) {
     const soft = softUnavailableError({
       status: finalUpstream.status,
@@ -1945,8 +2111,9 @@ const server = http.createServer(async (req, res) => {
 
     await proxy(req, res);
   } catch (e) {
+    // API-228: never emit gateway 502 from the soft-error path (use 503).
     const soft = softUnavailableError({
-      status: 502,
+      status: 503,
       detail: e?.message || "routing_proxy_error",
       retryable: true,
     });
@@ -1984,17 +2151,53 @@ if (process.argv.includes("--smoke")) {
       },
     ],
   });
+  // API-228: customer quota vs upstream OD wallet must not share soft-map path
+  const customerBody =
+    '{"error":{"message":"Not enough quota to pre-consume for this request: ＄0.01 remaining, ＄0.02 required","type":"new_api_error","code":"insufficient_user_quota"}}';
+  const customerBody2 =
+    '{"error":{"message":"Insufficient user quota, remaining quota: ＄0.000000","type":"new_api_error","code":"insufficient_user_quota"}}';
+  const upstream402 =
+    '{"error":{"message":"Insufficient balance","code":"insufficient_balance"}}';
+  const cq = customerQuotaInsufficientError({ locale: "zh-Hant" });
+  const smokeQuota = {
+    customer_preconsume: isCustomerQuotaInsufficient(403, customerBody),
+    customer_user_quota: isCustomerQuotaInsufficient(403, customerBody2),
+    customer_not_soft: !shouldSoftMapError(403, customerBody),
+    upstream_402_soft: shouldSoftMapError(402, upstream402),
+    upstream_402_not_customer: !isCustomerQuotaInsufficient(402, upstream402),
+    branded_status: cq.status,
+    branded_code: cq.body.error.code,
+    branded_not_502: cq.status !== 502 && cq.status !== 402,
+    sse_quota_code: false,
+    sse_quota_not_retryable: false,
+  };
+  const sseQuota = customerQuotaInsufficientSsePayload({ locale: "zh-Hant" });
+  smokeQuota.sse_quota_code = /"code":"insufficient_quota"/.test(sseQuota);
+  smokeQuota.sse_quota_not_retryable = /"retryable":false/.test(sseQuota);
+  const quotaOk =
+    smokeQuota.customer_preconsume &&
+    smokeQuota.customer_user_quota &&
+    smokeQuota.customer_not_soft &&
+    smokeQuota.upstream_402_soft &&
+    smokeQuota.upstream_402_not_customer &&
+    smokeQuota.branded_status === 403 &&
+    smokeQuota.branded_code === "insufficient_quota" &&
+    smokeQuota.branded_not_502 &&
+    smokeQuota.sse_quota_code &&
+    smokeQuota.sse_quota_not_retryable;
   console.log(
     JSON.stringify(
       {
         trivial: { pool: trivial.pool, model: mapUpstreamModel(trivial.pool) },
         vision: { pool: vision.pool, model: mapUpstreamModel(vision.pool) },
+        api228_quota: smokeQuota,
+        api228_ok: quotaOk,
       },
       null,
       2
     )
   );
-  process.exit(0);
+  process.exit(quotaOk ? 0 : 1);
 }
 
 // API-180: Node 18+ defaults requestTimeout=300s — that forces "Continue" on long agent turns.

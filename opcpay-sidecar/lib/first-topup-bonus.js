@@ -3,18 +3,26 @@
  * Gate: cumulative OPCPay+Stripe Deep first crosses ≥ 50.
  * Idempotent: creditedKeys["first_topup_bonus:<userId>"].
  * No legacy backfill: only grants on the settle that crosses the threshold.
+ *
+ * Credit fence (API-240 security): reserve key under invite-ladder lock BEFORE
+ * New API add_quota. Preflight failure releases; ambiguous keeps reserved
+ * (no retry); success finalizes local ledger + finance order.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { dataDir } from "./env.js";
 import { toNewApiUserId } from "./free-cards.js";
-import { creditNewApiDeep } from "./newapi.js";
+import { creditNewApiDeep, isPreflightCreditError } from "./newapi.js";
 
 export const FIRST_TOPUP_BONUS_DEEP = 10;
 export const FIRST_TOPUP_BONUS_MIN = 50;
 
 function creditsPath() {
   return path.join(dataDir(), "credits.json");
+}
+
+function ensureDir(dir) {
+  fs.mkdirSync(dir, { recursive: true });
 }
 
 function readCredits() {
@@ -25,6 +33,13 @@ function readCredits() {
   } catch {
     return { users: {}, creditedKeys: {} };
   }
+}
+
+function writeCredits(data) {
+  ensureDir(path.dirname(creditsPath()));
+  const tmp = `${creditsPath()}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+  fs.renameSync(tmp, creditsPath());
 }
 
 /**
@@ -56,6 +71,11 @@ export function crossesPaidThreshold(opts) {
   return before < min && after >= min;
 }
 
+function grantStatus(row) {
+  if (!row) return null;
+  return String(row.status || "done").toLowerCase();
+}
+
 /**
  * Grant +10 Deep once when paid cumulative first crosses ≥ 50.
  *
@@ -69,8 +89,10 @@ export function crossesPaidThreshold(opts) {
  * }} opts
  */
 export async function grantFirstTopupBonus(opts) {
-  // Lazy import avoids circular dependency with store.js settlePaid.
-  const { creditDeep, getCreditBalance, appendOrder } = await import("./store.js");
+  const { getCreditBalance, appendOrder, listOrders } = await import("./store.js");
+  const { mutateInviteLadderLockedAsync, CREDIT_TIMEOUT_MS } = await import(
+    "./invite-ladder-store.js"
+  );
 
   const apiId = toNewApiUserId(opts.userId);
   if (!apiId) {
@@ -90,50 +112,56 @@ export async function grantFirstTopupBonus(opts) {
       ? String(opts.relatedOrderId).trim()
       : null;
 
-  const buildOrder = (at) => ({
-    id: `ord_ftb_${apiId}`.slice(0, 64),
-    createdAt: at || new Date().toISOString(),
-    packId: null,
-    packLabel: `首充獎勵 +${deep} Deep`,
-    deep,
-    gross: 0,
-    fee: 0,
-    net: 0,
-    usdLedger: Math.round((deep * 0.1 + Number.EPSILON) * 100) / 100,
-    feeRate: 0,
-    currency: "USD",
-    rail: "first_topup_bonus",
-    status: "paid",
-    note: relatedOrderId
-      ? `首充獎勵 +${deep} Deep · 觸發訂單 ${relatedOrderId}`
-      : `首充獎勵 +${deep} Deep`,
-    userId: `cd_uid_${apiId}`,
-    idempotencyKey: key,
-    relatedOrderId,
-    tradeNo: null,
-    skuId: null,
-    checkoutSessionId: null,
-  });
-
-  const existing = getFirstTopupBonusGrant(apiId);
-  if (existing) {
-    // Recover missing ord_ftb_* if creditDeep landed but appendOrder did not.
-    appendOrder(
-      buildOrder(existing.at || null)
-    );
-    const balance = getCreditBalance(`cd_uid_${apiId}`);
+  const buildOrder = ({ at, relatedId, amount }) => {
+    const d = amount != null ? Number(amount) : deep;
+    const rid = relatedId || null;
     return {
-      ok: true,
-      already: true,
-      deep: Number(existing.deep) || deep,
-      user_id: apiId,
-      related_order_id: relatedOrderId || existing.relatedOrderId || null,
-      idempotency_key: key,
-      credit: existing,
-      balance_deep: balance.deep,
-      newApiCredit: { ok: true, already: true, skipped: true },
+      id: `ord_ftb_${apiId}`.slice(0, 64),
+      createdAt: at || new Date().toISOString(),
+      packId: null,
+      packLabel: `首充獎勵 +${d} Deep`,
+      deep: d,
+      gross: 0,
+      fee: 0,
+      net: 0,
+      usdLedger: Math.round((d * 0.1 + Number.EPSILON) * 100) / 100,
+      feeRate: 0,
+      currency: "USD",
+      rail: "first_topup_bonus",
+      status: "paid",
+      note: rid
+        ? `首充獎勵 +${d} Deep · 觸發訂單 ${rid}`
+        : `首充獎勵 +${d} Deep`,
+      userId: `cd_uid_${apiId}`,
+      idempotencyKey: key,
+      relatedOrderId: rid,
+      tradeNo: null,
+      skuId: null,
+      checkoutSessionId: null,
     };
-  }
+  };
+
+  /** Recover missing finance row without attaching a later settle's order id. */
+  const recoverOrderIfMissing = (grant) => {
+    const orders = listOrders();
+    const exists = orders.some(
+      (o) =>
+        o.id === `ord_ftb_${apiId}`.slice(0, 64) ||
+        (o.idempotencyKey === key && String(o.status || "").toLowerCase() === "paid")
+    );
+    if (exists) return;
+    // Prefer stored relatedOrderId from grant; never use this call's relatedOrderId
+    // (later settles pass a different purchase id).
+    const storedRelated =
+      grant?.relatedOrderId != null ? String(grant.relatedOrderId) : null;
+    appendOrder(
+      buildOrder({
+        at: grant?.at || null,
+        relatedId: storedRelated,
+        amount: Number(grant?.deep) || deep,
+      })
+    );
+  };
 
   if (
     !crossesPaidThreshold({
@@ -142,6 +170,10 @@ export async function grantFirstTopupBonus(opts) {
       minDeep,
     })
   ) {
+    const existingEarly = getFirstTopupBonusGrant(apiId);
+    if (existingEarly && String(existingEarly.status || "done") === "done") {
+      recoverOrderIfMissing(existingEarly);
+    }
     return {
       ok: false,
       error: "not_crossing",
@@ -151,12 +183,172 @@ export async function grantFirstTopupBonus(opts) {
     };
   }
 
-  // Same order as welcome.js: New API first, then persist creditedKeys so a
-  // failed/preflight credit can safely retry. add_quota is not idempotent;
-  // creditedKeys is the durable once-gate after success.
+  // --- Reserve under exclusive lock (serialize concurrent settles) ---
+  let reserveOutcome;
+  try {
+    reserveOutcome = await mutateInviteLadderLockedAsync(
+      async () => {
+        const data = readCredits();
+        if (!data.creditedKeys || typeof data.creditedKeys !== "object") {
+          data.creditedKeys = {};
+        }
+        const existing = data.creditedKeys[key];
+        const st = grantStatus(existing);
+        if (existing && (st === "done" || st === "ambiguous" || !existing.status)) {
+          return { kind: "already", grant: existing };
+        }
+        if (existing && st === "reserved") {
+          return { kind: "in_flight", grant: existing };
+        }
+        data.creditedKeys[key] = {
+          userId: `cd_uid_${apiId}`,
+          deep,
+          usd: Math.round((deep * 0.1 + Number.EPSILON) * 100) / 100,
+          at: new Date().toISOString(),
+          status: "reserved",
+          relatedOrderId: relatedOrderId || null,
+        };
+        if (!data.users || typeof data.users !== "object") data.users = {};
+        writeCredits(data);
+        return { kind: "reserved", relatedOrderId };
+      },
+      { timeoutMs: CREDIT_TIMEOUT_MS + 30_000 }
+    );
+  } catch (e) {
+    if (
+      e?.code === "invite_ladder_lock_timeout" ||
+      /lock_timeout/.test(e?.message || "")
+    ) {
+      return {
+        ok: false,
+        error: "in_flight",
+        reason: "lock_busy",
+        retryable: true,
+        user_id: apiId,
+        idempotency_key: key,
+      };
+    }
+    throw e;
+  }
+
+  if (reserveOutcome.kind === "in_flight") {
+    return {
+      ok: false,
+      error: "in_flight",
+      reason: "reserved",
+      retryable: true,
+      user_id: apiId,
+      idempotency_key: key,
+      credit: reserveOutcome.grant,
+    };
+  }
+
+  if (reserveOutcome.kind === "already") {
+    const grant = reserveOutcome.grant;
+    // Only recover order for completed grants; never stamp a later relatedOrderId.
+    if (grantStatus(grant) === "done") {
+      recoverOrderIfMissing(grant);
+    }
+    const balance = getCreditBalance(`cd_uid_${apiId}`);
+    const ambiguous = grantStatus(grant) === "ambiguous";
+    return {
+      ok: !ambiguous,
+      already: true,
+      deep: Number(grant.deep) || deep,
+      user_id: apiId,
+      related_order_id: grant.relatedOrderId || null,
+      idempotency_key: key,
+      credit: grant,
+      balance_deep: balance.deep,
+      newApiCredit: { ok: true, already: true, skipped: true },
+      status: grant.status || "done",
+      error: ambiguous ? "newapi_credit_ambiguous" : undefined,
+      retryable: false,
+    };
+  }
+
   const note = key;
   const newApiCredit = await creditNewApiDeep(apiId, deep, note);
-  if (!newApiCredit?.ok) {
+
+  // --- Finalize / release under lock ---
+  let finalize;
+  try {
+    finalize = await mutateInviteLadderLockedAsync(
+      async () => {
+        const data = readCredits();
+        if (!data.creditedKeys || typeof data.creditedKeys !== "object") {
+          data.creditedKeys = {};
+        }
+        const row = data.creditedKeys[key];
+        if (!row) {
+          return { kind: "missing" };
+        }
+        if (String(row.status || "") === "done") {
+          return { kind: "already", grant: row };
+        }
+
+        if (!newApiCredit?.ok) {
+          if (isPreflightCreditError(newApiCredit)) {
+            delete data.creditedKeys[key];
+            writeCredits(data);
+            return { kind: "released", newApiCredit };
+          }
+          // Ambiguous / post-fetch failure — keep reserved so we never add_quota again.
+          row.status = "ambiguous";
+          row.ambiguousAt = new Date().toISOString();
+          row.newApiError = newApiCredit?.error || "newapi_credit_failed";
+          data.creditedKeys[key] = row;
+          writeCredits(data);
+          return { kind: "ambiguous", grant: row, newApiCredit };
+        }
+
+        // Success — apply local wallet + mark done (relatedOrderId frozen at reserve).
+        const payUid = `cd_uid_${apiId}`;
+        if (!data.users || typeof data.users !== "object") data.users = {};
+        const userRow = data.users[payUid] || { deep: 0, usd: 0 };
+        const usd = Math.round((deep * 0.1 + Number.EPSILON) * 100) / 100;
+        userRow.deep =
+          Math.round((Number(userRow.deep || 0) + deep + Number.EPSILON) * 100) /
+          100;
+        userRow.usd =
+          Math.round((Number(userRow.usd || 0) + usd + Number.EPSILON) * 100) /
+          100;
+        userRow.updatedAt = new Date().toISOString();
+        data.users[payUid] = userRow;
+        const frozenRelated = row.relatedOrderId || relatedOrderId || null;
+        const done = {
+          userId: payUid,
+          deep,
+          usd,
+          at: new Date().toISOString(),
+          status: "done",
+          relatedOrderId: frozenRelated,
+        };
+        data.creditedKeys[key] = done;
+        writeCredits(data);
+        return { kind: "done", grant: done, balanceDeep: userRow.deep };
+      },
+      { timeoutMs: CREDIT_TIMEOUT_MS + 30_000 }
+    );
+  } catch (e) {
+    if (
+      e?.code === "invite_ladder_lock_timeout" ||
+      /lock_timeout/.test(e?.message || "")
+    ) {
+      return {
+        ok: false,
+        error: "in_flight",
+        reason: "lock_busy_finalize",
+        retryable: true,
+        user_id: apiId,
+        idempotency_key: key,
+        newApiCredit,
+      };
+    }
+    throw e;
+  }
+
+  if (finalize.kind === "released") {
     return {
       ok: false,
       error: newApiCredit?.error || "newapi_credit_failed",
@@ -165,21 +357,52 @@ export async function grantFirstTopupBonus(opts) {
       deep,
       idempotency_key: key,
       newApiCredit,
+      retryable: true,
     };
   }
 
-  const credit = creditDeep(`cd_uid_${apiId}`, deep, key);
-  appendOrder(buildOrder(credit.credit?.at || null));
+  if (finalize.kind === "ambiguous") {
+    return {
+      ok: false,
+      error: "newapi_credit_ambiguous",
+      detail: newApiCredit?.error || newApiCredit?.detail,
+      user_id: apiId,
+      deep,
+      idempotency_key: key,
+      newApiCredit,
+      credit: finalize.grant,
+      retryable: false,
+    };
+  }
+
+  if (finalize.kind === "already" || finalize.kind === "done") {
+    const grant = finalize.grant;
+    appendOrder(
+      buildOrder({
+        at: grant.at,
+        relatedId: grant.relatedOrderId || null,
+        amount: Number(grant.deep) || deep,
+      })
+    );
+    const balance = getCreditBalance(`cd_uid_${apiId}`);
+    return {
+      ok: true,
+      already: finalize.kind === "already",
+      deep: Number(grant.deep) || deep,
+      user_id: apiId,
+      related_order_id: grant.relatedOrderId || null,
+      idempotency_key: key,
+      credit: grant,
+      balance_deep: balance.deep,
+      newApiCredit,
+    };
+  }
 
   return {
-    ok: true,
-    already: Boolean(credit.already),
-    deep,
+    ok: false,
+    error: "finalize_failed",
     user_id: apiId,
-    related_order_id: relatedOrderId,
     idempotency_key: key,
-    credit: credit.credit,
-    balance_deep: credit.balanceDeep,
     newApiCredit,
   };
 }

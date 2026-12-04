@@ -8,6 +8,7 @@
  */
 
 import { routingConfig, DEFAULT_WEIGHTS } from "./config.js";
+import { stripDebugPrefixFromText } from "./debug-prefix.js";
 
 const COGNITIVE_RE =
   /分析|推理|規劃|规划|對比|对比|推導|推导|debug|refactor|architect|reason|analyze|compare|plan\b|optimize|diagnose|prove|derive/i;
@@ -38,6 +39,15 @@ export function flattenContent(content) {
       return "";
     })
     .join("\n");
+}
+
+/**
+ * Flatten user content for scoring — strip API-232 `[cd-debug]` header so
+ * timeslot / msg id never skew ComplexityScore / eco routing.
+ * @param {unknown} content
+ */
+export function flattenContentForScore(content) {
+  return stripDebugPrefixFromText(flattenContent(content));
 }
 
 /**
@@ -98,7 +108,8 @@ export function lastUserMessage(messages) {
 export function scoreParts(payload = {}, weights = routingConfig.weights) {
   const messages = Array.isArray(payload.messages) ? payload.messages : [];
   const lastUser = lastUserMessage(messages);
-  const lastUserText = flattenContent(lastUser?.content).trim();
+  // API-232: strip gateway debug prefix before scoring (cache-safe header).
+  const lastUserText = flattenContentForScore(lastUser?.content).trim();
   // Score corpus = last user only (strip system / assistant / prior turns).
   const scoreText = lastUserText;
 

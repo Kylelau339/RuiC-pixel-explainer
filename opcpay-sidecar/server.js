@@ -31,7 +31,6 @@ import {
   listUnsettledIntentsForUser,
   CONFIRM_UI_TTL_MS,
 } from "./lib/store.js";
-import { requireSafeToken } from "./lib/order-id-validate.js";
 import { deepFromChargingOption, DEEP_PACKS } from "./lib/finance.js";
 import {
   stripeStatus,

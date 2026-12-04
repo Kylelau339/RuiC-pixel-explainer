@@ -16,6 +16,11 @@ import { creditNewApiDeep, isPreflightCreditError } from "./newapi.js";
 
 export const FIRST_TOPUP_BONUS_DEEP = 10;
 export const FIRST_TOPUP_BONUS_MIN = 50;
+/** Steal a reserved key left by crash / finalize lock timeout (do not re-call add_quota). */
+export const STALE_RESERVED_MS = (() => {
+  const n = Number(process.env.CD_FIRST_TOPUP_STALE_RESERVED_MS);
+  return Number.isFinite(n) && n > 0 ? n : 120_000;
+})();
 
 function creditsPath() {
   return path.join(dataDir(), "credits.json");
@@ -74,6 +79,56 @@ export function crossesPaidThreshold(opts) {
 function grantStatus(row) {
   if (!row) return null;
   return String(row.status || "done").toLowerCase();
+}
+
+function reservedAgeMs(row, now = Date.now()) {
+  const t = Date.parse(row?.at || row?.reservedAt || "");
+  if (!Number.isFinite(t)) return Number.POSITIVE_INFINITY;
+  return now - t;
+}
+
+/**
+ * Apply local wallet + mark creditedKeys done (no New API).
+ * @returns {{ grant: object, balanceDeep: number }}
+ */
+function finalizeLocalDone(data, { key, apiId, deep, relatedOrderId }) {
+  const payUid = `cd_uid_${apiId}`;
+  if (!data.users || typeof data.users !== "object") data.users = {};
+  if (!data.creditedKeys || typeof data.creditedKeys !== "object") {
+    data.creditedKeys = {};
+  }
+  const prev = data.creditedKeys[key] || {};
+  // Avoid double-adding local Deep if a prior steal already bumped the wallet.
+  const alreadyLocal =
+    String(prev.status || "") === "done" || prev.localApplied === true;
+  const usd = Math.round((deep * 0.1 + Number.EPSILON) * 100) / 100;
+  if (!alreadyLocal) {
+    const userRow = data.users[payUid] || { deep: 0, usd: 0 };
+    userRow.deep =
+      Math.round((Number(userRow.deep || 0) + deep + Number.EPSILON) * 100) /
+      100;
+    userRow.usd =
+      Math.round((Number(userRow.usd || 0) + usd + Number.EPSILON) * 100) /
+      100;
+    userRow.updatedAt = new Date().toISOString();
+    data.users[payUid] = userRow;
+  }
+  const frozenRelated =
+    prev.relatedOrderId || relatedOrderId || null;
+  const done = {
+    userId: payUid,
+    deep: Number(prev.deep) || deep,
+    usd: Number(prev.usd) || usd,
+    at: prev.at || new Date().toISOString(),
+    completedAt: new Date().toISOString(),
+    status: "done",
+    relatedOrderId: frozenRelated,
+    localApplied: true,
+  };
+  data.creditedKeys[key] = done;
+  writeCredits(data);
+  const balanceDeep = data.users[payUid]?.deep || 0;
+  return { grant: done, balanceDeep };
 }
 
 /**
@@ -198,7 +253,19 @@ export async function grantFirstTopupBonus(opts) {
           return { kind: "already", grant: existing };
         }
         if (existing && st === "reserved") {
-          return { kind: "in_flight", grant: existing };
+          const age = reservedAgeMs(existing);
+          if (age < STALE_RESERVED_MS) {
+            return { kind: "in_flight", grant: existing };
+          }
+          // Stale reserved (crash / finalize lock timeout): finish local only.
+          // Do NOT call add_quota again — prior attempt may already have credited.
+          const stolen = finalizeLocalDone(data, {
+            key,
+            apiId,
+            deep: Number(existing.deep) || deep,
+            relatedOrderId: existing.relatedOrderId || relatedOrderId || null,
+          });
+          return { kind: "stolen", ...stolen };
         }
         data.creditedKeys[key] = {
           userId: `cd_uid_${apiId}`,
@@ -240,6 +307,34 @@ export async function grantFirstTopupBonus(opts) {
       user_id: apiId,
       idempotency_key: key,
       credit: reserveOutcome.grant,
+    };
+  }
+
+  if (reserveOutcome.kind === "stolen") {
+    const grant = reserveOutcome.grant;
+    appendOrder(
+      buildOrder({
+        at: grant.at,
+        relatedId: grant.relatedOrderId || null,
+        amount: Number(grant.deep) || deep,
+      })
+    );
+    return {
+      ok: true,
+      already: true,
+      stolen: true,
+      deep: Number(grant.deep) || deep,
+      user_id: apiId,
+      related_order_id: grant.relatedOrderId || null,
+      idempotency_key: key,
+      credit: grant,
+      balance_deep: reserveOutcome.balanceDeep,
+      newApiCredit: {
+        ok: true,
+        already: true,
+        skipped: true,
+        note: "stale_reserved_finalized_local_only",
+      },
     };
   }
 
@@ -303,30 +398,13 @@ export async function grantFirstTopupBonus(opts) {
         }
 
         // Success — apply local wallet + mark done (relatedOrderId frozen at reserve).
-        const payUid = `cd_uid_${apiId}`;
-        if (!data.users || typeof data.users !== "object") data.users = {};
-        const userRow = data.users[payUid] || { deep: 0, usd: 0 };
-        const usd = Math.round((deep * 0.1 + Number.EPSILON) * 100) / 100;
-        userRow.deep =
-          Math.round((Number(userRow.deep || 0) + deep + Number.EPSILON) * 100) /
-          100;
-        userRow.usd =
-          Math.round((Number(userRow.usd || 0) + usd + Number.EPSILON) * 100) /
-          100;
-        userRow.updatedAt = new Date().toISOString();
-        data.users[payUid] = userRow;
-        const frozenRelated = row.relatedOrderId || relatedOrderId || null;
-        const done = {
-          userId: payUid,
+        const finalized = finalizeLocalDone(data, {
+          key,
+          apiId,
           deep,
-          usd,
-          at: new Date().toISOString(),
-          status: "done",
-          relatedOrderId: frozenRelated,
-        };
-        data.creditedKeys[key] = done;
-        writeCredits(data);
-        return { kind: "done", grant: done, balanceDeep: userRow.deep };
+          relatedOrderId: row.relatedOrderId || relatedOrderId || null,
+        });
+        return { kind: "done", ...finalized };
       },
       { timeoutMs: CREDIT_TIMEOUT_MS + 30_000 }
     );

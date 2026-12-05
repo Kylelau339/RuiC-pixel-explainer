@@ -3573,6 +3573,12 @@ function renderUsageBoard() {
 
   if (usageBoardState.loading) {
     if (meta) meta.textContent = `不對客 · ${usageBoardState.range} · 讀取中…`;
+    // Clear stale rows so a prior user/range does not look current mid-fetch.
+    if (tbody) tbody.innerHTML = "";
+    if (empty) {
+      empty.hidden = false;
+      empty.textContent = "讀取中…";
+    }
     return;
   }
   if (usageBoardState.error) {
@@ -3614,12 +3620,16 @@ function renderUsageBoard() {
     if (r.cache === "hit") {
       const hitDeep = Number(r.cache_hit_deep);
       const listDeep = Number(r.list_hit_deep);
-      if (r.free_card || hitDeep === 0) {
+      const hitKnown = r.cache_hit_deep != null && Number.isFinite(hitDeep);
+      if (r.free_card || (hitKnown && hitDeep === 0)) {
         const struck =
           Number.isFinite(listDeep) && listDeep > 0
             ? `<s>${escapeHtml(formatUsageBoardDeep(listDeep, 4))}</s> `
             : "";
         hitCell = `${struck}<span class="cd-free-chip">免費 / 0 Deep</span>`;
+      } else if (!hitKnown) {
+        // Ratios missing — do not present list rate as billed price.
+        hitCell = "—";
       } else {
         hitCell = escapeHtml(formatUsageBoardDeep(hitDeep, 4));
       }

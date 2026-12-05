@@ -901,6 +901,52 @@ async function handler(req, res) {
     }
   }
 
+  // --- Stock New API register (API-188): must not bypass disposable denylist ---
+  // Caddy routes /api/user/register* here on cachedeep.com (before broad /api/user*).
+  // FE uses /api/auth/register; stock path is closed after denylist check.
+  if (
+    rawPath === "/api/user/register" ||
+    rawPath.startsWith("/api/user/register/")
+  ) {
+    try {
+      if (req.method !== "POST") {
+        return send(req, res, 405, {
+          success: false,
+          ok: false,
+          error: "method_not_allowed",
+        });
+      }
+      const body = await readJson(req);
+      const email = String(body.email || "")
+        .trim()
+        .toLowerCase();
+      if (email) {
+        const disposable = assertNotDisposableEmail(email);
+        if (!disposable.ok) {
+          return send(req, res, disposable.status || 403, {
+            success: false,
+            ok: false,
+            error: disposable.error,
+            message: disposable.message,
+            domain: disposable.domain || undefined,
+          });
+        }
+      }
+      return send(req, res, 403, {
+        success: false,
+        ok: false,
+        error: "use_auth_register",
+        message: "請使用正式註冊流程",
+      });
+    } catch (e) {
+      return send(req, res, 500, {
+        success: false,
+        ok: false,
+        error: e.message || "register_gate_error",
+      });
+    }
+  }
+
   // --- Legacy New API mail paths (API-164): must not bypass captcha/rate limits ---
   // Caddy now routes /api/verification* + /api/reset_password* here on cachedeep.com.
   if (

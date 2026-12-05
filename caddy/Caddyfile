@@ -118,11 +118,39 @@ cachedeep.com, www.cachedeep.com {
 		}
 	}
 
-	@newapi path /api/user* /api/token* /api/verify* /api/status /api/log/* /api/data/*
-	handle @newapi {
-		reverse_proxy 127.0.0.1:3001 {
+	# API-220: login-gate group ratios via sidecar (before broad /api/user*)
+	handle /api/user/groups* {
+		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
+	}
+
+	# API-188: stock New API register must hit sidecar denylist (not :3001)
+	handle /api/user/register* {
+		reverse_proxy 127.0.0.1:8790 {
+			import cd_upstream_client_ip
+		}
+	}
+
+	@newapi path /api/user* /api/token* /api/verify* /api/status /api/log/* /api/data/*
+	handle @newapi {
+		# API-220: strip version / request-id headers externally
+		reverse_proxy 127.0.0.1:3001 {
+			import cd_upstream_client_ip
+			header_down -X-New-Api-Version
+			header_down -X-Oneapi-Request-Id
+			header_down -X-One-Api-Request-Id
+			header_down -X-Request-Id
+		}
+	}
+
+	# API-242t: Admin HTML always revalidates so Ops detectors stamp cannot stick on api243d stub.
+	@adminHtml path /admin /admin/ /admin/index.html
+	handle @adminHtml {
+		root * /srv
+		header Cache-Control "no-store"
+		try_files {path} /admin/index.html
+		file_server
 	}
 
 	@staticAsset path *.js *.mjs *.css *.map *.json *.webp *.png *.jpg *.jpeg *.gif *.svg *.ico *.woff *.woff2 *.ttf *.mp4 *.webm *.txt *.xml
@@ -206,6 +234,15 @@ api.cachedeep.com {
 	handle /api/reset_password* {
 		respond "Use https://cachedeep.com/api/auth/send-reset" 403
 	}
+	handle /api/user/register* {
+		respond "Use https://cachedeep.com/api/auth/register" 403
+	}
+
+	handle /api/user/groups* {
+		reverse_proxy 127.0.0.1:8790 {
+			import cd_upstream_client_ip
+		}
+	}
 
 	handle /api* {
 		reverse_proxy 127.0.0.1:3001 {
@@ -216,6 +253,10 @@ api.cachedeep.com {
 			header_down -Access-Control-Allow-Methods
 			header_down -Access-Control-Expose-Headers
 			header_down -Access-Control-Max-Age
+			header_down -X-New-Api-Version
+			header_down -X-Oneapi-Request-Id
+			header_down -X-One-Api-Request-Id
+			header_down -X-Request-Id
 			transport http {
 				read_timeout 5m
 				write_timeout 5m

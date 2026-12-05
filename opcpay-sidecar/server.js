@@ -916,7 +916,7 @@ async function handler(req, res) {
           error: "method_not_allowed",
         });
       }
-      const body = await readJson(req);
+      const body = (await readJson(req)) || {};
       const email = String(body.email || "")
         .trim()
         .toLowerCase();
@@ -939,7 +939,8 @@ async function handler(req, res) {
         message: "請使用正式註冊流程",
       });
     } catch (e) {
-      return send(req, res, 500, {
+      // readJson tags invalid JSON with status 400; keep real server faults as 500.
+      return send(req, res, e.status || 500, {
         success: false,
         ok: false,
         error: e.message || "register_gate_error",

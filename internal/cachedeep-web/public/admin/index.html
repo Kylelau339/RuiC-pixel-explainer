@@ -1,0 +1,1096 @@
+<!DOCTYPE html>
+<!-- cachedeep api156-invite-crud -->
+<!-- cachedeep api230-detectors -->
+<!-- cachedeep api233-cache-hit-ratio -->
+<!-- cachedeep-web next-export 2026-11-22T16:14:06.330Z api133-ship -->
+
+<html lang="zh-Hant" data-theme="light" class="theme-light" data-brand="CacheDeep">
+  <head><!-- Google Tag Manager -->
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-M3LJ8TJK"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<!-- End Google Tag Manager -->
+
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CacheDeep Admin</title>
+    <meta name="description" content="CacheDeep 管理後台：公告／優惠、金鑰與營運工具。僅限管理員。" />
+    <meta name="robots" content="noindex, nofollow" />
+    <link rel="canonical" href="https://cachedeep.com/admin/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="CacheDeep" />
+    <meta property="og:title" content="CacheDeep · Admin" />
+    <meta property="og:description" content="CacheDeep 管理後台：公告／優惠、金鑰與營運工具。僅限管理員。" />
+    <meta property="og:url" content="https://cachedeep.com/admin/" />
+    <meta property="og:image" content="https://cachedeep.com/og.jpg?v=api103" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:locale" content="zh_Hant" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="CacheDeep · Admin" />
+    <meta name="twitter:description" content="CacheDeep 管理後台：公告／優惠、金鑰與營運工具。僅限管理員。" />
+    <meta name="twitter:image" content="https://cachedeep.com/og.jpg?v=api103" />
+    <link rel="icon" href="/favicon.svg?v=cd-b1" type="image/svg+xml" />
+    <style>
+      @font-face {
+        font-family: "Saans VF-1156b2189454d62c";
+        src: url("/_astro/fonts/f1306f12b629075b.woff2") format("woff2");
+        font-display: swap;
+        font-weight: 300 900;
+      }
+    </style>
+    <link rel="stylesheet" href="/volt/overlay.css?v=api104-03" />
+    <link rel="stylesheet" href="/volt/admin.css?v=api243d" />
+    <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
+    <script type="module" src="/volt/admin.js?v=api243d"></script>
+  </head>
+  <body class="volt-page cd-admin"><!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-M3LJ8TJK" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+
+    <div class="cd-admin-gate" id="adminGate">
+      <div class="cd-admin-gate_card">
+        <h1>Admin 僅限管理員</h1>
+        <p class="lead" id="adminGateMsg">需要 New API admin／root 帳號。請先在控制台登入後再開啟本頁。</p>
+        <div class="cd-admin_actions">
+          <a class="cd-admin_btn" href="/console/">前往控制台登入</a>
+          <button type="button" class="cd-admin_btn cd-admin_btn--ghost" id="adminGateRetry">重新檢查</button>
+        </div>
+      </div>
+    </div>
+    <div class="volt-page_shell" id="adminShell" hidden>
+      <header class="volt-topbar">
+        <a class="volt-topbar_brand" href="/">
+          <span class="cd-brand" aria-label="CacheDeep">
+            <svg class="cd-stack cd-stack--nav cd-stack--loop" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-hidden="true" focusable="false">
+              <g class="cd-stack_plates">
+                <rect class="cd-stack_plate cd-stack_plate--top" x="88" y="78" width="336" height="108" rx="40"/>
+                <rect class="cd-stack_plate cd-stack_plate--mid" x="88" y="202" width="336" height="108" rx="40"/>
+                <rect class="cd-stack_plate cd-stack_plate--lime" x="88" y="326" width="336" height="108" rx="40"/>
+              </g>
+              <g class="cd-stack_dots">
+                <circle class="cd-stack_dot cd-stack_dot--a" cx="164" cy="380" r="20"/>
+                <circle class="cd-stack_dot cd-stack_dot--b" cx="224" cy="380" r="20"/>
+              </g>
+            </svg>
+            <span class="cd-brand_text" aria-hidden="true">Cache<span class="cd-brand_accent">Deep</span></span>
+          </span>
+        </a>
+        <nav class="volt-topbar_nav" aria-label="Admin">
+          <a href="/">首頁</a>
+          <a href="/docs/">文件</a>
+          <a href="/console/">控制台</a>
+          <a href="/status/">Status</a>
+          <a href="/admin/" aria-current="page">Admin</a>
+          <span class="cd-admin_pill" id="bffStatus"><span class="cd-admin_pill_dot" aria-hidden="true"></span>BFF · …</span>
+        </nav>
+      </header>
+
+      <header class="cd-admin_hero">
+        <div>
+          <h1>CacheDeep Admin</h1>
+          <p class="lead">
+            營運後台：用戶／供應商／Finance／公告／邀請走 live New API + sidecar。活動／通知／Vault 仍為 stub。
+          </p>
+        </div>
+        <span class="cd-admin_pill"><span class="cd-admin_pill_dot"></span>force light · deepseek-v4.1-flash</span>
+      </header>
+
+      <div class="cd-admin_navtabs" role="tablist" aria-label="Admin sections">
+        <button type="button" data-tab="users" aria-selected="true">用戶</button>
+        <button type="button" data-tab="usage" aria-selected="false">數據看板</button>
+        <button type="button" data-tab="providers" aria-selected="false">供應商</button>
+        <button type="button" data-tab="ops" aria-selected="false">Ops</button>
+        <button type="button" data-tab="announce" aria-selected="false">公告／優惠</button>
+        <button type="button" data-tab="finance" aria-selected="false">Finance</button>
+        <button type="button" data-tab="invite" aria-selected="false">邀請</button>
+        <button type="button" data-tab="campaigns" aria-selected="false">活動</button>
+        <button type="button" data-tab="notify" aria-selected="false">通知</button>
+        <button type="button" data-tab="redeem" aria-selected="false">兌換碼</button>
+        <button type="button" data-tab="vault" aria-selected="false">Vault</button>
+      </div>
+
+      <!-- USERS (live New API via sidecar) -->
+      <section class="cd-admin_panel" data-panel="users">
+        <div class="cd-users_toolbar">
+          <form class="cd-users_search" id="usersSearchForm">
+            <input id="usersKeyword" name="keyword" type="search" placeholder="搜尋用戶名／顯示名／郵箱" autocomplete="off" />
+            <select id="usersStatus" name="status" aria-label="狀態">
+              <option value="">全部狀態</option>
+              <option value="1">啟用</option>
+              <option value="2">停用</option>
+            </select>
+            <button class="cd-admin_btn" type="submit">搜尋</button>
+            <button class="cd-admin_btn cd-admin_btn--ghost" type="button" id="usersRefresh">重新整理</button>
+          </form>
+          <p class="cd-admin_note" id="usersMeta">載入中…</p>
+        </div>
+        <div class="cd-admin_tile cd-admin_tile--full">
+          <table class="cd-admin_table cd-users_table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>用戶</th>
+                <th>分組</th>
+                <th>Deep</th>
+                <th>已用</th>
+                <th>狀態</th>
+                <th>角色</th>
+              </tr>
+            </thead>
+            <tbody id="usersRows"></tbody>
+          </table>
+          <p class="cd-admin_note" id="usersEmpty" hidden>尚無用戶。</p>
+          <div class="cd-users_pager" id="usersPager" hidden>
+            <button type="button" class="cd-admin_btn cd-admin_btn--ghost" id="usersPrev">上一頁</button>
+            <span id="usersPageLabel">1</span>
+            <button type="button" class="cd-admin_btn cd-admin_btn--ghost" id="usersNext">下一頁</button>
+          </div>
+        </div>
+
+        <aside class="cd-finance_drawer cd-users_drawer" id="userDrawer" hidden aria-hidden="true">
+          <div class="cd-finance_drawer_backdrop" data-user-drawer-close tabindex="-1"></div>
+          <div class="cd-finance_drawer_panel" role="dialog" aria-modal="true" aria-labelledby="userDrawerTitle">
+            <header class="cd-finance_drawer_head">
+              <h2 id="userDrawerTitle">用戶詳情</h2>
+              <button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-user-drawer-close>關閉</button>
+            </header>
+            <div class="cd-finance_drawer_body" id="userDrawerBody">
+              <p class="cd-admin_note" id="userDrawerStatus">選擇左側用戶。</p>
+              <dl id="userDrawerFacts"></dl>
+
+              <form class="cd-admin_form" id="userEditForm">
+                <h3 style="margin:16px 0 8px;font-size:15px">編輯</h3>
+                <div class="cd-admin_field">
+                  <label for="ueEmail">Email</label>
+                  <input id="ueEmail" name="email" type="email" autocomplete="off" />
+                </div>
+                <div class="cd-admin_field">
+                  <label for="ueGroup">分組</label>
+                  <input id="ueGroup" name="group" placeholder="default" />
+                </div>
+                <div class="cd-admin_field">
+                  <label for="ueDisplay">顯示名</label>
+                  <input id="ueDisplay" name="display_name" />
+                </div>
+                <div class="cd-admin_field">
+                  <label for="ueQuotaDeep">餘額 Deep（覆寫絕對值）</label>
+                  <input id="ueQuotaDeep" name="quota_deep" type="number" step="0.01" min="0" />
+                </div>
+                <div class="cd-admin_actions">
+                  <button class="cd-admin_btn" type="submit">儲存</button>
+                </div>
+              </form>
+
+              <form class="cd-admin_form" id="userCreditForm">
+                <h3 style="margin:16px 0 8px;font-size:15px">加減 Deep</h3>
+                <div class="cd-admin_field">
+                  <label for="ucDeep">數量</label>
+                  <input id="ucDeep" name="deep" type="number" step="0.01" min="0.01" value="10" required />
+                </div>
+                <div class="cd-admin_field">
+                  <label for="ucNote">備註</label>
+                  <input id="ucNote" name="note" placeholder="admin_credit" />
+                </div>
+                <div class="cd-admin_actions">
+                  <button class="cd-admin_btn" type="submit" name="op" value="credit">儲值 +</button>
+                  <button class="cd-admin_btn cd-admin_btn--ghost" type="submit" name="op" value="debit">扣減 −</button>
+                </div>
+              </form>
+
+              <form class="cd-admin_form" id="userManageForm">
+                <h3 style="margin:16px 0 8px;font-size:15px">啟用／停用</h3>
+                <p class="cd-admin_note">New API 要求二次驗證：請輸入目前登入管理員密碼。</p>
+                <div class="cd-admin_field">
+                  <label for="umPassword">管理員密碼</label>
+                  <input id="umPassword" name="password" type="password" autocomplete="current-password" />
+                </div>
+                <div class="cd-admin_actions">
+                  <button class="cd-admin_btn" type="submit" name="action" value="disable" id="umDisableBtn">停用</button>
+                  <button class="cd-admin_btn cd-admin_btn--ghost" type="submit" name="action" value="enable" id="umEnableBtn">啟用</button>
+                </div>
+              </form>
+
+              <div class="cd-user_usage" id="userUsageBlock">
+                <div class="cd-admin_tile_head" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-top:20px">
+                  <h3 style="margin:0;font-size:15px">用量紀錄 · flash / eco</h3>
+                  <div class="cd-admin_actions" style="margin:0" role="group" aria-label="用量區間">
+                    <button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-user-usage-range="24h" aria-pressed="false">24h</button>
+                    <button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-user-usage-range="7d" aria-pressed="true">7d</button>
+                    <button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-user-usage-range="30d" aria-pressed="false">30d</button>
+                    <button type="button" class="cd-admin_btn cd-admin_btn--ghost" id="userUsageRefresh">重新整理</button>
+                  </div>
+                </div>
+                <p class="cd-admin_note" id="userUsageMeta">不對客 · 讀取中…</p>
+                <dl class="cd-user_usage_summary" id="userUsageSummary"></dl>
+                <table class="cd-admin_table" id="userRouteSplitTable">
+                  <thead>
+                    <tr>
+                      <th>內部模型</th>
+                      <th>請求</th>
+                      <th>權杖</th>
+                      <th>Deep</th>
+                      <th>請求%</th>
+                    </tr>
+                  </thead>
+                  <tbody id="userRouteSplitRows">
+                    <tr><td colspan="5" class="cd-admin_note">—</td></tr>
+                  </tbody>
+                </table>
+                <table class="cd-admin_table" id="userUsageTable">
+                  <thead>
+                    <tr>
+                      <th>時間</th>
+                      <th>路由</th>
+                      <th>權杖</th>
+                      <th>快取</th>
+                      <th>Deep</th>
+                      <th>延遲</th>
+                    </tr>
+                  </thead>
+                  <tbody id="userUsageRows"></tbody>
+                </table>
+                <p class="cd-admin_note" id="userUsageEmpty" hidden>此區間尚無用量。</p>
+              </div>
+
+              <h3 style="margin:20px 0 8px;font-size:15px">此用戶訂單</h3>
+              <table class="cd-admin_table">
+                <thead>
+                  <tr><th>Order</th><th>Deep</th><th>Gross</th><th>Status</th><th>Rail</th></tr>
+                </thead>
+                <tbody id="userOrderRows"></tbody>
+              </table>
+              <p class="cd-admin_note" id="userOrdersEmpty" hidden>尚無訂單。</p>
+              <p class="cd-admin_note" id="userActionResult"></p>
+            </div>
+          </div>
+        </aside>
+      </section>
+
+
+      <!-- USAGE / 數據看板（全站 · 含用戶 · 不對客） -->
+      <section class="cd-admin_panel" data-panel="usage" hidden>
+        <div class="cd-admin_grid">
+          <article class="cd-admin_tile cd-admin_tile--full">
+            <div class="cd-admin_tile_head" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
+              <div>
+                <h2 style="margin:0">數據看板</h2>
+                <p class="cd-admin_note" style="margin:6px 0 0">不對客 · 全站請求 · 每列顯示用戶（username／email）</p>
+              </div>
+              <div class="cd-admin_actions" style="margin:0" role="group" aria-label="用量區間">
+                <button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-usage-board-range="24h" aria-pressed="true">24h</button>
+                <button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-usage-board-range="7d" aria-pressed="false">7d</button>
+                <button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-usage-board-range="30d" aria-pressed="false">30d</button>
+                <button type="button" class="cd-admin_btn cd-admin_btn--ghost" id="usageBoardRefresh">重新整理</button>
+              </div>
+            </div>
+            <div class="cd-users_search" style="margin-top:14px">
+              <label class="cd-admin_note" for="usageBoardUserQ">用戶篩選</label>
+              <input id="usageBoardUserQ" type="search" placeholder="username（New API）" autocomplete="off" />
+              <button type="button" class="cd-admin_btn" id="usageBoardSearch">搜尋</button>
+            </div>
+            <p class="cd-admin_note" id="usageBoardMeta">不對客 · 讀取中…</p>
+            <div class="cd-admin_table_wrap" style="overflow-x:auto">
+              <table class="cd-admin_table" id="usageBoardTable">
+                <thead>
+                  <tr>
+                    <th>時間</th>
+                    <th>用戶</th>
+                    <th>模型</th>
+                    <th>Tokens</th>
+                    <th>快取命中價</th>
+                    <th>費用</th>
+                    <th>延遲</th>
+                  </tr>
+                </thead>
+                <tbody id="usageBoardRows"></tbody>
+              </table>
+            </div>
+            <p class="cd-admin_note" id="usageBoardEmpty" hidden>此區間尚無用量。</p>
+            <div class="cd-admin_actions" id="usageBoardPager" style="margin-top:12px" hidden>
+              <button type="button" class="cd-admin_btn cd-admin_btn--ghost" id="usageBoardPrev">上一頁</button>
+              <span class="cd-admin_note" id="usageBoardPageLabel">—</span>
+              <button type="button" class="cd-admin_btn cd-admin_btn--ghost" id="usageBoardNext">下一頁</button>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- OPS -->
+      <section class="cd-admin_panel" data-panel="ops" hidden>
+        <div class="cd-admin_grid">
+          <article class="cd-admin_tile">
+            <h2>上游餘額</h2>
+            <div class="cd-admin_metric" id="opsBalance">—</div>
+            <p class="cd-admin_metric_sub" id="opsBalanceSub">佔位</p>
+          </article>
+          <article class="cd-admin_tile">
+            <h2>可售估値</h2>
+            <div class="cd-admin_metric" id="opsSellable">—</div>
+            <p class="cd-admin_metric_sub" id="opsSellableSub">佔位</p>
+          </article>
+          <article class="cd-admin_tile">
+            <h2>進行中活動</h2>
+            <div class="cd-admin_metric" id="opsCampaign" style="font-size:22px">—</div>
+            <p class="cd-admin_metric_sub">定價卡可顯示小徽章</p>
+          </article>
+          <article class="cd-admin_tile" id="opsHitRateTile">
+            <div class="cd-admin_tile_head" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between">
+              <h2 style="margin:0">平均快取命中率</h2>
+              <div class="cd-admin_actions" style="margin:0" role="group" aria-label="命中率區間">
+                <button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-hit-range="day" aria-pressed="true">日</button>
+                <button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-hit-range="week" aria-pressed="false">週</button>
+              </div>
+            </div>
+            <div class="cd-admin_metric" id="opsHitRate">—</div>
+            <p class="cd-admin_metric_sub" id="opsHitRateSub">cache_tokens ÷ prompt_tokens · 真實權杖</p>
+          </article>
+          <article class="cd-admin_tile">
+            <div class="cd-admin_tile_head" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between">
+              <h2 style="margin:0">OD 並行</h2>
+              <button type="button" class="cd-admin_btn cd-admin_btn--ghost" id="opsDetectorsRefresh" style="margin:0">重新整理</button>
+            </div>
+            <div class="cd-admin_metric" id="opsConcurrency">—</div>
+            <p class="cd-admin_metric_sub" id="opsConcurrencySub">全站共用 OD 帳號並行上限 20</p>
+            <div class="cd-admin_meter" id="opsConcurrencyMeter" aria-hidden="true"><i id="opsConcurrencyBar"></i></div>
+            <p class="cd-admin_note" id="opsConcurrencyNote" style="margin-top:8px">讀取中…</p>
+          </article>
+          <article class="cd-admin_tile cd-admin_tile--wide">
+            <h2>Server state</h2>
+            <div class="cd-admin_health" id="opsHealth"></div>
+            <p class="cd-admin_metric_sub" id="opsHealthSub">routing · new-api · opcpay · caddy</p>
+          </article>
+          <article class="cd-admin_tile cd-admin_tile--full">
+            <div class="cd-admin_tile_head" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
+              <h2 style="margin:0">內部路由 · flash / eco</h2>
+              <div class="cd-admin_actions" style="margin:0" role="group" aria-label="路由區間">
+                <button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-route-range="24h" aria-pressed="true">24h</button>
+                <button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-route-range="7d" aria-pressed="false">7d</button>
+                <button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-route-range="30d" aria-pressed="false">30d</button>
+                <button type="button" class="cd-admin_btn cd-admin_btn--ghost" id="routeMixRefresh">重新整理</button>
+              </div>
+            </div>
+            <p class="cd-admin_note" id="routeMixMeta">不對客 · 讀取中…</p>
+            <div class="cd-ops_charts" id="routeMixCharts">
+              <figure class="cd-ops_chart cd-ops_chart--lime" id="chartRouteMixFig">
+                <figcaption>
+                  <span class="cd-kicker">Mix</span>
+                  <strong>請求／權杖占比</strong>
+                </figcaption>
+                <ul class="cd-ops_legend" aria-hidden="true">
+                  <li><span class="cd-ops_swatch is-flash"></span>flash</li>
+                  <li><span class="cd-ops_swatch is-eco"></span>eco</li>
+                </ul>
+                <div class="cd-ops_chart_svg" id="chartRouteMix"></div>
+                <p class="cd-ops_chart_meta" id="chartRouteMixMeta">flash / eco · 內部路由</p>
+              </figure>
+              <figure class="cd-ops_chart cd-ops_chart--ink" id="chartPackBurnFig">
+                <figcaption>
+                  <span class="cd-kicker">Pack</span>
+                  <strong>包額消耗</strong>
+                </figcaption>
+                <ul class="cd-ops_legend" aria-hidden="true">
+                  <li><span class="cd-ops_swatch is-burn"></span>估計消耗</li>
+                  <li><span class="cd-ops_swatch is-credit"></span>包額</li>
+                </ul>
+                <div class="cd-ops_chart_svg" id="chartPackBurn"></div>
+                <p class="cd-ops_chart_meta" id="chartPackBurnMeta">flash $160 · eco $290 · 共用 +$20</p>
+              </figure>
+              <figure class="cd-ops_chart cd-ops_chart--apricot cd-ops_chart--wide" id="chartForgoneFig">
+                <figcaption>
+                  <span class="cd-kicker">Forgone</span>
+                  <strong>命中免計少收</strong>
+                </figcaption>
+                <ul class="cd-ops_legend" id="chartForgoneLegend" aria-hidden="true">
+                  <li><span class="cd-ops_swatch is-global"></span>命中完全不計費</li>
+                  <li><span class="cd-ops_swatch is-card"></span>命中換存卡</li>
+                </ul>
+                <div class="cd-ops_chart_svg cd-ops_chart_svg--tall" id="chartForgone"></div>
+                <p class="cd-ops_chart_meta" id="chartForgoneMeta">依區間 · Deep／USD</p>
+              </figure>
+            </div>
+            <div class="cd-ops_chart_tooltip" id="opsChartTooltip" role="tooltip" hidden></div>
+            <h3 class="cd-ops_table_title">明細表</h3>
+            <table class="cd-admin_table" id="routeMixTable">
+              <thead>
+                <tr>
+                  <th>模型</th>
+                  <th>請求占比</th>
+                  <th>權杖占比</th>
+                  <th>命中率</th>
+                  <th>估計消耗 $</th>
+                  <th>包額</th>
+                  <th>估計剩餘</th>
+                </tr>
+              </thead>
+              <tbody id="routeMixRows">
+                <tr><td colspan="7">—</td></tr>
+              </tbody>
+            </table>
+            <p class="cd-admin_note" id="routeMixPackNote"></p>
+            <h3 class="cd-ops_table_title">命中免計少收</h3>
+            <p class="cd-admin_note" id="forgoneHitMeta">估計因命中免計／命中換存卡而未收取的售價。</p>
+            <table class="cd-admin_table">
+              <thead>
+                <tr><th>類型</th><th>列數</th><th>命中 tokens</th><th>少收 Deep</th><th>少收 USD</th></tr>
+              </thead>
+              <tbody id="forgoneHitRows">
+                <tr><td colspan="5">—</td></tr>
+              </tbody>
+            </table>
+            <p class="cd-admin_note" id="routeMixReasons"></p>
+          </article>
+          <article class="cd-admin_tile cd-admin_tile--full">
+            <h2>近期兌換</h2>
+            <table class="cd-admin_table">
+              <thead>
+                <tr><th>Code</th><th>USD</th><th>狀態</th><th>使用者</th></tr>
+              </thead>
+              <tbody id="opsRedemptions"></tbody>
+            </table>
+          </article>
+          <article class="cd-admin_tile cd-admin_tile--full">
+            <h2>公開定價預覽</h2>
+            <div class="cd-admin_pricing_preview">
+              <div class="cd-admin_price_card">
+                <span class="cd-admin_badge" id="priceBadge" hidden data-cd-campaign-badge></span>
+                <p id="priceHeadline" style="margin:0 0 12px;font-size:18px;font-variation-settings:'wght' 600;max-width:22ch;letter-spacing:-0.02em"></p>
+                <p class="cd-promo-hitfree" data-cd-promo-hitfree hidden></p>
+                <div>
+                  <span class="amount" id="priceAmount" data-cd-price="standard.miss">$0.075</span>
+                  <span class="amount_unit">/ 1M 輸入</span>
+                </div>
+                <ul>
+                  <li id="priceMiss"></li>
+                  <li id="priceHit" data-cd-price="standard.hit"></li>
+                  <li id="priceOut"></li>
+                </ul>
+              </div>
+              <div>
+                <p class="cd-admin_note" id="pricingSource">定價來源：…</p>
+                <p class="cd-admin_note">
+                  行銷短標鎖定「官方一半價。快取命中價格再低。」金額只在卡／文件表；文件不放 0.45× 活動碼／全網最低等後台註腳。
+                </p>
+                <p class="cd-admin_note">模型：<code>deepseek-v4.1-flash</code> · SSOT <code>/api/pricing</code> → New API <code>GroupRatio</code></p>
+                <form id="pricingForm" class="cd-admin_form" style="margin-top:12px;display:grid;gap:8px;max-width:28rem">
+                  <label>
+                    standard group_ratio
+                    <input name="standard_group_ratio" id="priceEditRatio" type="number" step="0.001" min="0" required />
+                  </label>
+                  <label>
+                    standard input miss ($/1M) <span class="cd-admin_note">可改其一；另一欄自動對齊 peak×ratio</span>
+                    <input name="standard_input_miss" id="priceEditMiss" type="number" step="0.0001" min="0" />
+                  </label>
+                  <label>
+                    promo group_ratio
+                    <input name="promo_group_ratio" id="priceEditPromoRatio" type="number" step="0.001" min="0" />
+                  </label>
+                  <div class="cd-admin_actions" style="margin:0">
+                    <button type="submit" class="cd-admin_btn">儲存定價並同步 GroupRatio</button>
+                    <button type="button" class="cd-admin_btn cd-admin_btn--ghost" id="priceSyncOnly">僅重同步</button>
+                  </div>
+                  <p class="cd-admin_note" id="pricingSaveResult"></p>
+                </form>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- PROVIDERS (OpenDesign manual snapshots) -->
+      <section class="cd-admin_panel" data-panel="providers" hidden>
+        <div class="cd-prov_toolbar">
+          <div>
+            <h2 style="margin:0">OpenDesign 供應商</h2>
+            <p class="cd-admin_note" style="margin:6px 0 0">
+              截圖自動填入（CacheDeep Flash 視覺）或手動貼上。Go Plus 新帳 <strong>$14／月</strong>；Coding Plan 7 日額度 <strong>$74</strong>（Flash 0.5×／Eco 0.27×）。無公開額度 API — 不爬取。
+            </p>
+          </div>
+          <div class="cd-admin_actions" style="margin:0">
+            <button type="button" class="cd-admin_btn cd-admin_btn--ghost" id="provRefresh">重新整理</button>
+            <button type="button" class="cd-admin_btn" id="provAddBtn">新增帳號</button>
+          </div>
+        </div>
+        <p class="cd-admin_note" id="provMeta">載入中…</p>
+        <div class="cd-prov_warn" id="provWarnBanner" hidden></div>
+        <div class="cd-admin_tile cd-admin_tile--full">
+          <table class="cd-admin_table cd-prov_table">
+            <thead>
+              <tr>
+                <th>標籤</th>
+                <th>方案</th>
+                <th>Coding Plan</th>
+                <th>視窗重置</th>
+                <th>PAYG</th>
+                <th>重置卡</th>
+                <th>月費</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="provRows">
+              <tr><td colspan="8">—</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="cd-admin_split" style="margin-top:20px">
+          <div class="cd-admin_tile">
+            <h2 style="margin-top:0" id="provFormTitle">編輯快照</h2>
+            <form class="cd-admin_form" id="provForm">
+              <input type="hidden" name="id" id="provId" />
+              <div class="cd-admin_field cd-prov_shot">
+                <label for="provShotFile">OD 控制台截圖（自動填入）</label>
+                <input id="provShotFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" />
+                <p class="cd-admin_note" style="margin:6px 0 0">也可 Ctrl/⌘+V 貼上剪貼簿圖片。呼叫本站 <code>deepseek-v4.1-flash</code> 視覺解析。</p>
+                <div class="cd-admin_actions" style="margin-top:8px">
+                  <button type="button" class="cd-admin_btn cd-admin_btn--ghost" id="provShotBtn">解析截圖</button>
+                </div>
+                <p class="cd-admin_note" id="provShotResult"></p>
+                <img id="provShotPreview" class="cd-prov_shot_preview" alt="" hidden />
+              </div>
+              <div class="cd-admin_field">
+                <label for="provLabel">標籤</label>
+                <input id="provLabel" name="label" required placeholder="OpenDesign Go Plus #1" />
+              </div>
+              <div class="cd-admin_field">
+                <label for="provPlan">方案</label>
+                <input id="provPlan" name="plan" value="Go Plus" />
+              </div>
+              <div class="cd-admin_field">
+                <label for="provMonthly">月費 USD</label>
+                <input id="provMonthly" name="monthlyUsdCost" type="number" step="0.01" min="0" value="14" />
+              </div>
+              <div class="cd-admin_field">
+                <label for="provPeriod">訂閱到期（periodEndsAt）</label>
+                <input id="provPeriod" name="periodEndsAt" type="datetime-local" />
+              </div>
+              <div class="cd-admin_field">
+                <label for="provPct">Coding Plan 剩餘 %（快照）</label>
+                <input id="provPct" name="codingRemainPct" type="number" min="0" max="100" step="0.1" value="100" />
+              </div>
+              <div class="cd-admin_field">
+                <label for="provCountdown">視窗剩餘倒數（如 6d 1h）</label>
+                <input id="provCountdown" name="windowCountdownText" type="text" placeholder="6d 1h 12m" autocomplete="off" />
+                <p class="cd-admin_note" style="margin:4px 0 0">填倒數會換算絕對 <code>windowResetsAt</code>；% 更新時視窗不可仍為已到期。</p>
+              </div>
+              <div class="cd-admin_field">
+                <label for="provWindow">視窗重置（windowResetsAt）</label>
+                <input id="provWindow" name="windowResetsAt" type="datetime-local" />
+              </div>
+              <div class="cd-admin_field">
+                <label for="provPayg">PAYG USD</label>
+                <input id="provPayg" name="paygUsd" type="number" step="0.01" min="0" value="0" />
+              </div>
+              <div class="cd-admin_field">
+                <label for="provCards">重置卡數量</label>
+                <input id="provCards" name="resetCards" type="number" min="0" step="1" value="0" />
+              </div>
+              <div class="cd-admin_field">
+                <label for="provNotes">備註</label>
+                <textarea id="provNotes" name="notes" rows="3" placeholder="快照／截圖說明…"></textarea>
+              </div>
+              <div class="cd-admin_actions">
+                <button class="cd-admin_btn" type="submit">儲存快照</button>
+                <button class="cd-admin_btn cd-admin_btn--ghost" type="button" id="provDeleteBtn">刪除</button>
+              </div>
+              <p class="cd-admin_note" id="provFormResult"></p>
+            </form>
+          </div>
+
+          <div class="cd-admin_tile">
+            <h2 style="margin-top:0">成本對售價助手</h2>
+            <p class="cd-admin_note">
+              Coding Plan 倍率：Flash <strong>0.5×</strong>、Flash Eco <strong>0.27×</strong>。月費固定 <strong>$14</strong>（新帳）。售價官方一半（高峰 group_ratio=0.5／離峰 0.25）。
+            </p>
+            <form class="cd-admin_form" id="provHelperForm">
+              <div class="cd-admin_field">
+                <label for="helperFlash">Flash 占比 %</label>
+                <input id="helperFlash" name="flashPct" type="number" min="0" max="100" step="1" value="70" />
+              </div>
+              <div class="cd-admin_field">
+                <label for="helperEco">Eco 占比 %</label>
+                <input id="helperEco" name="ecoPct" type="number" min="0" max="100" step="1" value="30" />
+              </div>
+              <div class="cd-admin_actions">
+                <button class="cd-admin_btn cd-admin_btn--ghost" type="submit">重算</button>
+              </div>
+            </form>
+            <dl class="cd-prov_helper" id="provHelperOut">
+              <div><dt>有效倍率</dt><dd id="helperEff">—</dd></div>
+              <div><dt>拉伸係數</dt><dd id="helperStretch">—</dd></div>
+              <div><dt>月費</dt><dd id="helperMonthly">—</dd></div>
+              <div><dt>相對可售空間（估）</dt><dd id="helperSell">—</dd></div>
+              <div><dt>剩餘頭寸（依 Coding %）</dt><dd id="helperRemain">—</dd></div>
+            </dl>
+            <p class="cd-admin_note" id="helperNote"></p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ANNOUNCE + PROMO (live site.json, no reboot) -->
+      <section class="cd-admin_panel" data-panel="announce" hidden>
+        <div class="cd-admin_split">
+          <div>
+            <h2 style="margin-top:0">公告列</h2>
+            <p class="cd-admin_note">寫入 <code>/api/site-config</code> → <code>/opt/cachedeep/config/site.json</code>。前端即時讀取，無需重啟。</p>
+            <form class="cd-admin_form" id="announceForm">
+              <label><input type="checkbox" name="enabled" id="annEnabled" /> 啟用公告列</label>
+              <div class="cd-admin_field">
+                <label for="annZh">文案（中文）</label>
+                <textarea id="annZh" name="text_zh" rows="3" placeholder="開幕優惠…"></textarea>
+              </div>
+              <div class="cd-admin_field">
+                <label for="annEn">文案（EN）</label>
+                <textarea id="annEn" name="text_en" rows="3" placeholder="Launch promo…"></textarea>
+              </div>
+              <div class="cd-admin_field">
+                <label for="annLink">連結（可選）</label>
+                <input id="annLink" name="link" placeholder="/docs.html#cache" />
+              </div>
+              <div class="cd-admin_field">
+                <label for="annSev">樣式</label>
+                <select id="annSev" name="severity">
+                  <option value="info">info</option>
+                  <option value="success">success</option>
+                  <option value="warning">warning</option>
+                </select>
+              </div>
+              <div class="cd-admin_actions">
+                <button class="cd-admin_btn" type="submit">儲存公告</button>
+              </div>
+            </form>
+          </div>
+          <div>
+            <h2 style="margin-top:0">快取命中優惠</h2>
+            <p class="cd-admin_note">開啟「命中完全不計費」時：New API <code>CacheRatio[deepseek-v4.1-flash]=0</code>；未命中／輸出不變。關閉恢復 <code>0.02</code>。</p>
+            <form class="cd-admin_form" id="promoForm">
+              <label>
+                <input type="checkbox" name="cacheHitFree" id="promoHitFree" />
+                命中完全不計費
+              </label>
+              <div class="cd-admin_field">
+                <label for="promoLabel">標籤（中文）</label>
+                <input id="promoLabel" name="label" value="命中完全不計費" />
+              </div>
+              <div class="cd-admin_field">
+                <label for="promoLabelEn">標籤（EN）</label>
+                <input id="promoLabelEn" name="label_en" value="Cache hits free" />
+              </div>
+              <div class="cd-admin_actions">
+                <button class="cd-admin_btn" type="submit">儲存優惠</button>
+              </div>
+              <p class="cd-admin_note" id="siteConfigResult"></p>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- FINANCE -->
+      <section class="cd-admin_panel" data-panel="finance" hidden>
+        <div class="cd-finance_toolbar">
+          <div class="cd-finance_filters" role="group" aria-label="Payment rail filter">
+            <button type="button" class="cd-finance_filter" data-rail-filter="all" aria-pressed="true">All</button>
+            <button type="button" class="cd-finance_filter" data-rail-filter="opcpay" aria-pressed="false">OPCPay</button>
+            <button type="button" class="cd-finance_filter" data-rail-filter="stripe" aria-pressed="false">Stripe</button>
+          </div>
+          <p class="cd-admin_note cd-finance_locknote">
+            OPCPay 1% CNY · Stripe charge deep×0.1×1.03 · Stripe cost 3.4% of gross · 1 Deep = $0.1 · live /api/pay/admin/orders
+          </p>
+        </div>
+
+        <div class="cd-admin_grid cd-finance_kpis" id="financeKpis">
+          <article class="cd-admin_tile">
+            <h2>MTD Gross</h2>
+            <div class="cd-admin_metric" id="kpiGross">—</div>
+            <p class="cd-admin_metric_sub" id="kpiGrossSub">本月營收</p>
+          </article>
+          <article class="cd-admin_tile">
+            <h2>MTD Fee</h2>
+            <div class="cd-admin_metric" id="kpiFee">—</div>
+            <p class="cd-admin_metric_sub" id="kpiFeeSub">通道成本</p>
+          </article>
+          <article class="cd-admin_tile">
+            <h2>MTD Net</h2>
+            <div class="cd-admin_metric" id="kpiNet">—</div>
+            <p class="cd-admin_metric_sub" id="kpiNetSub">淨收</p>
+          </article>
+          <article class="cd-admin_tile">
+            <h2>Deep sold</h2>
+            <div class="cd-admin_metric" id="kpiDeep">—</div>
+            <p class="cd-admin_metric_sub" id="kpiDeepSub">本月入帳</p>
+          </article>
+          <article class="cd-admin_tile cd-admin_tile--wide">
+            <h2>USD ledger</h2>
+            <div class="cd-admin_metric" id="kpiUsd">—</div>
+            <p class="cd-admin_metric_sub">Deep × 0.1（New API 面額）</p>
+          </article>
+        </div>
+
+        <div class="cd-finance_charts">
+          <figure class="cd-finance_chart cd-finance_chart--lime" id="chartRevenueFig">
+            <figcaption>
+              <span class="cd-kicker">Revenue</span>
+              <strong>營收時間序列</strong>
+            </figcaption>
+            <div class="cd-finance_chart_svg" id="chartRevenue"></div>
+            <p class="cd-finance_chart_meta" id="chartRevenueMeta">Gross / day</p>
+          </figure>
+          <figure class="cd-finance_chart cd-finance_chart--apricot" id="chartCostNetFig">
+            <figcaption>
+              <span class="cd-kicker">Cost vs net</span>
+              <strong>手續費 vs 淨收</strong>
+              <ul class="cd-finance_legend">
+                <li><span class="cd-finance_swatch is-fee"></span>Fee</li>
+                <li><span class="cd-finance_swatch is-net"></span>Net</li>
+              </ul>
+            </figcaption>
+            <div class="cd-finance_chart_svg" id="chartCostNet"></div>
+            <p class="cd-finance_chart_meta" id="chartCostNetMeta">Stacked by day</p>
+          </figure>
+          <figure class="cd-finance_chart cd-finance_chart--sky cd-finance_chart--wide" id="chartPackMixFig">
+            <figcaption>
+              <span class="cd-kicker">Pack mix</span>
+              <strong>Deep 銷售組合</strong>
+            </figcaption>
+            <div class="cd-finance_chart_svg" id="chartPackMix"></div>
+            <p class="cd-finance_chart_meta" id="chartPackMixMeta">Deep by SKU</p>
+          </figure>
+        </div>
+        <div class="cd-finance_tooltip" id="financeTooltip" role="tooltip" hidden></div>
+
+        <div class="cd-finance_orders_head">
+          <h2>訂單</h2>
+          <p class="cd-admin_note">僅顯示 sidecar 真實訂單（已停用 mock 種子）。用戶／首充關聯／邀請贈送由 API-240 enrich。</p>
+        </div>
+
+        <div class="cd-admin_tile cd-admin_tile--full cd-finance_table_wrap">
+          <table class="cd-admin_table cd-finance_table">
+            <thead>
+              <tr>
+                <th>訂單／時間</th>
+                <th>用戶</th>
+                <th>方案</th>
+                <th>Gross</th>
+                <th>Fee</th>
+                <th>Net</th>
+                <th>Deep</th>
+                <th>USD ledger</th>
+                <th>狀態</th>
+                <th>Rail</th>
+                <th>關聯／贈送</th>
+              </tr>
+            </thead>
+            <tbody id="financeOrderRows"></tbody>
+          </table>
+          <p class="cd-admin_note" id="financeOrderEmpty" hidden>尚無訂單（目前篩選條件）。</p>
+        </div>
+
+        <aside class="cd-finance_drawer" id="financeDrawer" hidden aria-hidden="true">
+          <div class="cd-finance_drawer_backdrop" data-drawer-close tabindex="-1"></div>
+          <div class="cd-finance_drawer_panel" role="dialog" aria-modal="true" aria-labelledby="financeDrawerTitle">
+            <header class="cd-finance_drawer_head">
+              <h2 id="financeDrawerTitle">Order detail</h2>
+              <button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-drawer-close>關閉</button>
+            </header>
+            <div class="cd-finance_drawer_body" id="financeDrawerBody"></div>
+          </div>
+        </aside>
+      </section>
+
+      <!-- INVITE PROGRAM + SIGNUP INVITES -->
+      <section class="cd-admin_panel" data-panel="invite" hidden>
+        <div class="cd-admin_split">
+          <div>
+            <h2 style="margin-top:0">註冊邀請碼</h2>
+            <p class="cd-admin_note">CacheDeep 專用（如 FEIYU6767）· 註冊推介欄 → 歡迎 Deep 加碼 · 非共用兌換碼、非 New API aff。</p>
+            <table class="cd-admin_table">
+              <thead>
+                <tr><th>Code</th><th>Deep</th><th>備註</th><th></th></tr>
+              </thead>
+              <tbody id="signupInviteRows"></tbody>
+            </table>
+            <p class="cd-admin_note" id="signupInviteMeta">sidecar · signup-invites.json</p>
+            <h2>建立／更新邀請碼</h2>
+            <form class="cd-admin_form" id="signupInviteForm">
+              <div class="cd-admin_field">
+                <label for="siCode">邀請碼</label>
+                <input id="siCode" name="code" required maxlength="64" placeholder="FEIYU6767" autocomplete="off" spellcheck="false" />
+              </div>
+              <div class="cd-admin_field">
+                <label for="siDeep">歡迎 Deep</label>
+                <input id="siDeep" name="deep" type="number" step="0.1" min="0.1" value="5" required />
+              </div>
+              <div class="cd-admin_field">
+                <label for="siNote">備註</label>
+                <input id="siNote" name="note" maxlength="200" placeholder="special signup invite" />
+              </div>
+              <div class="cd-admin_actions">
+                <button class="cd-admin_btn" type="submit">儲存邀請碼</button>
+              </div>
+            </form>
+          </div>
+          <div>
+            <h2 style="margin-top:0">邀請獎勵設定</h2>
+            <p class="cd-admin_note">GET/PUT <code>/api/pay/invite-program</code> · 邀請人在被邀者累計儲值達標後獲卡。</p>
+            <form class="cd-admin_form" id="inviteProgramForm">
+              <div class="cd-admin_field">
+                <label for="invActiveType">獎勵類型</label>
+                <input id="invActiveType" name="activeType" placeholder="cache_hit_free_3d" />
+              </div>
+              <div class="cd-admin_field">
+                <label for="invMinTopup">最低累計儲值 Deep</label>
+                <input id="invMinTopup" name="minTopupDeep" type="number" step="1" min="0" />
+              </div>
+              <div class="cd-admin_field">
+                <label for="invUnused">未啟用過期天數</label>
+                <input id="invUnused" name="unusedExpiresDays" type="number" step="1" min="0" />
+              </div>
+              <div class="cd-admin_field">
+                <label for="invWindow">啟用後窗口天數</label>
+                <input id="invWindow" name="activeWindowDays" type="number" step="1" min="0" />
+              </div>
+              <div class="cd-admin_actions">
+                <button class="cd-admin_btn" type="submit">儲存邀請設定</button>
+              </div>
+              <p class="cd-admin_note" id="inviteProgramResult"></p>
+            </form>
+            <h2>免計卡帳單</h2>
+            <p class="cd-admin_note" id="freeCardBillingStatus">讀取中…</p>
+            <div class="cd-admin_actions">
+              <button type="button" class="cd-admin_btn cd-admin_btn--ghost" id="freeCardBillingRun">立即跑一輪</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CAMPAIGNS -->
+      <section class="cd-admin_panel" data-panel="campaigns" hidden>
+        <div class="cd-admin_split">
+          <div>
+            <h2 style="margin-top:0">活動列表</h2>
+            <table class="cd-admin_table">
+              <thead>
+                <tr><th>名稱</th><th>模板</th><th>徽章</th><th>狀態</th><th>ratio</th><th></th></tr>
+              </thead>
+              <tbody id="campaignRows"></tbody>
+            </table>
+          </div>
+          <div>
+            <h2 style="margin-top:0">建立活動</h2>
+            <form class="cd-admin_form" id="campaignForm">
+              <div class="cd-admin_field">
+                <label for="campaignTemplate">模板</label>
+                <select id="campaignTemplate" name="template" required></select>
+              </div>
+              <div class="cd-admin_field">
+                <label for="campName">名稱</label>
+                <input id="campName" name="name" placeholder="開業活動" />
+              </div>
+              <div class="cd-admin_field">
+                <label for="campBadge">徽章文字</label>
+                <input id="campBadge" name="badge_label" placeholder="開業碼" />
+              </div>
+              <div class="cd-admin_field">
+                <label for="campStart">開始 (ISO)</label>
+                <input id="campStart" name="starts_at" type="datetime-local" required />
+              </div>
+              <div class="cd-admin_field">
+                <label for="campEnd">結束 (ISO)</label>
+                <input id="campEnd" name="ends_at" type="datetime-local" required />
+              </div>
+              <div class="cd-admin_field">
+                <label for="campRatio">promo group_ratio</label>
+                <input id="campRatio" name="promo_group_ratio" type="number" step="0.01" value="0.45" />
+              </div>
+              <div class="cd-admin_field">
+                <label for="campMsg">說明</label>
+                <textarea id="campMsg" name="message"></textarea>
+              </div>
+              <label><input type="checkbox" name="activate" /> 立即啟用</label>
+              <div class="cd-admin_actions">
+                <button class="cd-admin_btn" type="submit">建立</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- NOTIFY -->
+      <section class="cd-admin_panel" data-panel="notify" hidden>
+        <h2 style="margin-top:0">通知編輯器</h2>
+        <p class="cd-admin_note">對象：全部 / 單一使用者 / 分組。需 Idempotency-Key；禁止在內文放 sk- 或上游密鑰。</p>
+        <form class="cd-admin_form" id="notifyForm">
+          <div class="cd-admin_field">
+            <label for="audType">對象</label>
+            <select id="audType" name="audience_type">
+              <option value="all">全部 (broadcast)</option>
+              <option value="user">單一使用者</option>
+              <option value="group">分組</option>
+            </select>
+          </div>
+          <div class="cd-admin_field">
+            <label for="audIds">IDs（user/group，逗號分隔）</label>
+            <input id="audIds" name="audience_ids" placeholder="user_123 或 standard" />
+          </div>
+          <div class="cd-admin_field">
+            <label for="nTitle">標題</label>
+            <input id="nTitle" name="title" required maxlength="120" />
+          </div>
+          <div class="cd-admin_field">
+            <label for="nBody">內文</label>
+            <textarea id="nBody" name="body" required maxlength="2000"></textarea>
+          </div>
+          <div class="cd-admin_field">
+            <label for="nSev">嚴重性</label>
+            <select id="nSev" name="severity">
+              <option value="info">info</option>
+              <option value="success">success</option>
+              <option value="warning">warning</option>
+              <option value="critical">critical</option>
+            </select>
+          </div>
+          <div class="cd-admin_actions">
+            <button class="cd-admin_btn" type="submit">送出通知</button>
+          </div>
+          <p class="cd-admin_note" id="notifyResult"></p>
+        </form>
+      </section>
+
+      <!-- REDEEM -->
+      <section class="cd-admin_panel" data-panel="redeem" hidden>
+        <div class="cd-admin_split">
+          <div>
+            <h2 style="margin-top:0">共用兌換碼</h2>
+            <table class="cd-admin_table">
+              <thead>
+                <tr><th>Code</th><th>Deep</th><th>已用/上限</th><th>狀態</th><th></th></tr>
+              </thead>
+              <tbody id="promoRows"></tbody>
+            </table>
+            <p class="cd-admin_note" id="promoMeta">sidecar · 每帳號一次 · 總次數上限</p>
+          </div>
+          <div>
+            <h2 style="margin-top:0">建立共用兌換碼</h2>
+            <!-- Must NOT reuse id=promoForm — that id is the 公告「命中完全不計費」form; $() only binds the first. -->
+            <form class="cd-admin_form" id="sharedPromoForm">
+              <div class="cd-admin_field">
+                <label for="pCode">碼字串</label>
+                <input id="pCode" name="code" type="text" placeholder="YOURCODE" maxlength="64" required autocomplete="off" />
+              </div>
+              <div class="cd-admin_field">
+                <label for="pDeep">面額 Deep</label>
+                <input id="pDeep" name="deep" type="number" step="0.01" min="0.01" value="5" required />
+              </div>
+              <div class="cd-admin_field">
+                <label for="pMaxUses">總次數 (max_uses)</label>
+                <input id="pMaxUses" name="max_uses" type="number" min="1" max="100000" value="100" required />
+              </div>
+              <div class="cd-admin_field">
+                <label for="pName">名稱</label>
+                <input id="pName" name="name" maxlength="64" />
+              </div>
+              <div class="cd-admin_field">
+                <label for="pNote">備註</label>
+                <input id="pNote" name="note" maxlength="200" />
+              </div>
+              <div class="cd-admin_actions">
+                <button class="cd-admin_btn" type="submit">建立</button>
+              </div>
+              <p class="cd-admin_note">自訂字串（大小寫不敏感）。同一帳號只能兌換一次；達總次數後停止。撤銷僅阻擋新兌換，不追回已入帳。</p>
+            </form>
+          </div>
+        </div>
+        <div class="cd-admin_split" style="margin-top:2rem">
+          <div>
+            <h2 style="margin-top:0">隨機一次性碼</h2>
+            <table class="cd-admin_table">
+              <thead>
+                <tr><th>Code</th><th>Deep</th><th>狀態</th><th>使用者</th><th></th></tr>
+              </thead>
+              <tbody id="redeemRows"></tbody>
+            </table>
+            <p class="cd-admin_note" id="redeemMeta">New API · 一碼一人</p>
+          </div>
+          <div>
+            <h2 style="margin-top:0">建立隨機一次性碼</h2>
+            <form class="cd-admin_form" id="redeemForm">
+              <div class="cd-admin_field">
+                <label for="rDeep">面額 Deep</label>
+                <input id="rDeep" name="deep" type="number" step="0.01" min="0.01" value="50" required />
+              </div>
+              <div class="cd-admin_field">
+                <label for="rCount">數量</label>
+                <input id="rCount" name="count" type="number" min="1" max="100" value="1" />
+              </div>
+              <div class="cd-admin_field">
+                <label for="rName">名稱（≤20）</label>
+                <input id="rName" name="name" value="cd" maxlength="20" />
+              </div>
+              <div class="cd-admin_field">
+                <label for="rNote">備註</label>
+                <input id="rNote" name="note" />
+              </div>
+              <div class="cd-admin_actions">
+                <button class="cd-admin_btn" type="submit">建立</button>
+              </div>
+              <p class="cd-admin_note">面額以 <strong>Deep</strong> 計（1 Deep = 50 000 New API quota）。寫入 New API 兑换码；與上方共用碼分開。</p>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- VAULT -->
+      <section class="cd-admin_panel" data-panel="vault" hidden>
+        <div class="cd-admin_split">
+          <div>
+            <h2 style="margin-top:0">供應商槽（僅掩碼）</h2>
+            <table class="cd-admin_table">
+              <thead>
+                <tr><th>Slot</th><th>標籤</th><th>Key</th><th>狀態</th><th>健康</th><th>密碼</th></tr>
+              </thead>
+              <tbody id="vaultRows"></tbody>
+            </table>
+            <p class="cd-admin_note">前端永不收到明文 key。加密見 admin-bff vault 模組（libsodium/age）。</p>
+          </div>
+          <div>
+            <h2 style="margin-top:0">寫入 / 輪換</h2>
+            <form class="cd-admin_form" id="vaultForm">
+              <div class="cd-admin_field">
+                <label for="vSlot">槽位</label>
+                <select id="vSlot" name="slot">
+                  <option value="primary">primary</option>
+                  <option value="backup">backup</option>
+                  <option value="vision">vision</option>
+                </select>
+              </div>
+              <div class="cd-admin_field">
+                <label for="vLabel">標籤</label>
+                <input id="vLabel" name="label" required />
+              </div>
+              <div class="cd-admin_field">
+                <label for="vKey">API key（僅送出一次）</label>
+                <input id="vKey" name="api_key" type="password" autocomplete="off" />
+              </div>
+              <div class="cd-admin_field">
+                <label for="vPass">密碼（可選）</label>
+                <input id="vPass" name="password" type="password" autocomplete="off" />
+              </div>
+              <div class="cd-admin_field">
+                <label for="vPri">failover 優先序</label>
+                <input id="vPri" name="failover_priority" type="number" value="1" min="1" />
+              </div>
+              <div class="cd-admin_actions">
+                <button class="cd-admin_btn" type="submit">加密儲存</button>
+              </div>
+              <p class="cd-admin_note" id="vaultNote"></p>
+            </form>
+          </div>
+        </div>
+      </section>
+    </div>
+  </body>
+</html>

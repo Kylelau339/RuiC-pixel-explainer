@@ -2192,13 +2192,19 @@ function renderDetectors(data) {
   }
 }
 
+/** Ignore stale overlapping detector responses (boot + setTab + refresh). */
+let detectorsSeq = 0;
+
 async function refreshDetectors() {
   const session = loadConsoleSession();
   if (!session?.accessToken) return;
+  const seq = ++detectorsSeq;
   try {
     const data = await fetchAdminDetectors(session);
+    if (seq !== detectorsSeq) return;
     renderDetectors(data);
   } catch (e) {
+    if (seq !== detectorsSeq) return;
     const msg = e.message || String(e);
     const health = $("#opsHealth");
     if (health) {
@@ -2208,11 +2214,27 @@ async function refreshDetectors() {
       el.innerHTML = `<i></i>偵測器 · ${escapeHtml(msg)}`;
       health.appendChild(el);
     }
+    if ($("#opsHealthSub")) {
+      $("#opsHealthSub").textContent =
+        "overall · 讀取失敗 · routing / new-api / opcpay / caddy";
+    }
     if ($("#opsConcurrency")) $("#opsConcurrency").textContent = "—";
+    if ($("#opsConcurrencySub")) {
+      $("#opsConcurrencySub").textContent = "讀取失敗";
+    }
     if ($("#opsConcurrencyNote")) {
       $("#opsConcurrencyNote").textContent = `讀取失敗：${msg}`;
     }
+    if ($("#opsConcurrencyMeter")) {
+      $("#opsConcurrencyMeter").dataset.level = "unknown";
+    }
+    if ($("#opsConcurrencyBar")) {
+      $("#opsConcurrencyBar").style.width = "0%";
+    }
     if ($("#opsUpstreamChannels")) $("#opsUpstreamChannels").textContent = "—";
+    if ($("#opsUpstreamChannelsSub")) {
+      $("#opsUpstreamChannelsSub").textContent = "讀取失敗";
+    }
     if ($("#opsUpstreamChannelsNote")) {
       $("#opsUpstreamChannelsNote").textContent = `讀取失敗：${msg}`;
     }

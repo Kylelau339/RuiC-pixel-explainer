@@ -1,6 +1,6 @@
 /**
- * Pure classify tests — avoid importing newapi via admin-detectors full module.
- * Mirrors classifyConcurrency in admin-detectors.js.
+ * Pure classify / upstream-level tests — avoid importing newapi via full module.
+ * Mirrors classifyConcurrency + deriveUpstreamLevel in admin-detectors.js.
  */
 function classifyConcurrency(active, limit, opts = {}) {
   const m = Number(limit) || 0;
@@ -25,16 +25,45 @@ function classifyConcurrency(active, limit, opts = {}) {
   return { level: "ok", label: "正常", ratio };
 }
 
+function deriveUpstreamLevel(j) {
+  if (!j || typeof j !== "object") return "unknown";
+  if (j.level) return String(j.level);
+  const channels = Array.isArray(j.channels) ? j.channels : [];
+  if (channels.length) {
+    const activeN = channels.filter(
+      (c) =>
+        c?.state === "active" ||
+        c?.level === "ok" ||
+        Number(c?.status) === 1
+    ).length;
+    if (activeN > 0) return "ok";
+    const knownBad = channels.every(
+      (c) =>
+        c?.state === "exhausted" ||
+        c?.state === "disabled" ||
+        c?.level === "down" ||
+        Number(c?.status) === 2 ||
+        Number(c?.status) === 3
+    );
+    return knownBad ? "down" : "unknown";
+  }
+  const active = Number(j.active);
+  const total = Number(j.total);
+  if (Number.isFinite(active) && active > 0) return "ok";
+  if (Number.isFinite(total) && total > 0 && Number.isFinite(active) && active === 0) {
+    return "down";
+  }
+  return "unknown";
+}
+
 const OD_LIMIT = 20;
 const cases = [
   [0, 20, 0, "ok"],
   [15, 20, 0, "near"], // 75%
   [20, 20, 0, "at_cap"],
-  [16, 20, 2, "near"], // soft waiting, ratio 0.8 → near (unless >=0.75 with waiting → at_cap)
+  [16, 20, 2, "at_cap"],
   [0, 0, 0, "unknown"],
 ];
-// 16/20=0.8 with softWaiting → at_cap per softWaiting && ratio>=0.75
-cases[3] = [16, 20, 2, "at_cap"];
 
 let failed = 0;
 for (const [a, m, w, exp] of cases) {
@@ -44,5 +73,30 @@ for (const [a, m, w, exp] of cases) {
     failed++;
   }
 }
+
+const upstreamCases = [
+  [{}, "unknown"],
+  [{ channels: [{ id: 1 }] }, "unknown"], // list only, no state → not down
+  [{ channels: [{ state: "exhausted" }, { state: "exhausted" }] }, "down"],
+  [{ channels: [{ state: "active" }, { state: "exhausted" }] }, "ok"],
+  [{ active: 0, total: 5 }, "down"],
+  [{ active: 2, total: 5 }, "ok"],
+  [{ level: "ok", active: 0 }, "ok"], // explicit level wins
+];
+for (const [j, exp] of upstreamCases) {
+  const got = deriveUpstreamLevel(j);
+  if (got !== exp) {
+    console.error("upstream fail", { j, exp, got });
+    failed++;
+  }
+}
+
 if (failed) process.exit(1);
-console.log(JSON.stringify({ ok: true, cases: cases.length, OD_LIMIT }));
+console.log(
+  JSON.stringify({
+    ok: true,
+    cases: cases.length,
+    upstreamCases: upstreamCases.length,
+    OD_LIMIT,
+  })
+);

@@ -271,6 +271,41 @@ function upstreamChannelsStatusPath() {
  * Key-free upstream channel snapshot (API-235). Written by od-channels-status.json.sh.
  * Provider-agnostic shape for future non-OD channels.
  */
+/**
+ * Derive upstream level without treating "missing summary" as down.
+ * Incomplete snapshots → unknown; only known zero-active inventories → down.
+ */
+export function deriveUpstreamLevel(j) {
+  if (!j || typeof j !== "object") return "unknown";
+  if (j.level) return String(j.level);
+  const channels = Array.isArray(j.channels) ? j.channels : [];
+  if (channels.length) {
+    const activeN = channels.filter(
+      (c) =>
+        c?.state === "active" ||
+        c?.level === "ok" ||
+        Number(c?.status) === 1
+    ).length;
+    if (activeN > 0) return "ok";
+    const knownBad = channels.every(
+      (c) =>
+        c?.state === "exhausted" ||
+        c?.state === "disabled" ||
+        c?.level === "down" ||
+        Number(c?.status) === 2 ||
+        Number(c?.status) === 3
+    );
+    return knownBad ? "down" : "unknown";
+  }
+  const active = Number(j.active);
+  const total = Number(j.total);
+  if (Number.isFinite(active) && active > 0) return "ok";
+  if (Number.isFinite(total) && total > 0 && Number.isFinite(active) && active === 0) {
+    return "down";
+  }
+  return "unknown";
+}
+
 export function readUpstreamChannelsStatus() {
   const path = upstreamChannelsStatusPath();
   try {
@@ -285,16 +320,33 @@ export function readUpstreamChannelsStatus() {
         source: path,
       };
     }
+    const channels = Array.isArray(j.channels) ? j.channels : [];
+    const activeFromChannels = channels.filter(
+      (c) =>
+        c?.state === "active" ||
+        c?.level === "ok" ||
+        Number(c?.status) === 1
+    ).length;
+    const active =
+      j.active != null && Number.isFinite(Number(j.active))
+        ? Number(j.active)
+        : channels.length
+          ? activeFromChannels
+          : 0;
+    const total =
+      j.total != null && Number.isFinite(Number(j.total))
+        ? Number(j.total)
+        : channels.length || 0;
     return {
       ok: Boolean(j.ok !== false),
       at: j.at || null,
-      active: Number(j.active) || 0,
+      active,
       exhausted: Number(j.exhausted) || 0,
-      total: Number(j.total) || (Array.isArray(j.channels) ? j.channels.length : 0),
-      level: j.level || (Number(j.active) > 0 ? "ok" : "down"),
+      total,
+      level: deriveUpstreamLevel({ ...j, active, total, channels }),
       label: j.label || "—",
       note: j.note || null,
-      channels: Array.isArray(j.channels) ? j.channels : [],
+      channels,
       source: j.source || path,
     };
   } catch (e) {
@@ -356,6 +408,7 @@ export async function buildAdminDetectors() {
   const down = services.filter((s) => s.state === "down").length;
   const degraded = services.filter((s) => s.state === "degraded").length;
   let overall = "ok";
+  // Only known upstream-down (not unknown / missing snapshot) can mark overall down.
   if (down > 0 || upstream_channels.level === "down") overall = "down";
   else if (degraded > 0) overall = "degraded";
 

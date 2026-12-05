@@ -25,27 +25,34 @@ function classifyConcurrency(active, limit, opts = {}) {
   return { level: "ok", label: "正常", ratio };
 }
 
+function channelIsBad(c) {
+  return (
+    c?.state === "exhausted" ||
+    c?.state === "disabled" ||
+    c?.level === "down" ||
+    Number(c?.status) === 2 ||
+    Number(c?.status) === 3
+  );
+}
+
+function channelIsActive(c) {
+  if (!c || channelIsBad(c)) return false;
+  if (c.state === "active" || c.level === "ok") return true;
+  return c.state == null && c.level == null && Number(c.status) === 1;
+}
+
 function deriveUpstreamLevel(j) {
   if (!j || typeof j !== "object") return "unknown";
   if (j.level) return String(j.level);
   const channels = Array.isArray(j.channels) ? j.channels : [];
   if (channels.length) {
-    const activeN = channels.filter(
-      (c) =>
-        c?.state === "active" ||
-        c?.level === "ok" ||
-        Number(c?.status) === 1
-    ).length;
+    const activeN = channels.filter(channelIsActive).length;
     if (activeN > 0) return "ok";
-    const knownBad = channels.every(
-      (c) =>
-        c?.state === "exhausted" ||
-        c?.state === "disabled" ||
-        c?.level === "down" ||
-        Number(c?.status) === 2 ||
-        Number(c?.status) === 3
-    );
+    const knownBad = channels.every(channelIsBad);
     return knownBad ? "down" : "unknown";
+  }
+  if (!Object.prototype.hasOwnProperty.call(j, "active") || j.active == null) {
+    return "unknown";
   }
   const active = Number(j.active);
   const total = Number(j.total);
@@ -54,6 +61,29 @@ function deriveUpstreamLevel(j) {
     return "down";
   }
   return "unknown";
+}
+
+/** Mirror readUpstreamChannelsStatus coercion path for unit coverage. */
+function levelAfterReadCoercion(j) {
+  const channels = Array.isArray(j.channels) ? j.channels : [];
+  const activeFromChannels = channels.filter(channelIsActive).length;
+  const hasActiveField =
+    Object.prototype.hasOwnProperty.call(j, "active") &&
+    j.active != null &&
+    Number.isFinite(Number(j.active));
+  const activeForLevel = hasActiveField
+    ? Number(j.active)
+    : channels.length
+      ? activeFromChannels
+      : undefined;
+  const total =
+    j.total != null && Number.isFinite(Number(j.total))
+      ? Number(j.total)
+      : channels.length || 0;
+  const levelPayload = { ...j, total, channels };
+  if (activeForLevel !== undefined) levelPayload.active = activeForLevel;
+  else delete levelPayload.active;
+  return deriveUpstreamLevel(levelPayload);
 }
 
 const OD_LIMIT = 20;
@@ -82,11 +112,32 @@ const upstreamCases = [
   [{ active: 0, total: 5 }, "down"],
   [{ active: 2, total: 5 }, "ok"],
   [{ level: "ok", active: 0 }, "ok"], // explicit level wins
+  [{ total: 5 }, "unknown"], // missing active must not coerce to down
+  [
+    { channels: [{ state: "exhausted", status: 1 }, { state: "disabled", status: 1 }] },
+    "down",
+  ], // status=1 must not mask exhausted/disabled
 ];
 for (const [j, exp] of upstreamCases) {
   const got = deriveUpstreamLevel(j);
   if (got !== exp) {
     console.error("upstream fail", { j, exp, got });
+    failed++;
+  }
+}
+
+const coercionCases = [
+  [{ total: 5 }, "unknown"], // omitted active via read path
+  [{ active: 0, total: 5 }, "down"],
+  [
+    { channels: [{ state: "exhausted", status: 1 }] },
+    "down",
+  ],
+];
+for (const [j, exp] of coercionCases) {
+  const got = levelAfterReadCoercion(j);
+  if (got !== exp) {
+    console.error("coercion fail", { j, exp, got });
     failed++;
   }
 }
@@ -97,6 +148,7 @@ console.log(
     ok: true,
     cases: cases.length,
     upstreamCases: upstreamCases.length,
+    coercionCases: coercionCases.length,
     OD_LIMIT,
   })
 );

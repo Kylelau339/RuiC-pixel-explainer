@@ -271,6 +271,24 @@ function upstreamChannelsStatusPath() {
  * Key-free upstream channel snapshot (API-235). Written by od-channels-status.json.sh.
  * Provider-agnostic shape for future non-OD channels.
  */
+/** Explicit bad state/level wins over New API status=1 (enabled-but-exhausted). */
+export function channelIsBad(c) {
+  return (
+    c?.state === "exhausted" ||
+    c?.state === "disabled" ||
+    c?.level === "down" ||
+    Number(c?.status) === 2 ||
+    Number(c?.status) === 3
+  );
+}
+
+/** Active only when not bad; status=1 alone counts only with no contradictory state. */
+export function channelIsActive(c) {
+  if (!c || channelIsBad(c)) return false;
+  if (c.state === "active" || c.level === "ok") return true;
+  return c.state == null && c.level == null && Number(c.status) === 1;
+}
+
 /**
  * Derive upstream level without treating "missing summary" as down.
  * Incomplete snapshots → unknown; only known zero-active inventories → down.
@@ -280,22 +298,14 @@ export function deriveUpstreamLevel(j) {
   if (j.level) return String(j.level);
   const channels = Array.isArray(j.channels) ? j.channels : [];
   if (channels.length) {
-    const activeN = channels.filter(
-      (c) =>
-        c?.state === "active" ||
-        c?.level === "ok" ||
-        Number(c?.status) === 1
-    ).length;
+    const activeN = channels.filter(channelIsActive).length;
     if (activeN > 0) return "ok";
-    const knownBad = channels.every(
-      (c) =>
-        c?.state === "exhausted" ||
-        c?.state === "disabled" ||
-        c?.level === "down" ||
-        Number(c?.status) === 2 ||
-        Number(c?.status) === 3
-    );
+    const knownBad = channels.every(channelIsBad);
     return knownBad ? "down" : "unknown";
+  }
+  // Missing active must stay unknown — do not coerce undefined → 0 → down.
+  if (!Object.prototype.hasOwnProperty.call(j, "active") || j.active == null) {
+    return "unknown";
   }
   const active = Number(j.active);
   const total = Number(j.total);
@@ -321,29 +331,31 @@ export function readUpstreamChannelsStatus() {
       };
     }
     const channels = Array.isArray(j.channels) ? j.channels : [];
-    const activeFromChannels = channels.filter(
-      (c) =>
-        c?.state === "active" ||
-        c?.level === "ok" ||
-        Number(c?.status) === 1
-    ).length;
-    const active =
-      j.active != null && Number.isFinite(Number(j.active))
-        ? Number(j.active)
-        : channels.length
-          ? activeFromChannels
-          : 0;
+    const activeFromChannels = channels.filter(channelIsActive).length;
+    const hasActiveField =
+      Object.prototype.hasOwnProperty.call(j, "active") &&
+      j.active != null &&
+      Number.isFinite(Number(j.active));
+    // Keep missing active as undefined for level derivation (not coerced 0).
+    const activeForLevel = hasActiveField
+      ? Number(j.active)
+      : channels.length
+        ? activeFromChannels
+        : undefined;
     const total =
       j.total != null && Number.isFinite(Number(j.total))
         ? Number(j.total)
         : channels.length || 0;
+    const levelPayload = { ...j, total, channels };
+    if (activeForLevel !== undefined) levelPayload.active = activeForLevel;
+    else delete levelPayload.active;
     return {
       ok: Boolean(j.ok !== false),
       at: j.at || null,
-      active,
+      active: activeForLevel ?? 0,
       exhausted: Number(j.exhausted) || 0,
       total,
-      level: deriveUpstreamLevel({ ...j, active, total, channels }),
+      level: deriveUpstreamLevel(levelPayload),
       label: j.label || "—",
       note: j.note || null,
       channels,

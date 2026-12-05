@@ -204,6 +204,7 @@ import {
   consumeEmailChangeChallenge,
 } from "./lib/email-change.js";
 import { buildRouteMixReport } from "./lib/route-mix.js";
+import { buildAdminDetectors } from "./lib/admin-detectors.js";
 import { buildUserUsageReport } from "./lib/user-usage.js";
 import {
   buildHistory,
@@ -872,7 +873,7 @@ async function handler(req, res) {
     }
   }
 
-  // --- Admin ops: route-mix + 命中免計少收 (role ≥ 10) ---
+  // --- Admin ops: route-mix + detectors (role ≥ 10) ---
   const adminPath = adminApiPath(rawPath);
   if (adminPath != null) {
     try {
@@ -885,6 +886,16 @@ async function handler(req, res) {
         const report = await buildRouteMixReport(url.searchParams.get("range") || "24h");
         return send(req, res, 200, {
           ...report,
+          admin: { id: me.id, username: me.username, role: me.role },
+        });
+      }
+      // API-230 / API-235: OD concurrency + upstream channels + server state
+      if (req.method === "GET" && adminPath === "/detectors") {
+        const me = await requireAdminOrSend(req, res);
+        if (!me) return;
+        const detectors = await buildAdminDetectors();
+        return send(req, res, 200, {
+          ...detectors,
           admin: { id: me.id, username: me.username, role: me.role },
         });
       }

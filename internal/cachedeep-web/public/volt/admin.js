@@ -234,6 +234,8 @@ const usageBoardState = {
   rows: [],
   loading: false,
   error: null,
+  /** Bumps on every load so in-flight responses can be ignored. */
+  seq: 0,
 };
 
 const redeemState = {
@@ -3454,23 +3456,29 @@ function renderUsageBoard() {
 }
 
 async function loadUsageBoard(opts = {}) {
-  if (usageBoardState.loading) return;
+  // Always apply the latest filter/page first so in-flight clicks are not dropped.
   if (opts.range) usageBoardState.range = opts.range;
   if (opts.username != null) usageBoardState.username = String(opts.username).trim();
   if (opts.page) usageBoardState.page = opts.page;
   syncUsageBoardRangeButtons();
+  const seq = ++usageBoardState.seq;
+  const range = usageBoardState.range;
+  const username = usageBoardState.username;
+  const page = usageBoardState.page;
+  const pageSize = usageBoardState.pageSize;
   usageBoardState.loading = true;
   usageBoardState.error = null;
   renderUsageBoard();
   try {
     const data = await payAdminFetch("/admin/usage", {
       query: {
-        range: usageBoardState.range,
-        username: usageBoardState.username || undefined,
-        p: String(usageBoardState.page),
-        page_size: String(usageBoardState.pageSize),
+        range,
+        username: username || undefined,
+        p: String(page),
+        page_size: String(pageSize),
       },
     });
+    if (seq !== usageBoardState.seq) return; // superseded by a newer filter/page
     if (!data?.ok) {
       usageBoardState.error = data?.error || "usage_board_failed";
       usageBoardState.rows = [];
@@ -3478,16 +3486,19 @@ async function loadUsageBoard(opts = {}) {
     } else {
       usageBoardState.rows = Array.isArray(data.rows) ? data.rows : [];
       usageBoardState.total = Number(data.total || usageBoardState.rows.length);
-      usageBoardState.page = Number(data.page || usageBoardState.page);
+      usageBoardState.page = Number(data.page || page);
       usageBoardState.error = null;
     }
   } catch (e) {
+    if (seq !== usageBoardState.seq) return;
     usageBoardState.error = e.message || String(e);
     usageBoardState.rows = [];
     usageBoardState.total = 0;
   } finally {
-    usageBoardState.loading = false;
-    renderUsageBoard();
+    if (seq === usageBoardState.seq) {
+      usageBoardState.loading = false;
+      renderUsageBoard();
+    }
   }
 }
 

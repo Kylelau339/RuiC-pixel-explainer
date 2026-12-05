@@ -145,6 +145,10 @@ import {
 } from "./lib/signup-invite.js";
 import { findGmailCanonicalConflict } from "./lib/gmail-normalize.js";
 import {
+  assertNotDisposableEmail,
+  disposableEmailStats,
+} from "./lib/disposable-email.js";
+import {
   checkAuthRateLimit,
   AUTH_RATE,
   checkSendCodeRateLimits,
@@ -930,6 +934,17 @@ async function handler(req, res) {
       if (!email || !email.includes("@")) {
         return send(req, res, 400, { ok: false, error: "invalid_email" });
       }
+      // API-188: reject disposable/temp domains before captcha / upstream OTP.
+      const disposableLegacy = assertNotDisposableEmail(email);
+      if (!disposableLegacy.ok) {
+        return send(req, res, disposableLegacy.status || 403, {
+          ok: false,
+          success: false,
+          error: disposableLegacy.error,
+          message: disposableLegacy.message,
+          domain: disposableLegacy.domain || undefined,
+        });
+      }
       const ip = clientIp(req);
       const rl = checkSendCodeRateLimits(ip, email);
       if (!rl.ok) {
@@ -1098,6 +1113,16 @@ async function handler(req, res) {
         if (!email || !email.includes("@")) {
           return send(req, res, 400, { ok: false, error: "invalid_email" });
         }
+        // API-188: disposable/temp domain denylist (covers +aliases on those domains).
+        const disposableSend = assertNotDisposableEmail(email);
+        if (!disposableSend.ok) {
+          return send(req, res, disposableSend.status || 403, {
+            ok: false,
+            error: disposableSend.error,
+            message: disposableSend.message,
+            domain: disposableSend.domain || undefined,
+          });
+        }
         const ip = clientIp(req);
         const rl = checkSendCodeRateLimits(ip, email);
         if (!rl.ok) {
@@ -1173,6 +1198,15 @@ async function handler(req, res) {
           .toLowerCase();
         if (!email || !email.includes("@")) {
           return send(req, res, 400, { ok: false, error: "invalid_email" });
+        }
+        const disposableReset = assertNotDisposableEmail(email);
+        if (!disposableReset.ok) {
+          return send(req, res, disposableReset.status || 403, {
+            ok: false,
+            error: disposableReset.error,
+            message: disposableReset.message,
+            domain: disposableReset.domain || undefined,
+          });
         }
         const ip = clientIp(req);
         const rl = checkSendCodeRateLimits(ip, email);
@@ -1454,6 +1488,17 @@ async function handler(req, res) {
             ok: false,
             error: "missing_fields",
             message: "username, password, email, verification_code required",
+          });
+        }
+        // API-188: block disposable domains at register (even if OTP was issued earlier).
+        const disposableReg = assertNotDisposableEmail(email);
+        if (!disposableReg.ok) {
+          return send(req, res, disposableReg.status || 403, {
+            success: false,
+            ok: false,
+            error: disposableReg.error,
+            message: disposableReg.message,
+            domain: disposableReg.domain || undefined,
           });
         }
         const regIp = clientIp(req);
@@ -2326,6 +2371,7 @@ async function handler(req, res) {
         free_api_promo: publicFreeApiPromoSyncStatus(),
         settle_recover: getSettleRecoverStatus(),
         slide_captcha: getSlideCaptchaStats(),
+        disposable_email: disposableEmailStats(),
       });
     }
 

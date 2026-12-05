@@ -1293,3 +1293,7 @@ body.cd-admin {
   color: #1a7f37;
   font-size: 12px;
 }
+/* cd-admin_actions { display:flex } otherwise overrides HTML hidden */
+#usageBoardPager[hidden] {
+  display: none !important;
+}

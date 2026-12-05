@@ -3356,11 +3356,28 @@ function usageBoardUserCell(user) {
   }${id ? `<br><span class="cd-admin_metric_sub">id ${escapeHtml(id)}</span>` : ""}`;
 }
 
+function syncUsageBoardPager() {
+  const total = Number(usageBoardState.total || 0);
+  const page = Math.max(1, Number(usageBoardState.page) || 1);
+  const pageSize = Math.max(1, Number(usageBoardState.pageSize) || 100);
+  const pageCount = Math.max(1, Math.ceil(total / pageSize) || 1);
+  const show = total > pageSize && !usageBoardState.error;
+  const pager = $("#usageBoardPager");
+  const pageLabel = $("#usageBoardPageLabel");
+  const prevBtn = $("#usageBoardPrev");
+  const nextBtn = $("#usageBoardNext");
+  if (pager) pager.hidden = !show;
+  if (pageLabel) pageLabel.textContent = `第 ${page} / ${pageCount} 頁`;
+  if (prevBtn) prevBtn.disabled = !show || page <= 1 || usageBoardState.loading;
+  if (nextBtn) nextBtn.disabled = !show || page >= pageCount || usageBoardState.loading;
+}
+
 function renderUsageBoard() {
   const meta = $("#usageBoardMeta");
   const tbody = $("#usageBoardRows");
   const empty = $("#usageBoardEmpty");
   syncUsageBoardRangeButtons();
+  syncUsageBoardPager();
   const qEl = $("#usageBoardUserQ");
   if (qEl && document.activeElement !== qEl) {
     qEl.value = usageBoardState.username || "";
@@ -3391,14 +3408,6 @@ function renderUsageBoard() {
   if (meta) {
     meta.textContent = `不對客 · 全站 · ${usageBoardState.range} · ${rows.length}/${total || rows.length} 筆 · 第 ${page}/${pageCount} 頁${q}`;
   }
-  const pager = $("#usageBoardPager");
-  const pageLabel = $("#usageBoardPageLabel");
-  const prevBtn = $("#usageBoardPrev");
-  const nextBtn = $("#usageBoardNext");
-  if (pager) pager.hidden = !(total > pageSize);
-  if (pageLabel) pageLabel.textContent = `第 ${page} / ${pageCount} 頁`;
-  if (prevBtn) prevBtn.disabled = page <= 1 || usageBoardState.loading;
-  if (nextBtn) nextBtn.disabled = page >= pageCount || usageBoardState.loading;
   if (!tbody) return;
   tbody.innerHTML = "";
   if (!rows.length) {
@@ -3445,11 +3454,11 @@ function renderUsageBoard() {
 }
 
 async function loadUsageBoard(opts = {}) {
+  if (usageBoardState.loading) return;
   if (opts.range) usageBoardState.range = opts.range;
   if (opts.username != null) usageBoardState.username = String(opts.username).trim();
   if (opts.page) usageBoardState.page = opts.page;
   syncUsageBoardRangeButtons();
-  if (usageBoardState.loading) return;
   usageBoardState.loading = true;
   usageBoardState.error = null;
   renderUsageBoard();

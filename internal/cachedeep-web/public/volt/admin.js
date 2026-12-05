@@ -3383,10 +3383,22 @@ function renderUsageBoard() {
   }
 
   const rows = usageBoardState.rows || [];
+  const total = Number(usageBoardState.total || 0);
+  const page = Math.max(1, Number(usageBoardState.page) || 1);
+  const pageSize = Math.max(1, Number(usageBoardState.pageSize) || 100);
+  const pageCount = Math.max(1, Math.ceil(total / pageSize) || 1);
   const q = usageBoardState.username ? ` · 篩選「${usageBoardState.username}」` : "";
   if (meta) {
-    meta.textContent = `不對客 · 全站 · ${usageBoardState.range} · ${rows.length}/${usageBoardState.total || rows.length} 筆${q}`;
+    meta.textContent = `不對客 · 全站 · ${usageBoardState.range} · ${rows.length}/${total || rows.length} 筆 · 第 ${page}/${pageCount} 頁${q}`;
   }
+  const pager = $("#usageBoardPager");
+  const pageLabel = $("#usageBoardPageLabel");
+  const prevBtn = $("#usageBoardPrev");
+  const nextBtn = $("#usageBoardNext");
+  if (pager) pager.hidden = !(total > pageSize);
+  if (pageLabel) pageLabel.textContent = `第 ${page} / ${pageCount} 頁`;
+  if (prevBtn) prevBtn.disabled = page <= 1 || usageBoardState.loading;
+  if (nextBtn) nextBtn.disabled = page >= pageCount || usageBoardState.loading;
   if (!tbody) return;
   tbody.innerHTML = "";
   if (!rows.length) {
@@ -3491,6 +3503,21 @@ function wireUsageBoard() {
       runSearch();
     }
   });
+  $("#usageBoardPrev")?.addEventListener("click", () => {
+    const page = Math.max(1, Number(usageBoardState.page) || 1);
+    if (page <= 1) return;
+    void loadUsageBoard({ page: page - 1 });
+  });
+  $("#usageBoardNext")?.addEventListener("click", () => {
+    const page = Math.max(1, Number(usageBoardState.page) || 1);
+    const pageSize = Math.max(1, Number(usageBoardState.pageSize) || 100);
+    const pageCount = Math.max(
+      1,
+      Math.ceil(Number(usageBoardState.total || 0) / pageSize) || 1
+    );
+    if (page >= pageCount) return;
+    void loadUsageBoard({ page: page + 1 });
+  });
 }
 
 function wireTabs() {
@@ -3521,6 +3548,7 @@ wireTabs();
 wireForms();
 wireFinance();
 wireUsers();
+wireUsageBoard();
 wireInvite();
 wireRouteMix();
 wireProviders();

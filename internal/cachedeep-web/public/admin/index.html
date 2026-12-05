@@ -44,9 +44,9 @@
       }
     </style>
     <link rel="stylesheet" href="/volt/overlay.css?v=api104-03" />
-    <link rel="stylesheet" href="/volt/admin.css?v=api243" />
+    <link rel="stylesheet" href="/volt/admin.css?v=api243b" />
     <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
-    <script type="module" src="/volt/admin.js?v=api243"></script>
+    <script type="module" src="/volt/admin.js?v=api243b"></script>
   </head>
   <body class="volt-page cd-admin"><!-- Google Tag Manager (noscript) -->
 <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-M3LJ8TJK" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
@@ -311,6 +311,11 @@
               </table>
             </div>
             <p class="cd-admin_note" id="usageBoardEmpty" hidden>此區間尚無用量。</p>
+            <div class="cd-admin_actions" id="usageBoardPager" style="margin-top:12px" hidden>
+              <button type="button" class="cd-admin_btn cd-admin_btn--ghost" id="usageBoardPrev">上一頁</button>
+              <span class="cd-admin_note" id="usageBoardPageLabel">—</span>
+              <button type="button" class="cd-admin_btn cd-admin_btn--ghost" id="usageBoardNext">下一頁</button>
+            </div>
           </article>
         </div>
       </section>

@@ -53,6 +53,7 @@ const {
   inviteQualifyKey,
   inviteCrossingOutboxKey,
   processPendingCrossingQualifyOutboxes,
+  pickInviterAfterResolve,
   STALE_CLAIM_MS,
 } = await import("../lib/invite-qualify.js");
 const {
@@ -1253,5 +1254,30 @@ assert(
   findOutboxByIdempotencyKey(riskCrossKey)?.status === "done",
   "after grant, crossing outbox marked done"
 );
+
+// API-244: payload alone must NOT invent inviter when remote confirms organic
+{
+  const payloadOnly = pickInviterAfterResolve("994", null, "88");
+  assert(
+    payloadOnly.kind === "organic" && !payloadOnly.inviterId,
+    "payload-only with remote inviter_id≤0 is organic (never invent)"
+  );
+  mutateInviteLadderLocked((store) => {
+    store.relations["995"] = {
+      id: "rel_smoke_995",
+      invitee_id: "995",
+      inviter_id: "88",
+      status: "active",
+      bound_at: new Date().toISOString(),
+    };
+  });
+  const localStill = pickInviterAfterResolve("995", null, "77");
+  assert(
+    localStill.kind === "inviter" &&
+      localStill.inviterId === "88" &&
+      localStill.source === "local_relation",
+    "local active bind still wins when remote is 0 (payload ignored)"
+  );
+}
 
 console.log("SMOKE_OK", tmp);

@@ -187,7 +187,8 @@ export async function grantFirstTopupBonus(opts) {
       id: `ord_ftb_${apiId}`.slice(0, 64),
       createdAt: at || new Date().toISOString(),
       packId: null,
-      packLabel: `首充獎勵 +${d} Deep`,
+      // Organic (all paid users) — not invite-gated. Keep distinct from 被邀請首充.
+      packLabel: `首次付費獎勵 +${d} Deep`,
       deep: d,
       gross: 0,
       fee: 0,
@@ -198,8 +199,8 @@ export async function grantFirstTopupBonus(opts) {
       rail: "first_topup_bonus",
       status: "paid",
       note: rid
-        ? `首充獎勵 +${d} Deep · 觸發訂單 ${rid}`
-        : `首充獎勵 +${d} Deep`,
+        ? `首次付費獎勵（全員）+${d} Deep · 觸發訂單 ${rid}`
+        : `首次付費獎勵（全員）+${d} Deep`,
       userId: payUid,
       idempotencyKey: key,
       relatedOrderId: rid,

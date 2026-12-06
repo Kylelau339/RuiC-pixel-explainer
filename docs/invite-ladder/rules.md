@@ -20,7 +20,7 @@ Units: `1 Deep = $0.1`. Paid SKUs unchanged (CNY packs). Console copy = 書面�
 
 | Item | Frozen |
 |------|--------|
-| Organic first-topup +10 (`first_topup_bonus`, ≥50) | **Retained**, independent of invite path |
+| Organic first-topup +10 (`first_topup_bonus`, ≥50) | **Retained**, independent of invite path. Admin/console label:「首次付費獎勵（全員）」— not invite-gated. Invitee dual +5 still requires signup inviter bind (`inviter_id` or local active/bound); never invent from outbox payload alone (API-244). |
 | Historical success-count backfill | **None** |
 | Phase 1 refund | **Freeze + manual**; no automatic New API clawback |
 | Daily success-invite cap (inviter) | **5** (soft config; default 5) |

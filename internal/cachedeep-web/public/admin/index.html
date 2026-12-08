@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!-- cachedeep api156-invite-crud -->
 <!-- cachedeep api230-detectors -->
+<!-- cachedeep api233-cache-hit-ratio -->
 <!-- cachedeep-web next-export 2026-11-22T16:14:06.330Z api133-ship -->
 
 <html lang="zh-Hant" data-theme="light" class="theme-light" data-brand="CacheDeep">
@@ -45,7 +46,7 @@
     <link rel="stylesheet" href="/volt/overlay.css?v=api104-03" />
     <link rel="stylesheet" href="/volt/admin.css?v=api148-01" />
     <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
-    <script type="module" src="/volt/admin.js?v=api230"></script>
+    <script type="module" src="/volt/admin.js?v=api233"></script>
   </head>
   <body class="volt-page cd-admin"><!-- Google Tag Manager (noscript) -->
 <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-M3LJ8TJK" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
@@ -287,10 +288,16 @@
             <div class="cd-admin_metric" id="opsCampaign" style="font-size:22px">—</div>
             <p class="cd-admin_metric_sub">定價卡可顯示小徽章</p>
           </article>
-          <article class="cd-admin_tile">
-            <h2>上游快取命中率</h2>
+          <article class="cd-admin_tile" id="opsHitRateTile">
+            <div class="cd-admin_tile_head" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between">
+              <h2 style="margin:0">平均快取命中率</h2>
+              <div class="cd-admin_actions" style="margin:0" role="group" aria-label="命中率區間">
+                <button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-hit-range="day" aria-pressed="true">日</button>
+                <button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-hit-range="week" aria-pressed="false">週</button>
+              </div>
+            </div>
             <div class="cd-admin_metric" id="opsHitRate">—</div>
-            <p class="cd-admin_metric_sub" id="opsHitRateSub">hit ÷ (hit+miss) · 真實權杖</p>
+            <p class="cd-admin_metric_sub" id="opsHitRateSub">cache_tokens ÷ prompt_tokens · 真實權杖</p>
           </article>
           <article class="cd-admin_tile">
             <div class="cd-admin_tile_head" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between">

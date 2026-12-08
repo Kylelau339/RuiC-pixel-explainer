@@ -204,6 +204,7 @@ import {
   consumeEmailChangeChallenge,
 } from "./lib/email-change.js";
 import { buildRouteMixReport } from "./lib/route-mix.js";
+import { buildAdminDetectors } from "./lib/admin-detectors.js";
 import { buildUserUsageReport } from "./lib/user-usage.js";
 import { buildAdminDetectors } from "./lib/admin-detectors.js";
 import {

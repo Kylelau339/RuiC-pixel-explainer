@@ -1561,6 +1561,24 @@ const FORGONE_KIND_LABEL = {
 
 const ROUTE_MIX_RANGES = ["24h", "7d", "30d"];
 
+/** Ops「平均快取命中率」日／週 → route-mix window. */
+const HIT_RANGE_TO_ROUTE = { day: "24h", week: "7d" };
+const ROUTE_TO_HIT_RANGE = { "24h": "day", "7d": "week" };
+
+function hitRangeLabel(routeRange) {
+  if (routeRange === "24h") return "日";
+  if (routeRange === "7d") return "週";
+  return routeRange || "—";
+}
+
+function syncHitRangeButtons(routeRange) {
+  const hitKey = ROUTE_TO_HIT_RANGE[routeRange] || null;
+  $all("[data-hit-range]").forEach((btn) => {
+    const key = btn.getAttribute("data-hit-range");
+    btn.setAttribute("aria-pressed", String(hitKey != null && key === hitKey));
+  });
+}
+
 function moneyUsd(n, digits = 4) {
   const v = Number(n || 0);
   return `$${v.toFixed(digits)}`;
@@ -1926,7 +1944,7 @@ function renderRouteMix(data) {
     const hitEl = $("#opsHitRate");
     const hitSub = $("#opsHitRateSub");
     if (hitEl) hitEl.textContent = "—";
-    if (hitSub) hitSub.textContent = "hit ÷ (hit+miss) · 真實權杖";
+    if (hitSub) hitSub.textContent = "cache_tokens ÷ prompt_tokens · 真實權杖";
     const mixMount = $("#chartRouteMix");
     const burnMount = $("#chartPackBurn");
     if (mixMount) mixMount.innerHTML = `<div class="cd-ops_empty">讀取失敗</div>`;
@@ -1973,16 +1991,29 @@ function renderRouteMix(data) {
   if (!(data.models || []).length) {
     rows.innerHTML = `<tr><td colspan="7">此區間尚無消耗紀錄</td></tr>`;
   }
-  const overallPct = tokenHitPct(sumHit, sumPrompt);
+
+  const apiHit = data.cache_hit;
+  const overallPct =
+    apiHit && apiHit.avg_rate_pct != null
+      ? Number(apiHit.avg_rate_pct)
+      : tokenHitPct(sumHit, sumPrompt);
+  const hitTokShow =
+    apiHit && apiHit.hit_tokens != null ? Number(apiHit.hit_tokens) : sumHit;
+  const promptTokShow =
+    apiHit && apiHit.prompt_tokens != null
+      ? Number(apiHit.prompt_tokens)
+      : sumPrompt;
   const hitEl = $("#opsHitRate");
   const hitSub = $("#opsHitRateSub");
+  const rangeZh = data.range_label || hitRangeLabel(range);
   if (hitEl) hitEl.textContent = fmtHitPct(overallPct);
   if (hitSub) {
     hitSub.textContent =
-      sumPrompt > 0
-        ? `${range} · ${sumHit.toLocaleString()} / ${sumPrompt.toLocaleString()} 輸入權杖`
-        : "hit ÷ (hit+miss) · 真實權杖";
+      promptTokShow > 0
+        ? `${rangeZh}平均 · ${hitTokShow.toLocaleString()} / ${promptTokShow.toLocaleString()} 輸入權杖`
+        : "cache_tokens ÷ prompt_tokens · 真實權杖";
   }
+  syncHitRangeButtons(range);
 
   if (packNote) {
     const p = data.economics?.pack || {};
@@ -2029,6 +2060,7 @@ function renderRouteMix(data) {
       String(btn.getAttribute("data-route-range") === range)
     );
   });
+  syncHitRangeButtons(range);
 }
 
 async function fetchRouteMixRange(range, session, retried = false) {
@@ -3416,6 +3448,13 @@ function wireRouteMix() {
   $all("[data-route-range]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const range = btn.getAttribute("data-route-range") || "24h";
+      void loadRouteMix(range);
+    });
+  });
+  $all("[data-hit-range]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const hit = btn.getAttribute("data-hit-range") || "day";
+      const range = HIT_RANGE_TO_ROUTE[hit] || "24h";
       void loadRouteMix(range);
     });
   });

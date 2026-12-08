@@ -843,6 +843,74 @@ async function postLedgerCredit(store, row, signal) {
           : row.reason?.startsWith("invite_tier_")
             ? `邀請階梯獎勵 +${row.amount_deep} Deep`
             : `邀請獎勵 +${row.amount_deep} Deep`;
+    // Resolve inviter/invitee for Admin「誰送俾邊個」
+    let inviterId = null;
+    let inviteeId = null;
+    const key = String(row.idempotency_key || "");
+    const reason = String(row.reason || "");
+    const mInv = /^invite_success_inviter:(.+)$/i.exec(key);
+    const mIee = /^invite_success_invitee:(.+)$/i.exec(key);
+    const mTier = /^invite_tier:(\d+):(\d+)$/i.exec(key);
+    const isTier =
+      Boolean(mTier) || reason.startsWith("invite_tier_");
+    if (mInv) {
+      inviteeId = String(mInv[1]);
+      inviterId = String(row.user_id);
+    } else if (mIee) {
+      inviteeId = String(mIee[1]);
+      try {
+        const rel =
+          readInviteLadderStore()?.relations?.[inviteeId] || null;
+        inviterId = rel?.inviter_id != null ? String(rel.inviter_id) : null;
+      } catch {
+        inviterId = null;
+      }
+    } else if (isTier) {
+      // Cumulative milestone — inviter only; never pin to the friend who crossed.
+      inviterId = mTier ? String(mTier[1]) : String(row.user_id);
+      inviteeId = null;
+    } else if (reason === "invite_success_inviter") {
+      inviterId = String(row.user_id);
+    } else if (reason === "invite_success_invitee") {
+      inviteeId = String(row.user_id);
+    }
+    // Dual +5 may carry both sides from qualification; tiers must not.
+    if (!isTier) {
+      try {
+        const store = readInviteLadderStore();
+        const qual =
+          row.qualification_id && store?.qualifications
+            ? Object.values(store.qualifications).find(
+                (q) => String(q?.id) === String(row.qualification_id)
+              )
+            : null;
+        if (qual) {
+          inviterId =
+            inviterId ||
+            (qual.inviter_id != null ? String(qual.inviter_id) : null);
+          inviteeId =
+            inviteeId ||
+            (qual.invitee_id != null ? String(qual.invitee_id) : null);
+        }
+        if (row.relation_id && store?.relations) {
+          const rel =
+            store.relations[inviteeId] ||
+            Object.values(store.relations).find(
+              (r) => String(r?.id) === String(row.relation_id)
+            );
+          if (rel) {
+            inviterId =
+              inviterId ||
+              (rel.inviter_id != null ? String(rel.inviter_id) : null);
+            inviteeId =
+              inviteeId ||
+              (rel.invitee_id != null ? String(rel.invitee_id) : null);
+          }
+        }
+      } catch {
+        /* best-effort */
+      }
+    }
     appendOrder({
       id: `ord_il_${row.id}`.slice(0, 64),
       createdAt: credit.credit?.at || new Date().toISOString(),
@@ -861,6 +929,15 @@ async function postLedgerCredit(store, row, signal) {
       note: `${row.reason} (non-transferable, never expires)`,
       userId: `cd_uid_${row.user_id}`,
       idempotencyKey: row.idempotency_key,
+      inviterId,
+      inviteeId,
+      parties: {
+        role: row.reason,
+        fromUserId: inviterId,
+        toUserId: inviteeId,
+      },
+      relationId: isTier ? null : row.relation_id || null,
+      qualificationId: isTier ? null : row.qualification_id || null,
       tradeNo: null,
       skuId: null,
       checkoutSessionId: null,

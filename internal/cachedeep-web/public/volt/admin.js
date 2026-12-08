@@ -1635,7 +1635,6 @@ const FORGONE_KIND_LABEL = {
 };
 
 const ROUTE_MIX_RANGES = ["24h", "7d", "30d"];
-const HIT_RANGE_TO_ROUTE = { day: "24h", week: "7d" };
 
 /** Ops「平均快取命中率」日／週 → route-mix window. */
 const HIT_RANGE_TO_ROUTE = { day: "24h", week: "7d" };

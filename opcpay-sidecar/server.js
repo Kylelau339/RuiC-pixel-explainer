@@ -31,7 +31,6 @@ import {
   listUnsettledIntentsForUser,
   CONFIRM_UI_TTL_MS,
 } from "./lib/store.js";
-import { requireSafeToken } from "./lib/order-id-validate.js";
 import { deepFromChargingOption, DEEP_PACKS } from "./lib/finance.js";
 import {
   stripeStatus,
@@ -207,6 +206,7 @@ import {
 import { buildRouteMixReport } from "./lib/route-mix.js";
 import { buildAdminDetectors } from "./lib/admin-detectors.js";
 import { buildUserUsageReport } from "./lib/user-usage.js";
+import { buildAdminDetectors } from "./lib/admin-detectors.js";
 import {
   buildHistory,
   runAndRecordProbe,
@@ -874,7 +874,7 @@ async function handler(req, res) {
     }
   }
 
-  // --- Admin ops: route-mix + 命中免計少收 (role ≥ 10) ---
+  // --- Admin ops: route-mix + detectors + 命中免計少收 (role ≥ 10) ---
   const adminPath = adminApiPath(rawPath);
   if (adminPath != null) {
     try {
@@ -2854,14 +2854,32 @@ async function handler(req, res) {
       const gate = await requirePayAdminOrSend(req, res, url);
       if (!gate) return;
       const userFilter = url.searchParams.get("user_id") || url.searchParams.get("userId");
-      const orders = userFilter ? ordersForUser(userFilter) : listOrders();
+      const keyword =
+        url.searchParams.get("q") ||
+        url.searchParams.get("keyword") ||
+        url.searchParams.get("search") ||
+        "";
+      const raw = userFilter ? ordersForUser(userFilter) : listOrders();
+      let orders;
+      try {
+        const { enrichAdminOrders, filterOrdersByKeyword } = await import(
+          "./lib/admin-orders-enrich.js"
+        );
+        orders = await enrichAdminOrders(raw);
+        orders = filterOrdersByKeyword(orders, keyword);
+      } catch (e) {
+        // Never fail the feed — fall back to raw orders if enrich breaks.
+        orders = raw;
+        console.error("[admin/orders] enrich failed", e?.message || e);
+      }
       return send(req, res, 200, {
         ok: true,
         orders,
         source: "opcpay-sidecar",
-        rails: ["opcpay", "stripe"],
+        rails: ["opcpay", "stripe", "first_topup_bonus", "invite_success_inviter", "invite_success_invitee"],
         count: orders.length,
         user_id: userFilter || undefined,
+        q: keyword || undefined,
         auth: gate.kind,
       });
     }
@@ -2952,7 +2970,14 @@ async function handler(req, res) {
         try {
           const user = await getUserById(targetId);
           if (!user) return send(req, res, 404, { ok: false, error: "not_found" });
-          const orders = ordersForUser(user.id);
+          const raw = ordersForUser(user.id);
+          let orders = raw;
+          try {
+            const { enrichAdminOrders } = await import("./lib/admin-orders-enrich.js");
+            orders = await enrichAdminOrders(raw);
+          } catch (e) {
+            console.error("[admin/users/orders] enrich failed", e?.message || e);
+          }
           return send(req, res, 200, {
             ok: true,
             user_id: user.id,

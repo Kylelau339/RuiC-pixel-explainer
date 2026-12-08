@@ -1101,7 +1101,7 @@ function wireFinance() {
   });
 }
 
-function setTab(id) {
+function setTab(id, { load = true } = {}) {
   const tab = id || "users";
   $all(".cd-admin_navtabs button").forEach((btn) => {
     btn.setAttribute("aria-selected", String(btn.dataset.tab === tab));
@@ -1110,6 +1110,7 @@ function setTab(id) {
     panel.hidden = panel.dataset.panel !== tab;
   });
   history.replaceState(null, "", `#${tab}`);
+  if (!load) return;
   if (tab === "users") void loadUsers();
   if (tab === "usage") void loadUsageBoard();
   if (tab === "providers") void loadProviders();
@@ -2796,6 +2797,9 @@ async function boot() {
       : `admin · ${access.username || access.id}`;
   }
 
+  // Panel UI immediately after gate (no fetches). Tab-specific extras below.
+  applyInitialTab({ load: false });
+
   // Initial data loads only after gate — wireTabs/wireFinance bind-only beforehand.
   loadFinanceOrders();
   await tryHydrateFromBff();
@@ -2820,7 +2824,14 @@ async function boot() {
   renderRedemptions();
   renderPromoCopy(siteCfg);
   renderFinance();
-  applyInitialTab();
+  // Tabs not covered by the boot Promise.all above.
+  const tab = (location.hash || "#users").replace("#", "") || "users";
+  if (tab === "usage") void loadUsageBoard();
+  if (tab === "redeem") void loadPromos();
+  if (tab === "invite") {
+    void loadInviteProgram();
+    void loadSignupInvites();
+  }
 }
 
 function wireForms() {
@@ -3902,9 +3913,9 @@ function wireTabs() {
   });
 }
 
-function applyInitialTab() {
+function applyInitialTab({ load = true } = {}) {
   const hash = (location.hash || "#users").replace("#", "") || "users";
-  setTab(hash);
+  setTab(hash, { load });
 }
 
 function wireRouteMix() {

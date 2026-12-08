@@ -1881,17 +1881,26 @@ async function handler(req, res) {
         }
         if (Array.isArray(body?.accounts)) {
           for (let i = 0; i < body.accounts.length; i++) {
-            let acc = { ...body.accounts[i] };
+            const raw = body.accounts[i];
+            let acc = { ...raw };
             if (acc.windowCountdownText && !acc.windowResetsAt) {
               const iso = parseCountdownToIso(acc.windowCountdownText, now);
               if (iso) acc.windowResetsAt = iso;
             }
-            acc = normalizeAccount(acc);
-            const check = validateAccountSave(acc, { force, now });
+            const normalized = normalizeAccount(acc);
+            const check = validateAccountSave(normalized, { force, now });
             if (!check.ok) {
-              return send(req, res, 400, { ...check, account_id: acc.id });
+              return send(req, res, 400, {
+                ...check,
+                account_id: normalized.id,
+              });
             }
-            body.accounts[i] = acc;
+            // Write back only windowResetsAt (countdown→ISO). Replacing the whole
+            // row with normalizeAccount() would invent codingSnapshotAt/updatedAt
+            // and let stampCodingSnapshot clobber stored drain baselines.
+            if (acc.windowResetsAt) {
+              body.accounts[i] = { ...raw, windowResetsAt: acc.windowResetsAt };
+            }
           }
         }
         const next = mergeProviders(body || {}, { force, now });

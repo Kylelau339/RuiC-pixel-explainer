@@ -129,16 +129,24 @@ export function mapAdminUsageRow(log, userMap = new Map()) {
   const cacheTokens = Math.max(0, Number(other.cache_tokens || 0));
   const isHit = cacheTokens > 0;
   const cacheRatio = Number(other.cache_ratio);
+  const modelRatio = Number(other.model_ratio);
+  const groupRatio = Number(
+    other.user_group_ratio > 0 ? other.user_group_ratio : other.group_ratio
+  );
+  // Only treat billed hit as known when New API ratios are present.
+  // Missing ratios must not fall back to list rate as if it were billed.
+  const ratiosKnown =
+    Number.isFinite(cacheRatio) &&
+    Number.isFinite(modelRatio) &&
+    Number.isFinite(groupRatio);
   const listHitUsd = isHit ? (cacheTokens / 1e6) * LIST_HIT_USD_PER_1M : 0;
   const listHitDeep = listHitUsd / 0.1;
   const billedHitQuota = isHit ? hitQuotaFromOther(other, cacheTokens) : 0;
-  const cacheHitDeep = isHit
-    ? billedHitQuota > 0
+  const cacheHitDeep = !isHit
+    ? 0
+    : ratiosKnown
       ? billedHitQuota / QUOTA_PER_DEEP
-      : Number.isFinite(cacheRatio) && cacheRatio === 0
-        ? 0
-        : listHitDeep
-    : 0;
+      : null;
   const quota = Number(log.quota || 0);
   const deep = quota / QUOTA_PER_DEEP;
   const whenSec = Number(log.created_at || 0);
@@ -164,9 +172,10 @@ export function mapAdminUsageRow(log, userMap = new Map()) {
     cache_tokens: cacheTokens,
     cache: isHit ? "hit" : "miss",
     deep: Math.round(deep * 1e6) / 1e6,
-    cache_hit_deep: Math.round(cacheHitDeep * 1e6) / 1e6,
+    cache_hit_deep:
+      cacheHitDeep == null ? null : Math.round(cacheHitDeep * 1e6) / 1e6,
     list_hit_deep: Math.round(listHitDeep * 1e6) / 1e6,
-    free_card: isHit && cacheRatio === 0,
+    free_card: isHit && ratiosKnown && (cacheRatio === 0 || billedHitQuota === 0),
     latency_s: useTime > 0 && useTime < 1000 ? useTime : useTime / 1000,
     latency_ms: latencyMs,
     token_name: log.token_name || "",

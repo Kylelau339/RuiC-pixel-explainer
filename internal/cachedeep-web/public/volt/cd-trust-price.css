@@ -1,0 +1,343 @@
+/* API-239 — live price contrast + trust payment/agent strips */
+
+.cd-price-contrast {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+
+.cd-pc-mults {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 28px;
+}
+
+.cd-pc-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--paper) 88%, var(--coral, #e85d4c) 12%);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ink-soft);
+}
+
+.cd-pc-chip b {
+  font-family: var(--mono);
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--coral-ink);
+}
+
+.cd-pc-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 28px;
+  align-items: stretch;
+}
+
+.cd-pc-ours,
+.cd-pc-official {
+  position: relative;
+  padding: 28px 24px 24px;
+  border: 1px solid var(--line);
+  background: var(--paper, #f7f3ea);
+}
+
+.cd-pc-ours {
+  background:
+    linear-gradient(165deg, color-mix(in srgb, var(--coral, #e85d4c) 14%, transparent), transparent 42%),
+    var(--paper, #f7f3ea);
+  box-shadow: 0 18px 40px -28px color-mix(in srgb, var(--ink) 35%, transparent);
+}
+
+.cd-pc-official {
+  background: color-mix(in srgb, var(--paper) 92%, #000 4%);
+  opacity: 0.92;
+}
+
+.cd-pc-kicker {
+  margin: 0 0 10px;
+  font-family: var(--sans);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.cd-pc-ours .cd-pc-kicker {
+  color: var(--coral-ink);
+}
+
+.cd-pc-window {
+  margin: 0 0 18px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+
+.cd-pc-hero {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-family: var(--sans);
+  font-size: clamp(42px, 5.2vw, 64px);
+  font-weight: 900;
+  letter-spacing: -0.045em;
+  line-height: 0.95;
+  color: var(--coral-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.cd-pc-official .cd-pc-hero {
+  font-size: clamp(28px, 3.2vw, 40px);
+  font-weight: 700;
+  color: var(--ink-mute);
+}
+
+.cd-pc-official .cd-pc-hero > span:first-child {
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+  text-decoration-color: color-mix(in srgb, var(--ink-mute) 70%, transparent);
+}
+
+.cd-pc-hero .unit {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--ink-faint);
+  text-decoration: none;
+}
+
+.cd-pc-sub {
+  margin: 14px 0 0;
+  font-family: var(--sans);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink-soft);
+  line-height: 1.45;
+}
+
+.cd-pc-sub b {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.cd-pc-official .cd-pc-sub b {
+  font-weight: 600;
+  color: var(--ink-mute);
+  text-decoration: line-through;
+}
+
+.cd-pc-dual {
+  margin-top: 22px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+
+.cd-pc-dual-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cd-pc-dual-item .lbl {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.cd-pc-dual-item .val {
+  font-family: var(--sans);
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.cd-pc-dual-item .val small {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 500;
+  margin-left: 4px;
+  color: var(--ink-faint);
+}
+
+.cd-pc-caption {
+  margin: 18px 0 0;
+  font-size: 13px;
+  color: var(--ink-soft);
+  line-height: 1.5;
+}
+
+.cd-pc-caption a {
+  color: var(--coral-ink);
+  text-underline-offset: 3px;
+}
+
+/* Trust strips */
+.cd-trust {
+  position: relative;
+  z-index: 2;
+  padding: 56px 0 24px;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--paper) 70%, #efe8da) 0%, var(--paper, #f7f3ea) 100%);
+}
+
+.cd-trust .container {
+  max-width: var(--max, 1120px);
+}
+
+.cd-trust-block + .cd-trust-block {
+  margin-top: 36px;
+  padding-top: 28px;
+  border-top: 1px solid var(--line);
+}
+
+.cd-trust-label {
+  margin: 0 0 8px;
+  font-family: var(--sans);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  text-align: center;
+}
+
+.cd-trust-line {
+  margin: 0 auto 22px;
+  max-width: 48ch;
+  text-align: center;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--ink-soft);
+  text-wrap: pretty;
+}
+
+.cd-trust-logos {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 28px 36px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.cd-trust-logos li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  color: var(--ink);
+  opacity: 0.88;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.cd-trust-logos li:hover {
+  opacity: 1;
+  transform: translateY(-1px);
+}
+
+.cd-trust-logos img,
+.cd-trust-logos svg {
+  display: block;
+  height: 28px;
+  width: auto;
+  max-width: 112px;
+  object-fit: contain;
+}
+
+.cd-trust-logos .mark-pay {
+  height: 26px;
+  width: 26px;
+  color: var(--ink);
+}
+
+.cd-trust-logos .mark-pay.stripe {
+  width: auto;
+  height: 22px;
+  min-width: 54px;
+}
+
+.cd-trust-logos .mark-agent {
+  height: 30px;
+  width: 30px;
+  border-radius: 8px;
+}
+
+.cd-trust-logos .name {
+  font-family: var(--sans);
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+@media (max-width: 860px) {
+  .cd-pc-grid {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .cd-pc-hero {
+    font-size: clamp(36px, 11vw, 52px);
+  }
+  .cd-trust {
+    padding: 40px 0 12px;
+  }
+  .cd-trust-logos {
+    gap: 20px 24px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cd-trust-logos li {
+    transition: none;
+  }
+}
+
+
+.cd-trust-logos--agents {
+  gap: 14px 22px;
+  max-width: 1080px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.cd-trust-logos--agents li {
+  min-width: 0;
+}
+
+.cd-trust-logos--agents .name {
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.cd-trust-logos--agents .mark-agent {
+  height: 28px;
+  width: 28px;
+}
+
+@media (max-width: 860px) {
+  .cd-trust-logos--agents {
+    gap: 14px 18px;
+  }
+}

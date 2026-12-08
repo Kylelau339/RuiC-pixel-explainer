@@ -162,8 +162,10 @@ export function packsFromProduct(product) {
         cny: Number(o.price),
         currency: o.currency || "CNY",
         usdLedger: deepToUsd(d),
-        // Stripe Checkout charge (deep × 0.1 × 1.03) — shown when rail=stripe.
+        // Stripe Checkout HKD = deep × 0.1 × 1.03 × 7.8 — shown when rail=stripe.
         chargeUsd: Math.round((d * 0.1 * 1.03 + Number.EPSILON) * 100) / 100,
+        chargeHkd:
+          Math.round((d * 0.1 * 1.03 * 7.8 + Number.EPSILON) * 100) / 100,
       };
     })
     .filter(Boolean);

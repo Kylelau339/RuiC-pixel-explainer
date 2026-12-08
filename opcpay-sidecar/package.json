@@ -1,0 +1,9 @@
+{
+  "name": "opcpay-sidecar",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "assert:detectors": "bash scripts/assert-admin-detectors-route.sh .",
+    "test": "node lib/admin-detectors.test.mjs && node lib/admin-usage-board.test.mjs && npm run assert:detectors"
+  }
+}

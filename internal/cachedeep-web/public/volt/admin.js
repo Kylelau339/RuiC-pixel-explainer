@@ -360,8 +360,14 @@ function moneyCny(n, d = 2) {
   return `¥${Number(n).toFixed(d)}`;
 }
 
+function moneyHkd(n, d = 2) {
+  return `HK$${Number(n).toFixed(d)}`;
+}
+
 function formatAmount(n, currency) {
-  return currency === "USD" ? money(n) : moneyCny(n);
+  if (currency === "HKD") return moneyHkd(n);
+  if (currency === "USD") return money(n);
+  return moneyCny(n);
 }
 
 function dayKey(iso) {
@@ -402,7 +408,7 @@ async function mergeLiveOpcPayOrders() {
       const shown = q
         ? live.filter((o) => orderMatchesClientQuery(o, q)).length
         : live.length;
-      note.textContent = `OPCPay 1% CNY · Stripe charge deep×0.1×${STRIPE_CUSTOMER_MARKUP} · Stripe cost ${(STRIPE_FEE_RATE * 100).toFixed(1)}% · 1 Deep = $0.1 · live ${live.length} order(s)${q ? ` · 顯示 ${shown}（搜尋「${q}」）` : ""}`;
+      note.textContent = `OPCPay 1% CNY · Stripe HKD = deep×0.1×${STRIPE_CUSTOMER_MARKUP}×7.8 · Stripe cost ${(STRIPE_FEE_RATE * 100).toFixed(1)}% of HKD · 1 Deep = $0.1 · live ${live.length} order(s)${q ? ` · 顯示 ${shown}（搜尋「${q}」）` : ""}`;
     }
   } catch (e) {
     const note = document.querySelector(".cd-finance_locknote");
@@ -463,27 +469,49 @@ function paidOrders(list) {
   return list.filter((o) => o.status === "paid");
 }
 
+function isStripePresentment(currency) {
+  return currency === "HKD" || currency === "USD";
+}
+
 function aggregateKpis(orders) {
   const mtd = paidOrders(orders).filter((o) => isMonthToDate(o.createdAt));
-  let gross = 0;
-  let fee = 0;
-  let net = 0;
   let deep = 0;
   let usd = 0;
   let cnyGross = 0;
-  let usdGross = 0;
+  let cnyFee = 0;
+  let cnyNet = 0;
+  let hkdGross = 0;
+  let hkdFee = 0;
+  let hkdNet = 0;
   mtd.forEach((o) => {
-    fee += o.fee;
-    net += o.net;
     deep += o.deep;
     usd += o.usdLedger;
-    if (o.currency === "USD") usdGross += o.gross;
-    else {
-      gross += o.gross;
+    if (isStripePresentment(o.currency)) {
+      hkdGross += o.gross;
+      hkdFee += o.fee;
+      hkdNet += o.net;
+    } else {
       cnyGross += o.gross;
+      cnyFee += o.fee;
+      cnyNet += o.net;
     }
   });
-  return { gross, fee, net, deep, usd, cnyGross, usdGross, count: mtd.length };
+  // Back-compat aliases used by older call sites.
+  return {
+    gross: cnyGross,
+    fee: cnyFee + hkdFee,
+    net: cnyNet + hkdNet,
+    deep,
+    usd,
+    cnyGross,
+    cnyFee,
+    cnyNet,
+    usdGross: hkdGross,
+    hkdGross,
+    hkdFee,
+    hkdNet,
+    count: mtd.length,
+  };
 }
 
 function lastNDays(n = 14) {
@@ -498,7 +526,12 @@ function lastNDays(n = 14) {
   return days;
 }
 
-function seriesByDay(orders) {
+/**
+ * Daily series in one presentment currency (never mix CNY + HKD into one number).
+ * @param {object[]} orders
+ * @param {"CNY"|"HKD"} currency
+ */
+function seriesByDay(orders, currency = "CNY") {
   const days = lastNDays(14);
   const map = Object.fromEntries(
     days.map((k) => [k, { gross: 0, fee: 0, net: 0, deep: 0 }])
@@ -506,8 +539,8 @@ function seriesByDay(orders) {
   paidOrders(orders).forEach((o) => {
     const k = dayKey(o.createdAt);
     if (!map[k]) return;
-    // Charts: OPCPay CNY primary; Stripe USD stub counted separately in USD but
-    // for mixed All view we still sum numeric gross for trend (label notes currency mix).
+    const stripe = isStripePresentment(o.currency);
+    if (currency === "HKD" ? !stripe : stripe) return;
     map[k].gross += o.gross;
     map[k].fee += o.fee;
     map[k].net += o.net;
@@ -561,39 +594,43 @@ function hideFinanceTip() {
 
 function renderFinanceKpis(orders) {
   const k = aggregateKpis(orders);
-  const mixNote =
-    financeState.railFilter === "stripe"
-      ? `USD · charge ×${STRIPE_CUSTOMER_MARKUP}`
-      : financeState.railFilter === "opcpay"
-        ? "CNY · OPCPay 1%"
-        : "CNY + Stripe mixed";
-  $("#kpiGross").textContent =
-    financeState.railFilter === "stripe"
-      ? money(k.usdGross)
-      : moneyCny(k.cnyGross || k.gross);
-  $("#kpiGrossSub").textContent = `本月 ${k.count} 筆 paid · ${mixNote}`;
-  $("#kpiFee").textContent =
-    financeState.railFilter === "stripe" ? money(k.fee) : moneyCny(k.fee);
-  $("#kpiFeeSub").textContent =
-    financeState.railFilter === "stripe"
-      ? `Stripe ${(STRIPE_FEE_RATE * 100).toFixed(1)}% of gross`
-      : `OPCPay ${(OPCPAY_FEE_RATE * 100).toFixed(1)}%`;
-  $("#kpiNet").textContent =
-    financeState.railFilter === "stripe" ? money(k.net) : moneyCny(k.net);
-  $("#kpiNetSub").textContent = "gross − fee";
+  const rail = financeState.railFilter;
+  if (rail === "stripe") {
+    $("#kpiGross").textContent = moneyHkd(k.hkdGross);
+    $("#kpiGrossSub").textContent = `本月 ${k.count} 筆 paid · HKD · face×${STRIPE_CUSTOMER_MARKUP}×7.8`;
+    $("#kpiFee").textContent = moneyHkd(k.hkdFee);
+    $("#kpiFeeSub").textContent = `Stripe ${(STRIPE_FEE_RATE * 100).toFixed(1)}% of HKD gross`;
+    $("#kpiNet").textContent = moneyHkd(k.hkdNet);
+    $("#kpiNetSub").textContent = "gross − fee (HKD)";
+  } else if (rail === "opcpay") {
+    $("#kpiGross").textContent = moneyCny(k.cnyGross);
+    $("#kpiGrossSub").textContent = `本月 ${k.count} 筆 paid · CNY · OPCPay 1%`;
+    $("#kpiFee").textContent = moneyCny(k.cnyFee);
+    $("#kpiFeeSub").textContent = `OPCPay ${(OPCPAY_FEE_RATE * 100).toFixed(1)}%`;
+    $("#kpiNet").textContent = moneyCny(k.cnyNet);
+    $("#kpiNetSub").textContent = "gross − fee (CNY)";
+  } else {
+    // All rails: never mix CNY+HKD into one ¥ figure — show both presentments.
+    $("#kpiGross").textContent = `${moneyCny(k.cnyGross)} · ${moneyHkd(k.hkdGross)}`;
+    $("#kpiGrossSub").textContent = `本月 ${k.count} 筆 paid · CNY + HKD (not summed)`;
+    $("#kpiFee").textContent = `${moneyCny(k.cnyFee)} · ${moneyHkd(k.hkdFee)}`;
+    $("#kpiFeeSub").textContent = `OPCPay ${(OPCPAY_FEE_RATE * 100).toFixed(1)}% · Stripe ${(STRIPE_FEE_RATE * 100).toFixed(1)}%`;
+    $("#kpiNet").textContent = `${moneyCny(k.cnyNet)} · ${moneyHkd(k.hkdNet)}`;
+    $("#kpiNetSub").textContent = "gross − fee per currency";
+  }
   $("#kpiDeep").textContent = k.deep.toLocaleString();
   $("#kpiDeepSub").textContent = "本月入帳 Deep";
   $("#kpiUsd").textContent = money(k.usd);
 }
 
-function renderRevenueChart(series) {
+function renderRevenueChart(series, currency = financeChartCurrency()) {
   const mount = $("#chartRevenue");
   const fig = $("#chartRevenueFig");
   if (!mount) return;
   const max = Math.max(...series.map((s) => s.gross), 0);
   if (max <= 0) {
-    mount.innerHTML = `<div class="cd-finance_empty">尚無 paid 營收</div>`;
-    $("#chartRevenueMeta").textContent = "Gross / day";
+    mount.innerHTML = `<div class="cd-finance_empty">尚無 paid 營收（${currency}）</div>`;
+    $("#chartRevenueMeta").textContent = `Gross ${currency} / day`;
     return;
   }
   const w = 560;
@@ -639,8 +676,14 @@ function renderRevenueChart(series) {
     ${xlabels.join("")}
     ${points}
   </svg>`;
-  const curLabel = financeState.railFilter === "stripe" ? "USD" : "CNY";
-  $("#chartRevenueMeta").textContent = `Gross ${curLabel} / day · max ${max.toFixed(1)}`;
+  const curLabel = currency;
+  const allNote =
+    financeState.railFilter === "all"
+      ? curLabel === "HKD"
+        ? " · All · Stripe HKD (no CNY volume)"
+        : " · All · CNY series (Stripe HKD in KPI / Stripe rail)"
+      : "";
+  $("#chartRevenueMeta").textContent = `Gross ${curLabel} / day · max ${max.toFixed(1)}${allNote}`;
   mount.querySelectorAll(".cd-finance_point").forEach((el) => {
     const i = Number(el.getAttribute("data-day-i"));
     const p = pts[i];
@@ -650,7 +693,7 @@ function renderRevenueChart(series) {
       const cx = ev.clientX ?? el.getBoundingClientRect().left;
       const cy = ev.clientY ?? el.getBoundingClientRect().top;
       showFinanceTip(
-        `<strong>${p.key}</strong><span>Gross ${formatAmount(p.gross, financeState.railFilter === "stripe" ? "USD" : "CNY")}</span><span>Net ${p.net.toFixed(2)} · Fee ${p.fee.toFixed(2)}</span>`,
+        `<strong>${p.key}</strong><span>Gross ${formatAmount(p.gross, curLabel)}</span><span>Net ${p.net.toFixed(2)} · Fee ${p.fee.toFixed(2)}</span>`,
         cx,
         cy
       );
@@ -669,12 +712,12 @@ function renderRevenueChart(series) {
   fig?.classList.remove("is-empty");
 }
 
-function renderCostNetChart(series) {
+function renderCostNetChart(series, currency = financeChartCurrency()) {
   const mount = $("#chartCostNet");
   if (!mount) return;
   const max = Math.max(...series.map((s) => s.fee + s.net), 0);
   if (max <= 0) {
-    mount.innerHTML = `<div class="cd-finance_empty">尚無 paid 成本/淨收</div>`;
+    mount.innerHTML = `<div class="cd-finance_empty">尚無 paid 成本/淨收（${currency}）</div>`;
     return;
   }
   const w = 560;
@@ -976,12 +1019,30 @@ function renderFinanceOrders(orders) {
   });
 }
 
+/**
+ * Chart presentment (never mix CNY+HKD in one series).
+ * Stripe → HKD; OPCPay → CNY; All → CNY when present, else HKD if Stripe-only volume.
+ */
+function financeChartCurrency(orders = []) {
+  if (financeState.railFilter === "stripe") return "HKD";
+  if (financeState.railFilter === "opcpay") return "CNY";
+  let cny = 0;
+  let hkd = 0;
+  paidOrders(orders).forEach((o) => {
+    if (isStripePresentment(o.currency)) hkd += Number(o.gross) || 0;
+    else cny += Number(o.gross) || 0;
+  });
+  if (cny <= 0 && hkd > 0) return "HKD";
+  return "CNY";
+}
+
 function renderFinance() {
   const orders = filteredOrders();
   renderFinanceKpis(orders);
-  const series = seriesByDay(orders);
-  renderRevenueChart(series);
-  renderCostNetChart(series);
+  const chartCur = financeChartCurrency(orders);
+  const series = seriesByDay(orders, chartCur);
+  renderRevenueChart(series, chartCur);
+  renderCostNetChart(series, chartCur);
   renderPackMixChart(packMix(orders));
   renderFinanceOrders(orders);
 }

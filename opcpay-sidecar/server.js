@@ -1880,8 +1880,8 @@ async function handler(req, res) {
           body.account = acc;
         }
         if (Array.isArray(body?.accounts)) {
-          for (const raw of body.accounts) {
-            let acc = { ...raw };
+          for (let i = 0; i < body.accounts.length; i++) {
+            let acc = { ...body.accounts[i] };
             if (acc.windowCountdownText && !acc.windowResetsAt) {
               const iso = parseCountdownToIso(acc.windowCountdownText, now);
               if (iso) acc.windowResetsAt = iso;
@@ -1891,6 +1891,7 @@ async function handler(req, res) {
             if (!check.ok) {
               return send(req, res, 400, { ...check, account_id: acc.id });
             }
+            body.accounts[i] = acc;
           }
         }
         const next = mergeProviders(body || {}, { force, now });

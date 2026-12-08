@@ -223,6 +223,8 @@ const usersState = {
   usageRange: "7d",
   usage: null,
   usageLoading: false,
+  /** Bumps on every load so in-flight responses can be ignored (like usageBoardState.seq). */
+  usageSeq: 0,
 };
 
 const usageBoardState = {
@@ -1061,12 +1063,9 @@ function renderFinance() {
 }
 
 function wireFinance() {
-  loadFinanceOrders();
+  // Bind-only — live order fetch runs after assertAdminAccess() in boot().
   ensureFinanceOrdersTableHead();
   ensureFinanceUserSearch();
-  void mergeLiveOpcPayOrders().then(() => {
-    renderFinance();
-  });
 
   const packSel = $("#foPack");
   if (packSel) {
@@ -1100,8 +1099,6 @@ function wireFinance() {
       closeUserDrawer();
     }
   });
-
-  renderFinance();
 }
 
 function setTab(id) {
@@ -2054,7 +2051,7 @@ function renderRouteMix(data) {
     const pct = tokenHitPct(hitTok, promptTok);
     const tr = document.createElement("tr");
     const short = modelShortId(m.id);
-    tr.innerHTML = `<td><code>${short}</code><div class="cd-admin_note" style="margin:0">${m.id}</div></td>
+    tr.innerHTML = `<td><code>${escapeHtml(short)}</code><div class="cd-admin_note" style="margin:0">${escapeHtml(String(m.id ?? ""))}</div></td>
       <td>${Number(m.request_pct || 0).toFixed(1)}%</td>
       <td>${Number(m.token_pct || 0).toFixed(1)}%</td>
       <td title="cache_tokens ${hitTok} / prompt_tokens ${promptTok}">${fmtHitPct(pct)}</td>
@@ -2102,9 +2099,9 @@ function renderRouteMix(data) {
     kinds.forEach((k) => {
       const tr = document.createElement("tr");
       const hitTok = k.hit_tokens != null ? k.hit_tokens : "—";
-      tr.innerHTML = `<td>${FORGONE_KIND_LABEL[k.kind] || k.kind}</td>
+      tr.innerHTML = `<td>${escapeHtml(String(FORGONE_KIND_LABEL[k.kind] || k.kind || ""))}</td>
         <td>${k.rows ?? 0}</td>
-        <td>${hitTok}</td>
+        <td>${escapeHtml(String(hitTok))}</td>
         <td>${formatDeepShort(k.forgone_deep, 2)}</td>
         <td>${moneyUsd(k.forgone_usd, 4)}</td>`;
       forgoneRows.appendChild(tr);
@@ -2474,8 +2471,8 @@ function renderCampaigns() {
   tbody.innerHTML = "";
   mockState.campaigns.forEach((c) => {
     const tr = document.createElement("tr");
-    tr.innerHTML = `<td>${c.name}</td><td>${c.template}</td><td>${c.badge_label}</td><td>${c.status}</td><td>${c.promo_group_ratio ?? "—"}</td>
-      <td><button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-activate="${c.id}">${c.status === "active" ? "下架" : "啟用"}</button></td>`;
+    tr.innerHTML = `<td>${escapeHtml(String(c.name ?? ""))}</td><td>${escapeHtml(String(c.template ?? ""))}</td><td>${escapeHtml(String(c.badge_label ?? ""))}</td><td>${escapeHtml(String(c.status ?? ""))}</td><td>${escapeHtml(String(c.promo_group_ratio ?? "—"))}</td>
+      <td><button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-activate="${escapeHtml(String(c.id ?? ""))}">${c.status === "active" ? "下架" : "啟用"}</button></td>`;
     tbody.appendChild(tr);
   });
   tbody.querySelectorAll("[data-activate]").forEach((btn) => {
@@ -2489,7 +2486,7 @@ function renderCampaigns() {
         }
       });
       renderCampaigns();
-      boot();
+      void refreshAdminSurface();
     });
   });
 
@@ -2508,7 +2505,7 @@ function renderVault() {
   tbody.innerHTML = "";
   mockState.vault.forEach((v) => {
     const tr = document.createElement("tr");
-    tr.innerHTML = `<td>${v.slot}</td><td>${v.label}</td><td class="cd-admin_masked">${v.key_masked}</td><td>${v.status}</td><td>${v.last_health}</td><td>${v.has_password ? "yes" : "no"}</td>`;
+    tr.innerHTML = `<td>${escapeHtml(String(v.slot ?? ""))}</td><td>${escapeHtml(String(v.label ?? ""))}</td><td class="cd-admin_masked">${escapeHtml(String(v.key_masked ?? ""))}</td><td>${escapeHtml(String(v.status ?? ""))}</td><td>${escapeHtml(String(v.last_health ?? ""))}</td><td>${v.has_password ? "yes" : "no"}</td>`;
     tbody.appendChild(tr);
   });
 }
@@ -2606,11 +2603,8 @@ function renderRedemptions() {
 }
 
 async function tryHydrateFromBff() {
-  if (!BFF) {
-    const el = $("#bffStatus");
-    if (el) el.textContent = "BFF · mock local";
-    return false;
-  }
+  // Do not write #bffStatus — boot() owns that pill for admin/root identity.
+  if (!BFF) return false;
   try {
     const summary = await bff("/api/admin/ops/summary");
     if (summary?.recent_redemptions) {
@@ -2625,10 +2619,8 @@ async function tryHydrateFromBff() {
     if (vault?.data) mockState.vault = vault.data;
     const tpls = await bff("/api/admin/campaigns/templates");
     if (tpls?.data) mockState.templates = tpls.data;
-    $("#bffStatus").textContent = "BFF · connected";
     return true;
   } catch {
-    $("#bffStatus").textContent = "BFF · mock local";
     return false;
   }
 }
@@ -2668,7 +2660,7 @@ function fillPricingForm(pricing) {
   }
 }
 
-async function putPricing(partial) {
+async function putPricing(partial, retried = false) {
   const res = await fetch(PRICING_API_URL, {
     method: "PUT",
     headers: siteAdminHeaders(),
@@ -2676,11 +2668,19 @@ async function putPricing(partial) {
     body: JSON.stringify({ ...partial, force_billing_sync: true }),
   });
   const body = await res.json().catch(() => ({}));
+  if (res.status === 401 && !retried && loadConsoleSession()) {
+    try {
+      await refreshAccessToken();
+      return putPricing(partial, true);
+    } catch {
+      /* fall through */
+    }
+  }
   if (!res.ok) throw new Error(body.error || `pricing ${res.status}`);
   return body;
 }
 
-async function syncPricingOnly() {
+async function syncPricingOnly(retried = false) {
   const res = await fetch(`${PRICING_API_URL}/sync`, {
     method: "POST",
     headers: siteAdminHeaders(),
@@ -2688,6 +2688,14 @@ async function syncPricingOnly() {
     body: "{}",
   });
   const body = await res.json().catch(() => ({}));
+  if (res.status === 401 && !retried && loadConsoleSession()) {
+    try {
+      await refreshAccessToken();
+      return syncPricingOnly(true);
+    } catch {
+      /* fall through */
+    }
+  }
   if (!res.ok) throw new Error(body.error || `pricing-sync ${res.status}`);
   return body;
 }
@@ -2712,7 +2720,7 @@ function fillSiteConfigForm(cfg) {
   }
 }
 
-async function putSiteConfig(partial) {
+async function putSiteConfig(partial, retried = false) {
   const res = await fetch(SITE_CONFIG_URL, {
     method: "PUT",
     headers: siteAdminHeaders(),
@@ -2720,6 +2728,14 @@ async function putSiteConfig(partial) {
     body: JSON.stringify(partial),
   });
   const body = await res.json().catch(() => ({}));
+  if (res.status === 401 && !retried && loadConsoleSession()) {
+    try {
+      await refreshAccessToken();
+      return putSiteConfig(partial, true);
+    } catch {
+      /* fall through */
+    }
+  }
   if (!res.ok) throw new Error(body.error || `site-config ${res.status}`);
   return body;
 }
@@ -2736,6 +2752,22 @@ async function hydrateSiteConfig() {
     }
     return null;
   }
+}
+
+/** Cheap post-mutation refresh — no re-auth / no full boot() re-entry. */
+async function refreshAdminSurface() {
+  await tryHydrateFromBff();
+  const siteCfg = await hydrateSiteConfig();
+  const pricingUrls = [];
+  if (BFF) pricingUrls.push(`${BFF}/api/public/pricing`);
+  pricingUrls.push("/api/public/pricing");
+  pricingUrls.push("/volt/pricing.json");
+  let { pricing, source } = await loadPublicPricing({ urls: pricingUrls });
+  pricing = applyPromoPricing(siteCfg, pricing) || pricing;
+  renderOps(pricing, source);
+  renderCampaigns();
+  renderVault();
+  renderPromoCopy(siteCfg);
 }
 
 async function boot() {
@@ -2764,6 +2796,8 @@ async function boot() {
       : `admin · ${access.username || access.id}`;
   }
 
+  // Initial data loads only after gate — wireTabs/wireFinance bind-only beforehand.
+  loadFinanceOrders();
   await tryHydrateFromBff();
   const siteCfg = await hydrateSiteConfig();
   const pricingUrls = [];
@@ -2786,6 +2820,7 @@ async function boot() {
   renderRedemptions();
   renderPromoCopy(siteCfg);
   renderFinance();
+  applyInitialTab();
 }
 
 function wireForms() {
@@ -2841,7 +2876,7 @@ function wireForms() {
         $("#siteConfigResult").textContent = `優惠已儲存 · hitFree=${res.promo?.cacheHitFree}${syncNote}`;
       }
       document.dispatchEvent(new CustomEvent("cd:site-config", { detail: res }));
-      boot();
+      void refreshAdminSurface();
     } catch (err) {
       if ($("#siteConfigResult")) {
         $("#siteConfigResult").textContent = `儲存失敗：${err.message}`;
@@ -2957,7 +2992,7 @@ function wireForms() {
     }
     e.target.reset();
     renderCampaigns();
-    boot();
+    void refreshAdminSurface();
   });
 
   $("#notifyForm")?.addEventListener("submit", async (e) => {
@@ -3204,24 +3239,30 @@ function renderUserUsage(data) {
 }
 
 async function loadUserUsage(userId, range) {
+  // Always apply the latest range first so in-flight clicks are not dropped.
   if (range) usersState.usageRange = range;
   syncUserUsageRangeButtons();
   const meta = $("#userUsageMeta");
   if (!userId) return;
-  if (usersState.usageLoading) return;
+  const seq = ++usersState.usageSeq;
+  const usageRange = usersState.usageRange;
   usersState.usageLoading = true;
-  if (meta) meta.textContent = `不對客 · ${usersState.usageRange} · 讀取中…`;
+  if (meta) meta.textContent = `不對客 · ${usageRange} · 讀取中…`;
   try {
     const data = await payAdminFetch(`/admin/users/${userId}/usage`, {
-      query: { range: usersState.usageRange },
+      query: { range: usageRange },
     });
+    if (seq !== usersState.usageSeq) return;
     usersState.usage = data;
     renderUserUsage(data);
   } catch (e) {
+    if (seq !== usersState.usageSeq) return;
     usersState.usage = { ok: false, error: e.message || String(e) };
     renderUserUsage(usersState.usage);
   } finally {
-    usersState.usageLoading = false;
+    if (seq === usersState.usageSeq) {
+      usersState.usageLoading = false;
+    }
   }
 }
 
@@ -3855,9 +3896,13 @@ function wireUsageBoard() {
 }
 
 function wireTabs() {
+  // Bind-only — initial setTab runs after assertAdminAccess() in boot().
   $all(".cd-admin_navtabs button").forEach((btn) => {
     btn.addEventListener("click", () => setTab(btn.dataset.tab));
   });
+}
+
+function applyInitialTab() {
   const hash = (location.hash || "#users").replace("#", "") || "users";
   setTab(hash);
 }

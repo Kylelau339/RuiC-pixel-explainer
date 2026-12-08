@@ -2363,7 +2363,8 @@ async function handler(req, res) {
         });
       }
       if (req.method === "PUT" && scPath === "/") {
-        if (!requireSiteAdmin(req, res, url)) return;
+        // Admin UI uses New API session; site-admin token still accepted.
+        if (!(await requireSiteAdminOrSession(req, res, url))) return;
         const body = await readJson(req);
         const prev = readSiteConfig();
         const next = mergeSiteConfig(body);
@@ -2384,6 +2385,7 @@ async function handler(req, res) {
           ok: true,
           announcement: next.announcement,
           promo: next.promo,
+          welcome_deep: next.welcome_deep,
           updated_at: next.updated_at,
           billing_sync: sync,
         });

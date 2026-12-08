@@ -2705,6 +2705,11 @@ function fillSiteConfigForm(cfg) {
   if ($("#promoHitFree")) $("#promoHitFree").checked = Boolean(p.cacheHitFree);
   if ($("#promoLabel")) $("#promoLabel").value = p.label || "命中完全不計費";
   if ($("#promoLabelEn")) $("#promoLabelEn").value = p.label_en || "Cache hits free";
+  const welcomeEl = $("#welcomeDeepInput");
+  if (welcomeEl) {
+    const n = Number(cfg.welcome_deep);
+    welcomeEl.value = Number.isFinite(n) && n > 0 ? String(n) : "1";
+  }
 }
 
 async function putSiteConfig(partial) {
@@ -2841,6 +2846,27 @@ function wireForms() {
       if ($("#siteConfigResult")) {
         $("#siteConfigResult").textContent = `儲存失敗：${err.message}`;
       }
+    }
+  });
+
+  $("#welcomeDeepForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const n = Number(fd.get("welcome_deep"));
+    const resultEl = $("#welcomeDeepResult");
+    if (!(Number.isFinite(n) && n > 0)) {
+      if (resultEl) resultEl.textContent = "請輸入大於 0 的 Deep 數量";
+      return;
+    }
+    try {
+      const res = await putSiteConfig({ welcome_deep: n });
+      fillSiteConfigForm(res);
+      if (resultEl) {
+        resultEl.textContent = `Welcome Deep 已儲存 · ${res.welcome_deep} Deep · 僅新註冊生效 · ${res.updated_at || "ok"}`;
+      }
+      document.dispatchEvent(new CustomEvent("cd:site-config", { detail: res }));
+    } catch (err) {
+      if (resultEl) resultEl.textContent = `儲存失敗：${err.message}`;
     }
   });
 

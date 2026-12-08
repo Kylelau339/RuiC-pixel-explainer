@@ -688,6 +688,31 @@
             </form>
           </div>
         </div>
+        <div style="margin-top:1.5rem;max-width:28rem">
+          <h2 style="margin-top:0">新用戶 Welcome Deep</h2>
+          <p class="cd-admin_note">
+            僅影響<strong>之後註冊</strong>的預設歡迎額（寫入 <code>site.json</code> · <code>welcome_deep</code>）。
+            預設 1.0 Deep；FEIYU6767 等註冊邀請碼仍會覆寫此值。不回補舊帳。
+          </p>
+          <form class="cd-admin_form" id="welcomeDeepForm">
+            <div class="cd-admin_field">
+              <label for="welcomeDeepInput">Welcome Deep 數量</label>
+              <input
+                id="welcomeDeepInput"
+                name="welcome_deep"
+                type="number"
+                min="0.1"
+                step="0.1"
+                value="1"
+                required
+              />
+            </div>
+            <div class="cd-admin_actions">
+              <button class="cd-admin_btn" type="submit">儲存 Welcome Deep</button>
+            </div>
+            <p class="cd-admin_note" id="welcomeDeepResult"></p>
+          </form>
+        </div>
       </section>
 
       <!-- FINANCE -->

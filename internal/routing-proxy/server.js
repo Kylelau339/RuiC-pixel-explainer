@@ -25,6 +25,9 @@
  *   `insufficient_quota` (never gateway 502; never soft-map as upstream OD 402/503)
  * - API-212: open SSE headers (+ early : cd-open KA) as soon as upstream is 2xx —
  *   do NOT wait for first body byte (WorkBuddy/agents ~30s response-start timeout)
+ * - API-232: prepend `[cd-debug] ts=… msg=…` on **last user turn only**
+ *   (system + history byte-stable for DeepSeek prompt-cache); same ids in logs;
+ *   ComplexityScore strips the prefix
  * - API-149: free-window 階梯 RPM + usage ledger
  *
  * Upstream pools still share one channel until Kyle splits eco/vision URLs.
@@ -37,6 +40,7 @@ import dns from "node:dns";
 import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { decidePool } from "./lib/score.js";
+import { applyPayloadLastUserDebugPrefix } from "./lib/debug-prefix.js";
 import { recordRoute, snapshot, aggregateJsonlSince } from "./lib/counters.js";
 import {
   checkFreeApiRpm,
@@ -1295,12 +1299,35 @@ async function handleChat(req, res) {
   const clientModel = payload.model || PUBLIC_MODEL;
 
   // API-170: never honor client x-cd-force-pool / x-cd-force-* (eco/vision abuse)
+  // Score on the **pre-prefix** payload so API-232 debug header cannot skew eco routing.
   const decision = decidePool(payload);
   const upstreamModel = mapUpstreamModel(decision.pool);
+
+  // API-232: last user turn only — system + history stay byte-stable for prompt-cache.
+  const debug = applyPayloadLastUserDebugPrefix(payload);
   const next = {
-    ...payload,
+    ...debug.payload,
     model: upstreamModel,
   };
+  if (debug.msgId) {
+    try {
+      console.log(
+        JSON.stringify({
+          event: "cd_msg_debug",
+          ts: debug.ts,
+          msg: debug.msgId,
+          applied: debug.applied,
+          skipped: debug.skipped,
+          index: debug.index,
+          pool: decision.pool,
+          auth_fp: authFp,
+        })
+      );
+    } catch {
+      /* never fail request on log */
+    }
+  }
+
   // API-171: no artificial clamp by default; sanitize garbage; reject only >1e9
   const maxTok = sanitizeChatMaxTokens(next);
   if (!maxTok.ok) {
@@ -1324,6 +1351,8 @@ async function handleChat(req, res) {
     vision_reply_hint: decision.vision_reply_hint || null,
     max_tokens_clamped: maxTok.clamped,
     max_tokens_sanitized: maxTok.sanitized,
+    debug_ts: debug.ts,
+    debug_msg: debug.msgId,
   };
 
   const rewriteBody = Buffer.from(JSON.stringify(next));
@@ -1423,6 +1452,8 @@ async function handleChat(req, res) {
           upstream_model: upstreamModel,
           status: 403,
           auth_fp: authFp,
+          debug_ts: routeMeta.debug_ts,
+          debug_msg: routeMeta.debug_msg,
         });
       } catch {
         /* ignore */
@@ -1445,6 +1476,8 @@ async function handleChat(req, res) {
           upstream_model: upstreamModel,
           status: upstream.status,
           auth_fp: authFp,
+          debug_ts: routeMeta.debug_ts,
+          debug_msg: routeMeta.debug_msg,
         });
       } catch {
         /* ignore */
@@ -1478,6 +1511,8 @@ async function handleChat(req, res) {
       upstream_model: upstreamModel,
       status: upstream.status,
       auth_fp: authFp,
+      debug_ts: routeMeta.debug_ts,
+      debug_msg: routeMeta.debug_msg,
     });
   } catch {
     /* never fail the request on metrics */
@@ -2154,8 +2189,9 @@ const server = http.createServer(async (req, res) => {
       })();
       res.on("close", releaseOnce);
       res.on("finish", releaseOnce);
+      // Public-model scrub (eco hide) + API-232 last-user debug prefix when messages[] present.
       let rewriteBody = null;
-      if (!isChatCompletions(url.pathname)) {
+      try {
         const raw = await readBody(req);
         const publicModel = enforcePublicModelBody(raw);
         if (!publicModel.ok) {
@@ -2163,9 +2199,40 @@ const server = http.createServer(async (req, res) => {
           res.end(JSON.stringify(publicModel.body));
           return;
         }
-        rewriteBody = publicModel.body;
+        let payload = publicModel.payload;
+        if (payload == null && raw && raw.length) {
+          try {
+            payload = JSON.parse(raw.toString("utf8"));
+          } catch {
+            rewriteBody = publicModel.body;
+            payload = null;
+          }
+        }
+        if (payload && Array.isArray(payload.messages)) {
+          const debug = applyPayloadLastUserDebugPrefix(payload);
+          if (debug.msgId) {
+            console.log(
+              JSON.stringify({
+                event: "cd_msg_debug",
+                ts: debug.ts,
+                msg: debug.msgId,
+                applied: debug.applied,
+                skipped: debug.skipped,
+                index: debug.index,
+                path: url.pathname,
+              })
+            );
+          }
+          rewriteBody = Buffer.from(JSON.stringify(debug.payload));
+        } else if (payload != null && publicModel.changed) {
+          rewriteBody = Buffer.from(JSON.stringify(payload));
+        } else {
+          rewriteBody = publicModel.body;
+        }
+      } catch {
+        /* fall through — proxy will read empty / fail open */
       }
-      await proxy(req, res, { rewriteBody });
+      await proxy(req, res, rewriteBody != null ? { rewriteBody } : {});
       return;
     }
 
@@ -2211,6 +2278,62 @@ if (process.argv.includes("--smoke")) {
       },
     ],
   });
+  // API-232: last-user debug prefix (cache-safe) + score strip
+  const {
+    applyLastUserDebugPrefix,
+    stripDebugPrefixFromText,
+    textHasDebugPrefix,
+  } = await import("./lib/debug-prefix.js");
+  const { flattenContentForScore } = await import("./lib/score.js");
+  const histSys = "You are helpful.";
+  const histUser = "old turn";
+  const histAsst = "old reply";
+  const newUser = "hello world";
+  const prefixed = applyLastUserDebugPrefix(
+    [
+      { role: "system", content: histSys },
+      { role: "user", content: histUser },
+      { role: "assistant", content: histAsst },
+      { role: "user", content: newUser },
+    ],
+    { ts: "2026-11-30T01:55:00Z", msgId: "cdmsg_smoke01" }
+  );
+  const again = applyLastUserDebugPrefix(prefixed.messages, {
+    ts: "2026-11-30T01:56:00Z",
+    msgId: "cdmsg_smoke02",
+  });
+  const scoreWithPrefix = decidePool({
+    messages: [
+      {
+        role: "user",
+        content:
+          "[cd-debug] ts=2026-11-30T01:55:00Z msg=cdmsg_smoke01\n\n你好",
+      },
+    ],
+  });
+  const scoreBare = decidePool({ messages: [{ role: "user", content: "你好" }] });
+  const smoke232 = {
+    applied: prefixed.applied === true,
+    last_starts_with_marker: textHasDebugPrefix(
+      String(prefixed.messages[3].content || "")
+    ),
+    history_untouched:
+      prefixed.messages[0].content === histSys &&
+      prefixed.messages[1].content === histUser &&
+      prefixed.messages[2].content === histAsst,
+    no_double_prefix: again.skipped === true && again.applied === false,
+    strip_ok:
+      stripDebugPrefixFromText(String(prefixed.messages[3].content)) ===
+      newUser,
+    score_unaffected:
+      scoreWithPrefix.pool === scoreBare.pool &&
+      scoreWithPrefix.score === scoreBare.score,
+    flatten_strips:
+      flattenContentForScore(
+        "[cd-debug] ts=2026-11-30T01:55:00Z msg=cdmsg_x\n\n你好"
+      ).trim() === "你好",
+  };
+  const api232Ok = Object.values(smoke232).every(Boolean);
   // API-228: customer quota vs upstream OD wallet must not share soft-map path
   const customerBody =
     '{"error":{"message":"Not enough quota to pre-consume for this request: ＄0.01 remaining, ＄0.02 required","type":"new_api_error","code":"insufficient_user_quota"}}';
@@ -2250,6 +2373,8 @@ if (process.argv.includes("--smoke")) {
       {
         trivial: { pool: trivial.pool, model: mapUpstreamModel(trivial.pool) },
         vision: { pool: vision.pool, model: mapUpstreamModel(vision.pool) },
+        api232_prefix: smoke232,
+        api232_ok: api232Ok,
         api228_quota: smokeQuota,
         api228_ok: quotaOk,
       },
@@ -2257,7 +2382,7 @@ if (process.argv.includes("--smoke")) {
       2
     )
   );
-  process.exit(quotaOk ? 0 : 1);
+  process.exit(quotaOk && api232Ok ? 0 : 1);
 }
 
 // API-180: Node 18+ defaults requestTimeout=300s — that forces "Continue" on long agent turns.

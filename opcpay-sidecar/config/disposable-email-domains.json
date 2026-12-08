@@ -1,0 +1,8 @@
+{
+  "enabled": true,
+  "domains": [
+    "euploading.com"
+  ],
+  "note": "API-188 denylist RE-ENABLED per Kyle「ban all @euploading.com sign up」(2026-12-05 Asia/Taipei). Seed temps also active when enabled.",
+  "updatedAt": "2026-12-05T15:35:00.000Z"
+}

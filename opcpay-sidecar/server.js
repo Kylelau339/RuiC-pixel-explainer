@@ -144,6 +144,10 @@ import {
 } from "./lib/signup-invite.js";
 import { findGmailCanonicalConflict } from "./lib/gmail-normalize.js";
 import {
+  assertNotDisposableEmail,
+  disposableEmailStats,
+} from "./lib/disposable-email.js";
+import {
   checkAuthRateLimit,
   AUTH_RATE,
   checkSendCodeRateLimits,
@@ -888,13 +892,14 @@ async function handler(req, res) {
           admin: { id: me.id, username: me.username, role: me.role },
         });
       }
-      // API-230 / API-235: OD concurrency + server state + upstream channels
+      // API-230 / API-235 / API-242: OD concurrency + upstream channels + server state
+      // Keep this route when editing server.js (API-188 denylist deploys must not drop it).
       if (req.method === "GET" && adminPath === "/detectors") {
         const me = await requireAdminOrSend(req, res);
         if (!me) return;
-        const report = await buildAdminDetectors();
+        const detectors = await buildAdminDetectors();
         return send(req, res, 200, {
-          ...report,
+          ...detectors,
           admin: { id: me.id, username: me.username, role: me.role },
         });
       }
@@ -903,6 +908,53 @@ async function handler(req, res) {
       return send(req, res, e.status || 500, {
         ok: false,
         error: e.message || "admin_api_error",
+      });
+    }
+  }
+
+  // --- Stock New API register (API-188): must not bypass disposable denylist ---
+  // Caddy routes /api/user/register* here on cachedeep.com (before broad /api/user*).
+  // FE uses /api/auth/register; stock path is closed after denylist check.
+  if (
+    rawPath === "/api/user/register" ||
+    rawPath.startsWith("/api/user/register/")
+  ) {
+    try {
+      if (req.method !== "POST") {
+        return send(req, res, 405, {
+          success: false,
+          ok: false,
+          error: "method_not_allowed",
+        });
+      }
+      const body = (await readJson(req)) || {};
+      const email = String(body.email || "")
+        .trim()
+        .toLowerCase();
+      if (email) {
+        const disposable = assertNotDisposableEmail(email);
+        if (!disposable.ok) {
+          return send(req, res, disposable.status || 403, {
+            success: false,
+            ok: false,
+            error: disposable.error,
+            message: disposable.message,
+            domain: disposable.domain || undefined,
+          });
+        }
+      }
+      return send(req, res, 403, {
+        success: false,
+        ok: false,
+        error: "use_auth_register",
+        message: "請使用正式註冊流程",
+      });
+    } catch (e) {
+      // readJson tags invalid JSON with status 400; keep real server faults as 500.
+      return send(req, res, e.status || 500, {
+        success: false,
+        ok: false,
+        error: e.message || "register_gate_error",
       });
     }
   }
@@ -939,6 +991,17 @@ async function handler(req, res) {
       }
       if (!email || !email.includes("@")) {
         return send(req, res, 400, { ok: false, error: "invalid_email" });
+      }
+      // API-188: reject disposable/temp domains before captcha / upstream OTP.
+      const disposableLegacy = assertNotDisposableEmail(email);
+      if (!disposableLegacy.ok) {
+        return send(req, res, disposableLegacy.status || 403, {
+          ok: false,
+          success: false,
+          error: disposableLegacy.error,
+          message: disposableLegacy.message,
+          domain: disposableLegacy.domain || undefined,
+        });
       }
       const ip = clientIp(req);
       const rl = checkSendCodeRateLimits(ip, email);
@@ -1108,6 +1171,16 @@ async function handler(req, res) {
         if (!email || !email.includes("@")) {
           return send(req, res, 400, { ok: false, error: "invalid_email" });
         }
+        // API-188: disposable/temp domain denylist (covers +aliases on those domains).
+        const disposableSend = assertNotDisposableEmail(email);
+        if (!disposableSend.ok) {
+          return send(req, res, disposableSend.status || 403, {
+            ok: false,
+            error: disposableSend.error,
+            message: disposableSend.message,
+            domain: disposableSend.domain || undefined,
+          });
+        }
         const ip = clientIp(req);
         const rl = checkSendCodeRateLimits(ip, email);
         if (!rl.ok) {
@@ -1183,6 +1256,15 @@ async function handler(req, res) {
           .toLowerCase();
         if (!email || !email.includes("@")) {
           return send(req, res, 400, { ok: false, error: "invalid_email" });
+        }
+        const disposableReset = assertNotDisposableEmail(email);
+        if (!disposableReset.ok) {
+          return send(req, res, disposableReset.status || 403, {
+            ok: false,
+            error: disposableReset.error,
+            message: disposableReset.message,
+            domain: disposableReset.domain || undefined,
+          });
         }
         const ip = clientIp(req);
         const rl = checkSendCodeRateLimits(ip, email);
@@ -1464,6 +1546,17 @@ async function handler(req, res) {
             ok: false,
             error: "missing_fields",
             message: "username, password, email, verification_code required",
+          });
+        }
+        // API-188: block disposable domains at register (even if OTP was issued earlier).
+        const disposableReg = assertNotDisposableEmail(email);
+        if (!disposableReg.ok) {
+          return send(req, res, disposableReg.status || 403, {
+            success: false,
+            ok: false,
+            error: disposableReg.error,
+            message: disposableReg.message,
+            domain: disposableReg.domain || undefined,
           });
         }
         const regIp = clientIp(req);
@@ -2336,6 +2429,7 @@ async function handler(req, res) {
         free_api_promo: publicFreeApiPromoSyncStatus(),
         settle_recover: getSettleRecoverStatus(),
         slide_captcha: getSlideCaptchaStats(),
+        disposable_email: disposableEmailStats(),
       });
     }
 

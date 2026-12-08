@@ -225,6 +225,19 @@ const usersState = {
   usageLoading: false,
 };
 
+const usageBoardState = {
+  range: "24h",
+  username: "",
+  page: 1,
+  pageSize: 100,
+  total: 0,
+  rows: [],
+  loading: false,
+  error: null,
+  /** Bumps on every load so in-flight responses can be ignored. */
+  seq: 0,
+};
+
 const redeemState = {
   items: [],
 };
@@ -1101,6 +1114,7 @@ function setTab(id) {
   });
   history.replaceState(null, "", `#${tab}`);
   if (tab === "users") void loadUsers();
+  if (tab === "usage") void loadUsageBoard();
   if (tab === "providers") void loadProviders();
   if (tab === "ops") {
     void loadRouteMix();
@@ -1621,6 +1635,7 @@ const FORGONE_KIND_LABEL = {
 };
 
 const ROUTE_MIX_RANGES = ["24h", "7d", "30d"];
+const HIT_RANGE_TO_ROUTE = { day: "24h", week: "7d" };
 
 /** Ops「平均快取命中率」日／週 → route-mix window. */
 const HIT_RANGE_TO_ROUTE = { day: "24h", week: "7d" };
@@ -2240,29 +2255,103 @@ function renderDetectors(data) {
     const overall = data?.server?.overall || "unknown";
     healthSub.textContent = `overall · ${overall} · routing / new-api / opcpay / caddy`;
   }
+
+  const uc = data?.upstream_channels || {};
+  const ucMetric = $("#opsUpstreamChannels");
+  const ucSub = $("#opsUpstreamChannelsSub");
+  const ucNote = $("#opsUpstreamChannelsNote");
+  const ucList = $("#opsUpstreamChannelsList");
+  if (ucMetric) {
+    const active = Number(uc.active) || 0;
+    const total = Number(uc.total) || 0;
+    ucMetric.textContent = total ? `${active} / ${total}` : "—";
+  }
+  if (ucSub) {
+    const exh = Number(uc.exhausted) || 0;
+    ucSub.textContent = exh
+      ? `作用中 ${Number(uc.active) || 0} · 額度耗盡 ${exh}`
+      : (uc.label || "上游通道狀態");
+  }
+  if (ucNote) {
+    ucNote.textContent = uc.note || uc.label || "—";
+  }
+  if (ucList) {
+    ucList.innerHTML = "";
+    const channels = Array.isArray(uc.channels) ? uc.channels : [];
+    if (!channels.length) {
+      const el = document.createElement("span");
+      el.dataset.ok = "unknown";
+      el.innerHTML = `<i></i>channels · unknown`;
+      ucList.appendChild(el);
+    } else {
+      channels.forEach((ch) => {
+        const el = document.createElement("span");
+        const st = ch.state || "unknown";
+        const level = ch.level || (st === "active" ? "ok" : "down");
+        el.dataset.ok = level === "ok" ? "ok" : level === "down" ? "down" : "unknown";
+        const pri = ch.priority != null ? ` · p${ch.priority}` : "";
+        const prov = ch.provider ? `${ch.provider}/` : "";
+        el.innerHTML = `<i></i>${escapeHtml(prov)}ch${escapeHtml(String(ch.id))} · ${escapeHtml(st)}${pri}`;
+        el.title = escapeHtml(String(ch.reason || ch.name || ""));
+        ucList.appendChild(el);
+      });
+    }
+  }
 }
+
+/** Ignore stale overlapping detector responses (boot + setTab + refresh). */
+let detectorsSeq = 0;
 
 async function refreshDetectors() {
   const session = loadConsoleSession();
   if (!session?.accessToken) return;
+  const seq = ++detectorsSeq;
   try {
     const data = await fetchAdminDetectors(session);
+    if (seq !== detectorsSeq) return;
     renderDetectors(data);
   } catch (e) {
+    if (seq !== detectorsSeq) return;
+    const msg = e.message || String(e);
     const health = $("#opsHealth");
     if (health) {
       health.innerHTML = "";
       const el = document.createElement("span");
       el.dataset.ok = "down";
-      el.innerHTML = `<i></i>detectors · ${escapeHtml(e.message || String(e))}`;
+      el.innerHTML = `<i></i>偵測器 · ${escapeHtml(msg)}`;
       health.appendChild(el);
     }
+    if ($("#opsHealthSub")) {
+      $("#opsHealthSub").textContent =
+        "overall · 讀取失敗 · routing / new-api / opcpay / caddy";
+    }
     if ($("#opsConcurrency")) $("#opsConcurrency").textContent = "—";
+    if ($("#opsConcurrencySub")) {
+      $("#opsConcurrencySub").textContent = "讀取失敗";
+    }
     if ($("#opsConcurrencyNote")) {
-      $("#opsConcurrencyNote").textContent = e.message || "detectors failed";
+      $("#opsConcurrencyNote").textContent = `讀取失敗：${msg}`;
+    }
+    if ($("#opsConcurrencyMeter")) {
+      $("#opsConcurrencyMeter").dataset.level = "unknown";
+    }
+    if ($("#opsConcurrencyBar")) {
+      $("#opsConcurrencyBar").style.width = "0%";
+    }
+    if ($("#opsUpstreamChannels")) $("#opsUpstreamChannels").textContent = "—";
+    if ($("#opsUpstreamChannelsSub")) {
+      $("#opsUpstreamChannelsSub").textContent = "讀取失敗";
+    }
+    if ($("#opsUpstreamChannelsNote")) {
+      $("#opsUpstreamChannelsNote").textContent = `讀取失敗：${msg}`;
+    }
+    if ($("#opsUpstreamChannelsList")) {
+      $("#opsUpstreamChannelsList").innerHTML = "";
     }
   }
 }
+
+
 
 async function prefetchForgoneRanges(session, primaryRange) {
   if (routeMixState.seriesLoading) return;
@@ -2325,7 +2414,7 @@ function renderOps(pricing, source) {
   // API-230: server state + OD concurrency filled by refreshDetectors()
   if ($("#opsHealth") && !$("#opsHealth").children.length) {
     $("#opsHealth").innerHTML =
-      '<span data-ok="unknown"><i></i>server · 讀取中</span>';
+      '<span data-ok="unknown"><i></i>服務 · 讀取中</span>';
   }
 
   const campEl = $("#opsCampaign");
@@ -3497,6 +3586,249 @@ function wireInvite() {
   });
 }
 
+
+function syncUsageBoardRangeButtons() {
+  $all("[data-usage-board-range]").forEach((btn) => {
+    const on = btn.getAttribute("data-usage-board-range") === usageBoardState.range;
+    btn.setAttribute("aria-pressed", String(on));
+  });
+}
+
+/** Latency bands (same as console): green ≤50s, orange 51–90s, red ≥91s. */
+function usageLatencyBandClass(ms) {
+  const n = Number(ms);
+  if (!Number.isFinite(n) || n <= 0) return "";
+  const sec = n / 1000;
+  if (sec <= 50) return "is-lat-ok";
+  if (sec <= 90) return "is-lat-warn";
+  return "is-lat-bad";
+}
+
+function formatUsageBoardLatency(ms) {
+  const n = Number(ms);
+  if (!Number.isFinite(n) || n <= 0) return "—";
+  const sec = n / 1000;
+  if (sec < 10) return `${sec.toFixed(1)}s`;
+  return `${Math.round(sec)}s`;
+}
+
+function formatUsageBoardDeep(deep, digits = 3) {
+  const n = Number(deep);
+  if (!Number.isFinite(n)) return "—";
+  return `${n.toFixed(digits)} Deep`;
+}
+
+function formatUsageBoardTokens(row) {
+  const prompt = Number(row.prompt_tokens || 0);
+  const completion = Number(row.completion_tokens || 0);
+  const total = Number(row.tokens || prompt + completion);
+  if (!(total > 0)) return "—";
+  return `${total.toLocaleString("zh-TW")}（↑${prompt.toLocaleString("zh-TW")} ↓${completion.toLocaleString("zh-TW")}）`;
+}
+
+function usageBoardUserCell(user) {
+  const u = user || {};
+  const username = u.username || "";
+  const email = u.email || "";
+  const id = u.id != null ? String(u.id) : "";
+  if (!username && !email && !id) return "—";
+  return `<strong>${escapeHtml(username || "—")}</strong>${
+    email ? `<br><span class="cd-admin_metric_sub">${escapeHtml(email)}</span>` : ""
+  }${id ? `<br><span class="cd-admin_metric_sub">id ${escapeHtml(id)}</span>` : ""}`;
+}
+
+function syncUsageBoardPager() {
+  const total = Number(usageBoardState.total || 0);
+  const page = Math.max(1, Number(usageBoardState.page) || 1);
+  const pageSize = Math.max(1, Number(usageBoardState.pageSize) || 100);
+  const pageCount = Math.max(1, Math.ceil(total / pageSize) || 1);
+  const show = total > pageSize && !usageBoardState.error;
+  const pager = $("#usageBoardPager");
+  const pageLabel = $("#usageBoardPageLabel");
+  const prevBtn = $("#usageBoardPrev");
+  const nextBtn = $("#usageBoardNext");
+  if (pager) pager.hidden = !show;
+  if (pageLabel) pageLabel.textContent = `第 ${page} / ${pageCount} 頁`;
+  if (prevBtn) prevBtn.disabled = !show || page <= 1 || usageBoardState.loading;
+  if (nextBtn) nextBtn.disabled = !show || page >= pageCount || usageBoardState.loading;
+}
+
+function renderUsageBoard() {
+  const meta = $("#usageBoardMeta");
+  const tbody = $("#usageBoardRows");
+  const empty = $("#usageBoardEmpty");
+  syncUsageBoardRangeButtons();
+  syncUsageBoardPager();
+  const qEl = $("#usageBoardUserQ");
+  if (qEl && document.activeElement !== qEl) {
+    qEl.value = usageBoardState.username || "";
+  }
+
+  if (usageBoardState.loading) {
+    if (meta) meta.textContent = `不對客 · ${usageBoardState.range} · 讀取中…`;
+    // Clear stale rows so a prior user/range does not look current mid-fetch.
+    if (tbody) tbody.innerHTML = "";
+    if (empty) {
+      empty.hidden = false;
+      empty.textContent = "讀取中…";
+    }
+    return;
+  }
+  if (usageBoardState.error) {
+    if (meta) {
+      meta.textContent = `不對客 · ${usageBoardState.range} · ${usageBoardState.error}`;
+    }
+    if (tbody) tbody.innerHTML = "";
+    if (empty) {
+      empty.hidden = false;
+      empty.textContent = usageBoardState.error;
+    }
+    return;
+  }
+
+  const rows = usageBoardState.rows || [];
+  const total = Number(usageBoardState.total || 0);
+  const page = Math.max(1, Number(usageBoardState.page) || 1);
+  const pageSize = Math.max(1, Number(usageBoardState.pageSize) || 100);
+  const pageCount = Math.max(1, Math.ceil(total / pageSize) || 1);
+  const q = usageBoardState.username ? ` · 篩選「${usageBoardState.username}」` : "";
+  if (meta) {
+    meta.textContent = `不對客 · 全站 · ${usageBoardState.range} · ${rows.length}/${total || rows.length} 筆 · 第 ${page}/${pageCount} 頁${q}`;
+  }
+  if (!tbody) return;
+  tbody.innerHTML = "";
+  if (!rows.length) {
+    if (empty) {
+      empty.hidden = false;
+      empty.textContent = "此區間尚無用量。";
+    }
+    return;
+  }
+  if (empty) empty.hidden = true;
+
+  rows.forEach((r) => {
+    const tr = document.createElement("tr");
+    const route = r.route === "eco" ? "eco" : r.route === "flash" ? "flash" : "unknown";
+    let hitCell = "—";
+    if (r.cache === "hit") {
+      const hitDeep = Number(r.cache_hit_deep);
+      const listDeep = Number(r.list_hit_deep);
+      const hitKnown = r.cache_hit_deep != null && Number.isFinite(hitDeep);
+      if (r.free_card || (hitKnown && hitDeep === 0)) {
+        const struck =
+          Number.isFinite(listDeep) && listDeep > 0
+            ? `<s>${escapeHtml(formatUsageBoardDeep(listDeep, 4))}</s> `
+            : "";
+        hitCell = `${struck}<span class="cd-free-chip">免費 / 0 Deep</span>`;
+      } else if (!hitKnown) {
+        // Ratios missing — do not present list rate as billed price.
+        hitCell = "—";
+      } else {
+        hitCell = escapeHtml(formatUsageBoardDeep(hitDeep, 4));
+      }
+    } else {
+      hitCell = "未命中";
+    }
+    const latBand = usageLatencyBandClass(r.latency_ms);
+    const latClass = latBand ? `cd-usage-latency ${latBand}` : "cd-usage-latency";
+    const modelLabel =
+      route === "eco"
+        ? `${escapeHtml(String(r.model || ""))}<div class="cd-admin_note"><span class="cd-route_pill cd-route_pill--eco">eco</span> 內部</div>`
+        : `<code>${escapeHtml(String(r.model || "deepseek-v4.1-flash"))}</code>${
+            route === "flash"
+              ? `<div class="cd-admin_note"><span class="cd-route_pill cd-route_pill--flash">flash</span></div>`
+              : ""
+          }`;
+    tr.innerHTML = `<td>${escapeHtml(formatUsageWhen(r.when))}</td><td>${usageBoardUserCell(r.user)}</td><td>${modelLabel}</td><td>${escapeHtml(formatUsageBoardTokens(r))}</td><td>${hitCell}</td><td>${escapeHtml(formatUsageBoardDeep(r.deep, 3))}</td><td><span class="${latClass}">${escapeHtml(formatUsageBoardLatency(r.latency_ms))}</span></td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+async function loadUsageBoard(opts = {}) {
+  // Always apply the latest filter/page first so in-flight clicks are not dropped.
+  if (opts.range) usageBoardState.range = opts.range;
+  if (opts.username != null) usageBoardState.username = String(opts.username).trim();
+  if (opts.page) usageBoardState.page = opts.page;
+  syncUsageBoardRangeButtons();
+  const seq = ++usageBoardState.seq;
+  const range = usageBoardState.range;
+  const username = usageBoardState.username;
+  const page = usageBoardState.page;
+  const pageSize = usageBoardState.pageSize;
+  usageBoardState.loading = true;
+  usageBoardState.error = null;
+  renderUsageBoard();
+  try {
+    const data = await payAdminFetch("/admin/usage", {
+      query: {
+        range,
+        username: username || undefined,
+        p: String(page),
+        page_size: String(pageSize),
+      },
+    });
+    if (seq !== usageBoardState.seq) return; // superseded by a newer filter/page
+    if (!data?.ok) {
+      usageBoardState.error = data?.error || "usage_board_failed";
+      usageBoardState.rows = [];
+      usageBoardState.total = 0;
+    } else {
+      usageBoardState.rows = Array.isArray(data.rows) ? data.rows : [];
+      usageBoardState.total = Number(data.total || usageBoardState.rows.length);
+      usageBoardState.page = Number(data.page || page);
+      usageBoardState.error = null;
+    }
+  } catch (e) {
+    if (seq !== usageBoardState.seq) return;
+    usageBoardState.error = e.message || String(e);
+    usageBoardState.rows = [];
+    usageBoardState.total = 0;
+  } finally {
+    if (seq === usageBoardState.seq) {
+      usageBoardState.loading = false;
+      renderUsageBoard();
+    }
+  }
+}
+
+function wireUsageBoard() {
+  $all("[data-usage-board-range]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const range = btn.getAttribute("data-usage-board-range") || "24h";
+      void loadUsageBoard({ range, page: 1 });
+    });
+  });
+  $("#usageBoardRefresh")?.addEventListener("click", () => {
+    void loadUsageBoard();
+  });
+  const runSearch = () => {
+    const q = $("#usageBoardUserQ")?.value || "";
+    void loadUsageBoard({ username: q, page: 1 });
+  };
+  $("#usageBoardSearch")?.addEventListener("click", runSearch);
+  $("#usageBoardUserQ")?.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      runSearch();
+    }
+  });
+  $("#usageBoardPrev")?.addEventListener("click", () => {
+    const page = Math.max(1, Number(usageBoardState.page) || 1);
+    if (page <= 1) return;
+    void loadUsageBoard({ page: page - 1 });
+  });
+  $("#usageBoardNext")?.addEventListener("click", () => {
+    const page = Math.max(1, Number(usageBoardState.page) || 1);
+    const pageSize = Math.max(1, Number(usageBoardState.pageSize) || 100);
+    const pageCount = Math.max(
+      1,
+      Math.ceil(Number(usageBoardState.total || 0) / pageSize) || 1
+    );
+    if (page >= pageCount) return;
+    void loadUsageBoard({ page: page + 1 });
+  });
+}
+
 function wireTabs() {
   $all(".cd-admin_navtabs button").forEach((btn) => {
     btn.addEventListener("click", () => setTab(btn.dataset.tab));
@@ -3538,6 +3870,7 @@ wireTabs();
 wireForms();
 wireFinance();
 wireUsers();
+wireUsageBoard();
 wireInvite();
 wireRouteMix();
 wireDetectors();

@@ -81,23 +81,26 @@ export function inviteRevokeQualKey(qualificationId) {
 }
 
 /**
- * After resolveInviterId: pick inviter from remote, else local relation, else payload.
- * Terminal organic only when remote confirms null AND no usable local relation
- * (absent or terminal-rejected) AND no payload inviter.
+ * After resolveInviterId: pick inviter from remote New API, else local signup bind.
+ * Never invent an inviter from outbox/payload alone when remote confirms inviter_id≤0 —
+ * invitee +5 / ladder require an existing bind (New API inviter_id or local active/bound).
+ * Terminal organic when remote confirms null AND no usable local relation
+ * (absent or terminal-rejected/revoked).
  * pending_risk / other non-terminal holds → soft-hold (never organic done).
  * @param {string|number} inviteeId
  * @param {string|null|{error:string}} resolved
- * @param {string|null} [payloadInviterId]
+ * @param {string|null} [_payloadInviterId] ignored when remote confirmed organic
  * @returns {{ kind: "inviter"|"organic"|"transient"|"hold", inviterId?: string, error?: string, reason?: string, source?: string }}
  */
-export function pickInviterAfterResolve(inviteeId, resolved, payloadInviterId = null) {
+export function pickInviterAfterResolve(inviteeId, resolved, _payloadInviterId = null) {
   if (resolved && typeof resolved === "object" && resolved.error) {
     return { kind: "transient", error: resolved.error || "resolve_failed" };
   }
   if (resolved != null && resolved !== "") {
     return { kind: "inviter", inviterId: String(resolved), source: "remote" };
   }
-  // Remote confirmed inviter_id≤0 — still prefer local bound relation / payload
+  // Remote confirmed inviter_id≤0 — only a real local signup bind may still qualify.
+  // Do NOT invent from outbox/payload (API-244).
   const invitee = toNewApiUserId(inviteeId) || String(inviteeId || "");
   const localRel = getRelation(invitee);
   const relStatus = String(localRel?.status || "");
@@ -125,11 +128,7 @@ export function pickInviterAfterResolve(inviteeId, resolved, payloadInviterId = 
       source: "local_relation_hold",
     };
   }
-  const payload = toNewApiUserId(payloadInviterId);
-  if (payload && payload !== invitee) {
-    return { kind: "inviter", inviterId: payload, source: "payload" };
-  }
-  // No relation, or terminal-rejected/revoked only — true organic
+  // No relation, or terminal-rejected/revoked only — true organic (payload ignored)
   return { kind: "organic" };
 }
 
@@ -2391,7 +2390,8 @@ export async function processPendingCrossingQualifyOutboxes(opts = {}) {
   for (const row of batch) {
     const p = row.payload || {};
     try {
-      // Fresh resolve every scan — then local relation / payload fallback
+      // Fresh resolve every scan — local signup bind only if remote inviter_id≤0
+      // (payload alone never invents an inviter; API-244).
       const resolved = await resolveInviterId(p.invitee_id);
       const picked = pickInviterAfterResolve(
         p.invitee_id,
@@ -2418,7 +2418,7 @@ export async function processPendingCrossingQualifyOutboxes(opts = {}) {
         continue;
       }
       if (picked.kind === "organic") {
-        // True organic: remote null + no usable local relation + no payload inviter
+        // True organic: remote null + no usable local relation (payload ignored)
         markOutboxDone(row.id);
         results.push({
           id: row.id,

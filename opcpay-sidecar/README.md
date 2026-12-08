@@ -92,7 +92,7 @@ Also available as `https://api.cachedeep.com/pay/*` and `https://api.cachedeep.c
 
 **Extension account bind (API-128 / API-177):** `POST /api/ext/bind` with console Bearer + `New-Api-User` → creates New API token `CacheDeep-Extension`, stores sk in `data/ext-binds.json` (chmod 600), returns opaque `cdx_…` only. Official Origin/Referer required when present (`ext_origin_forbidden`); bind mint rate limits per user/IP. Extension never asks user to paste sk- / Endpoint. Chat via `POST /api/ext/chat` + `X-CD-Ext-Token`.
 
-**Invite ladder (API-201):** on `settlePaid`, after pack credit, `paidCumulativeDeep` first cross **≥30** → dual **+5** (`invite_success_inviter/invitee:<inviteeId>`) + tiers **3/5/10** (`invite_tier:<inviterId>:N`). Organic first cross **≥50** still **+10** (`first_topup_bonus`). **Hit-card new grants OFF** (`hitCardEnabled=false`). Refund → freeze ledger + manual clawback. Welcome / FEIYU / redeem never count. No historical backfill.
+**Invite ladder (API-201):** on `settlePaid`, after pack credit, `paidCumulativeDeep` first cross **≥30** → dual **+5** (`invite_success_inviter/invitee:<inviteeId>`) + tiers **3/5/10** (`invite_tier:<inviterId>:N`). Organic first cross **≥50** still **+10** (`first_topup_bonus`, labeled「首次付費獎勵（全員)」). Dual +5 requires existing inviter bind (New API `inviter_id` or local active/bound); outbox payload alone never invents an inviter (API-244). **Hit-card new grants OFF** (`hitCardEnabled=false`). Refund → freeze ledger + manual clawback. Welcome / FEIYU / redeem never count. No historical backfill.
 
 **Invite free card:** grant on invitee first cumulative **paid** top-up ≥ 50 Deep; billing via post-credit rebate (not global `CacheRatio`). Launch promo `promo.cacheHitFree` stays separate (`CacheRatio=0`).
 

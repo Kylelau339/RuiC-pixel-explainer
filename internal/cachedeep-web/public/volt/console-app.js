@@ -2270,8 +2270,7 @@ function expireOpcConfirmPoll(key, job = {}) {
     }
   });
   flash(opcConfirmTimeoutMsg());
-  setOpcStatus(opcConfirmTimeoutMsg,
-  OPC_CONFIRM_TIMEOUT_MSG, true);
+  setOpcStatus(opcConfirmTimeoutMsg(), true);
   render();
 }
 

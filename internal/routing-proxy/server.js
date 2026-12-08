@@ -28,11 +28,15 @@
  * - API-232: prepend `[cd-debug] ts=… msg=…` on **last user turn only**
  *   (system + history byte-stable for DeepSeek prompt-cache); same ids in logs;
  *   ComplexityScore strips the prefix
+ * - API-235: proxy re-issues on upstream **account-unusable** (402/auth/quota/
+ *   no-channel/5xx drain) so New API can pick the next healthy channel after
+ *   auto-disable — never leave clients stuck on a dead account. Customer Deep
+ *   shortfall (API-228) and client invalid-token stay non-retry.
  * - API-149: free-window 階梯 RPM + usage ledger
  *
  * Upstream pools still share one channel until Kyle splits eco/vision URLs.
- * Multi-OD channel failover is New API (API-153); this proxy retries New API so
- * a brief flap / "no available channel" race can succeed on the next attempt.
+ * Multi-OD / multi-upstream failover is New API channels (API-153); this proxy
+ * retries New API so flaps and post-disable races can succeed on the next try.
  */
 
 import http from "node:http";
@@ -714,9 +718,21 @@ function sleep(ms) {
 function isRetryableHttpStatus(status) {
   // Intentionally NOT 520–524: each OD CF 524 costs ~100s; re-issuing multiplies wait.
   // Soft-map those instead (API-192).
-  // Intentionally NOT 402: New API owns multi-OD retry (RetryTimes + AutomaticRetryStatusCodes).
-  // Proxy soft-maps exhausted 402 so clients never see Payment Required.
+  // 402 / auth account death: see shouldRetryUpstreamResponse (API-235) — peek body first.
   return status === 502 || status === 503 || status === 504;
+}
+
+/**
+ * Customer auth failures (bad CacheDeep token) — never treat as upstream account death.
+ * Do NOT key off `"type":"new_api_error"`: New API uses that envelope for many
+ * upstream failures (402 wallet, no-channel 503, …). Matching it blocked API-235
+ * failover re-issue and API-210 soft scrub (security review on PR #27).
+ */
+function bodyLooksCustomerAuthFailure(text) {
+  const t = String(text || "");
+  return /invalid token|access token.*(invalid|expired)|未提供令牌|令牌无效|令牌無效|token.?expired|authentication.?failed.*user|user.*(unauthorized|not found)|"code"\s*:\s*"(invalid_token|token_expired|unauthorized)"/i.test(
+    t
+  );
 }
 
 /** Cloudflare edge gateway timeouts / origin-unreachable class (OD front door). */
@@ -880,11 +896,44 @@ function isUpstreamWalletExhausted(status, bodyText) {
   return bodyLooksUpstreamQuotaExhausted(bodyText);
 }
 
+/**
+ * Provider/account death signals (OD or future upstreams) — channel should be skipped.
+ * Provider-agnostic on purpose (API-235 pluggable multi-upstream).
+ */
+function bodyLooksUpstreamAccountUnusable(text) {
+  const t = String(text || "");
+  if (bodyLooksCustomerQuotaInsufficient(t) || bodyLooksCustomerAuthFailure(t)) {
+    return false;
+  }
+  return (
+    bodyLooksUpstreamQuotaExhausted(t) ||
+    /invalid_api_key|incorrect api key|authentication_error|permission_error|account (has been )?deactivated|organization has been disabled|your account is not authorized|permission denied|security token included in the request is invalid|operation not allowed|coding plan quota is exhausted/i.test(
+      t
+    ) ||
+    /"code"\s*:\s*"(invalid_api_key|account_deactivated|authentication_error)"/i.test(
+      t
+    )
+  );
+}
+
+function isUpstreamAccountUnusable(status, bodyText) {
+  if (isCustomerQuotaInsufficient(status, bodyText)) return false;
+  if (bodyLooksCustomerAuthFailure(bodyText)) return false;
+  if (status === 402) return true;
+  if (!(status >= 400)) return false;
+  // 401/403/407 only when body looks like upstream account death (not customer token).
+  if (status === 401 || status === 403 || status === 407) {
+    return bodyLooksUpstreamAccountUnusable(bodyText);
+  }
+  return bodyLooksUpstreamAccountUnusable(bodyText);
+}
+
 function bodyLooksTransientUpstream(text) {
   const t = String(text || "");
   return (
     bodyLooksNoAvailableChannel(t) ||
     bodyLooksUpstreamQuotaExhausted(t) ||
+    bodyLooksUpstreamAccountUnusable(t) ||
     /bad gateway|service unavailable|gateway timeout|upstream.*(error|fail|timeout)|connection.*(reset|refused)|temporarily unavailable/i.test(
       t
     ) ||
@@ -892,6 +941,35 @@ function bodyLooksTransientUpstream(text) {
       t
     )
   );
+}
+
+/**
+ * API-235: should the proxy re-issue to New API so multi-channel failover can win?
+ * Never retry customer Deep shortfall or customer invalid-token.
+ */
+function shouldRetryUpstreamResponse(status, bodyText) {
+  if (isCustomerQuotaInsufficient(status, bodyText)) return false;
+  if (bodyLooksCustomerAuthFailure(bodyText)) return false;
+  if (isRetryableHttpStatus(status)) return true;
+  if (status >= 400 && bodyLooksNoAvailableChannel(bodyText)) return true;
+  if (isUpstreamAccountUnusable(status, bodyText)) return true;
+  if (status >= 500 && bodyLooksTransientUpstream(bodyText)) return true;
+  return false;
+}
+
+function shouldPeekForRetry(status) {
+  if (isRetryableHttpStatus(status)) return true;
+  // May be account-unusable / no-channel — need body before deciding.
+  if (
+    status === 401 ||
+    status === 402 ||
+    status === 403 ||
+    status === 407 ||
+    (status >= 500 && status <= 599 && !isCfEdgeTimeoutStatus(status))
+  ) {
+    return true;
+  }
+  return false;
 }
 
 /** Pull a short human message from upstream JSON/text for soft-error detail. */
@@ -1034,10 +1112,12 @@ function streamHasAssistantDelta(text) {
 function shouldSoftMapError(status, bodyText) {
   // API-228: customer Deep shortfall gets a dedicated 403 — never soft 503 / 502.
   if (isCustomerQuotaInsufficient(status, bodyText)) return false;
+  if (bodyLooksCustomerAuthFailure(bodyText)) return false;
   if (isRetryableHttpStatus(status)) return true;
   if (isCfEdgeTimeoutStatus(status)) return true;
-  // API-210: scrub OD/New API wallet 402 (and equivalent body codes) → soft 503
+  // API-210 / API-235: scrub upstream wallet / account-unusable → soft 503
   if (isUpstreamWalletExhausted(status, bodyText)) return true;
+  if (isUpstreamAccountUnusable(status, bodyText)) return true;
   if (status >= 500 && bodyLooksTransientUpstream(bodyText)) return true;
   // Distributor / ability drain (any status) — never leak group/model channel text
   if (status >= 400 && bodyLooksNoAvailableChannel(bodyText)) return true;
@@ -1057,9 +1137,9 @@ function tryWriteCustomerQuotaError(res, outHeaders, status, bodyText, locale) {
 }
 
 /**
- * Fetch New API with short retries on 502/503/connection flaps.
- * Re-issuing the request lets New API multi-channel failover (API-153) pick another OD.
- * Does not invent success bodies.
+ * Fetch New API with short retries on flaps + account-unusable (API-235).
+ * Re-issuing lets New API multi-channel failover pick another upstream account
+ * after auto-disable — does not invent success bodies.
  */
 async function fetchUpstreamWithRetry(target, init, { retries = UPSTREAM_RETRIES } = {}) {
   let lastErr = null;
@@ -1075,7 +1155,8 @@ async function fetchUpstreamWithRetry(target, init, { retries = UPSTREAM_RETRIES
       lastRes = res;
       lastErr = null;
 
-      if (!isRetryableHttpStatus(res.status) || i === maxAttempts - 1) {
+      // Fast path: success / non-candidate statuses keep the body streamable.
+      if (!shouldPeekForRetry(res.status)) {
         return {
           response: res,
           buffer: null,
@@ -1089,9 +1170,22 @@ async function fetchUpstreamWithRetry(target, init, { retries = UPSTREAM_RETRIES
       const buf = Buffer.from(await res.arrayBuffer());
       lastBuf = buf;
       const text = buf.toString("utf8");
-      const waitMs = bodyLooksNoAvailableChannel(text)
-        ? NO_CHANNEL_RETRY_MS
-        : UPSTREAM_RETRY_MS * (i + 1);
+      const canRetry =
+        i < maxAttempts - 1 && shouldRetryUpstreamResponse(res.status, text);
+      if (!canRetry) {
+        return {
+          response: res,
+          buffer: buf,
+          attempts,
+          error: null,
+          retried: attempts > 1,
+        };
+      }
+      const waitMs =
+        bodyLooksNoAvailableChannel(text) ||
+        isUpstreamAccountUnusable(res.status, text)
+          ? NO_CHANNEL_RETRY_MS
+          : UPSTREAM_RETRY_MS * (i + 1);
       await sleep(waitMs);
       continue;
     } catch (e) {
@@ -2041,6 +2135,16 @@ const server = http.createServer(async (req, res) => {
           upstream_retries: UPSTREAM_RETRIES,
           upstream_retry_ms: UPSTREAM_RETRY_MS,
           no_channel_retry_ms: NO_CHANNEL_RETRY_MS,
+          // API-235: proxy re-issue on account-unusable / no-channel
+          failover_retry_on: [
+            "502",
+            "503",
+            "504",
+            "402_wallet",
+            "auth_account_unusable",
+            "no_available_channel",
+            "5xx_transient",
+          ],
           // API-180 long-stream knobs
           client_keepalive_ms: CLIENT_KEEPALIVE_MS,
           sse_keepalive_ms: SSE_KEEPALIVE_MS,

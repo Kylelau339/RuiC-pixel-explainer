@@ -83,7 +83,8 @@ import {
   usdToQuota,
   LLM_BASE,
   MODEL as API_MODEL,
-} from "./console-api.js?v=api166";
+  publicFacingModelName,
+} from "./console-api.js?v=api235c";
 import { formatDeep, usdToDeep, deepToUsd } from "./currency.js?v=deep-01";
 import { t, onLangChange } from "./i18n.js?v=api234b";
 import { bindInviteReferralPoster } from "./invite-referral-popup.js?v=api209d";
@@ -1737,7 +1738,7 @@ function usageTableSignature(usage) {
     .map((u) =>
       [
         u.when,
-        u.model,
+        publicFacingModelName(u.model),
         u.promptTokens ?? u.tokens ?? "",
         u.completionTokens ?? "",
         u.cache,
@@ -1808,7 +1809,7 @@ function renderUsage(user) {
     const latClass = latBand ? `cd-usage-latency ${latBand}` : "cd-usage-latency";
     tr.innerHTML = `
       <td>${fmtWhen(u.when)}</td>
-      <td><code>${u.model}</code></td>
+      <td><code>${publicFacingModelName(u.model)}</code></td>
       <td>${formatUsageTokensCell(u)}</td>
       <td>${hitCell}</td>
       <td>${fmtMoney(u.cost)}</td>

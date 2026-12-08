@@ -1,8 +1,10 @@
 /**
- * Admin detectors (API-230):
+ * Admin detectors (API-230 + API-235):
  * 1) Concurrent usage vs OpenDesign shared-account concurrency (1 OD account = 20)
  * 2) Server state — routing / new-api / opcpay / caddy
+ * 3) Upstream channels active / exhausted (key-free snapshot)
  */
+import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import { newApiBase } from "./newapi.js";
@@ -258,6 +260,55 @@ function probeOpcpaySelf() {
   };
 }
 
+function upstreamChannelsStatusPath() {
+  return (
+    process.env.CD_UPSTREAM_CHANNELS_STATUS ||
+    "/opt/cachedeep/config/upstream-channels-status.json"
+  );
+}
+
+/**
+ * Key-free upstream channel snapshot (API-235). Written by od-channels-status.json.sh.
+ * Provider-agnostic shape for future non-OD channels.
+ */
+export function readUpstreamChannelsStatus() {
+  const path = upstreamChannelsStatusPath();
+  try {
+    const raw = fs.readFileSync(path, "utf8");
+    const j = JSON.parse(raw);
+    if (!j || typeof j !== "object") {
+      return {
+        ok: false,
+        level: "unknown",
+        label: "通道狀態檔格式錯誤",
+        channels: [],
+        source: path,
+      };
+    }
+    return {
+      ok: Boolean(j.ok !== false),
+      at: j.at || null,
+      active: Number(j.active) || 0,
+      exhausted: Number(j.exhausted) || 0,
+      total: Number(j.total) || (Array.isArray(j.channels) ? j.channels.length : 0),
+      level: j.level || (Number(j.active) > 0 ? "ok" : "down"),
+      label: j.label || "—",
+      note: j.note || null,
+      channels: Array.isArray(j.channels) ? j.channels : [],
+      source: j.source || path,
+    };
+  } catch (e) {
+    return {
+      ok: false,
+      level: "unknown",
+      label: "尚未產生通道狀態快照",
+      note: String(e?.message || e).slice(0, 120),
+      channels: [],
+      source: path,
+    };
+  }
+}
+
 /**
  * Build admin detectors payload (admin-auth required by caller).
  */
@@ -269,6 +320,7 @@ export async function buildAdminDetectors() {
     probeCaddy(),
   ]);
   const opcpay = probeOpcpaySelf();
+  const upstream_channels = readUpstreamChannelsStatus();
 
   const inflight = routing.inflight;
   const hasInflight =
@@ -304,7 +356,7 @@ export async function buildAdminDetectors() {
   const down = services.filter((s) => s.state === "down").length;
   const degraded = services.filter((s) => s.state === "degraded").length;
   let overall = "ok";
-  if (down > 0) overall = "down";
+  if (down > 0 || upstream_channels.level === "down") overall = "down";
   else if (degraded > 0) overall = "degraded";
 
   return {
@@ -331,6 +383,8 @@ export async function buildAdminDetectors() {
         ? "上限 = OD 單帳號共享並行 20（全站用戶共用）。閘道軟門檻 CD_MAX_INFLIGHT 僅作保護，不取代 OD 上限。"
         : "無法讀取 routing inflight — 不以 0/20 假裝正常。",
     },
+    /** API-235: which upstream accounts/channels are active vs exhausted */
+    upstream_channels,
     server: {
       overall,
       services,

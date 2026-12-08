@@ -205,7 +205,6 @@ import {
 import { buildRouteMixReport } from "./lib/route-mix.js";
 import { buildAdminDetectors } from "./lib/admin-detectors.js";
 import { buildUserUsageReport } from "./lib/user-usage.js";
-import { buildAdminDetectors } from "./lib/admin-detectors.js";
 import {
   buildHistory,
   runAndRecordProbe,
@@ -889,7 +888,7 @@ async function handler(req, res) {
           admin: { id: me.id, username: me.username, role: me.role },
         });
       }
-      // API-230: OD concurrency + server state detectors
+      // API-230 / API-235: OD concurrency + server state + upstream channels
       if (req.method === "GET" && adminPath === "/detectors") {
         const me = await requireAdminOrSend(req, res);
         if (!me) return;

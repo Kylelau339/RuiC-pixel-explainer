@@ -2,10 +2,19 @@
  * API-220 owned admin auth helper — unify `/api/pay/admin/*` gates.
  * No fail-open when tokens unset. No `?token=` query auth (XSS residual).
  */
+import { timingSafeEqual } from "node:crypto";
 import {
   requireAdminSession,
   ADMIN_ROLE_MIN,
 } from "./admin-gate.js";
+
+/** Constant-time string compare for shared admin tokens. */
+function safeTokenEqual(a, b) {
+  const aa = Buffer.from(String(a ?? ""), "utf8");
+  const bb = Buffer.from(String(b ?? ""), "utf8");
+  if (aa.length !== bb.length) return false;
+  return timingSafeEqual(aa, bb);
+}
 
 /**
  * @param {import('node:http').IncomingMessage} req
@@ -76,7 +85,7 @@ export async function requirePayAdminOrSend(req, res, _url, send) {
   const token = sharedAdminToken();
   const got = sharedTokenFromRequest(req);
   // If Bearer was a user JWT that failed role check, still allow exact shared token match.
-  if (token && got && got === token) {
+  if (token && got && safeTokenEqual(got, token)) {
     return { kind: "token_deprecated", me: null };
   }
   send(req, res, 401, {
@@ -96,8 +105,8 @@ export async function requireSiteAdminOrSession(req, res, _url, send) {
   const got = String(req.headers["x-cd-admin-token"] || "").trim();
   const auth = req.headers.authorization || "";
   const bearer = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
-  if (token && got && got === token) return true;
-  if (token && bearer && bearer === token) return true;
+  if (token && got && safeTokenEqual(got, token)) return true;
+  if (token && bearer && safeTokenEqual(bearer, token)) return true;
   // Fall through: New API admin session (Bearer is access token, not site token)
   const me = await requireAdminOrSend(req, res, send);
   return Boolean(me);
@@ -118,7 +127,7 @@ export function requireSiteAdmin(req, res, _url, send) {
     return false;
   }
   const got = sharedTokenFromRequest(req);
-  if (got !== token) {
+  if (!safeTokenEqual(got, token)) {
     send(req, res, 401, {
       ok: false,
       error: "admin_unauthorized",

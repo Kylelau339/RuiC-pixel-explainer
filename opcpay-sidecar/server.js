@@ -7,6 +7,7 @@
  */
 import http from "node:http";
 import { randomUUID } from "node:crypto";
+import { requireSafeToken } from "./lib/order-id-validate.js";
 import { opcpay, opcpayError } from "opcpay";
 import { bootEnv } from "./lib/env.js";
 import {

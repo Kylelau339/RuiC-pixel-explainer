@@ -207,6 +207,7 @@ const financeState = {
   railFilter: "all",
   orders: [],
   selectedId: null,
+  userQuery: "",
 };
 
 const usersState = {
@@ -382,10 +383,11 @@ function loadFinanceOrders() {
 
 /**
  * Load live finance orders only (no mock seed / no localStorage merge).
- * Source: GET /api/pay/admin/orders
+ * Source: GET /api/pay/admin/orders (enriched with user + parties)
  */
 async function mergeLiveOpcPayOrders() {
   try {
+    // Always load the full feed; client-side filter keeps clear/edit correct.
     const data = await payAdminFetch("/admin/orders");
     const live = Array.isArray(data?.orders) ? data.orders : [];
     financeState.orders = live.slice();
@@ -396,7 +398,11 @@ async function mergeLiveOpcPayOrders() {
     }
     const note = document.querySelector(".cd-finance_locknote");
     if (note) {
-      note.textContent = `OPCPay 1% CNY · Stripe charge deep×0.1×${STRIPE_CUSTOMER_MARKUP} · Stripe cost ${(STRIPE_FEE_RATE * 100).toFixed(1)}% · 1 Deep = $0.1 · live ${live.length} order(s)`;
+      const q = String(financeState.userQuery || "").trim();
+      const shown = q
+        ? live.filter((o) => orderMatchesClientQuery(o, q)).length
+        : live.length;
+      note.textContent = `OPCPay 1% CNY · Stripe charge deep×0.1×${STRIPE_CUSTOMER_MARKUP} · Stripe cost ${(STRIPE_FEE_RATE * 100).toFixed(1)}% · 1 Deep = $0.1 · live ${live.length} order(s)${q ? ` · 顯示 ${shown}（搜尋「${q}」）` : ""}`;
     }
   } catch (e) {
     const note = document.querySelector(".cd-finance_locknote");
@@ -410,10 +416,45 @@ function persistFinanceOrders() {
   /* live-only — do not re-seed localStorage */
 }
 
+function orderUserLabel(o) {
+  const u = o?.user || {};
+  const username = o?.username || u.username || "";
+  const email = o?.email || u.email || "";
+  const id = o?.user_id || u.id || "";
+  return { username, email, id };
+}
+
+function orderMatchesClientQuery(o, qRaw) {
+  const q = String(qRaw || "").trim().toLowerCase();
+  if (!q) return true;
+  const u = orderUserLabel(o);
+  const hay = [
+    o.id,
+    o.userId,
+    u.id,
+    u.username,
+    u.email,
+    o.relatedOrderId,
+    o.parties?.label,
+    o.parties?.from?.username,
+    o.parties?.to?.username,
+    o.inviterId,
+    o.inviteeId,
+    o.note,
+    o.packLabel,
+    o.rail,
+  ]
+    .filter(Boolean)
+    .map((x) => String(x).toLowerCase());
+  return hay.some((h) => h.includes(q));
+}
+
 function filteredOrders() {
   const f = financeState.railFilter;
+  const q = financeState.userQuery;
   return financeState.orders
     .filter((o) => (f === "all" ? true : o.rail === f))
+    .filter((o) => orderMatchesClientQuery(o, q))
     .slice()
     .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 }
@@ -777,18 +818,39 @@ function openFinanceDrawer(order) {
       : order.rail === "stripe"
         ? ` · ${(STRIPE_FEE_RATE * 100).toFixed(1)}%`
         : "";
+  const u = orderUserLabel(order);
+  const related = order.relatedOrder || null;
+  const parties = order.parties || null;
+  const userBlock = `<dt>用戶</dt><dd>${
+    u.username || u.email || u.id
+      ? `${escapeHtml(u.username || "—")}${u.email ? `<br><span class="cd-admin_metric_sub">${escapeHtml(u.email)}</span>` : ""}${u.id ? `<br><span class="cd-admin_metric_sub">id ${escapeHtml(String(u.id))}</span>` : ""}`
+      : escapeHtml(String(order.userId || "—"))
+  }</dd>`;
+  const relatedBlock = related || order.relatedOrderId
+    ? `<dt>觸發訂單</dt><dd><code>${escapeHtml(String(related?.id || order.relatedOrderId))}</code>${
+        related
+          ? `<br><span class="cd-admin_metric_sub">${escapeHtml(String(related.rail || ""))} · ${escapeHtml(String(related.packLabel || related.deep || ""))} Deep</span>`
+          : ""
+      }</dd>`
+    : "";
+  const partiesBlock = parties
+    ? `<dt>邀請／贈送</dt><dd>${escapeHtml(parties.label || `${parties.fromUserId || "?"} → ${parties.toUserId || "?"}`)}<br><span class="cd-admin_metric_sub">邀請人 → 被邀請人 · 入帳用戶見上方</span></dd>`
+    : "";
   body.innerHTML = `<dl>
-    <dt>Time</dt><dd>${escapeHtml(new Date(order.createdAt).toLocaleString())}</dd>
-    <dt>Pack</dt><dd>${escapeHtml(String(order.packLabel ?? ""))} (${escapeHtml(String(order.packId ?? ""))})</dd>
+    ${userBlock}
+    ${relatedBlock}
+    ${partiesBlock}
+    <dt>時間</dt><dd>${escapeHtml(new Date(order.createdAt).toLocaleString())}</dd>
+    <dt>方案</dt><dd>${escapeHtml(String(order.packLabel ?? ""))} (${escapeHtml(String(order.packId ?? "—"))})</dd>
     <dt>Gross</dt><dd>${escapeHtml(formatAmount(order.gross, order.currency))}</dd>
     <dt>Fee</dt><dd>${escapeHtml(formatAmount(order.fee, order.currency))}${escapeHtml(feeExtra)}</dd>
     <dt>Net</dt><dd>${escapeHtml(formatAmount(order.net, order.currency))}</dd>
-    <dt>Deep credited</dt><dd>${escapeHtml(String(order.deep ?? ""))}</dd>
+    <dt>Deep 入帳</dt><dd>${escapeHtml(String(order.deep ?? ""))}</dd>
     <dt>USD ledger</dt><dd>${escapeHtml(money(order.usdLedger))}</dd>
-    <dt>Status</dt><dd>${escapeHtml(String(order.status ?? ""))}</dd>
+    <dt>狀態</dt><dd>${escapeHtml(String(order.status ?? ""))}</dd>
     <dt>Rail</dt><dd>${escapeHtml(String(order.rail ?? ""))}</dd>
-    <dt>Currency</dt><dd>${escapeHtml(String(order.currency ?? ""))}</dd>
-    <dt>Note</dt><dd>${escapeHtml(String(order.note || "—"))}</dd>
+    <dt>幣別</dt><dd>${escapeHtml(String(order.currency ?? ""))}</dd>
+    <dt>備註</dt><dd>${escapeHtml(String(order.note || "—"))}</dd>
   </dl>`;
   drawer.hidden = false;
   drawer.setAttribute("aria-hidden", "false");
@@ -802,7 +864,66 @@ function closeFinanceDrawer() {
   financeState.selectedId = null;
 }
 
+function ensureFinanceOrdersTableHead() {
+  const table = document.querySelector(".cd-finance_table");
+  const theadRow = table?.querySelector("thead tr");
+  if (!theadRow) return;
+  theadRow.innerHTML = `
+    <th>訂單／時間</th>
+    <th>用戶</th>
+    <th>方案</th>
+    <th>Gross</th>
+    <th>Fee</th>
+    <th>Net</th>
+    <th>Deep</th>
+    <th>USD ledger</th>
+    <th>狀態</th>
+    <th>Rail</th>
+    <th>關聯／贈送</th>`;
+}
+
+function ensureFinanceUserSearch() {
+  const head = document.querySelector(".cd-finance_orders_head");
+  if (!head || $("#financeUserSearch")) return;
+  const wrap = document.createElement("div");
+  wrap.className = "cd-finance_search";
+  wrap.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px";
+  wrap.innerHTML = `
+    <label class="cd-admin_note" for="financeUserSearch" style="margin:0">搜尋用戶</label>
+    <input id="financeUserSearch" type="search" placeholder="用戶名／電郵／id／訂單" autocomplete="off"
+      style="min-width:220px;padding:6px 10px;border:1px solid var(--app-color-hairline, #ccc);border-radius:6px;background:transparent" />
+    <button type="button" class="cd-admin_btn cd-admin_btn--ghost" id="financeUserSearchBtn">搜尋</button>`;
+  head.appendChild(wrap);
+  const input = $("#financeUserSearch");
+  const btn = $("#financeUserSearchBtn");
+  let timer = null;
+  const applyQuery = () => {
+    financeState.userQuery = String(input?.value || "").trim();
+    renderFinance();
+    const note = document.querySelector(".cd-finance_locknote");
+    if (note && Array.isArray(financeState.orders)) {
+      const q = financeState.userQuery;
+      const shown = q
+        ? financeState.orders.filter((o) => orderMatchesClientQuery(o, q)).length
+        : financeState.orders.length;
+      note.textContent = `OPCPay 1% CNY · Stripe charge deep×0.1×${STRIPE_CUSTOMER_MARKUP} · Stripe cost ${(STRIPE_FEE_RATE * 100).toFixed(1)}% · 1 Deep = $0.1 · live ${financeState.orders.length} order(s)${q ? ` · 顯示 ${shown}（搜尋「${q}」）` : ""}`;
+    }
+  };
+  btn?.addEventListener("click", applyQuery);
+  input?.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      applyQuery();
+    }
+  });
+  input?.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(applyQuery, 200);
+  });
+}
+
 function renderFinanceOrders(orders) {
+  ensureFinanceOrdersTableHead();
   const tbody = $("#financeOrderRows");
   const empty = $("#financeOrderEmpty");
   if (!tbody) return;
@@ -819,8 +940,22 @@ function renderFinanceOrders(orders) {
     const when = new Date(o.createdAt);
     const st = String(o.status ?? "").replace(/[^a-z0-9_-]/gi, "");
     const rail = String(o.rail ?? "").replace(/[^a-z0-9_-]/gi, "");
+    const u = orderUserLabel(o);
+    const userCell = u.username || u.email || u.id
+      ? `<strong>${escapeHtml(u.username || "—")}</strong>${
+          u.email ? `<br><span class="cd-admin_metric_sub">${escapeHtml(u.email)}</span>` : ""
+        }${u.id ? `<br><span class="cd-admin_metric_sub">#${escapeHtml(String(u.id))}</span>` : ""}`
+      : `<span class="cd-admin_metric_sub">${escapeHtml(String(o.userId || "—"))}</span>`;
+    let linkCell = "—";
+    if (o.parties?.label || (o.parties?.fromUserId && o.parties?.toUserId)) {
+      linkCell = `<span title="邀請人 → 被邀請人">${escapeHtml(o.parties.label || `${o.parties.fromUserId} → ${o.parties.toUserId}`)}</span>`;
+    } else if (o.relatedOrderId || o.relatedOrder?.id) {
+      const rid = o.relatedOrder?.id || o.relatedOrderId;
+      linkCell = `<code title="觸發儲值">${escapeHtml(String(rid))}</code>`;
+    }
     tr.innerHTML = `
       <td><code>${escapeHtml(String(o.id ?? ""))}</code><br><span class="cd-admin_metric_sub">${escapeHtml(when.toLocaleString())}</span></td>
+      <td>${userCell}</td>
       <td>${escapeHtml(String(o.packLabel ?? ""))}</td>
       <td>${escapeHtml(formatAmount(o.gross, o.currency))}</td>
       <td>${escapeHtml(formatAmount(o.fee, o.currency))}</td>
@@ -828,7 +963,8 @@ function renderFinanceOrders(orders) {
       <td>${escapeHtml(String(o.deep ?? ""))}</td>
       <td>${escapeHtml(money(o.usdLedger))}</td>
       <td><span class="cd-status cd-status--${escapeHtml(st)}">${escapeHtml(String(o.status ?? ""))}</span></td>
-      <td><span class="cd-rail cd-rail--${escapeHtml(rail)}">${escapeHtml(String(o.rail ?? ""))}</span></td>`;
+      <td><span class="cd-rail cd-rail--${escapeHtml(rail)}">${escapeHtml(String(o.rail ?? ""))}</span></td>
+      <td>${linkCell}</td>`;
     tr.addEventListener("click", () => openFinanceDrawer(o));
     tr.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter" || ev.key === " ") {
@@ -852,6 +988,8 @@ function renderFinance() {
 
 function wireFinance() {
   loadFinanceOrders();
+  ensureFinanceOrdersTableHead();
+  ensureFinanceUserSearch();
   void mergeLiveOpcPayOrders().then(() => {
     renderFinance();
   });
@@ -903,7 +1041,10 @@ function setTab(id) {
   history.replaceState(null, "", `#${tab}`);
   if (tab === "users") void loadUsers();
   if (tab === "providers") void loadProviders();
-  if (tab === "ops") void loadRouteMix();
+  if (tab === "ops") {
+    void loadRouteMix();
+    void refreshDetectors();
+  }
   if (tab === "redeem") {
     void loadPromos();
     void loadRedemptions();
@@ -1916,6 +2057,120 @@ async function fetchRouteMixRange(range, session, retried = false) {
   return data;
 }
 
+/** API-230: OD concurrency + server health detectors */
+async function fetchAdminDetectors(session, retried = false) {
+  const res = await fetch("/api/admin/detectors", {
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${session.accessToken}`,
+      "New-Api-User": String(session.userId),
+    },
+    credentials: "include",
+    cache: "no-store",
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && !retried && loadConsoleSession()) {
+    try {
+      const next = await refreshAccessToken();
+      return fetchAdminDetectors(next, true);
+    } catch {
+      /* fall through */
+    }
+  }
+  if (!res.ok || data.ok === false) {
+    throw new Error(data.error || `detectors ${res.status}`);
+  }
+  return data;
+}
+
+function renderDetectors(data) {
+  const c = data?.concurrency || {};
+  const metric = $("#opsConcurrency");
+  const sub = $("#opsConcurrencySub");
+  const note = $("#opsConcurrencyNote");
+  const meter = $("#opsConcurrencyMeter");
+  const bar = $("#opsConcurrencyBar");
+  const active = Number(c.active) || 0;
+  const max = Number(c.max) || 0;
+  const waiting = Number(c.waiting) || 0;
+  const level = c.level || "unknown";
+  const limit = Number(c.limit ?? c.max ?? c.od_account_limit ?? 20) || 20;
+  const softMax = Number(c.soft_admit_max) || 0;
+  const unknown = level === "unknown" || c.active == null;
+  if (metric) {
+    metric.textContent = unknown ? `— / ${limit}` : `${active} / ${limit}`;
+  }
+  if (sub) {
+    if (unknown) {
+      sub.textContent = `OD 帳號並行上限 ${limit} · 讀數未知`;
+    } else {
+      const waitBit = waiting > 0 ? ` · 閘道排隊 ${waiting}` : "";
+      const softBit = softMax > 0 ? ` · 軟門檻 ${softMax}` : "";
+      sub.textContent = `全站共用 OD 帳號並行上限 ${limit}${waitBit}${softBit}`;
+    }
+  }
+  if (note) {
+    const label = c.label || "—";
+    note.textContent = `${label}${c.note ? ` · ${c.note}` : ""}`;
+  }
+  if (meter && bar) {
+    meter.dataset.level = level;
+    const pct = unknown
+      ? 0
+      : Math.min(100, Math.round((active / limit) * 1000) / 10);
+    bar.style.width = `${pct}%`;
+  }
+
+  const health = $("#opsHealth");
+  const healthSub = $("#opsHealthSub");
+  if (health) {
+    health.innerHTML = "";
+    const services = data?.server?.services || [];
+    if (!services.length) {
+      const el = document.createElement("span");
+      el.dataset.ok = "unknown";
+      el.innerHTML = `<i></i>server · unknown`;
+      health.appendChild(el);
+    } else {
+      services.forEach((s) => {
+        const el = document.createElement("span");
+        const st = s.state || (s.ok ? "ok" : "down");
+        el.dataset.ok = st;
+        const ms =
+          typeof s.ms === "number" && s.name !== "opcpay" ? ` · ${s.ms}ms` : "";
+        el.innerHTML = `<i></i>${escapeHtml(s.label || s.name)} · ${escapeHtml(st)}${ms}`;
+        health.appendChild(el);
+      });
+    }
+  }
+  if (healthSub) {
+    const overall = data?.server?.overall || "unknown";
+    healthSub.textContent = `overall · ${overall} · routing / new-api / opcpay / caddy`;
+  }
+}
+
+async function refreshDetectors() {
+  const session = loadConsoleSession();
+  if (!session?.accessToken) return;
+  try {
+    const data = await fetchAdminDetectors(session);
+    renderDetectors(data);
+  } catch (e) {
+    const health = $("#opsHealth");
+    if (health) {
+      health.innerHTML = "";
+      const el = document.createElement("span");
+      el.dataset.ok = "down";
+      el.innerHTML = `<i></i>detectors · ${escapeHtml(e.message || String(e))}`;
+      health.appendChild(el);
+    }
+    if ($("#opsConcurrency")) $("#opsConcurrency").textContent = "—";
+    if ($("#opsConcurrencyNote")) {
+      $("#opsConcurrencyNote").textContent = e.message || "detectors failed";
+    }
+  }
+}
+
 async function prefetchForgoneRanges(session, primaryRange) {
   if (routeMixState.seriesLoading) return;
   const missing = ROUTE_MIX_RANGES.filter(
@@ -1974,18 +2229,11 @@ function renderOps(pricing, source) {
   $("#opsSellable").textContent = formatDeepShort(deepSold, 0);
   $("#opsSellableSub").textContent = "Finance 已付 Deep（live orders）";
 
-  const health = $("#opsHealth");
-  health.innerHTML = "";
-  [
-    ["primary", "ok"],
-    ["backup", "unknown"],
-    ["vision", "unknown"],
-  ].forEach(([name, ok]) => {
-    const el = document.createElement("span");
-    el.dataset.ok = ok;
-    el.innerHTML = `<i></i>${name} · ${ok}`;
-    health.appendChild(el);
-  });
+  // API-230: server state + OD concurrency filled by refreshDetectors()
+  if ($("#opsHealth") && !$("#opsHealth").children.length) {
+    $("#opsHealth").innerHTML =
+      '<span data-ok="unknown"><i></i>server · 讀取中</span>';
+  }
 
   const campEl = $("#opsCampaign");
   if (active) {
@@ -2344,6 +2592,7 @@ async function boot() {
     loadRedemptions().catch(() => {}),
     loadRouteMix().catch(() => {}),
     loadProviders().catch(() => {}),
+    refreshDetectors().catch(() => {}),
   ]);
   renderOps(pricing, source);
   renderCampaigns();
@@ -3175,6 +3424,12 @@ function wireRouteMix() {
   });
 }
 
+function wireDetectors() {
+  $("#opsDetectorsRefresh")?.addEventListener("click", () => {
+    void refreshDetectors();
+  });
+}
+
 document.documentElement.dataset.theme = "light";
 document.documentElement.classList.add("theme-light");
 document.documentElement.classList.remove("theme-dark");
@@ -3185,6 +3440,7 @@ wireFinance();
 wireUsers();
 wireInvite();
 wireRouteMix();
+wireDetectors();
 wireProviders();
 boot().catch((e) => {
   console.warn("[cd-admin] boot", e);

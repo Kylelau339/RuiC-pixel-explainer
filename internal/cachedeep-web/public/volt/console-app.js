@@ -64,6 +64,8 @@ import {
   createTokenWithKey,
   updateToken,
   fetchSelfUsageLogs,
+  fetchSelfQuotaData,
+  rollupQuotaDataByDay,
   redeemTopupCode,
   deleteToken,
   setTokenStatus,
@@ -84,7 +86,7 @@ import {
   LLM_BASE,
   MODEL as API_MODEL,
   publicFacingModelName,
-} from "./console-api.js?v=api235c";
+} from "./console-api.js?v=api238c";
 import { formatDeep, usdToDeep, deepToUsd } from "./currency.js?v=deep-01";
 import { t, onLangChange } from "./i18n.js?v=api234b";
 import { bindInviteReferralPoster } from "./invite-referral-popup.js?v=api209d";
@@ -401,8 +403,10 @@ async function refreshFromApi() {
     const listed = await listTokens({ page: 0, pageSize: 50 });
     const items = listed?.items || [];
     let usageRows = [];
+    let dailyStats = Array.isArray(state.liveUser?.dailyStats) ? state.liveUser.dailyStats : [];
     try {
-      const logs = await fetchSelfUsageLogs({ page: 1, pageSize: 500 });
+      // Usage table only needs a recent page (New API hard-caps page_size at 100).
+      const logs = await fetchSelfUsageLogs({ page: 1, pageSize: 100 });
       usageRows = logs.items || [];
       usageFetchError = null;
     } catch (err) {
@@ -410,7 +414,16 @@ async function refreshFromApi() {
       // Keep prior rows if any; do not invent mock data.
       usageRows = Array.isArray(state.liveUser?.usage) ? state.liveUser.usage : [];
     }
-    const mapped = mapSelfToConsoleUser(self, items, usageRows);
+    try {
+      // Overview charts/heatmap/today KPIs need full-day rollups, not the 100-row log page.
+      const quota = await fetchSelfQuotaData({ defaultTime: "day" });
+      // Measured quota_data only (no prompt-share invent / cache clip).
+      dailyStats = rollupQuotaDataByDay(quota.items || []);
+    } catch {
+      // Keep prior dailyStats if any; charts will fall back to usage rows.
+      if (!dailyStats.length) dailyStats = [];
+    }
+    const mapped = mapSelfToConsoleUser(self, items, usageRows, dailyStats);
     // Legacy accounts (e.g. root bootstrap) may lack aff_code — mint via stock GET /api/user/aff.
     if (!mapped.inviteCode) {
       mapped.inviteCode = await ensureAffCode("");
@@ -670,10 +683,11 @@ function formatHitPct(rate) {
   return `${Math.round(rate * 100)}%`;
 }
 
-/** Aggregate last 7 calendar days from user.usage (cost / calls / cache tokens). */
+/** Aggregate last 7 calendar days from dailyStats (preferred) or usage log rows. */
 function aggregateUsageSeries(user) {
+  const daily = Array.isArray(user?.dailyStats) ? user.dailyStats : [];
   const usage = Array.isArray(user?.usage) ? user.usage : [];
-  const empty = usage.length === 0;
+  const empty = daily.length === 0 && usage.length === 0;
   const today = startOfLocalDay();
   const days = [];
   for (let i = 6; i >= 0; i -= 1) {
@@ -686,7 +700,10 @@ function aggregateUsageSeries(user) {
       dateLabel: shortDateLabel(d),
       spend: 0,
       calls: 0,
-      /** Requests with any cache_tokens > 0 (traffic chart bar only). */
+      /**
+       * Traffic orange bar height uses token hit-rate × calls (matches 命中率 KPI).
+       * Tooltip still exposes raw hit-call count when derived from logs.
+       */
       hits: 0,
       hitTokens: 0,
       promptTokens: 0,
@@ -694,23 +711,40 @@ function aggregateUsageSeries(user) {
     });
   }
   const byKey = Object.fromEntries(days.map((row) => [row.key, row]));
-  usage.forEach((row) => {
-    const when = row?.when ? new Date(row.when) : null;
-    if (!when || Number.isNaN(when.getTime())) return;
-    const key = dayKey(when);
-    const bucket = byKey[key];
-    if (!bucket) return;
-    bucket.spend += Number(row.cost) || 0;
-    bucket.calls += 1;
-    const prompt = Math.max(0, Number(row.promptTokens) || 0);
-    const cacheTok = Math.max(0, Number(row.cacheTokens) || 0);
-    bucket.promptTokens += prompt;
-    bucket.hitTokens += Math.min(cacheTok, prompt || cacheTok);
-    if (row.cache === "hit" || cacheTok > 0) bucket.hits += 1;
-  });
+  if (daily.length) {
+    daily.forEach((row) => {
+      const bucket = byKey[row?.key];
+      if (!bucket) return;
+      bucket.spend += Number(row.spend) || 0;
+      bucket.calls += Number(row.calls) || 0;
+      const prompt = Math.max(0, Number(row.promptTokens) || 0);
+      const cacheTok = Math.max(0, Number(row.hitTokens) || 0);
+      bucket.promptTokens += prompt;
+      bucket.hitTokens += Math.min(cacheTok, prompt || cacheTok);
+    });
+  } else {
+    usage.forEach((row) => {
+      const when = row?.when ? new Date(row.when) : null;
+      if (!when || Number.isNaN(when.getTime())) return;
+      const key = dayKey(when);
+      const bucket = byKey[key];
+      if (!bucket) return;
+      bucket.spend += Number(row.cost) || 0;
+      bucket.calls += 1;
+      const prompt = Math.max(0, Number(row.promptTokens) || 0);
+      const cacheTok = Math.max(0, Number(row.cacheTokens) || 0);
+      bucket.promptTokens += prompt;
+      bucket.hitTokens += Math.min(cacheTok, prompt || cacheTok);
+      if (row.cache === "hit" || cacheTok > 0) bucket.hits += 1;
+    });
+  }
   days.forEach((row) => {
     row.spend = +row.spend.toFixed(4);
     row.hitRate = tokenHitRate(row.hitTokens, row.promptTokens) || 0;
+    // Orange bar = token-weighted hit calls so height tracks 命中率, not "any cache token" count.
+    if (daily.length || !(row.hits > 0)) {
+      row.hits = Math.round(row.calls * row.hitRate);
+    }
   });
   return { empty, days };
 }
@@ -753,24 +787,35 @@ function quartileThresholds(values) {
 }
 
 /**
- * GitHub-style contribution grid from loaded usage logs (tokens/day).
+ * GitHub-style contribution grid from dailyStats (preferred) or usage logs.
  * Columns = weeks (Sun→Sat rows); empty days stay level 0 (gray).
  */
 function aggregateContributionHeatmap(user, { maxWeeks = HEATMAP_MAX_WEEKS, minWeeks = HEATMAP_MIN_WEEKS } = {}) {
+  const daily = Array.isArray(user?.dailyStats) ? user.dailyStats : [];
   const usage = Array.isArray(user?.usage) ? user.usage : [];
   const byDay = new Map();
-  usage.forEach((row) => {
-    const when = row?.when ? new Date(row.when) : null;
-    if (!when || Number.isNaN(when.getTime())) return;
-    const key = dayKey(when);
-    const prev = byDay.get(key) || { tokens: 0, calls: 0 };
-    const tokens =
-      Number(row.tokens) ||
-      (Number(row.promptTokens) || 0) + (Number(row.completionTokens) || 0);
-    prev.tokens += Math.max(0, tokens);
-    prev.calls += 1;
-    byDay.set(key, prev);
-  });
+  if (daily.length) {
+    daily.forEach((row) => {
+      if (!row?.key) return;
+      const prev = byDay.get(row.key) || { tokens: 0, calls: 0 };
+      prev.tokens += Math.max(0, Number(row.tokens) || Number(row.promptTokens) || 0);
+      prev.calls += Math.max(0, Number(row.calls) || 0);
+      byDay.set(row.key, prev);
+    });
+  } else {
+    usage.forEach((row) => {
+      const when = row?.when ? new Date(row.when) : null;
+      if (!when || Number.isNaN(when.getTime())) return;
+      const key = dayKey(when);
+      const prev = byDay.get(key) || { tokens: 0, calls: 0 };
+      const tokens =
+        Number(row.tokens) ||
+        (Number(row.promptTokens) || 0) + (Number(row.completionTokens) || 0);
+      prev.tokens += Math.max(0, tokens);
+      prev.calls += 1;
+      byDay.set(key, prev);
+    });
+  }
 
   const today = startOfLocalDay();
   // Align end column to this week's Sunday…Saturday (GitHub layout).
@@ -1315,7 +1360,7 @@ function renderCallsChart(days, { animate = false, empty = false } = {}) {
   }
   if (fig) fig.classList.remove("is-empty");
   const seriesSig = days
-    .map((d) => `${d.label}:${Number(d.calls) || 0}:${Number(d.hits) || 0}`)
+    .map((d) => `${d.label}:${Number(d.calls) || 0}:${Number(d.hits) || 0}:${Number(d.hitRate) || 0}`)
     .join("|");
   if (!animate && mount.dataset.seriesSig === seriesSig && mount.querySelector("svg")) {
     if (legend) legend.hidden = false;
@@ -1345,7 +1390,9 @@ function renderCallsChart(days, { animate = false, empty = false } = {}) {
     .map((d, i) => {
       const cx = padL + i * groupW + groupW / 2;
       const callsH = Math.max(d.calls ? 3 : 0, (d.calls / top) * plotH);
-      const hitsH = Math.max(d.hits ? 2 : 0, (d.hits / top) * plotH);
+      // Hit bar uses token-rate × calls (set on day.hits in aggregateUsageSeries).
+      const hitCalls = Math.max(0, Number(d.hits) || 0);
+      const hitsH = Math.max(hitCalls ? 2 : 0, (hitCalls / top) * plotH);
       const callsY = padT + plotH - callsH;
       const hitsY = padT + plotH - hitsH;
       const xCalls = cx - barW - 1.5;

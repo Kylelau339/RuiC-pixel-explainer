@@ -1022,6 +1022,93 @@ export async function fetchSelfUsageLogs({ page = 1, pageSize = 100 } = {}) {
 }
 
 /**
+ * New API daily (or hourly) quota export for the signed-in user.
+ * Prefer this for Overview spend / traffic / heatmap — `/api/log/self` is capped at 100/page.
+ * @param {{ startTimestamp?: number, endTimestamp?: number, defaultTime?: 'hour'|'day'|'week' }} [opts]
+ */
+export async function fetchSelfQuotaData({
+  startTimestamp,
+  endTimestamp,
+  defaultTime = "day",
+} = {}) {
+  const end = Number.isFinite(Number(endTimestamp))
+    ? Math.floor(Number(endTimestamp))
+    : Math.floor(Date.now() / 1000);
+  // New API rejects ranges > 365 days.
+  const maxSpan = 360 * 24 * 3600;
+  const startRaw = Number.isFinite(Number(startTimestamp))
+    ? Math.floor(Number(startTimestamp))
+    : end - maxSpan;
+  const start = Math.max(startRaw, end - maxSpan);
+  const data = await apiFetch("/api/data/self", {
+    query: {
+      start_timestamp: String(start),
+      end_timestamp: String(end),
+      default_time: defaultTime,
+    },
+  });
+  const raw = data?.data;
+  const items = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : [];
+  return { items, start, end, source: "/api/data/self" };
+}
+
+/**
+ * Roll New API quota_data rows into local-calendar daily buckets.
+ * spend = quota→USD; calls = count; hitTokens = cache_read_tokens.
+ *
+ * Hit-rate denom: quota_data has no prompt/completion split — `token_used` is
+ * prompt+completion. Using it as the denom is slightly conservative vs docs
+ * (`cache ÷ prompt`, typically &lt;1pp low). Do NOT invent a prompt share from the
+ * latest log page and clip cache_read to it — that can discard real hits and
+ * snap Overview 命中率 / orange bars to 100% when today's mix ≠ a past day.
+ *
+ * @param {object[]} rows
+ * @returns {Array<{ key: string, when: string, spend: number, calls: number, tokens: number, promptTokens: number, hitTokens: number, completionTokens: number }>}
+ */
+export function rollupQuotaDataByDay(rows) {
+  const byKey = new Map();
+  (Array.isArray(rows) ? rows : []).forEach((row) => {
+    if (!row || typeof row !== "object") return;
+    const created = Number(row.created_at || 0);
+    if (!(created > 0)) return;
+    const whenMs = created > 1e12 ? created : created * 1000;
+    const when = new Date(whenMs);
+    if (Number.isNaN(when.getTime())) return;
+    const y = when.getFullYear();
+    const m = String(when.getMonth() + 1).padStart(2, "0");
+    const d = String(when.getDate()).padStart(2, "0");
+    const key = `${y}-${m}-${d}`;
+    const prev = byKey.get(key) || {
+      key,
+      when: new Date(when.getFullYear(), when.getMonth(), when.getDate()).toISOString(),
+      spend: 0,
+      calls: 0,
+      tokens: 0,
+      promptTokens: 0,
+      hitTokens: 0,
+      completionTokens: 0,
+    };
+    const quota = Number(row.quota) || 0;
+    const count = Number(row.count) || 0;
+    const tokenUsed = Math.max(0, Number(row.token_used) || 0);
+    const cacheRead = Math.max(0, Number(row.cache_read_tokens) || 0);
+    prev.spend += quotaToUsd(quota);
+    prev.calls += count;
+    prev.tokens += tokenUsed;
+    // Measured fields only — never clip cache_read to an estimated prompt.
+    prev.promptTokens += tokenUsed;
+    prev.hitTokens += cacheRead;
+    byKey.set(key, prev);
+  });
+  return [...byKey.values()]
+    .map((row) => ({
+      ...row,
+      spend: +Number(row.spend).toFixed(6),
+    }))
+    .sort((a, b) => String(a.key).localeCompare(String(b.key)));
+}
+
+/**
  * Redeem a New API one-shot 兑换码 into the logged-in wallet.
  * Console prefers sidecar shared promo first (`redeemSharedPromo`); this is the fallback.
  * @param {string} code
@@ -1059,14 +1146,16 @@ export async function redeemTopupCode(code) {
  * @param {object} self
  * @param {object[]} [tokenItems]
  * @param {object[]} [usageRows]
+ * @param {object[]} [dailyStats] rolled `/api/data/self` days (preferred for today KPIs / charts)
  */
-export function mapSelfToConsoleUser(self, tokenItems = [], usageRows = []) {
+export function mapSelfToConsoleUser(self, tokenItems = [], usageRows = [], dailyStats = []) {
   const balanceUsd = quotaToUsd(self.quota);
   const usedUsd = quotaToUsd(self.used_quota);
   const usage = (Array.isArray(usageRows) ? usageRows : []).map((row) => {
     if (!row || typeof row !== "object") return row;
     return { ...row, model: publicFacingModelName(row.model || row.model_name || row.raw?.model_name) };
   });
+  const daily = Array.isArray(dailyStats) ? dailyStats : [];
   const todayKey = (() => {
     const d = new Date();
     const y = d.getFullYear();
@@ -1078,14 +1167,23 @@ export function mapSelfToConsoleUser(self, tokenItems = [], usageRows = []) {
   let todayCredits = 0;
   let latencySum = 0;
   let latencyN = 0;
+  const todayDaily = daily.find((row) => row && row.key === todayKey);
+  if (todayDaily) {
+    // Prefer quota_data day rollup — log page is capped at 100 and undercounts busy days.
+    todayCalls = Math.max(0, Number(todayDaily.calls) || 0);
+    todayCredits = Number(todayDaily.spend) || 0;
+  } else {
+    usage.forEach((row) => {
+      const when = row?.when ? new Date(row.when) : null;
+      if (!when || Number.isNaN(when.getTime())) return;
+      const key = `${when.getFullYear()}-${String(when.getMonth() + 1).padStart(2, "0")}-${String(when.getDate()).padStart(2, "0")}`;
+      if (key === todayKey) {
+        todayCalls += 1;
+        todayCredits += Number(row.cost) || 0;
+      }
+    });
+  }
   usage.forEach((row) => {
-    const when = row?.when ? new Date(row.when) : null;
-    if (!when || Number.isNaN(when.getTime())) return;
-    const key = `${when.getFullYear()}-${String(when.getMonth() + 1).padStart(2, "0")}-${String(when.getDate()).padStart(2, "0")}`;
-    if (key === todayKey) {
-      todayCalls += 1;
-      todayCredits += Number(row.cost) || 0;
-    }
     if (Number(row.latencyMs) > 0) {
       latencySum += Number(row.latencyMs);
       latencyN += 1;
@@ -1114,7 +1212,7 @@ export function mapSelfToConsoleUser(self, tokenItems = [], usageRows = []) {
     emailVerified: true,
     balance: balanceUsd,
     usedLifetime: usedUsd,
-    // Today KPIs only from consume logs — never fall back to lifetime request_count.
+    // Today KPIs from quota_data when present; never fall back to lifetime request_count.
     todayCalls,
     todayCredits,
     avgLatencyMs: latencyN ? Math.round(latencySum / latencyN) : 0,
@@ -1122,6 +1220,8 @@ export function mapSelfToConsoleUser(self, tokenItems = [], usageRows = []) {
     health: "healthy",
     keys,
     usage,
+    /** Daily rollups from `/api/data/self` for Overview charts / heatmap. */
+    dailyStats: daily,
     orders: [],
     redeemHistory: [],
     inviteCode: self.aff_code || "",

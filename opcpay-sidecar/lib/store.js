@@ -426,8 +426,9 @@ export async function settlePaid(ctx) {
     (option.price != null ? Number(option.price) : null) ??
     null;
   if (gross == null && rail === "stripe") {
-    // Match Checkout: deep × 0.1 × 1.03 (customer markup).
-    gross = Math.round((Number(deep) * 0.1 * 1.03 + Number.EPSILON) * 100) / 100;
+    // Match Checkout HKD: deep × 0.1 × 1.03 × 7.8 (markup + locked FX).
+    gross =
+      Math.round((Number(deep) * 0.1 * 1.03 * 7.8 + Number.EPSILON) * 100) / 100;
   }
   if (gross == null) {
     return { ok: false, error: "cannot_resolve_gross", intent };
@@ -525,7 +526,7 @@ export async function settlePaid(ctx) {
                 deep,
                 gross,
                 rail,
-                currency: rail === "stripe" ? "USD" : "CNY",
+                currency: rail === "stripe" ? "HKD" : "CNY",
                 packId: ctx.packId || intent?.packId || null,
                 status: "paid",
                 userId: ctx.userId,
@@ -633,6 +634,7 @@ export async function settlePaid(ctx) {
           Number(program.organicFirstTopupDeep) ||
           Number(program.firstTopupBonusDeep) ||
           10,
+        relatedOrderId: order?.id || orderIdPreview || null,
       });
     } else {
       firstTopupBonus = { ok: false, error: "organic_disabled" };

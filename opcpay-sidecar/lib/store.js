@@ -634,6 +634,7 @@ export async function settlePaid(ctx) {
           Number(program.organicFirstTopupDeep) ||
           Number(program.firstTopupBonusDeep) ||
           10,
+        relatedOrderId: order?.id || orderIdPreview || null,
       });
     } else {
       firstTopupBonus = { ok: false, error: "organic_disabled" };

@@ -207,6 +207,7 @@ const financeState = {
   railFilter: "all",
   orders: [],
   selectedId: null,
+  userQuery: "",
 };
 
 const usersState = {
@@ -359,8 +360,14 @@ function moneyCny(n, d = 2) {
   return `¥${Number(n).toFixed(d)}`;
 }
 
+function moneyHkd(n, d = 2) {
+  return `HK$${Number(n).toFixed(d)}`;
+}
+
 function formatAmount(n, currency) {
-  return currency === "USD" ? money(n) : moneyCny(n);
+  if (currency === "HKD") return moneyHkd(n);
+  if (currency === "USD") return money(n);
+  return moneyCny(n);
 }
 
 function dayKey(iso) {
@@ -382,10 +389,11 @@ function loadFinanceOrders() {
 
 /**
  * Load live finance orders only (no mock seed / no localStorage merge).
- * Source: GET /api/pay/admin/orders
+ * Source: GET /api/pay/admin/orders (enriched with user + parties)
  */
 async function mergeLiveOpcPayOrders() {
   try {
+    // Always load the full feed; client-side filter keeps clear/edit correct.
     const data = await payAdminFetch("/admin/orders");
     const live = Array.isArray(data?.orders) ? data.orders : [];
     financeState.orders = live.slice();
@@ -396,7 +404,11 @@ async function mergeLiveOpcPayOrders() {
     }
     const note = document.querySelector(".cd-finance_locknote");
     if (note) {
-      note.textContent = `OPCPay 1% CNY · Stripe charge deep×0.1×${STRIPE_CUSTOMER_MARKUP} · Stripe cost ${(STRIPE_FEE_RATE * 100).toFixed(1)}% · 1 Deep = $0.1 · live ${live.length} order(s)`;
+      const q = String(financeState.userQuery || "").trim();
+      const shown = q
+        ? live.filter((o) => orderMatchesClientQuery(o, q)).length
+        : live.length;
+      note.textContent = `OPCPay 1% CNY · Stripe HKD = deep×0.1×${STRIPE_CUSTOMER_MARKUP}×7.8 · Stripe cost ${(STRIPE_FEE_RATE * 100).toFixed(1)}% of HKD · 1 Deep = $0.1 · live ${live.length} order(s)${q ? ` · 顯示 ${shown}（搜尋「${q}」）` : ""}`;
     }
   } catch (e) {
     const note = document.querySelector(".cd-finance_locknote");
@@ -410,10 +422,45 @@ function persistFinanceOrders() {
   /* live-only — do not re-seed localStorage */
 }
 
+function orderUserLabel(o) {
+  const u = o?.user || {};
+  const username = o?.username || u.username || "";
+  const email = o?.email || u.email || "";
+  const id = o?.user_id || u.id || "";
+  return { username, email, id };
+}
+
+function orderMatchesClientQuery(o, qRaw) {
+  const q = String(qRaw || "").trim().toLowerCase();
+  if (!q) return true;
+  const u = orderUserLabel(o);
+  const hay = [
+    o.id,
+    o.userId,
+    u.id,
+    u.username,
+    u.email,
+    o.relatedOrderId,
+    o.parties?.label,
+    o.parties?.from?.username,
+    o.parties?.to?.username,
+    o.inviterId,
+    o.inviteeId,
+    o.note,
+    o.packLabel,
+    o.rail,
+  ]
+    .filter(Boolean)
+    .map((x) => String(x).toLowerCase());
+  return hay.some((h) => h.includes(q));
+}
+
 function filteredOrders() {
   const f = financeState.railFilter;
+  const q = financeState.userQuery;
   return financeState.orders
     .filter((o) => (f === "all" ? true : o.rail === f))
+    .filter((o) => orderMatchesClientQuery(o, q))
     .slice()
     .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 }
@@ -422,27 +469,49 @@ function paidOrders(list) {
   return list.filter((o) => o.status === "paid");
 }
 
+function isStripePresentment(currency) {
+  return currency === "HKD" || currency === "USD";
+}
+
 function aggregateKpis(orders) {
   const mtd = paidOrders(orders).filter((o) => isMonthToDate(o.createdAt));
-  let gross = 0;
-  let fee = 0;
-  let net = 0;
   let deep = 0;
   let usd = 0;
   let cnyGross = 0;
-  let usdGross = 0;
+  let cnyFee = 0;
+  let cnyNet = 0;
+  let hkdGross = 0;
+  let hkdFee = 0;
+  let hkdNet = 0;
   mtd.forEach((o) => {
-    fee += o.fee;
-    net += o.net;
     deep += o.deep;
     usd += o.usdLedger;
-    if (o.currency === "USD") usdGross += o.gross;
-    else {
-      gross += o.gross;
+    if (isStripePresentment(o.currency)) {
+      hkdGross += o.gross;
+      hkdFee += o.fee;
+      hkdNet += o.net;
+    } else {
       cnyGross += o.gross;
+      cnyFee += o.fee;
+      cnyNet += o.net;
     }
   });
-  return { gross, fee, net, deep, usd, cnyGross, usdGross, count: mtd.length };
+  // Back-compat aliases used by older call sites.
+  return {
+    gross: cnyGross,
+    fee: cnyFee + hkdFee,
+    net: cnyNet + hkdNet,
+    deep,
+    usd,
+    cnyGross,
+    cnyFee,
+    cnyNet,
+    usdGross: hkdGross,
+    hkdGross,
+    hkdFee,
+    hkdNet,
+    count: mtd.length,
+  };
 }
 
 function lastNDays(n = 14) {
@@ -457,7 +526,12 @@ function lastNDays(n = 14) {
   return days;
 }
 
-function seriesByDay(orders) {
+/**
+ * Daily series in one presentment currency (never mix CNY + HKD into one number).
+ * @param {object[]} orders
+ * @param {"CNY"|"HKD"} currency
+ */
+function seriesByDay(orders, currency = "CNY") {
   const days = lastNDays(14);
   const map = Object.fromEntries(
     days.map((k) => [k, { gross: 0, fee: 0, net: 0, deep: 0 }])
@@ -465,8 +539,8 @@ function seriesByDay(orders) {
   paidOrders(orders).forEach((o) => {
     const k = dayKey(o.createdAt);
     if (!map[k]) return;
-    // Charts: OPCPay CNY primary; Stripe USD stub counted separately in USD but
-    // for mixed All view we still sum numeric gross for trend (label notes currency mix).
+    const stripe = isStripePresentment(o.currency);
+    if (currency === "HKD" ? !stripe : stripe) return;
     map[k].gross += o.gross;
     map[k].fee += o.fee;
     map[k].net += o.net;
@@ -520,39 +594,43 @@ function hideFinanceTip() {
 
 function renderFinanceKpis(orders) {
   const k = aggregateKpis(orders);
-  const mixNote =
-    financeState.railFilter === "stripe"
-      ? `USD · charge ×${STRIPE_CUSTOMER_MARKUP}`
-      : financeState.railFilter === "opcpay"
-        ? "CNY · OPCPay 1%"
-        : "CNY + Stripe mixed";
-  $("#kpiGross").textContent =
-    financeState.railFilter === "stripe"
-      ? money(k.usdGross)
-      : moneyCny(k.cnyGross || k.gross);
-  $("#kpiGrossSub").textContent = `本月 ${k.count} 筆 paid · ${mixNote}`;
-  $("#kpiFee").textContent =
-    financeState.railFilter === "stripe" ? money(k.fee) : moneyCny(k.fee);
-  $("#kpiFeeSub").textContent =
-    financeState.railFilter === "stripe"
-      ? `Stripe ${(STRIPE_FEE_RATE * 100).toFixed(1)}% of gross`
-      : `OPCPay ${(OPCPAY_FEE_RATE * 100).toFixed(1)}%`;
-  $("#kpiNet").textContent =
-    financeState.railFilter === "stripe" ? money(k.net) : moneyCny(k.net);
-  $("#kpiNetSub").textContent = "gross − fee";
+  const rail = financeState.railFilter;
+  if (rail === "stripe") {
+    $("#kpiGross").textContent = moneyHkd(k.hkdGross);
+    $("#kpiGrossSub").textContent = `本月 ${k.count} 筆 paid · HKD · face×${STRIPE_CUSTOMER_MARKUP}×7.8`;
+    $("#kpiFee").textContent = moneyHkd(k.hkdFee);
+    $("#kpiFeeSub").textContent = `Stripe ${(STRIPE_FEE_RATE * 100).toFixed(1)}% of HKD gross`;
+    $("#kpiNet").textContent = moneyHkd(k.hkdNet);
+    $("#kpiNetSub").textContent = "gross − fee (HKD)";
+  } else if (rail === "opcpay") {
+    $("#kpiGross").textContent = moneyCny(k.cnyGross);
+    $("#kpiGrossSub").textContent = `本月 ${k.count} 筆 paid · CNY · OPCPay 1%`;
+    $("#kpiFee").textContent = moneyCny(k.cnyFee);
+    $("#kpiFeeSub").textContent = `OPCPay ${(OPCPAY_FEE_RATE * 100).toFixed(1)}%`;
+    $("#kpiNet").textContent = moneyCny(k.cnyNet);
+    $("#kpiNetSub").textContent = "gross − fee (CNY)";
+  } else {
+    // All rails: never mix CNY+HKD into one ¥ figure — show both presentments.
+    $("#kpiGross").textContent = `${moneyCny(k.cnyGross)} · ${moneyHkd(k.hkdGross)}`;
+    $("#kpiGrossSub").textContent = `本月 ${k.count} 筆 paid · CNY + HKD (not summed)`;
+    $("#kpiFee").textContent = `${moneyCny(k.cnyFee)} · ${moneyHkd(k.hkdFee)}`;
+    $("#kpiFeeSub").textContent = `OPCPay ${(OPCPAY_FEE_RATE * 100).toFixed(1)}% · Stripe ${(STRIPE_FEE_RATE * 100).toFixed(1)}%`;
+    $("#kpiNet").textContent = `${moneyCny(k.cnyNet)} · ${moneyHkd(k.hkdNet)}`;
+    $("#kpiNetSub").textContent = "gross − fee per currency";
+  }
   $("#kpiDeep").textContent = k.deep.toLocaleString();
   $("#kpiDeepSub").textContent = "本月入帳 Deep";
   $("#kpiUsd").textContent = money(k.usd);
 }
 
-function renderRevenueChart(series) {
+function renderRevenueChart(series, currency = financeChartCurrency()) {
   const mount = $("#chartRevenue");
   const fig = $("#chartRevenueFig");
   if (!mount) return;
   const max = Math.max(...series.map((s) => s.gross), 0);
   if (max <= 0) {
-    mount.innerHTML = `<div class="cd-finance_empty">尚無 paid 營收</div>`;
-    $("#chartRevenueMeta").textContent = "Gross / day";
+    mount.innerHTML = `<div class="cd-finance_empty">尚無 paid 營收（${currency}）</div>`;
+    $("#chartRevenueMeta").textContent = `Gross ${currency} / day`;
     return;
   }
   const w = 560;
@@ -598,8 +676,14 @@ function renderRevenueChart(series) {
     ${xlabels.join("")}
     ${points}
   </svg>`;
-  const curLabel = financeState.railFilter === "stripe" ? "USD" : "CNY";
-  $("#chartRevenueMeta").textContent = `Gross ${curLabel} / day · max ${max.toFixed(1)}`;
+  const curLabel = currency;
+  const allNote =
+    financeState.railFilter === "all"
+      ? curLabel === "HKD"
+        ? " · All · Stripe HKD (no CNY volume)"
+        : " · All · CNY series (Stripe HKD in KPI / Stripe rail)"
+      : "";
+  $("#chartRevenueMeta").textContent = `Gross ${curLabel} / day · max ${max.toFixed(1)}${allNote}`;
   mount.querySelectorAll(".cd-finance_point").forEach((el) => {
     const i = Number(el.getAttribute("data-day-i"));
     const p = pts[i];
@@ -609,7 +693,7 @@ function renderRevenueChart(series) {
       const cx = ev.clientX ?? el.getBoundingClientRect().left;
       const cy = ev.clientY ?? el.getBoundingClientRect().top;
       showFinanceTip(
-        `<strong>${p.key}</strong><span>Gross ${formatAmount(p.gross, financeState.railFilter === "stripe" ? "USD" : "CNY")}</span><span>Net ${p.net.toFixed(2)} · Fee ${p.fee.toFixed(2)}</span>`,
+        `<strong>${p.key}</strong><span>Gross ${formatAmount(p.gross, curLabel)}</span><span>Net ${p.net.toFixed(2)} · Fee ${p.fee.toFixed(2)}</span>`,
         cx,
         cy
       );
@@ -628,12 +712,12 @@ function renderRevenueChart(series) {
   fig?.classList.remove("is-empty");
 }
 
-function renderCostNetChart(series) {
+function renderCostNetChart(series, currency = financeChartCurrency()) {
   const mount = $("#chartCostNet");
   if (!mount) return;
   const max = Math.max(...series.map((s) => s.fee + s.net), 0);
   if (max <= 0) {
-    mount.innerHTML = `<div class="cd-finance_empty">尚無 paid 成本/淨收</div>`;
+    mount.innerHTML = `<div class="cd-finance_empty">尚無 paid 成本/淨收（${currency}）</div>`;
     return;
   }
   const w = 560;
@@ -777,18 +861,39 @@ function openFinanceDrawer(order) {
       : order.rail === "stripe"
         ? ` · ${(STRIPE_FEE_RATE * 100).toFixed(1)}%`
         : "";
+  const u = orderUserLabel(order);
+  const related = order.relatedOrder || null;
+  const parties = order.parties || null;
+  const userBlock = `<dt>用戶</dt><dd>${
+    u.username || u.email || u.id
+      ? `${escapeHtml(u.username || "—")}${u.email ? `<br><span class="cd-admin_metric_sub">${escapeHtml(u.email)}</span>` : ""}${u.id ? `<br><span class="cd-admin_metric_sub">id ${escapeHtml(String(u.id))}</span>` : ""}`
+      : escapeHtml(String(order.userId || "—"))
+  }</dd>`;
+  const relatedBlock = related || order.relatedOrderId
+    ? `<dt>觸發訂單</dt><dd><code>${escapeHtml(String(related?.id || order.relatedOrderId))}</code>${
+        related
+          ? `<br><span class="cd-admin_metric_sub">${escapeHtml(String(related.rail || ""))} · ${escapeHtml(String(related.packLabel || related.deep || ""))} Deep</span>`
+          : ""
+      }</dd>`
+    : "";
+  const partiesBlock = parties
+    ? `<dt>邀請／贈送</dt><dd>${escapeHtml(parties.label || `${parties.fromUserId || "?"} → ${parties.toUserId || "?"}`)}<br><span class="cd-admin_metric_sub">邀請人 → 被邀請人 · 入帳用戶見上方</span></dd>`
+    : "";
   body.innerHTML = `<dl>
-    <dt>Time</dt><dd>${escapeHtml(new Date(order.createdAt).toLocaleString())}</dd>
-    <dt>Pack</dt><dd>${escapeHtml(String(order.packLabel ?? ""))} (${escapeHtml(String(order.packId ?? ""))})</dd>
+    ${userBlock}
+    ${relatedBlock}
+    ${partiesBlock}
+    <dt>時間</dt><dd>${escapeHtml(new Date(order.createdAt).toLocaleString())}</dd>
+    <dt>方案</dt><dd>${escapeHtml(String(order.packLabel ?? ""))} (${escapeHtml(String(order.packId ?? "—"))})</dd>
     <dt>Gross</dt><dd>${escapeHtml(formatAmount(order.gross, order.currency))}</dd>
     <dt>Fee</dt><dd>${escapeHtml(formatAmount(order.fee, order.currency))}${escapeHtml(feeExtra)}</dd>
     <dt>Net</dt><dd>${escapeHtml(formatAmount(order.net, order.currency))}</dd>
-    <dt>Deep credited</dt><dd>${escapeHtml(String(order.deep ?? ""))}</dd>
+    <dt>Deep 入帳</dt><dd>${escapeHtml(String(order.deep ?? ""))}</dd>
     <dt>USD ledger</dt><dd>${escapeHtml(money(order.usdLedger))}</dd>
-    <dt>Status</dt><dd>${escapeHtml(String(order.status ?? ""))}</dd>
+    <dt>狀態</dt><dd>${escapeHtml(String(order.status ?? ""))}</dd>
     <dt>Rail</dt><dd>${escapeHtml(String(order.rail ?? ""))}</dd>
-    <dt>Currency</dt><dd>${escapeHtml(String(order.currency ?? ""))}</dd>
-    <dt>Note</dt><dd>${escapeHtml(String(order.note || "—"))}</dd>
+    <dt>幣別</dt><dd>${escapeHtml(String(order.currency ?? ""))}</dd>
+    <dt>備註</dt><dd>${escapeHtml(String(order.note || "—"))}</dd>
   </dl>`;
   drawer.hidden = false;
   drawer.setAttribute("aria-hidden", "false");
@@ -802,7 +907,66 @@ function closeFinanceDrawer() {
   financeState.selectedId = null;
 }
 
+function ensureFinanceOrdersTableHead() {
+  const table = document.querySelector(".cd-finance_table");
+  const theadRow = table?.querySelector("thead tr");
+  if (!theadRow) return;
+  theadRow.innerHTML = `
+    <th>訂單／時間</th>
+    <th>用戶</th>
+    <th>方案</th>
+    <th>Gross</th>
+    <th>Fee</th>
+    <th>Net</th>
+    <th>Deep</th>
+    <th>USD ledger</th>
+    <th>狀態</th>
+    <th>Rail</th>
+    <th>關聯／贈送</th>`;
+}
+
+function ensureFinanceUserSearch() {
+  const head = document.querySelector(".cd-finance_orders_head");
+  if (!head || $("#financeUserSearch")) return;
+  const wrap = document.createElement("div");
+  wrap.className = "cd-finance_search";
+  wrap.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px";
+  wrap.innerHTML = `
+    <label class="cd-admin_note" for="financeUserSearch" style="margin:0">搜尋用戶</label>
+    <input id="financeUserSearch" type="search" placeholder="用戶名／電郵／id／訂單" autocomplete="off"
+      style="min-width:220px;padding:6px 10px;border:1px solid var(--app-color-hairline, #ccc);border-radius:6px;background:transparent" />
+    <button type="button" class="cd-admin_btn cd-admin_btn--ghost" id="financeUserSearchBtn">搜尋</button>`;
+  head.appendChild(wrap);
+  const input = $("#financeUserSearch");
+  const btn = $("#financeUserSearchBtn");
+  let timer = null;
+  const applyQuery = () => {
+    financeState.userQuery = String(input?.value || "").trim();
+    renderFinance();
+    const note = document.querySelector(".cd-finance_locknote");
+    if (note && Array.isArray(financeState.orders)) {
+      const q = financeState.userQuery;
+      const shown = q
+        ? financeState.orders.filter((o) => orderMatchesClientQuery(o, q)).length
+        : financeState.orders.length;
+      note.textContent = `OPCPay 1% CNY · Stripe charge deep×0.1×${STRIPE_CUSTOMER_MARKUP} · Stripe cost ${(STRIPE_FEE_RATE * 100).toFixed(1)}% · 1 Deep = $0.1 · live ${financeState.orders.length} order(s)${q ? ` · 顯示 ${shown}（搜尋「${q}」）` : ""}`;
+    }
+  };
+  btn?.addEventListener("click", applyQuery);
+  input?.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      applyQuery();
+    }
+  });
+  input?.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(applyQuery, 200);
+  });
+}
+
 function renderFinanceOrders(orders) {
+  ensureFinanceOrdersTableHead();
   const tbody = $("#financeOrderRows");
   const empty = $("#financeOrderEmpty");
   if (!tbody) return;
@@ -819,8 +983,22 @@ function renderFinanceOrders(orders) {
     const when = new Date(o.createdAt);
     const st = String(o.status ?? "").replace(/[^a-z0-9_-]/gi, "");
     const rail = String(o.rail ?? "").replace(/[^a-z0-9_-]/gi, "");
+    const u = orderUserLabel(o);
+    const userCell = u.username || u.email || u.id
+      ? `<strong>${escapeHtml(u.username || "—")}</strong>${
+          u.email ? `<br><span class="cd-admin_metric_sub">${escapeHtml(u.email)}</span>` : ""
+        }${u.id ? `<br><span class="cd-admin_metric_sub">#${escapeHtml(String(u.id))}</span>` : ""}`
+      : `<span class="cd-admin_metric_sub">${escapeHtml(String(o.userId || "—"))}</span>`;
+    let linkCell = "—";
+    if (o.parties?.label || (o.parties?.fromUserId && o.parties?.toUserId)) {
+      linkCell = `<span title="邀請人 → 被邀請人">${escapeHtml(o.parties.label || `${o.parties.fromUserId} → ${o.parties.toUserId}`)}</span>`;
+    } else if (o.relatedOrderId || o.relatedOrder?.id) {
+      const rid = o.relatedOrder?.id || o.relatedOrderId;
+      linkCell = `<code title="觸發儲值">${escapeHtml(String(rid))}</code>`;
+    }
     tr.innerHTML = `
       <td><code>${escapeHtml(String(o.id ?? ""))}</code><br><span class="cd-admin_metric_sub">${escapeHtml(when.toLocaleString())}</span></td>
+      <td>${userCell}</td>
       <td>${escapeHtml(String(o.packLabel ?? ""))}</td>
       <td>${escapeHtml(formatAmount(o.gross, o.currency))}</td>
       <td>${escapeHtml(formatAmount(o.fee, o.currency))}</td>
@@ -828,7 +1006,8 @@ function renderFinanceOrders(orders) {
       <td>${escapeHtml(String(o.deep ?? ""))}</td>
       <td>${escapeHtml(money(o.usdLedger))}</td>
       <td><span class="cd-status cd-status--${escapeHtml(st)}">${escapeHtml(String(o.status ?? ""))}</span></td>
-      <td><span class="cd-rail cd-rail--${escapeHtml(rail)}">${escapeHtml(String(o.rail ?? ""))}</span></td>`;
+      <td><span class="cd-rail cd-rail--${escapeHtml(rail)}">${escapeHtml(String(o.rail ?? ""))}</span></td>
+      <td>${linkCell}</td>`;
     tr.addEventListener("click", () => openFinanceDrawer(o));
     tr.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter" || ev.key === " ") {
@@ -840,18 +1019,38 @@ function renderFinanceOrders(orders) {
   });
 }
 
+/**
+ * Chart presentment (never mix CNY+HKD in one series).
+ * Stripe → HKD; OPCPay → CNY; All → CNY when present, else HKD if Stripe-only volume.
+ */
+function financeChartCurrency(orders = []) {
+  if (financeState.railFilter === "stripe") return "HKD";
+  if (financeState.railFilter === "opcpay") return "CNY";
+  let cny = 0;
+  let hkd = 0;
+  paidOrders(orders).forEach((o) => {
+    if (isStripePresentment(o.currency)) hkd += Number(o.gross) || 0;
+    else cny += Number(o.gross) || 0;
+  });
+  if (cny <= 0 && hkd > 0) return "HKD";
+  return "CNY";
+}
+
 function renderFinance() {
   const orders = filteredOrders();
   renderFinanceKpis(orders);
-  const series = seriesByDay(orders);
-  renderRevenueChart(series);
-  renderCostNetChart(series);
+  const chartCur = financeChartCurrency(orders);
+  const series = seriesByDay(orders, chartCur);
+  renderRevenueChart(series, chartCur);
+  renderCostNetChart(series, chartCur);
   renderPackMixChart(packMix(orders));
   renderFinanceOrders(orders);
 }
 
 function wireFinance() {
   loadFinanceOrders();
+  ensureFinanceOrdersTableHead();
+  ensureFinanceUserSearch();
   void mergeLiveOpcPayOrders().then(() => {
     renderFinance();
   });
@@ -903,7 +1102,10 @@ function setTab(id) {
   history.replaceState(null, "", `#${tab}`);
   if (tab === "users") void loadUsers();
   if (tab === "providers") void loadProviders();
-  if (tab === "ops") void loadRouteMix();
+  if (tab === "ops") {
+    void loadRouteMix();
+    void refreshDetectors();
+  }
   if (tab === "redeem") {
     void loadPromos();
     void loadRedemptions();
@@ -1420,6 +1622,24 @@ const FORGONE_KIND_LABEL = {
 
 const ROUTE_MIX_RANGES = ["24h", "7d", "30d"];
 
+/** Ops「平均快取命中率」日／週 → route-mix window. */
+const HIT_RANGE_TO_ROUTE = { day: "24h", week: "7d" };
+const ROUTE_TO_HIT_RANGE = { "24h": "day", "7d": "week" };
+
+function hitRangeLabel(routeRange) {
+  if (routeRange === "24h") return "日";
+  if (routeRange === "7d") return "週";
+  return routeRange || "—";
+}
+
+function syncHitRangeButtons(routeRange) {
+  const hitKey = ROUTE_TO_HIT_RANGE[routeRange] || null;
+  $all("[data-hit-range]").forEach((btn) => {
+    const key = btn.getAttribute("data-hit-range");
+    btn.setAttribute("aria-pressed", String(hitKey != null && key === hitKey));
+  });
+}
+
 function moneyUsd(n, digits = 4) {
   const v = Number(n || 0);
   return `$${v.toFixed(digits)}`;
@@ -1785,7 +2005,7 @@ function renderRouteMix(data) {
     const hitEl = $("#opsHitRate");
     const hitSub = $("#opsHitRateSub");
     if (hitEl) hitEl.textContent = "—";
-    if (hitSub) hitSub.textContent = "hit ÷ (hit+miss) · 真實權杖";
+    if (hitSub) hitSub.textContent = "cache_tokens ÷ prompt_tokens · 真實權杖";
     const mixMount = $("#chartRouteMix");
     const burnMount = $("#chartPackBurn");
     if (mixMount) mixMount.innerHTML = `<div class="cd-ops_empty">讀取失敗</div>`;
@@ -1832,16 +2052,29 @@ function renderRouteMix(data) {
   if (!(data.models || []).length) {
     rows.innerHTML = `<tr><td colspan="7">此區間尚無消耗紀錄</td></tr>`;
   }
-  const overallPct = tokenHitPct(sumHit, sumPrompt);
+
+  const apiHit = data.cache_hit;
+  const overallPct =
+    apiHit && apiHit.avg_rate_pct != null
+      ? Number(apiHit.avg_rate_pct)
+      : tokenHitPct(sumHit, sumPrompt);
+  const hitTokShow =
+    apiHit && apiHit.hit_tokens != null ? Number(apiHit.hit_tokens) : sumHit;
+  const promptTokShow =
+    apiHit && apiHit.prompt_tokens != null
+      ? Number(apiHit.prompt_tokens)
+      : sumPrompt;
   const hitEl = $("#opsHitRate");
   const hitSub = $("#opsHitRateSub");
+  const rangeZh = data.range_label || hitRangeLabel(range);
   if (hitEl) hitEl.textContent = fmtHitPct(overallPct);
   if (hitSub) {
     hitSub.textContent =
-      sumPrompt > 0
-        ? `${range} · ${sumHit.toLocaleString()} / ${sumPrompt.toLocaleString()} 輸入權杖`
-        : "hit ÷ (hit+miss) · 真實權杖";
+      promptTokShow > 0
+        ? `${rangeZh}平均 · ${hitTokShow.toLocaleString()} / ${promptTokShow.toLocaleString()} 輸入權杖`
+        : "cache_tokens ÷ prompt_tokens · 真實權杖";
   }
+  syncHitRangeButtons(range);
 
   if (packNote) {
     const p = data.economics?.pack || {};
@@ -1888,6 +2121,7 @@ function renderRouteMix(data) {
       String(btn.getAttribute("data-route-range") === range)
     );
   });
+  syncHitRangeButtons(range);
 }
 
 async function fetchRouteMixRange(range, session, retried = false) {
@@ -1914,6 +2148,120 @@ async function fetchRouteMixRange(range, session, retried = false) {
     throw new Error(data.error || `route-mix ${res.status}`);
   }
   return data;
+}
+
+/** API-230: OD concurrency + server health detectors */
+async function fetchAdminDetectors(session, retried = false) {
+  const res = await fetch("/api/admin/detectors", {
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${session.accessToken}`,
+      "New-Api-User": String(session.userId),
+    },
+    credentials: "include",
+    cache: "no-store",
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && !retried && loadConsoleSession()) {
+    try {
+      const next = await refreshAccessToken();
+      return fetchAdminDetectors(next, true);
+    } catch {
+      /* fall through */
+    }
+  }
+  if (!res.ok || data.ok === false) {
+    throw new Error(data.error || `detectors ${res.status}`);
+  }
+  return data;
+}
+
+function renderDetectors(data) {
+  const c = data?.concurrency || {};
+  const metric = $("#opsConcurrency");
+  const sub = $("#opsConcurrencySub");
+  const note = $("#opsConcurrencyNote");
+  const meter = $("#opsConcurrencyMeter");
+  const bar = $("#opsConcurrencyBar");
+  const active = Number(c.active) || 0;
+  const max = Number(c.max) || 0;
+  const waiting = Number(c.waiting) || 0;
+  const level = c.level || "unknown";
+  const limit = Number(c.limit ?? c.max ?? c.od_account_limit ?? 20) || 20;
+  const softMax = Number(c.soft_admit_max) || 0;
+  const unknown = level === "unknown" || c.active == null;
+  if (metric) {
+    metric.textContent = unknown ? `— / ${limit}` : `${active} / ${limit}`;
+  }
+  if (sub) {
+    if (unknown) {
+      sub.textContent = `OD 帳號並行上限 ${limit} · 讀數未知`;
+    } else {
+      const waitBit = waiting > 0 ? ` · 閘道排隊 ${waiting}` : "";
+      const softBit = softMax > 0 ? ` · 軟門檻 ${softMax}` : "";
+      sub.textContent = `全站共用 OD 帳號並行上限 ${limit}${waitBit}${softBit}`;
+    }
+  }
+  if (note) {
+    const label = c.label || "—";
+    note.textContent = `${label}${c.note ? ` · ${c.note}` : ""}`;
+  }
+  if (meter && bar) {
+    meter.dataset.level = level;
+    const pct = unknown
+      ? 0
+      : Math.min(100, Math.round((active / limit) * 1000) / 10);
+    bar.style.width = `${pct}%`;
+  }
+
+  const health = $("#opsHealth");
+  const healthSub = $("#opsHealthSub");
+  if (health) {
+    health.innerHTML = "";
+    const services = data?.server?.services || [];
+    if (!services.length) {
+      const el = document.createElement("span");
+      el.dataset.ok = "unknown";
+      el.innerHTML = `<i></i>server · unknown`;
+      health.appendChild(el);
+    } else {
+      services.forEach((s) => {
+        const el = document.createElement("span");
+        const st = s.state || (s.ok ? "ok" : "down");
+        el.dataset.ok = st;
+        const ms =
+          typeof s.ms === "number" && s.name !== "opcpay" ? ` · ${s.ms}ms` : "";
+        el.innerHTML = `<i></i>${escapeHtml(s.label || s.name)} · ${escapeHtml(st)}${ms}`;
+        health.appendChild(el);
+      });
+    }
+  }
+  if (healthSub) {
+    const overall = data?.server?.overall || "unknown";
+    healthSub.textContent = `overall · ${overall} · routing / new-api / opcpay / caddy`;
+  }
+}
+
+async function refreshDetectors() {
+  const session = loadConsoleSession();
+  if (!session?.accessToken) return;
+  try {
+    const data = await fetchAdminDetectors(session);
+    renderDetectors(data);
+  } catch (e) {
+    const health = $("#opsHealth");
+    if (health) {
+      health.innerHTML = "";
+      const el = document.createElement("span");
+      el.dataset.ok = "down";
+      el.innerHTML = `<i></i>detectors · ${escapeHtml(e.message || String(e))}`;
+      health.appendChild(el);
+    }
+    if ($("#opsConcurrency")) $("#opsConcurrency").textContent = "—";
+    if ($("#opsConcurrencyNote")) {
+      $("#opsConcurrencyNote").textContent = e.message || "detectors failed";
+    }
+  }
 }
 
 async function prefetchForgoneRanges(session, primaryRange) {
@@ -1974,18 +2322,11 @@ function renderOps(pricing, source) {
   $("#opsSellable").textContent = formatDeepShort(deepSold, 0);
   $("#opsSellableSub").textContent = "Finance 已付 Deep（live orders）";
 
-  const health = $("#opsHealth");
-  health.innerHTML = "";
-  [
-    ["primary", "ok"],
-    ["backup", "unknown"],
-    ["vision", "unknown"],
-  ].forEach(([name, ok]) => {
-    const el = document.createElement("span");
-    el.dataset.ok = ok;
-    el.innerHTML = `<i></i>${name} · ${ok}`;
-    health.appendChild(el);
-  });
+  // API-230: server state + OD concurrency filled by refreshDetectors()
+  if ($("#opsHealth") && !$("#opsHealth").children.length) {
+    $("#opsHealth").innerHTML =
+      '<span data-ok="unknown"><i></i>server · 讀取中</span>';
+  }
 
   const campEl = $("#opsCampaign");
   if (active) {
@@ -2344,6 +2685,7 @@ async function boot() {
     loadRedemptions().catch(() => {}),
     loadRouteMix().catch(() => {}),
     loadProviders().catch(() => {}),
+    refreshDetectors().catch(() => {}),
   ]);
   renderOps(pricing, source);
   renderCampaigns();
@@ -3170,8 +3512,21 @@ function wireRouteMix() {
       void loadRouteMix(range);
     });
   });
+  $all("[data-hit-range]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const hit = btn.getAttribute("data-hit-range") || "day";
+      const range = HIT_RANGE_TO_ROUTE[hit] || "24h";
+      void loadRouteMix(range);
+    });
+  });
   $("#routeMixRefresh")?.addEventListener("click", () => {
     void loadRouteMix();
+  });
+}
+
+function wireDetectors() {
+  $("#opsDetectorsRefresh")?.addEventListener("click", () => {
+    void refreshDetectors();
   });
 }
 
@@ -3185,6 +3540,7 @@ wireFinance();
 wireUsers();
 wireInvite();
 wireRouteMix();
+wireDetectors();
 wireProviders();
 boot().catch((e) => {
   console.warn("[cd-admin] boot", e);

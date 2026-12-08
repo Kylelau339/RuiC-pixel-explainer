@@ -7,7 +7,6 @@
  */
 import http from "node:http";
 import { randomUUID } from "node:crypto";
-import { requireSafeToken } from "./lib/order-id-validate.js";
 import { opcpay, opcpayError } from "opcpay";
 import { bootEnv } from "./lib/env.js";
 import {
@@ -31,7 +30,6 @@ import {
   listUnsettledIntentsForUser,
   CONFIRM_UI_TTL_MS,
 } from "./lib/store.js";
-import { requireSafeToken } from "./lib/order-id-validate.js";
 import { deepFromChargingOption, DEEP_PACKS } from "./lib/finance.js";
 import {
   stripeStatus,
@@ -705,8 +703,8 @@ async function handleStripeWebhook(req, res) {
       deep,
       packId,
       rail: "stripe",
-      // Fallback gross matches Checkout markup (deep × 0.1 × 1.03); prefer amount_total.
-      gross: Math.round((deep * 0.1 * 1.03 + Number.EPSILON) * 100) / 100,
+      // Fallback gross = HKD Checkout (deep × 0.1 × 1.03 × 7.8); prefer amount_total.
+      gross: Math.round((deep * 0.1 * 1.03 * 7.8 + Number.EPSILON) * 100) / 100,
       checkoutSessionId: session.id,
       createdAt: new Date().toISOString(),
       status: "STRIPE_CHECKOUT",
@@ -874,7 +872,7 @@ async function handler(req, res) {
     }
   }
 
-  // --- Admin ops: route-mix + 命中免計少收 (role ≥ 10) ---
+  // --- Admin ops: route-mix + detectors + 命中免計少收 (role ≥ 10) ---
   const adminPath = adminApiPath(rawPath);
   if (adminPath != null) {
     try {
@@ -890,12 +888,13 @@ async function handler(req, res) {
           admin: { id: me.id, username: me.username, role: me.role },
         });
       }
+      // API-230 / API-235: OD concurrency + server state + upstream channels
       if (req.method === "GET" && adminPath === "/detectors") {
         const me = await requireAdminOrSend(req, res);
         if (!me) return;
-        const detectors = await buildAdminDetectors();
+        const report = await buildAdminDetectors();
         return send(req, res, 200, {
-          ...detectors,
+          ...report,
           admin: { id: me.id, username: me.username, role: me.role },
         });
       }
@@ -2368,7 +2367,7 @@ async function handler(req, res) {
       if (!pack) {
         return send(req, res, 400, {
           error: "invalid_pack",
-          message: "Provide packId or deep matching locked packs 30/50/100/500/1000",
+          message: "Provide packId or deep matching locked packs 10/30/50/100/500",
           packs: status.packs,
         });
       }
@@ -2413,8 +2412,9 @@ async function handler(req, res) {
         idempotencyKey,
         packId: pack.id,
         deep: pack.deep,
-        gross: created.usd,
+        gross: created.chargeHkd ?? created.hkd,
         rail: "stripe",
+        currency: "HKD",
         checkoutSessionId: created.session.id,
         createdAt: existing?.createdAt || new Date().toISOString(),
         status: "STRIPE_CHECKOUT",
@@ -2428,18 +2428,23 @@ async function handler(req, res) {
         user_id: session.userId,
         pack_id: pack.id,
         deep: pack.deep,
-        usd: created.usd,
-        charge_usd: created.chargeUsd ?? created.usd,
+        currency: "hkd",
+        hkd: created.hkd,
+        charge_hkd: created.chargeHkd ?? created.hkd,
+        usd_face: created.usdFace ?? created.usd,
+        charge_usd_face: created.usdFace ?? created.usd,
         ledger_usd: created.ledgerUsd,
         rail: "stripe",
         cachedeep: {
           deep: pack.deep,
-          usd: created.usd,
-          chargeUsd: created.chargeUsd ?? created.usd,
+          currency: "hkd",
+          hkd: created.hkd,
+          chargeHkd: created.chargeHkd ?? created.hkd,
+          usdFace: created.usdFace ?? created.usd,
           ledgerUsd: created.ledgerUsd,
           packId: pack.id,
           guidance:
-            "Redirect browser to url (Stripe hosted Checkout). Webhook checkout.session.completed credits wallet — page return is not proof of payment. Charge includes 3% processing cover; Deep credited equals pack Deep.",
+            "Redirect browser to url (Stripe hosted Checkout, HKD). Webhook checkout.session.completed credits wallet — page return is not proof of payment. Charge = deep×0.1×1.03×7.8 HKD; Deep credited equals pack Deep.",
         },
       });
     }
@@ -2712,9 +2717,10 @@ async function handler(req, res) {
           sku_id: i.skuId || null,
           deep: i.deep ?? null,
           rail,
-          // OPCPay: CNY gross. Stripe: charged USD (deep × 0.1 × 1.03).
+          // OPCPay: CNY gross. Stripe: charged HKD (deep × 0.1 × 1.03 × 7.8).
           gross_cny: rail === "opcpay" ? (i.gross ?? null) : null,
-          gross_usd: rail === "stripe" ? (i.gross ?? null) : null,
+          gross_hkd: rail === "stripe" ? (i.gross ?? null) : null,
+          gross_usd: null,
           status: i.status || i.purchaseStatus || "READY",
           created_at: i.createdAt || null,
           settled: Boolean(i.settled),
@@ -2853,14 +2859,32 @@ async function handler(req, res) {
       const gate = await requirePayAdminOrSend(req, res, url);
       if (!gate) return;
       const userFilter = url.searchParams.get("user_id") || url.searchParams.get("userId");
-      const orders = userFilter ? ordersForUser(userFilter) : listOrders();
+      const keyword =
+        url.searchParams.get("q") ||
+        url.searchParams.get("keyword") ||
+        url.searchParams.get("search") ||
+        "";
+      const raw = userFilter ? ordersForUser(userFilter) : listOrders();
+      let orders;
+      try {
+        const { enrichAdminOrders, filterOrdersByKeyword } = await import(
+          "./lib/admin-orders-enrich.js"
+        );
+        orders = await enrichAdminOrders(raw);
+        orders = filterOrdersByKeyword(orders, keyword);
+      } catch (e) {
+        // Never fail the feed — fall back to raw orders if enrich breaks.
+        orders = raw;
+        console.error("[admin/orders] enrich failed", e?.message || e);
+      }
       return send(req, res, 200, {
         ok: true,
         orders,
         source: "opcpay-sidecar",
-        rails: ["opcpay", "stripe"],
+        rails: ["opcpay", "stripe", "first_topup_bonus", "invite_success_inviter", "invite_success_invitee"],
         count: orders.length,
         user_id: userFilter || undefined,
+        q: keyword || undefined,
         auth: gate.kind,
       });
     }
@@ -2951,7 +2975,14 @@ async function handler(req, res) {
         try {
           const user = await getUserById(targetId);
           if (!user) return send(req, res, 404, { ok: false, error: "not_found" });
-          const orders = ordersForUser(user.id);
+          const raw = ordersForUser(user.id);
+          let orders = raw;
+          try {
+            const { enrichAdminOrders } = await import("./lib/admin-orders-enrich.js");
+            orders = await enrichAdminOrders(raw);
+          } catch (e) {
+            console.error("[admin/users/orders] enrich failed", e?.message || e);
+          }
           return send(req, res, 200, {
             ok: true,
             user_id: user.id,

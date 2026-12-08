@@ -31,7 +31,7 @@ import {
   opcConfirmTimeoutMsg,
   OPC_CONFIRM_TIMEOUT_MSG,
   clearPaySession,
-  } from "./console-payments.js?v=api215";
+} from "./console-payments.js?v=api215";
 import { qrDataUrl } from "./qr-lite.js?v=stripe-01";
 import {
   bootAuthChrome,
@@ -49,7 +49,7 @@ import {
   sendAuthMail,
   startResendCountdown,
   otpCooldownSec,
-  } from "./console-auth.js?v=api163";
+} from "./console-auth.js?v=api163";
 import {
   loadApiSession,
   clearApiSession,
@@ -83,7 +83,7 @@ import {
   usdToQuota,
   LLM_BASE,
   MODEL as API_MODEL,
-  publicFacingModelName
+  publicFacingModelName,
 } from "./console-api.js?v=api235c";
 import { formatDeep, usdToDeep, deepToUsd } from "./currency.js?v=deep-01";
 import { t, onLangChange } from "./i18n.js?v=api234b";

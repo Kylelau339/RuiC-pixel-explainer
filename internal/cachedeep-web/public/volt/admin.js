@@ -2269,7 +2269,7 @@ function renderDetectors(data) {
     const exh = Number(uc.exhausted) || 0;
     ucSub.textContent = exh
       ? `作用中 ${Number(uc.active) || 0} · 額度耗盡 ${exh}`
-      : (uc.label || "上游通道狀態");
+      : (uc.label || "賬號池狀態");
   }
   if (ucNote) {
     ucNote.textContent = uc.note || uc.label || "—";

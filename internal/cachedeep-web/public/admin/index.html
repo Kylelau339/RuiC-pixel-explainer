@@ -3,6 +3,7 @@
 <!-- cachedeep api230-detectors -->
 <!-- cachedeep api233-cache-hit-ratio -->
 <!-- cachedeep api247-hit-range-dup -->
+<!-- cachedeep api248-account-pool -->
 <!-- cachedeep-web next-export 2026-11-22T16:14:06.330Z api133-ship -->
 
 <html lang="zh-Hant" data-theme="light" class="theme-light" data-brand="CacheDeep">
@@ -45,9 +46,9 @@
       }
     </style>
     <link rel="stylesheet" href="/volt/overlay.css?v=api104-03" />
-    <link rel="stylesheet" href="/volt/admin.css?v=api247" />
+    <link rel="stylesheet" href="/volt/admin.css?v=api248" />
     <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
-    <script type="module" src="/volt/admin.js?v=api247"></script>
+    <script type="module" src="/volt/admin.js?v=api248"></script>
   </head>
   <body class="volt-page cd-admin"><!-- Google Tag Manager (noscript) -->
 <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-M3LJ8TJK" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
@@ -360,8 +361,17 @@
             <div class="cd-admin_meter" id="opsConcurrencyMeter" aria-hidden="true"><i id="opsConcurrencyBar"></i></div>
             <p class="cd-admin_note" id="opsConcurrencyNote" style="margin-top:8px">讀取中…</p>
           </article>
+          <article class="cd-admin_tile" id="opsAccountPoolTile">
+            <div class="cd-admin_tile_head" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between">
+              <h2 style="margin:0">賬號池</h2>
+            </div>
+            <div class="cd-admin_metric" id="opsUpstreamChannels">—</div>
+            <p class="cd-admin_metric_sub" id="opsUpstreamChannelsSub">OD／多上游 · 作用中 vs 額度耗盡</p>
+            <div class="cd-admin_health" id="opsUpstreamChannelsList" style="margin-top:10px"></div>
+            <p class="cd-admin_note" id="opsUpstreamChannelsNote" style="margin-top:8px">讀取中…</p>
+          </article>
           <article class="cd-admin_tile cd-admin_tile--wide">
-            <h2>Server state</h2>
+            <h2>服務狀態</h2>
             <div class="cd-admin_health" id="opsHealth"></div>
             <p class="cd-admin_metric_sub" id="opsHealthSub">routing · new-api · opcpay · caddy</p>
           </article>

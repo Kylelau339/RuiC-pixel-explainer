@@ -208,6 +208,7 @@ import {
 } from "./lib/email-change.js";
 import { buildRouteMixReport } from "./lib/route-mix.js";
 import { buildAdminDetectors } from "./lib/admin-detectors.js";
+import { buildAdminUsageBoard } from "./lib/admin-usage-board.js";
 import { buildUserUsageReport } from "./lib/user-usage.js";
 import {
   buildHistory,
@@ -2981,6 +2982,44 @@ async function handler(req, res) {
         q: keyword || undefined,
         auth: gate.kind,
       });
+    }
+
+
+    // --- Admin global usage board (all users + username/email) ---
+    // Keep this route when editing server.js (API-243; do not drop on detectors/denylist deploys).
+    if (req.method === "GET" && pathname === "/admin/usage") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      if (!hasNewApiAdmin()) {
+        return send(req, res, 503, { ok: false, error: "no_admin_token" });
+      }
+      try {
+        const report = await buildAdminUsageBoard({
+          rangeRaw: url.searchParams.get("range") || "24h",
+          username:
+            url.searchParams.get("username") ||
+            url.searchParams.get("q") ||
+            url.searchParams.get("keyword") ||
+            "",
+          page: url.searchParams.get("p") || url.searchParams.get("page") || 1,
+          pageSize:
+            url.searchParams.get("page_size") ||
+            url.searchParams.get("size") ||
+            100,
+        });
+        if (!report.ok) {
+          return send(req, res, report.status || 400, report);
+        }
+        return send(req, res, 200, {
+          ...report,
+          admin: { id: me.id, username: me.username, role: me.role },
+        });
+      } catch (e) {
+        return send(req, res, e.status || 502, {
+          ok: false,
+          error: e.code || e.message || "usage_board_failed",
+        });
+      }
     }
 
     // --- Admin user ops (New API proxies; role ≥ 10 + server admin token) ---

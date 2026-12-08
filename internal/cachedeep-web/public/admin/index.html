@@ -44,9 +44,9 @@
       }
     </style>
     <link rel="stylesheet" href="/volt/overlay.css?v=api104-03" />
-    <link rel="stylesheet" href="/volt/admin.css?v=api148-01" />
+    <link rel="stylesheet" href="/volt/admin.css?v=api243d" />
     <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
-    <script type="module" src="/volt/admin.js?v=api233"></script>
+    <script type="module" src="/volt/admin.js?v=api243d"></script>
   </head>
   <body class="volt-page cd-admin"><!-- Google Tag Manager (noscript) -->
 <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-M3LJ8TJK" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
@@ -102,6 +102,7 @@
 
       <div class="cd-admin_navtabs" role="tablist" aria-label="Admin sections">
         <button type="button" data-tab="users" aria-selected="true">用戶</button>
+        <button type="button" data-tab="usage" aria-selected="false">數據看板</button>
         <button type="button" data-tab="providers" aria-selected="false">供應商</button>
         <button type="button" data-tab="ops" aria-selected="false">Ops</button>
         <button type="button" data-tab="announce" aria-selected="false">公告／優惠</button>
@@ -268,6 +269,55 @@
             </div>
           </div>
         </aside>
+      </section>
+
+
+      <!-- USAGE / 數據看板（全站 · 含用戶 · 不對客） -->
+      <section class="cd-admin_panel" data-panel="usage" hidden>
+        <div class="cd-admin_grid">
+          <article class="cd-admin_tile cd-admin_tile--full">
+            <div class="cd-admin_tile_head" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
+              <div>
+                <h2 style="margin:0">數據看板</h2>
+                <p class="cd-admin_note" style="margin:6px 0 0">不對客 · 全站請求 · 每列顯示用戶（username／email）</p>
+              </div>
+              <div class="cd-admin_actions" style="margin:0" role="group" aria-label="用量區間">
+                <button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-usage-board-range="24h" aria-pressed="true">24h</button>
+                <button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-usage-board-range="7d" aria-pressed="false">7d</button>
+                <button type="button" class="cd-admin_btn cd-admin_btn--ghost" data-usage-board-range="30d" aria-pressed="false">30d</button>
+                <button type="button" class="cd-admin_btn cd-admin_btn--ghost" id="usageBoardRefresh">重新整理</button>
+              </div>
+            </div>
+            <div class="cd-users_search" style="margin-top:14px">
+              <label class="cd-admin_note" for="usageBoardUserQ">用戶篩選</label>
+              <input id="usageBoardUserQ" type="search" placeholder="username（New API）" autocomplete="off" />
+              <button type="button" class="cd-admin_btn" id="usageBoardSearch">搜尋</button>
+            </div>
+            <p class="cd-admin_note" id="usageBoardMeta">不對客 · 讀取中…</p>
+            <div class="cd-admin_table_wrap" style="overflow-x:auto">
+              <table class="cd-admin_table" id="usageBoardTable">
+                <thead>
+                  <tr>
+                    <th>時間</th>
+                    <th>用戶</th>
+                    <th>模型</th>
+                    <th>Tokens</th>
+                    <th>快取命中價</th>
+                    <th>費用</th>
+                    <th>延遲</th>
+                  </tr>
+                </thead>
+                <tbody id="usageBoardRows"></tbody>
+              </table>
+            </div>
+            <p class="cd-admin_note" id="usageBoardEmpty" hidden>此區間尚無用量。</p>
+            <div class="cd-admin_actions" id="usageBoardPager" style="margin-top:12px" hidden>
+              <button type="button" class="cd-admin_btn cd-admin_btn--ghost" id="usageBoardPrev">上一頁</button>
+              <span class="cd-admin_note" id="usageBoardPageLabel">—</span>
+              <button type="button" class="cd-admin_btn cd-admin_btn--ghost" id="usageBoardNext">下一頁</button>
+            </div>
+          </article>
+        </div>
       </section>
 
       <!-- OPS -->
@@ -713,23 +763,25 @@
         <div class="cd-finance_tooltip" id="financeTooltip" role="tooltip" hidden></div>
 
         <div class="cd-finance_orders_head">
-          <h2>Orders</h2>
-          <p class="cd-admin_note">僅顯示 sidecar 真實訂單（已停用 mock 種子）。</p>
+          <h2>訂單</h2>
+          <p class="cd-admin_note">僅顯示 sidecar 真實訂單（已停用 mock 種子）。用戶／首充關聯／邀請贈送由 API-240 enrich。</p>
         </div>
 
         <div class="cd-admin_tile cd-admin_tile--full cd-finance_table_wrap">
           <table class="cd-admin_table cd-finance_table">
             <thead>
               <tr>
-                <th>Order / time</th>
-                <th>Pack</th>
+                <th>訂單／時間</th>
+                <th>用戶</th>
+                <th>方案</th>
                 <th>Gross</th>
                 <th>Fee</th>
                 <th>Net</th>
                 <th>Deep</th>
                 <th>USD ledger</th>
-                <th>Status</th>
+                <th>狀態</th>
                 <th>Rail</th>
+                <th>關聯／贈送</th>
               </tr>
             </thead>
             <tbody id="financeOrderRows"></tbody>

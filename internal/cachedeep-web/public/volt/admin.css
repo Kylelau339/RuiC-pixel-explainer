@@ -1275,3 +1275,25 @@ body.cd-admin {
 .cd-admin_meter[data-level="unknown"] > i { background: #868e96; }
 .cd-admin_health [data-ok="at_cap"] i { background: #e03131; }
 .cd-admin_health [data-ok="near"] i { background: #f59f00; }
+
+
+/* API-243: usage board latency bands (same as console) */
+.cd-usage-latency {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.cd-usage-latency.is-lat-ok { color: #1a7f37; }
+.cd-usage-latency.is-lat-warn { color: #a88912; }
+.cd-usage-latency.is-lat-bad { color: #c62828; }
+.cd-free-chip {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid #1a7f37;
+  border-radius: 6px;
+  color: #1a7f37;
+  font-size: 12px;
+}
+/* cd-admin_actions { display:flex } otherwise overrides HTML hidden */
+#usageBoardPager[hidden] {
+  display: none !important;
+}

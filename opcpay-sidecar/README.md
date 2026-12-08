@@ -51,6 +51,7 @@ Node 18+ service wrapping [`opcpay`](https://www.npmjs.com/package/opcpay) and S
 | POST | `/api/ext/trial/chat` | Proxy chat with server-only key; deduct usage |
 | POST | `/api/ext/trial/revoke` | Site-admin revoke device ledger |
 | GET | `/api/admin/route-mix?range=24h\|7d\|30d` | Admin-only flash/eco mix + 命中免計少收 |
+| GET | `/api/pay/admin/usage?range=24h\|7d\|30d&username=&p=` | Global usage board with username/email (Admin) |
 | GET | `/api/pay/admin/users/:id/usage?range=24h\|7d\|30d` | Per-user usage history + flash/eco split (Admin) |
 | GET | `/api/pay/admin/orders` | Finance order JSON feed — **unified admin auth** (see below) |
 | GET | `/api/pay/admin/users` | Admin session → list/search New API users |

@@ -2254,7 +2254,11 @@ async function handler(req, res) {
         const accessToken = auth.startsWith("Bearer ")
           ? auth.slice(7).trim()
           : String(body.access_token || body.accessToken || "").trim();
+        const clientGone = new AbortController();
+        const onClientClose = () => clientGone.abort();
+        res.on("close", onClientClose);
         const result = await trialChat({
+          signal: clientGone.signal,
           device_id: deviceId,
           messages: body.messages,
           temperature: body.temperature,
@@ -2272,6 +2276,16 @@ async function handler(req, res) {
           access_token: accessToken,
           bind_token: extractBindToken(req, body),
         });
+        if (!(result.ok && result.stream && result.upstreamRes)) {
+          res.off("close", onClientClose);
+        }
+        if (res.destroyed) {
+          if (result.ok && result.stream) {
+            result.upstreamRes?.body?.cancel?.().catch(() => {});
+            refundTrialCharge(result.device_hash, result.request_id);
+          }
+          return;
+        }
         const sendBusy = (body) =>
           send(req, res, 503, body, {
             "Retry-After": String(UPSTREAM_BUSY_RETRY_AFTER_S),
@@ -2303,9 +2317,6 @@ async function handler(req, res) {
           });
         }
         if (result.stream && result.upstreamRes) {
-          const clientGone = new AbortController();
-          const onClientClose = () => clientGone.abort();
-          res.on("close", onClientClose);
           const primed = await settleTrialStream(result, {
             signal: clientGone.signal,
           });

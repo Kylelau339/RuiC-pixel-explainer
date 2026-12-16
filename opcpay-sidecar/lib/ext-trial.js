@@ -484,6 +484,10 @@ function upstreamChatUrl() {
 }
 
 const STREAM_SOFT_SPEND = 500;
+function errorBodyTimeoutMs() {
+  const n = Number(process.env.CD_EXT_TRIAL_ERROR_BODY_TIMEOUT_MS);
+  return n > 0 ? n : 10_000;
+}
 const MAX_TRACKED_CHARGES = 64;
 
 /** Max wait for upstream response headers. */
@@ -750,6 +754,12 @@ export async function trialChat(input) {
   let upstreamText;
   const ctrl = new AbortController();
   let abortTimer = setTimeout(() => ctrl.abort(), upstreamTimeoutMs());
+  const sig = input.signal;
+  const onClientAbort = () => ctrl.abort();
+  if (sig) {
+    if (sig.aborted) ctrl.abort();
+    else sig.addEventListener("abort", onClientAbort, { once: true });
+  }
   try {
     const upHeaders = {
       "Content-Type": "application/json",
@@ -766,6 +776,7 @@ export async function trialChat(input) {
     clearTimeout(abortTimer);
     abortTimer = null;
     if (!upstreamRes.ok) {
+      abortTimer = setTimeout(() => ctrl.abort(), errorBodyTimeoutMs());
       upstreamText = await upstreamRes.text().catch(() => "");
       const refunded = precharged
         ? refundTrialCharge(deviceHash, requestId).refunded
@@ -800,6 +811,7 @@ export async function trialChat(input) {
     return busy("fetch", summarizeUpstream(e?.message || e), refunded);
   } finally {
     if (abortTimer) clearTimeout(abortTimer);
+    if (sig) sig.removeEventListener("abort", onClientAbort);
   }
 
   let json = null;

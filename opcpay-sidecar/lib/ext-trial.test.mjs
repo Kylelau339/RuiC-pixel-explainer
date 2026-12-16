@@ -12,6 +12,7 @@ process.env.CD_EXT_DEVICE_SALT = "unit-test-salt";
 process.env.CD_EXT_TRIAL_KEY = "unit-test-upstream-key-not-real";
 process.env.CD_EXT_TRIAL_FIRST_CHUNK_TIMEOUT_MS = "400";
 process.env.CD_EXT_TRIAL_UPSTREAM_TIMEOUT_MS = "300";
+process.env.CD_EXT_TRIAL_ERROR_BODY_TIMEOUT_MS = "200";
 
 let mode = "ok";
 const upstream = http.createServer((req, res) => {
@@ -24,6 +25,11 @@ const upstream = http.createServer((req, res) => {
       return res.end(
         JSON.stringify({ error: { message: "Invalid token (secret-detail)", type: "api_error" } })
       );
+    }
+    if (mode === "stalled-error-body") {
+      res.writeHead(500, { "Content-Type": "application/json" });
+      res.write("{");
+      return; // never finishes
     }
     if (mode === "balance402") {
       res.writeHead(402, { "Content-Type": "application/json" });
@@ -273,6 +279,30 @@ for (const m of ["200-error-event", "200-empty", "200-hang"]) {
   const settled = await settleTrialStream(r, { signal: ac.signal, timeoutMs: 5000 });
   assert.equal(settled.ok, false);
   assert.equal(settled.refunded, true);
+  assert.equal(ledger(d).row.remaining_quota, TRIAL_QUOTA);
+}
+
+// stalled upstream error body must not hold the request or the refund
+{
+  mode = "stalled-error-body";
+  const d = newDevice();
+  const t0 = Date.now();
+  const r = await trialChat(input(d, { stream: true }));
+  assertCleanBusy(r);
+  assert.equal(r.refunded, true);
+  assert.ok(Date.now() - t0 < 2000);
+  assert.equal(ledger(d).row.remaining_quota, TRIAL_QUOTA);
+}
+
+// client already gone before/while upstream request -> refunded, nothing held
+{
+  mode = "200-hang";
+  const d = newDevice();
+  const ac = new AbortController();
+  ac.abort();
+  const r = await trialChat(input(d, { stream: true, signal: ac.signal }));
+  assert.equal(r.ok, false);
+  assert.equal(r.refunded, true);
   assert.equal(ledger(d).row.remaining_quota, TRIAL_QUOTA);
 }
 

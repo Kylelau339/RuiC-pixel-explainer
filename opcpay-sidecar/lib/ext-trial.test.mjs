@@ -11,6 +11,7 @@ process.env.CD_EXT_TRIAL_PATH = path.join(tmp, "ext-devices.json");
 process.env.CD_EXT_DEVICE_SALT = "unit-test-salt";
 process.env.CD_EXT_TRIAL_KEY = "unit-test-upstream-key-not-real";
 process.env.CD_EXT_TRIAL_FIRST_CHUNK_TIMEOUT_MS = "400";
+process.env.CD_EXT_TRIAL_UPSTREAM_TIMEOUT_MS = "300";
 
 let mode = "ok";
 const upstream = http.createServer((req, res) => {
@@ -42,6 +43,26 @@ const upstream = http.createServer((req, res) => {
       res.writeHead(200, { "Content-Type": "text/event-stream" });
       res.write(": keepalive\n\n");
       return; // never sends content
+    }
+    if (mode === "slow-stream") {
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.write('data: {"choices":[{"delta":{"content":"a"}}]}\n\n');
+      setTimeout(() => {
+        res.write('data: {"choices":[{"delta":{"content":"b"}}]}\n\n');
+        res.end();
+      }, 700);
+      return;
+    }
+    if (mode === "slow-json") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.write("{");
+      return setTimeout(
+        () =>
+          res.end(
+            '"choices":[{"message":{"content":"x"}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}'
+          ),
+        600
+      );
     }
     if (wantStream) {
       res.writeHead(200, { "Content-Type": "text/event-stream" });
@@ -215,6 +236,44 @@ for (const m of ["200-error-event", "200-empty", "200-hang"]) {
   const r = await trialChat(input(newDevice(), { stream: true }));
   assertCleanBusy(r);
   process.env.CD_EXT_TRIAL_KEY = saved;
+}
+
+// header timeout must not kill a stream/body that arrives after headers
+{
+  mode = "slow-stream";
+  const d = newDevice();
+  const r = await trialChat(input(d, { stream: true }));
+  assert.equal(r.ok, true);
+  const settled = await settleTrialStream(r);
+  assert.equal(settled.ok, true);
+  let all = Buffer.concat(settled.initial.map((c) => Buffer.from(c))).toString();
+  while (true) {
+    const { done, value } = await settled.reader.read();
+    if (done) break;
+    all += Buffer.from(value).toString();
+  }
+  assert.match(all, /"content":"b"/);
+  assert.equal(ledger(d).row.remaining_quota, TRIAL_QUOTA - 500);
+
+  mode = "slow-json";
+  const d2 = newDevice();
+  const r2 = await trialChat(input(d2, { stream: false }));
+  assert.equal(r2.ok, true);
+}
+
+// client disconnect while priming -> refund
+{
+  mode = "200-hang";
+  const d = newDevice();
+  const r = await trialChat(input(d, { stream: true }));
+  assert.equal(r.ok, true);
+  assert.equal(ledger(d).row.remaining_quota, TRIAL_QUOTA - 500);
+  const ac = new AbortController();
+  setTimeout(() => ac.abort(), 80);
+  const settled = await settleTrialStream(r, { signal: ac.signal, timeoutMs: 5000 });
+  assert.equal(settled.ok, false);
+  assert.equal(settled.refunded, true);
+  assert.equal(ledger(d).row.remaining_quota, TRIAL_QUOTA);
 }
 
 upstream.closeAllConnections?.();

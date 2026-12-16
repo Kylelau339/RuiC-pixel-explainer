@@ -224,6 +224,7 @@ import {
   deviceTrialStatus,
   trialChat,
   settleTrialStream,
+  refundTrialCharge,
   revokeDeviceTrial,
   hasTrialUpstream,
   TRIAL_DEEP,
@@ -2302,8 +2303,22 @@ async function handler(req, res) {
           });
         }
         if (result.stream && result.upstreamRes) {
-          const primed = await settleTrialStream(result);
-          if (!primed.ok) return sendBusy(primed.body);
+          const clientGone = new AbortController();
+          const onClientClose = () => clientGone.abort();
+          res.on("close", onClientClose);
+          const primed = await settleTrialStream(result, {
+            signal: clientGone.signal,
+          });
+          res.off("close", onClientClose);
+          if (!primed.ok) {
+            if (res.destroyed) return;
+            return sendBusy(primed.body);
+          }
+          if (res.destroyed) {
+            primed.reader?.cancel().catch(() => {});
+            refundTrialCharge(result.device_hash, result.request_id);
+            return;
+          }
           const cors = corsHeaders(req);
           res.writeHead(200, {
             "Content-Type":

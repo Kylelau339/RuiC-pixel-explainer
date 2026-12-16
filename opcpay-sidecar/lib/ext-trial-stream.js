@@ -103,6 +103,7 @@ export async function primeUpstreamStream(upstreamRes, opts = {}) {
   const initial = [];
   let text = "";
   const deadline = Date.now() + timeoutMs;
+  const signal = opts.signal;
 
   const cancel = async () => {
     try {
@@ -112,7 +113,29 @@ export async function primeUpstreamStream(upstreamRes, opts = {}) {
     }
   };
 
+  let onAbort;
+  const aborted = new Promise((resolve) => {
+    if (!signal) return;
+    if (signal.aborted) return resolve({ aborted: true });
+    onAbort = () => resolve({ aborted: true });
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  const cleanup = () => {
+    if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+  };
+
+  try {
+    return await primeLoop();
+  } finally {
+    cleanup();
+  }
+
+  async function primeLoop() {
   while (true) {
+    if (signal?.aborted) {
+      await cancel();
+      return { ok: false, reason: "client_disconnected" };
+    }
     const remaining = deadline - Date.now();
     if (remaining <= 0) {
       await cancel();
@@ -122,6 +145,7 @@ export async function primeUpstreamStream(upstreamRes, opts = {}) {
     let chunk;
     try {
       chunk = await Promise.race([
+        aborted,
         reader.read(),
         new Promise((resolve) => {
           timer = setTimeout(() => resolve({ timeout: true }), remaining);
@@ -132,6 +156,10 @@ export async function primeUpstreamStream(upstreamRes, opts = {}) {
       return { ok: false, reason: `stream_error:${e?.message || e}` };
     } finally {
       clearTimeout(timer);
+    }
+    if (chunk?.aborted) {
+      await cancel();
+      return { ok: false, reason: "client_disconnected" };
     }
     if (chunk?.timeout) {
       await cancel();
@@ -152,5 +180,6 @@ export async function primeUpstreamStream(upstreamRes, opts = {}) {
       return { ok: false, reason: "upstream_stream_error" };
     }
     if (verdict === "content") return { ok: true, reader, initial };
+  }
   }
 }

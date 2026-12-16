@@ -486,9 +486,16 @@ function upstreamChatUrl() {
 const STREAM_SOFT_SPEND = 500;
 const MAX_TRACKED_CHARGES = 64;
 
+/** Max wait for upstream response headers. */
 function upstreamTimeoutMs() {
   const n = Number(process.env.CD_EXT_TRIAL_UPSTREAM_TIMEOUT_MS);
   return n > 0 ? n : 60_000;
+}
+
+/** Max total time for a non-stream completion (headers + body). */
+function nonStreamTotalTimeoutMs() {
+  const n = Number(process.env.CD_EXT_TRIAL_NONSTREAM_TIMEOUT_MS);
+  return n > 0 ? n : 180_000;
 }
 
 export function mintRequestId() {
@@ -741,6 +748,8 @@ export async function trialChat(input) {
 
   let upstreamRes;
   let upstreamText;
+  const ctrl = new AbortController();
+  let abortTimer = setTimeout(() => ctrl.abort(), upstreamTimeoutMs());
   try {
     const upHeaders = {
       "Content-Type": "application/json",
@@ -752,8 +761,10 @@ export async function trialChat(input) {
       method: "POST",
       headers: upHeaders,
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(upstreamTimeoutMs()),
+      signal: ctrl.signal,
     });
+    clearTimeout(abortTimer);
+    abortTimer = null;
     if (!upstreamRes.ok) {
       upstreamText = await upstreamRes.text().catch(() => "");
       const refunded = precharged
@@ -780,12 +791,15 @@ export async function trialChat(input) {
         spent_deep: STREAM_SOFT_SPEND / QUOTA_PER_DEEP,
       };
     }
+    abortTimer = setTimeout(() => ctrl.abort(), nonStreamTotalTimeoutMs());
     upstreamText = await upstreamRes.text();
   } catch (e) {
     const refunded = precharged
       ? refundTrialCharge(deviceHash, requestId).refunded
       : false;
     return busy("fetch", summarizeUpstream(e?.message || e), refunded);
+  } finally {
+    if (abortTimer) clearTimeout(abortTimer);
   }
 
   let json = null;
@@ -855,6 +869,7 @@ export async function trialChat(input) {
  */
 export async function settleTrialStream(result, opts = {}) {
   const primed = await primeUpstreamStream(result.upstreamRes, {
+    signal: opts.signal,
     timeoutMs:
       opts.timeoutMs ||
       Number(process.env.CD_EXT_TRIAL_FIRST_CHUNK_TIMEOUT_MS) ||

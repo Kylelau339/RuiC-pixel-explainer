@@ -25,9 +25,9 @@
  *   `insufficient_quota` (never gateway 502; never soft-map as upstream OD 402/503)
  * - API-212: open SSE headers (+ early : cd-open KA) as soon as upstream is 2xx —
  *   do NOT wait for first body byte (WorkBuddy/agents ~30s response-start timeout)
- * - API-232: prepend `[cd-debug] ts=… msg=…` on **last user turn only**
- *   (system + history byte-stable for DeepSeek prompt-cache); same ids in logs;
- *   ComplexityScore strips the prefix
+ * - API-232: debug correlation `ts` + `msg` id in logs / route-mix and upstream
+ *   `x-cd-msg-*` headers only. NEVER injected into messages[] (models echo it to
+ *   end users); legacy `[cd-debug]` headers echoed in history are stripped
  * - API-235: proxy re-issues on upstream **account-unusable** (402/auth/quota/
  *   no-channel/5xx drain) so New API can pick the next healthy channel after
  *   auto-disable — never leave clients stuck on a dead account. Customer Deep
@@ -1397,7 +1397,8 @@ async function handleChat(req, res) {
   const decision = decidePool(payload);
   const upstreamModel = mapUpstreamModel(decision.pool);
 
-  // API-232: last user turn only — system + history stay byte-stable for prompt-cache.
+  // API-232: correlation ids go to logs + x-cd-msg-* headers only; never into messages[]
+  // (models echo leading user text → leaked `[cd-debug]` into DeepSelect results).
   const debug = applyPayloadLastUserDebugPrefix(payload);
   const next = {
     ...debug.payload,
@@ -1460,6 +1461,10 @@ async function handleChat(req, res) {
   headers["content-length"] = String(rewriteBody.length);
   headers["x-cd-route-pool"] = decision.pool;
   headers["x-cd-route-reason"] = String(decision.reason || "").slice(0, 120);
+  if (debug.msgId) {
+    headers["x-cd-msg-id"] = debug.msgId;
+    headers["x-cd-msg-ts"] = debug.ts;
+  }
 
   const wantsStream = Boolean(next.stream);
 
@@ -2293,7 +2298,7 @@ const server = http.createServer(async (req, res) => {
       })();
       res.on("close", releaseOnce);
       res.on("finish", releaseOnce);
-      // Public-model scrub (eco hide) + API-232 last-user debug prefix when messages[] present.
+      // Public-model scrub (eco hide) + API-232 legacy `[cd-debug]` strip when messages[] present.
       let rewriteBody = null;
       try {
         const raw = await readBody(req);
@@ -2382,30 +2387,25 @@ if (process.argv.includes("--smoke")) {
       },
     ],
   });
-  // API-232: last-user debug prefix (cache-safe) + score strip
+  // API-232: no debug text in messages[]; legacy echoed headers stripped; score strips too
   const {
-    applyLastUserDebugPrefix,
+    applyPayloadLastUserDebugPrefix: smokeApply,
     stripDebugPrefixFromText,
-    textHasDebugPrefix,
   } = await import("./lib/debug-prefix.js");
   const { flattenContentForScore } = await import("./lib/score.js");
-  const histSys = "You are helpful.";
-  const histUser = "old turn";
-  const histAsst = "old reply";
-  const newUser = "hello world";
-  const prefixed = applyLastUserDebugPrefix(
-    [
-      { role: "system", content: histSys },
-      { role: "user", content: histUser },
-      { role: "assistant", content: histAsst },
-      { role: "user", content: newUser },
-    ],
+  const smokeMsgs = [
+    { role: "system", content: "You are helpful." },
+    { role: "user", content: "old turn" },
+    {
+      role: "assistant",
+      content: "[cd-debug] ts=2026-11-30T01:55:00Z msg=cdmsg_smoke00\n\nold reply",
+    },
+    { role: "user", content: "hello world" },
+  ];
+  const smokeOut = smokeApply(
+    { messages: smokeMsgs },
     { ts: "2026-11-30T01:55:00Z", msgId: "cdmsg_smoke01" }
   );
-  const again = applyLastUserDebugPrefix(prefixed.messages, {
-    ts: "2026-11-30T01:56:00Z",
-    msgId: "cdmsg_smoke02",
-  });
   const scoreWithPrefix = decidePool({
     messages: [
       {
@@ -2417,18 +2417,20 @@ if (process.argv.includes("--smoke")) {
   });
   const scoreBare = decidePool({ messages: [{ role: "user", content: "你好" }] });
   const smoke232 = {
-    applied: prefixed.applied === true,
-    last_starts_with_marker: textHasDebugPrefix(
-      String(prefixed.messages[3].content || "")
+    ids_allocated: smokeOut.msgId === "cdmsg_smoke01",
+    not_applied: smokeOut.applied === false,
+    no_marker_in_messages: !JSON.stringify(smokeOut.payload.messages).includes(
+      "[cd-debug]"
     ),
-    history_untouched:
-      prefixed.messages[0].content === histSys &&
-      prefixed.messages[1].content === histUser &&
-      prefixed.messages[2].content === histAsst,
-    no_double_prefix: again.skipped === true && again.applied === false,
+    user_untouched:
+      smokeOut.payload.messages[3].content === "hello world" &&
+      smokeOut.payload.messages[1].content === "old turn",
+    legacy_history_stripped:
+      smokeOut.payload.messages[2].content === "old reply",
     strip_ok:
-      stripDebugPrefixFromText(String(prefixed.messages[3].content)) ===
-      newUser,
+      stripDebugPrefixFromText(
+        "[cd-debug] ts=2026-11-30T01:55:00Z msg=cdmsg_x\n\nhi"
+      ) === "hi",
     score_unaffected:
       scoreWithPrefix.pool === scoreBare.pool &&
       scoreWithPrefix.score === scoreBare.score,

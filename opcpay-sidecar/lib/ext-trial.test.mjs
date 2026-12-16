@@ -284,14 +284,14 @@ for (const m of ["200-error-event", "200-empty", "200-hang"]) {
   assert.equal(ledger(d).row.chats_by_day[dayA], 1, "abort keeps daily counter");
 }
 
-// upstream-caused refunds do return the daily counter
+// upstream-caused refunds also keep the daily counter (caps bound upstream load)
 {
   mode = "401";
   const d = newDevice();
   const r = await trialChat(input(d, { stream: true }));
   assert.equal(r.refunded, true);
   const dayB = new Date().toISOString().slice(0, 10);
-  assert.equal(ledger(d).row.chats_by_day[dayB] || 0, 0);
+  assert.equal(ledger(d).row.chats_by_day[dayB], 1);
 }
 
 // stalled upstream error body must not hold the request or the refund
@@ -318,6 +318,20 @@ for (const m of ["200-error-event", "200-empty", "200-hang"]) {
   assert.equal(ledger(d).row.remaining_quota, TRIAL_QUOTA);
   const day0 = new Date().toISOString().slice(0, 10);
   assert.equal(ledger(d).row.chats_by_day[day0], 1, "pre-aborted keeps counter");
+}
+
+// looping failing stream requests cannot bypass the daily device cap
+{
+  mode = "401";
+  const d = newDevice();
+  let limited = null;
+  for (let i = 0; i < 45 && !limited; i++) {
+    const r = await trialChat(input(d, { stream: true }));
+    if (r.error === "device_chat_rate_limited") limited = i;
+    else assert.equal(r.error, "upstream_busy");
+  }
+  assert.equal(limited, 40);
+  assert.equal(ledger(d).row.remaining_quota, TRIAL_QUOTA);
 }
 
 upstream.closeAllConnections?.();

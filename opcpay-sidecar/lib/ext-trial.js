@@ -552,10 +552,11 @@ export function chargeTrialUpfront({
 
 /**
  * Refund a pre-deducted charge. Idempotent per request id: a second call (or an
- * unknown id) is a no-op. Also returns the daily device/IP request counters.
+ * unknown id) is a no-op. Also returns the daily device/IP request counters
+ * unless `keepCounters` is set (client aborts).
  * @returns {{ ok: boolean, refunded: boolean, amount: number }}
  */
-export function refundTrialCharge(deviceHash, requestId) {
+export function refundTrialCharge(deviceHash, requestId, opts = {}) {
   const store = readStore();
   const row = store.devices[deviceHash];
   const charge = row?.charges?.[requestId];
@@ -571,11 +572,15 @@ export function refundTrialCharge(deviceHash, requestId) {
     );
   }
   row.used_quota = Math.max(0, (Number(row.used_quota) || 0) - amount);
-  if (charge.day && row.chats_by_day?.[charge.day] > 0) {
-    row.chats_by_day[charge.day] -= 1;
-  }
-  if (charge.ip_chat_key && store.ip_chats[charge.ip_chat_key] > 0) {
-    store.ip_chats[charge.ip_chat_key] -= 1;
+  // Client-initiated aborts still cost the shared upstream, so they keep
+  // counting toward the daily device/IP request caps.
+  if (!opts.keepCounters) {
+    if (charge.day && row.chats_by_day?.[charge.day] > 0) {
+      row.chats_by_day[charge.day] -= 1;
+    }
+    if (charge.ip_chat_key && store.ip_chats[charge.ip_chat_key] > 0) {
+      store.ip_chats[charge.ip_chat_key] -= 1;
+    }
   }
   charge.refunded = true;
   charge.refunded_at = new Date().toISOString();
@@ -806,7 +811,9 @@ export async function trialChat(input) {
     upstreamText = await upstreamRes.text();
   } catch (e) {
     const refunded = precharged
-      ? refundTrialCharge(deviceHash, requestId).refunded
+      ? refundTrialCharge(deviceHash, requestId, {
+          keepCounters: Boolean(sig?.aborted),
+        }).refunded
       : false;
     return busy("fetch", summarizeUpstream(e?.message || e), refunded);
   } finally {
@@ -888,7 +895,9 @@ export async function settleTrialStream(result, opts = {}) {
       45_000,
   });
   if (primed.ok) return primed;
-  const refund = refundTrialCharge(result.device_hash, result.request_id);
+  const refund = refundTrialCharge(result.device_hash, result.request_id, {
+    keepCounters: primed.reason === "client_disconnected",
+  });
   console.error(
     `[ext-trial] stream failed before content req=${result.request_id} reason=${summarizeUpstream(primed.reason)} refunded=${refund.refunded}`
   );

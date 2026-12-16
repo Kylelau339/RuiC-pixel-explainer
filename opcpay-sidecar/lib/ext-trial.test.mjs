@@ -304,6 +304,8 @@ for (const m of ["200-error-event", "200-empty", "200-hang"]) {
   assert.equal(r.ok, false);
   assert.equal(r.refunded, true);
   assert.equal(ledger(d).row.remaining_quota, TRIAL_QUOTA);
+  const day0 = new Date().toISOString().slice(0, 10);
+  assert.equal(ledger(d).row.chats_by_day[day0], 1, "pre-aborted keeps counter");
 }
 
 upstream.closeAllConnections?.();

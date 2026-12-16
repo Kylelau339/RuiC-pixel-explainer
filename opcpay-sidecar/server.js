@@ -2282,7 +2282,9 @@ async function handler(req, res) {
         if (res.destroyed) {
           if (result.ok && result.stream) {
             result.upstreamRes?.body?.cancel?.().catch(() => {});
-            refundTrialCharge(result.device_hash, result.request_id);
+            refundTrialCharge(result.device_hash, result.request_id, {
+              keepCounters: true,
+            });
           }
           return;
         }
@@ -2327,7 +2329,9 @@ async function handler(req, res) {
           }
           if (res.destroyed) {
             primed.reader?.cancel().catch(() => {});
-            refundTrialCharge(result.device_hash, result.request_id);
+            refundTrialCharge(result.device_hash, result.request_id, {
+              keepCounters: true,
+            });
             return;
           }
           const cors = corsHeaders(req);

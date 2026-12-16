@@ -6,7 +6,8 @@
   "description": "Minimal live routing: public deepseek-v4.1-flash → eco / flash; hide eco from /v1/models",
   "scripts": {
     "start": "node server.js",
-    "smoke": "node server.js --smoke"
+    "smoke": "node server.js --smoke",
+    "test": "node --test test/no-debug-leak.test.mjs"
   },
   "engines": {
     "node": ">=20"

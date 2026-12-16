@@ -48,7 +48,7 @@ Node 18+ service wrapping [`opcpay`](https://www.npmjs.com/package/opcpay) and S
 | POST | `/api/ext/chat` | Bound-account chat proxy (optional SSE) |
 | POST | `/api/ext/trial/claim` | Mint/idempotent peek of per-device 1 Deep trial |
 | GET/POST | `/api/ext/trial/status` | Remaining trial quota |
-| POST | `/api/ext/trial/chat` | Proxy chat with server-only key; deduct usage |
+| POST | `/api/ext/trial/chat` | Proxy chat with server-only key (`CD_EXT_TRIAL_KEY`); deduct usage. Upstream non-2xx / stream dying before first content → refund (per request id) + `503 {ok:false,error:{code:'upstream_busy'}}` (never `trial_exhausted`/`need_login`, upstream body never forwarded) |
 | POST | `/api/ext/trial/revoke` | Site-admin revoke device ledger |
 | GET | `/api/admin/route-mix?range=24h\|7d\|30d` | Admin-only flash/eco mix + 命中免計少收 |
 | GET | `/api/pay/admin/usage?range=24h\|7d\|30d&username=&p=` | Global usage board with username/email (Admin) |

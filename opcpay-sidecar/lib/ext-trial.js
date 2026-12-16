@@ -13,6 +13,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 import { dataDir } from "./env.js";
+import {
+  UPSTREAM_BUSY_CODE,
+  UPSTREAM_BUSY_STATUS,
+  UPSTREAM_BUSY_MESSAGE,
+  summarizeUpstream,
+  upstreamBusyBody,
+  primeUpstreamStream,
+} from "./ext-trial-stream.js";
 import { QUOTA_PER_DEEP, newApiBase } from "./newapi.js";
 import {
   trialAbuseIp,
@@ -475,13 +483,111 @@ function upstreamChatUrl() {
   return `${newApiBase()}/v1/chat/completions`;
 }
 
+const STREAM_SOFT_SPEND = 500;
+const MAX_TRACKED_CHARGES = 64;
+
+function upstreamTimeoutMs() {
+  const n = Number(process.env.CD_EXT_TRIAL_UPSTREAM_TIMEOUT_MS);
+  return n > 0 ? n : 60_000;
+}
+
+export function mintRequestId() {
+  return `req_${randomBytes(9).toString("base64url")}`;
+}
+
+/**
+ * Pre-deduct a stream charge and record it by request id so it can be refunded.
+ * Re-reads the ledger so concurrent requests cannot lose updates.
+ * @returns {boolean} false if the device has no quota left
+ */
+export function chargeTrialUpfront({
+  deviceHash,
+  requestId,
+  amount,
+  day = utcDay(),
+  ipChatKey,
+}) {
+  const store = readStore();
+  const row = store.devices[deviceHash];
+  if (!row || row.revoked) return false;
+  const rem = Number(row.remaining_quota) || 0;
+  if (rem <= 0) return false;
+  const spend = Math.min(amount, rem);
+  row.remaining_quota = rem - spend;
+  row.used_quota = (Number(row.used_quota) || 0) + spend;
+  row.chats_by_day = row.chats_by_day || {};
+  row.chats_by_day[day] = (Number(row.chats_by_day[day]) || 0) + 1;
+  if (ipChatKey) {
+    store.ip_chats[ipChatKey] = (Number(store.ip_chats[ipChatKey]) || 0) + 1;
+  }
+  row.charges = row.charges && typeof row.charges === "object" ? row.charges : {};
+  row.charges[requestId] = {
+    amount: spend,
+    day,
+    ip_chat_key: ipChatKey || null,
+    at: new Date().toISOString(),
+    refunded: false,
+  };
+  const ids = Object.keys(row.charges);
+  if (ids.length > MAX_TRACKED_CHARGES) {
+    for (const id of ids.slice(0, ids.length - MAX_TRACKED_CHARGES)) {
+      delete row.charges[id];
+    }
+  }
+  store.devices[deviceHash] = row;
+  writeStore(store);
+  return true;
+}
+
+/**
+ * Refund a pre-deducted charge. Idempotent per request id: a second call (or an
+ * unknown id) is a no-op. Also returns the daily device/IP request counters.
+ * @returns {{ ok: boolean, refunded: boolean, amount: number }}
+ */
+export function refundTrialCharge(deviceHash, requestId) {
+  const store = readStore();
+  const row = store.devices[deviceHash];
+  const charge = row?.charges?.[requestId];
+  if (!row || !charge || charge.refunded) {
+    return { ok: true, refunded: false, amount: 0 };
+  }
+  const amount = Math.max(0, Number(charge.amount) || 0);
+  const total = Math.max(TRIAL_QUOTA, Number(row.total_quota) || TRIAL_QUOTA);
+  if (!row.revoked) {
+    row.remaining_quota = Math.min(
+      total,
+      (Number(row.remaining_quota) || 0) + amount
+    );
+  }
+  row.used_quota = Math.max(0, (Number(row.used_quota) || 0) - amount);
+  if (charge.day && row.chats_by_day?.[charge.day] > 0) {
+    row.chats_by_day[charge.day] -= 1;
+  }
+  if (charge.ip_chat_key && store.ip_chats[charge.ip_chat_key] > 0) {
+    store.ip_chats[charge.ip_chat_key] -= 1;
+  }
+  charge.refunded = true;
+  charge.refunded_at = new Date().toISOString();
+  store.devices[deviceHash] = row;
+  writeStore(store);
+  return { ok: true, refunded: true, amount };
+}
+
 /**
  * Proxy one chat completion, deducting estimated quota from the device ledger.
  * @param {{ device_id: string, messages: object[], ip?: string, soft_fp?: string, remote_host?: string, headers?: object, access_token?: string, bind_token?: string, temperature?: number, action?: string, stream?: boolean, has_vision?: boolean, thinking?: boolean|object }} input
  */
 export async function trialChat(input) {
   if (!hasTrialUpstream()) {
-    return { ok: false, status: 503, error: "trial_upstream_unset" };
+    console.error("[ext-trial] CD_EXT_TRIAL_KEY is not set");
+    return {
+      ok: false,
+      status: UPSTREAM_BUSY_STATUS,
+      error: UPSTREAM_BUSY_CODE,
+      message: UPSTREAM_BUSY_MESSAGE,
+      need_login: false,
+      retryable: true,
+    };
   }
 
   const v = validateDeviceId(input.device_id);
@@ -589,6 +695,50 @@ export async function trialChat(input) {
     body.thinking = false;
   }
 
+  const requestId = String(input.request_id || "").trim() || mintRequestId();
+  const logUpstream = (kind, detail) => {
+    console.error(
+      `[ext-trial] upstream failure req=${requestId} kind=${kind} ${detail || ""}`.trim()
+    );
+  };
+  const busy = (kind, detail, refunded) => {
+    logUpstream(kind, detail);
+    const cur = readStore().devices[deviceHash];
+    return {
+      ok: false,
+      status: UPSTREAM_BUSY_STATUS,
+      error: UPSTREAM_BUSY_CODE,
+      message: UPSTREAM_BUSY_MESSAGE,
+      need_login: false,
+      retryable: true,
+      request_id: requestId,
+      refunded: Boolean(refunded),
+      trial: cur ? publicDevice(cur, deviceHash) : undefined,
+    };
+  };
+
+  // Streams are charged up front (per request id) and refunded on failure.
+  let precharged = false;
+  if (wantStream) {
+    precharged = chargeTrialUpfront({
+      deviceHash,
+      requestId,
+      amount: STREAM_SOFT_SPEND,
+      day,
+      ipChatKey,
+    });
+    if (!precharged) {
+      return {
+        ok: false,
+        status: 402,
+        error: "trial_exhausted",
+        need_login: true,
+        message: "设备试用额度已用完，请前往 CacheDeep 控制台登录并绑定账户 Deep。",
+        console_url: "https://cachedeep.com/console/?ext=1",
+      };
+    }
+  }
+
   let upstreamRes;
   let upstreamText;
   try {
@@ -602,42 +752,40 @@ export async function trialChat(input) {
       method: "POST",
       headers: upHeaders,
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(upstreamTimeoutMs()),
     });
+    if (!upstreamRes.ok) {
+      upstreamText = await upstreamRes.text().catch(() => "");
+      const refunded = precharged
+        ? refundTrialCharge(deviceHash, requestId).refunded
+        : false;
+      return busy(
+        "http",
+        `status=${upstreamRes.status} body=${summarizeUpstream(upstreamText)}`,
+        refunded
+      );
+    }
     if (wantStream) {
-      // Deduct a soft minimum now; refine after client disconnect is best-effort.
-      // For stream, return pipe; quota deducted on approx after we tee is hard —
-      // deduct estimated floor (1k tokens) then adjust is out of scope; use prior
-      // non-stream estimate path by buffering is wrong for true stream.
-      // Soft-charge: mark chat counters; leave quota deduction to a later
-      // completion event if provided. For MVP, deduct 500 quota units up front.
-      const softSpend = 500;
-      const remBefore = Number(row.remaining_quota) || 0;
-      row.remaining_quota = Math.max(0, remBefore - softSpend);
-      row.used_quota = (Number(row.used_quota) || 0) + softSpend;
-      if (!row.chats_by_day) row.chats_by_day = {};
-      row.chats_by_day[day] = deviceDayCount;
-      store.devices[deviceHash] = row;
-      store.ip_chats[ipChatKey] = ipChatCount;
-      writeStore(store);
+      const cur = readStore().devices[deviceHash] || row;
       return {
         ok: true,
         stream: true,
         upstreamRes,
-        trial: publicDevice(row, deviceHash),
+        request_id: requestId,
+        device_hash: deviceHash,
+        trial: publicDevice(cur, deviceHash),
         public_model: TRIAL_MODEL,
         route: hasVision ? "flash" : "eco",
-        spent_quota: softSpend,
-        spent_deep: softSpend / QUOTA_PER_DEEP,
+        spent_quota: STREAM_SOFT_SPEND,
+        spent_deep: STREAM_SOFT_SPEND / QUOTA_PER_DEEP,
       };
     }
     upstreamText = await upstreamRes.text();
   } catch (e) {
-    return {
-      ok: false,
-      status: 502,
-      error: "upstream_fetch_failed",
-      detail: e?.message || String(e),
-    };
+    const refunded = precharged
+      ? refundTrialCharge(deviceHash, requestId).refunded
+      : false;
+    return busy("fetch", summarizeUpstream(e?.message || e), refunded);
   }
 
   let json = null;
@@ -647,35 +795,8 @@ export async function trialChat(input) {
     json = null;
   }
 
-  if (!upstreamRes.ok) {
-    const apiMsg =
-      json?.error?.message ||
-      json?.message ||
-      (upstreamText && upstreamText.slice(0, 240)) ||
-      `HTTP ${upstreamRes.status}`;
-    // Map upstream balance issues → need_login (shared trial key emptied / farm).
-    if (
-      upstreamRes.status === 402 ||
-      /balance|quota|credit|insufficient/i.test(apiMsg)
-    ) {
-      return {
-        ok: false,
-        status: 402,
-        error: "trial_exhausted",
-        need_login: true,
-        message: "试用通道暂时不可用或额度已尽，请登录 CacheDeep 使用账户余额。",
-        console_url: "https://cachedeep.com/console/",
-        upstream: apiMsg,
-      };
-    }
-    return {
-      ok: false,
-      status: upstreamRes.status >= 400 && upstreamRes.status < 600
-        ? upstreamRes.status
-        : 502,
-      error: "upstream_error",
-      message: apiMsg,
-    };
+  if (json?.error || !Array.isArray(json?.choices) || !json.choices.length) {
+    return busy("bad_body", summarizeUpstream(upstreamText), false);
   }
 
   const usage = json?.usage || {};
@@ -724,6 +845,35 @@ export async function trialChat(input) {
     public_model: TRIAL_MODEL,
     route: hasVision ? "flash" : "eco",
     need_login: remAfter <= 0,
+  };
+}
+
+/**
+ * Wait for the first content chunk of a stream returned by trialChat.
+ * On failure (no content / error event / timeout) the up-front charge is
+ * refunded and a clean busy payload is returned instead of upstream bytes.
+ */
+export async function settleTrialStream(result, opts = {}) {
+  const primed = await primeUpstreamStream(result.upstreamRes, {
+    timeoutMs:
+      opts.timeoutMs ||
+      Number(process.env.CD_EXT_TRIAL_FIRST_CHUNK_TIMEOUT_MS) ||
+      45_000,
+  });
+  if (primed.ok) return primed;
+  const refund = refundTrialCharge(result.device_hash, result.request_id);
+  console.error(
+    `[ext-trial] stream failed before content req=${result.request_id} reason=${summarizeUpstream(primed.reason)} refunded=${refund.refunded}`
+  );
+  const cur = readStore().devices[result.device_hash];
+  return {
+    ok: false,
+    status: UPSTREAM_BUSY_STATUS,
+    refunded: refund.refunded,
+    body: upstreamBusyBody({
+      request_id: result.request_id,
+      trial: cur ? publicDevice(cur, result.device_hash) : undefined,
+    }),
   };
 }
 

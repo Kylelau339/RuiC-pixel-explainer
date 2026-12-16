@@ -280,6 +280,18 @@ for (const m of ["200-error-event", "200-empty", "200-hang"]) {
   assert.equal(settled.ok, false);
   assert.equal(settled.refunded, true);
   assert.equal(ledger(d).row.remaining_quota, TRIAL_QUOTA);
+  const dayA = new Date().toISOString().slice(0, 10);
+  assert.equal(ledger(d).row.chats_by_day[dayA], 1, "abort keeps daily counter");
+}
+
+// upstream-caused refunds do return the daily counter
+{
+  mode = "401";
+  const d = newDevice();
+  const r = await trialChat(input(d, { stream: true }));
+  assert.equal(r.refunded, true);
+  const dayB = new Date().toISOString().slice(0, 10);
+  assert.equal(ledger(d).row.chats_by_day[dayB] || 0, 0);
 }
 
 // stalled upstream error body must not hold the request or the refund

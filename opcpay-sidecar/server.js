@@ -223,6 +223,8 @@ import {
   claimDeviceTrial,
   deviceTrialStatus,
   trialChat,
+  settleTrialStream,
+  refundTrialCharge,
   revokeDeviceTrial,
   hasTrialUpstream,
   TRIAL_DEEP,
@@ -231,6 +233,11 @@ import {
   CLAIMS_PER_IP_DAY,
   CLAIMS_PER_SOFT_FP_DAY,
 } from "./lib/ext-trial.js";
+import {
+  UPSTREAM_BUSY_CODE,
+  UPSTREAM_BUSY_RETRY_AFTER_S,
+  upstreamBusyBody,
+} from "./lib/ext-trial-stream.js";
 import {
   bindExtensionAccount,
   bindAccountStatus,
@@ -2247,7 +2254,11 @@ async function handler(req, res) {
         const accessToken = auth.startsWith("Bearer ")
           ? auth.slice(7).trim()
           : String(body.access_token || body.accessToken || "").trim();
+        const clientGone = new AbortController();
+        const onClientClose = () => clientGone.abort();
+        res.on("close", onClientClose);
         const result = await trialChat({
+          signal: clientGone.signal,
           device_id: deviceId,
           messages: body.messages,
           temperature: body.temperature,
@@ -2265,7 +2276,30 @@ async function handler(req, res) {
           access_token: accessToken,
           bind_token: extractBindToken(req, body),
         });
+        if (!(result.ok && result.stream && result.upstreamRes)) {
+          res.off("close", onClientClose);
+        }
+        if (res.destroyed) {
+          if (result.ok && result.stream) {
+            result.upstreamRes?.body?.cancel?.().catch(() => {});
+            refundTrialCharge(result.device_hash, result.request_id);
+          }
+          return;
+        }
+        const sendBusy = (body) =>
+          send(req, res, 503, body, {
+            "Retry-After": String(UPSTREAM_BUSY_RETRY_AFTER_S),
+            "X-CD-Request-Id": body.request_id || "",
+          });
         if (!result.ok) {
+          if (result.error === UPSTREAM_BUSY_CODE) {
+            return sendBusy(
+              upstreamBusyBody({
+                request_id: result.request_id,
+                trial: result.trial,
+              })
+            );
+          }
           return send(req, res, result.status || 400, {
             ok: false,
             error: result.error,
@@ -2283,39 +2317,55 @@ async function handler(req, res) {
           });
         }
         if (result.stream && result.upstreamRes) {
-          const up = result.upstreamRes;
+          const primed = await settleTrialStream(result, {
+            signal: clientGone.signal,
+          });
+          res.off("close", onClientClose);
+          if (!primed.ok) {
+            if (res.destroyed) return;
+            return sendBusy(primed.body);
+          }
+          if (res.destroyed) {
+            primed.reader?.cancel().catch(() => {});
+            refundTrialCharge(result.device_hash, result.request_id);
+            return;
+          }
           const cors = corsHeaders(req);
-          res.writeHead(up.status, {
+          res.writeHead(200, {
             "Content-Type":
-              up.headers.get("content-type") || "text/event-stream; charset=utf-8",
+              result.upstreamRes.headers.get("content-type") ||
+              "text/event-stream; charset=utf-8",
             "Cache-Control": "no-cache, no-transform",
             Connection: "keep-alive",
             "Access-Control-Allow-Origin": cors["Access-Control-Allow-Origin"],
             Vary: "Origin",
             "X-CD-Public-Model": result.public_model || "deepseek-v4.1-flash",
             "X-CD-Route": result.route || "",
+            "X-CD-Request-Id": result.request_id || "",
           });
-          if (up.body && typeof up.body.getReader === "function") {
-            const reader = up.body.getReader();
-            const pump = async () => {
-              while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                res.write(Buffer.from(value));
-              }
-              res.end();
-            };
-            pump().catch(() => {
-              try {
-                res.end();
-              } catch {
-                /* ignore */
-              }
-            });
+          for (const chunk of primed.initial) res.write(Buffer.from(chunk));
+          if (!primed.reader) {
+            res.end();
             return;
           }
-          const text = await up.text();
-          res.end(text);
+          const reader = primed.reader;
+          res.on("close", () => {
+            reader.cancel().catch(() => {});
+          });
+          (async () => {
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              res.write(Buffer.from(value));
+            }
+            res.end();
+          })().catch(() => {
+            try {
+              res.end();
+            } catch {
+              /* ignore */
+            }
+          });
           return;
         }
         // OpenAI-shaped completion + trial envelope for the extension.

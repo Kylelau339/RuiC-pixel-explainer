@@ -31,6 +31,10 @@ fs.copyFileSync(
   path.join(libDir, "ext-trial-abuse.js")
 );
 fs.copyFileSync(
+  path.join(rootLib, "ext-trial-stream.js"),
+  path.join(libDir, "ext-trial-stream.js")
+);
+fs.copyFileSync(
   path.join(rootLib, "ext-trial.js"),
   path.join(libDir, "ext-trial.js")
 );

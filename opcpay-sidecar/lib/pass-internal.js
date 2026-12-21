@@ -48,6 +48,7 @@ export async function handlePassInternal(req, res, url, helpers) {
       payload: body.payload || {},
       leaseId: body.lease_id,
       paygLeaseId: body.payg_lease_id || body.paygLeaseId,
+      billingModel: body.billing_model || body.billingModel,
     });
     clientGone = clientGone || Boolean(req.aborted || req.destroyed || req.socket?.destroyed);
     if (clientGone) {

@@ -114,7 +114,7 @@ async function post(pathname, body) {
   return { status: res.status, data };
 }
 
-export async function admitPass({ userId, tokenKey, payload }) {
+export async function admitPass({ userId, tokenKey, payload, billingModel }) {
   if (!userId && !tokenKey) return { billing: "payg", ok: true };
   const paygLeaseId = `payg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
   try {
@@ -123,6 +123,7 @@ export async function admitPass({ userId, tokenKey, payload }) {
       token_key: tokenKey,
       payload,
       payg_lease_id: paygLeaseId,
+      billing_model: billingModel || undefined,
     });
     if (!data || !data.billing) {
       await releasePass(data?.payg_lease_id || paygLeaseId);

@@ -2419,10 +2419,13 @@ const server = http.createServer(async (req, res) => {
       } catch {
         /* fall through — proxy will read empty / fail open */
       }
+      const billedModel =
+        !rewriteModel && typeof payload?.model === "string" && payload.model ? payload.model : undefined;
       const passDecision = await admitPass({
         userId: identity.userId,
         tokenKey: identity.tokenKey,
         payload: payload || {},
+        billingModel: billedModel,
       });
       if (passDecision?.billing === "reject") {
         res.writeHead(passDecision.http_status || 403, { "content-type": "application/json" });
@@ -2470,7 +2473,7 @@ const server = http.createServer(async (req, res) => {
           lease_id: passDecision.lease_id,
           user_id: identity.userId,
           plan_id: passDecision.plan_id,
-          model: passDecision.model,
+          model: billedModel || passDecision.model,
           route: passDecision.route,
           prompt_tokens: usage.prompt_tokens,
           completion_tokens: usage.completion_tokens,

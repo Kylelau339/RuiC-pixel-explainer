@@ -49,6 +49,7 @@ export async function settlePassRequest(input, deps = {}) {
         completion_tokens: completion,
         cache_tokens: cache,
         estimated: input.estimated === true,
+        model: input.model || null,
       });
       if (settled && settled.ok === false) return { ok: false, usage: row, wallet: settled };
     }

@@ -85,6 +85,26 @@ assert.equal(passFirst.route, "eco");
 assert.equal(passFirst.http_status, 200);
 releasePassSlot(passFirst.lease_id);
 
+let billedHoldModel = null;
+const billedAdmit = await admitPassRequest(
+  {
+    userId: "cd_uid_8",
+    billingMode: "auto",
+    billingModel: "text-embedding-3-small",
+    payload: { model: "text-embedding-3-small", input: "hello" },
+  },
+  {
+    prepareWallet: async (input) => {
+      billedHoldModel = input.model;
+      return { ok: true, waived: true };
+    },
+  }
+);
+assert.equal(billedAdmit.billing, "pass");
+assert.equal(billedHoldModel, "text-embedding-3-small");
+assert.equal(billedAdmit.model, passFirst.model);
+releasePassSlot(billedAdmit.lease_id);
+
 const fallback = await admitPassRequest(
   { userId: "cd_uid_9", billingMode: "auto", payload: { messages: [] } },
   { prepareWallet: wallet }
@@ -1080,6 +1100,128 @@ const releasedRetry = await settlePassWallet(
 );
 assert.equal(releasedRetry.ok, true);
 assert.equal(openPassHoldForUser("94"), false);
+
+let embedBalance = 100;
+const embedCredits = [];
+const embedDeps = {
+  hasAdmin: () => true,
+  getUser: async () => ({ id: 98, username: "embed", quota: embedBalance }),
+  credit: async (_id, quota) => {
+    embedBalance += quota;
+    embedCredits.push(quota);
+    return { ok: true };
+  },
+  debit: async (_id, deep) => {
+    embedBalance -= Math.round(deep * 50000);
+    return { ok: true };
+  },
+  listLogs: async () => ({
+    ok: true,
+    items: [
+      {
+        id: 9801,
+        model_name: "text-embedding-3-small",
+        prompt_tokens: 4,
+        completion_tokens: 0,
+        quota: 12,
+        created_at: Math.floor(Date.now() / 1000),
+      },
+    ],
+  }),
+  listQuotaLogs: async () => ({ ok: true, items: [] }),
+};
+await preparePassWallet(
+  { leaseId: "hold_embed", userId: "98", officialMicroUsd: 50_000, model: "text-embedding-3-small" },
+  embedDeps
+);
+const embedSettle = await settlePassWallet(
+  "hold_embed",
+  { prompt_tokens: 4, completion_tokens: 0, model: "text-embedding-3-small" },
+  embedDeps
+);
+assert.equal(embedSettle.ok, true);
+assert.equal(embedCredits.at(-1), 12);
+
+let overlapBalance = 100;
+const overlapCredits = [];
+let overlapLogs = [];
+const overlapDeps = {
+  hasAdmin: () => true,
+  getUser: async () => ({ id: 97, username: "overlap", quota: overlapBalance }),
+  credit: async (_id, quota) => {
+    overlapBalance += quota;
+    overlapCredits.push(quota);
+    return { ok: true };
+  },
+  debit: async (_id, deep) => {
+    overlapBalance -= Math.round(deep * 50000);
+    return { ok: true };
+  },
+  listLogs: async () => ({ ok: true, items: overlapLogs }),
+  listQuotaLogs: async () => ({ ok: true, items: [] }),
+};
+await preparePassWallet(
+  { leaseId: "hold_overlap_a", userId: "97", officialMicroUsd: 5_000_000, model: "deepseek-v4.1-flash-eco" },
+  overlapDeps
+);
+await preparePassWallet(
+  { leaseId: "hold_overlap_b", userId: "97", officialMicroUsd: 5_000_000, model: "deepseek-v4.1-flash-eco" },
+  overlapDeps
+);
+overlapBalance -= 40;
+const overlapAPending = await settlePassWallet(
+  "hold_overlap_a",
+  { prompt_tokens: 8, completion_tokens: 2 },
+  overlapDeps
+);
+assert.equal(overlapAPending.ok, false);
+overlapBalance -= 30;
+const overlapBPending = await settlePassWallet(
+  "hold_overlap_b",
+  { prompt_tokens: 6, completion_tokens: 1 },
+  overlapDeps
+);
+assert.equal(overlapBPending.ok, false);
+assert.equal(overlapBalance, 100);
+overlapLogs = [
+  {
+    id: 9701,
+    model_name: "deepseek-v4.1-flash-eco",
+    prompt_tokens: 8,
+    completion_tokens: 2,
+    quota: 40,
+    created_at: Math.floor(Date.now() / 1000),
+  },
+  {
+    id: 9702,
+    model_name: "deepseek-v4.1-flash-eco",
+    prompt_tokens: 6,
+    completion_tokens: 1,
+    quota: 30,
+    created_at: Math.floor(Date.now() / 1000),
+  },
+];
+const overlapARetry = await settlePassWallet(
+  "hold_overlap_a",
+  { prompt_tokens: 8, completion_tokens: 2 },
+  overlapDeps
+);
+assert.equal(overlapARetry.ok, true);
+assert.equal(overlapBalance, 100);
+const blockedOverlap = await preparePassWallet(
+  { leaseId: "hold_overlap_next", userId: "97", officialMicroUsd: 50_000, model: "deepseek-v4.1-flash-eco" },
+  overlapDeps
+);
+assert.equal(blockedOverlap.ok, false);
+assert.equal(blockedOverlap.reason, "refund_pending");
+const overlapBRetry = await settlePassWallet(
+  "hold_overlap_b",
+  { prompt_tokens: 6, completion_tokens: 1 },
+  overlapDeps
+);
+assert.equal(overlapBRetry.ok, true);
+assert.deepEqual(overlapCredits.slice(-2), [40, 30]);
+assert.equal(overlapBalance, 100);
 
 const minted = await beginPaygAdmission("95", "payg_lost_admit");
 assert.equal(minted.leaseId, "payg_lost_admit");

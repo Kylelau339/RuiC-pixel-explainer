@@ -206,7 +206,7 @@ export async function admitPassRequest(input, deps = {}) {
     leaseId,
     userId,
     officialMicroUsd: usdToMicro(plan.hard_usd),
-    model: chosen.model,
+    model: typeof input.billingModel === "string" && input.billingModel ? input.billingModel : chosen.model,
     inputTokens,
   });
   if (!wallet?.ok) {

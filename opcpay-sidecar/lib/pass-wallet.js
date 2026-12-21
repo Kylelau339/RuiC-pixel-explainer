@@ -509,12 +509,19 @@ function usageFromLedger(leaseId) {
     completion_tokens: row.completion_tokens,
     cache_tokens: row.cache_tokens,
     estimated: row.estimated === true,
+    model: row.model || null,
   };
 }
 
 function otherHoldInFlight(data, leaseId, apiId) {
   return Object.entries(data.holds || {}).some(
     ([id, row]) => id !== leaseId && row && !row.settled && !row.request_done && row.apiId === apiId
+  );
+}
+
+function otherHoldUnsettled(data, leaseId, apiId) {
+  return Object.entries(data.holds || {}).some(
+    ([id, row]) => id !== leaseId && row && !row.settled && row.apiId === apiId
   );
 }
 
@@ -558,13 +565,20 @@ async function releaseTemporaryQuota(data, hold, deps, { refundPending }) {
     hold.quota_released = true;
     return { ok: true };
   }
+  if (otherHoldUnsettled(data, hold.leaseId, hold.apiId) || wave.awaiting_refund) {
+    wave.temporary = Math.max(0, temporaryLeft - remove);
+    wave.own = ownNow;
+    wave.last_quota = left;
+    data.users[hold.apiId] = wave;
+    return { ok: true };
+  }
   delete data.users[hold.apiId];
   return { ok: true };
 }
 
 async function clawBackRefund(data, hold, deps) {
   const wave = data.users?.[hold.apiId];
-  if (!wave?.awaiting_refund || !hold.quota_released) return { ok: true };
+  if (!wave?.awaiting_refund || !hold.refund_credited || hold.refund_clawed) return { ok: true };
   if (otherHoldInFlight(data, hold.leaseId, hold.apiId)) {
     return { ok: false, reason: "hold_release_pending" };
   }
@@ -578,8 +592,16 @@ async function clawBackRefund(data, hold, deps) {
   const remove = Math.max(0, current - expectedOwn);
   const debited = await debitQuota(hold, remove, deps, "pass-refund-clawback");
   if (!debited.ok) return debited;
-  delete data.users[hold.apiId];
+  const left = Math.max(0, current - remove);
+  hold.refund_clawed = true;
   hold.quota_released = false;
+  if (otherHoldUnsettled(data, hold.leaseId, hold.apiId)) {
+    wave.last_quota = left;
+    wave.released_balance = left;
+    data.users[hold.apiId] = wave;
+    return { ok: true };
+  }
+  delete data.users[hold.apiId];
   return { ok: true };
 }
 
@@ -608,6 +630,11 @@ export async function settlePassWallet(leaseId, usage = {}, deps = {}) {
     const hold = data.holds?.[leaseId];
     if (!hold || hold.settled) return { ok: true, already: true };
     hold.leaseId = leaseId;
+    if (typeof usage?.model === "string" && usage.model) {
+      hold.model = usage.model;
+      data.holds[leaseId] = hold;
+      writeHolds(data);
+    }
     if (usage && (usage.prompt_tokens || usage.completion_tokens)) {
       hold.usage = {
         prompt_tokens: Math.max(0, Math.floor(Number(usage.prompt_tokens) || 0)),

@@ -1504,6 +1504,207 @@ wrongLogItems = [
 assert.equal((await settlePassWallet("hold_wrong_log", { prompt_tokens: 8, completion_tokens: 2 }, wrongLogDeps)).ok, true);
 assert.equal(wrongLogBalance, 100);
 
+let delayedLogBalance = 140;
+let delayedLogCredits = 0;
+let delayedLogItems = [];
+const delayedLogDeps = {
+  hasAdmin: () => true,
+  getUser: async () => ({ id: 310, username: "delayed-log", quota: delayedLogBalance }),
+  credit: async (_id, quota) => {
+    delayedLogCredits += 1;
+    delayedLogBalance += quota;
+    return { ok: true };
+  },
+  debit: async (_id, deep) => {
+    delayedLogBalance -= Math.round(deep * 50000);
+    return { ok: true };
+  },
+  listLogs: async () => ({
+    ok: true,
+    items: [{ id: 9310, model_name: "deepseek-v4.1-flash-eco", prompt_tokens: 8, completion_tokens: 2, quota: 40, created_at: Math.floor(Date.now() / 1000) }],
+  }),
+  listQuotaLogs: async (query) => quotaLogsSince(delayedLogItems, query),
+};
+await preparePassWallet(
+  { leaseId: "hold_delayed_log", userId: "310", officialMicroUsd: 5_000_000, model: "deepseek-v4.1-flash-eco" },
+  delayedLogDeps
+);
+const delayedLogCreditsAfterHold = delayedLogCredits;
+delayedLogBalance = 140;
+const delayedLogHolds = JSON.parse(fs.readFileSync(path.join(tmp, "pass-wallet-holds.json"), "utf8"));
+const delayedLogReceipts = JSON.parse(fs.readFileSync(path.join(tmp, "pass-wallet-refunds.json"), "utf8"));
+delayedLogHolds.holds.hold_delayed_log.refund_pending = true;
+delayedLogHolds.holds.hold_delayed_log.refunded_quota = 40;
+delayedLogHolds.holds.hold_delayed_log.claimed_log_ids = ["9310"];
+delayedLogHolds.holds.hold_delayed_log.quota_released = true;
+delayedLogHolds.holds.hold_delayed_log.quota_released_at = new Date().toISOString();
+delayedLogHolds.holds.hold_delayed_log.release_adjust_ids = [];
+delayedLogHolds.holds.hold_delayed_log.refund_counted = true;
+delayedLogHolds.holds.hold_delayed_log.request_done = true;
+delayedLogHolds.users["310"] = {
+  temporary: 0,
+  own: 140,
+  last_quota: 140,
+  awaiting_refund: true,
+  released_balance: 140,
+  outstanding_refund: 40,
+};
+delayedLogReceipts.credits["hold_delayed_log:9310"] = {
+  status: "failed",
+  apiId: "310",
+  quota: 40,
+  at: new Date().toISOString(),
+  seen_log_ids: [],
+};
+fs.writeFileSync(path.join(tmp, "pass-wallet-holds.json"), JSON.stringify(delayedLogHolds));
+fs.writeFileSync(path.join(tmp, "pass-wallet-refunds.json"), JSON.stringify(delayedLogReceipts));
+delayedLogItems = [{
+  id: 8310,
+  type: 3,
+  content: "管理员增加用户额度 40 quota points",
+  quota: 40,
+  created_at: Math.floor(Date.now() / 1000),
+}];
+assert.equal((await settlePassWallet("hold_delayed_log", { prompt_tokens: 8, completion_tokens: 2 }, delayedLogDeps)).ok, true);
+assert.equal(delayedLogCredits, delayedLogCreditsAfterHold);
+assert.equal(delayedLogBalance, 140);
+
+let inflightBalance = 140;
+const inflightDeps = {
+  hasAdmin: () => true,
+  getUser: async () => ({ id: 311, username: "inflight", quota: inflightBalance }),
+  credit: async (_id, quota) => {
+    inflightBalance += quota;
+    return { ok: true };
+  },
+  debit: async (_id, deep) => {
+    inflightBalance -= Math.round(deep * 50000);
+    return { ok: true };
+  },
+  listLogs: async () => ({
+    ok: true,
+    items: [{ id: 9311, model_name: "deepseek-v4.1-flash-eco", prompt_tokens: 8, completion_tokens: 2, quota: 40, created_at: Math.floor(Date.now() / 1000) }],
+  }),
+  listQuotaLogs: async () => ({
+    ok: true,
+    items: [{
+      id: 8311,
+      type: 3,
+      content: "管理员增加用户额度 40 quota points",
+      quota: 40,
+      created_at: Math.floor(Date.now() / 1000),
+    }],
+  }),
+};
+await preparePassWallet(
+  { leaseId: "hold_inflight_snapshot", userId: "311", officialMicroUsd: 5_000_000, model: "deepseek-v4.1-flash-eco" },
+  inflightDeps
+);
+inflightBalance = 140;
+const inflightHolds = JSON.parse(fs.readFileSync(path.join(tmp, "pass-wallet-holds.json"), "utf8"));
+const inflightReceipts = JSON.parse(fs.readFileSync(path.join(tmp, "pass-wallet-refunds.json"), "utf8"));
+inflightHolds.holds.hold_inflight_snapshot.refund_pending = true;
+inflightHolds.holds.hold_inflight_snapshot.refunded_quota = 40;
+inflightHolds.holds.hold_inflight_snapshot.claimed_log_ids = ["9311"];
+inflightHolds.holds.hold_inflight_snapshot.quota_released = true;
+inflightHolds.holds.hold_inflight_snapshot.quota_released_at = new Date(Date.now() - 2000).toISOString();
+inflightHolds.holds.hold_inflight_snapshot.release_adjust_ids = ["8311"];
+inflightHolds.holds.hold_inflight_snapshot.refund_counted = true;
+inflightHolds.holds.hold_inflight_snapshot.request_done = true;
+inflightHolds.users["311"] = {
+  temporary: 0,
+  own: 100,
+  last_quota: 100,
+  awaiting_refund: true,
+  released_balance: 100,
+  outstanding_refund: 40,
+};
+inflightReceipts.credits["hold_inflight_snapshot:9311"] = {
+  status: "failed",
+  apiId: "311",
+  quota: 40,
+  at: new Date(Date.now() - 2000).toISOString(),
+  seen_log_ids: [],
+};
+fs.writeFileSync(path.join(tmp, "pass-wallet-holds.json"), JSON.stringify(inflightHolds));
+fs.writeFileSync(path.join(tmp, "pass-wallet-refunds.json"), JSON.stringify(inflightReceipts));
+assert.equal((await settlePassWallet("hold_inflight_snapshot", { prompt_tokens: 8, completion_tokens: 2 }, inflightDeps)).ok, true);
+assert.equal(inflightBalance, 100);
+
+let boundBalance = 140;
+let boundCredits = 0;
+const boundDeps = {
+  hasAdmin: () => true,
+  getUser: async () => ({ id: 312, username: "bound-log", quota: boundBalance }),
+  credit: async (_id, quota) => {
+    boundCredits += 1;
+    boundBalance += quota;
+    return { ok: true };
+  },
+  debit: async (_id, deep) => {
+    boundBalance -= Math.round(deep * 50000);
+    return { ok: true };
+  },
+  listLogs: async () => ({
+    ok: true,
+    items: [{ id: 9312, model_name: "deepseek-v4.1-flash-eco", prompt_tokens: 8, completion_tokens: 2, quota: 40, created_at: Math.floor(Date.now() / 1000) }],
+  }),
+  listQuotaLogs: async () => ({
+    ok: true,
+    items: [{
+      id: 8412,
+      type: 3,
+      content: "管理员增加用户额度 40 quota points",
+      quota: 40,
+      created_at: Math.floor(Date.now() / 1000),
+    }],
+  }),
+};
+await preparePassWallet(
+  { leaseId: "hold_bound_log", userId: "312", officialMicroUsd: 5_000_000, model: "deepseek-v4.1-flash-eco" },
+  boundDeps
+);
+const boundCreditsAfterHold = boundCredits;
+boundBalance = 140;
+const boundHolds = JSON.parse(fs.readFileSync(path.join(tmp, "pass-wallet-holds.json"), "utf8"));
+const boundReceipts = JSON.parse(fs.readFileSync(path.join(tmp, "pass-wallet-refunds.json"), "utf8"));
+boundHolds.holds.hold_bound_log.refund_pending = true;
+boundHolds.holds.hold_bound_log.refunded_quota = 40;
+boundHolds.holds.hold_bound_log.claimed_log_ids = ["9312"];
+boundHolds.holds.hold_bound_log.quota_released = true;
+boundHolds.holds.hold_bound_log.quota_released_at = new Date(Date.now() - 2000).toISOString();
+boundHolds.holds.hold_bound_log.release_adjust_ids = [];
+boundHolds.holds.hold_bound_log.refund_counted = true;
+boundHolds.holds.hold_bound_log.request_done = true;
+boundHolds.users["312"] = {
+  temporary: 0,
+  own: 100,
+  last_quota: 100,
+  awaiting_refund: true,
+  released_balance: 100,
+  outstanding_refund: 40,
+};
+boundHolds.holds.hold_sibling = {
+  userId: "312",
+  apiId: "312",
+  settled: false,
+  refunded_quota: 40,
+  refund_pending: true,
+};
+boundReceipts.credits["hold_bound_log:9312"] = {
+  status: "credited",
+  apiId: "312",
+  quota: 40,
+  at: new Date(Date.now() - 1000).toISOString(),
+  seen_log_ids: [],
+};
+fs.writeFileSync(path.join(tmp, "pass-wallet-holds.json"), JSON.stringify(boundHolds));
+fs.writeFileSync(path.join(tmp, "pass-wallet-refunds.json"), JSON.stringify(boundReceipts));
+await settlePassWallet("hold_bound_log", { prompt_tokens: 8, completion_tokens: 2 }, boundDeps);
+assert.equal(boundCredits, boundCreditsAfterHold);
+const boundReceiptAfter = JSON.parse(fs.readFileSync(path.join(tmp, "pass-wallet-refunds.json"), "utf8"));
+assert.equal(boundReceiptAfter.credits["hold_bound_log:9312"].adjust_log_id || null, null);
+
 let releaseBalance = 20;
 let releaseFails = true;
 const releaseDeps = {

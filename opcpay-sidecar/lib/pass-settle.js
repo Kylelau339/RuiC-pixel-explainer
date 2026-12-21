@@ -16,7 +16,9 @@ export async function settlePassRequest(input, deps = {}) {
     if (leaseId && readUsageRows().some((row) => row.leaseId === leaseId)) {
       const wallet = deps.settleWallet || settlePassWallet;
       const again = await wallet(leaseId, input);
-      if (again?.ok !== false) applyRefundCap(leaseId, again, input.model || latestUsageForLease(leaseId)?.model, config);
+      if (again?.ok !== false) {
+        applyRefundCap(leaseId, again, input.non_chat === true || input.nonChat === true || latestUsageForLease(leaseId)?.non_chat === true);
+      }
       return { ok: again?.ok !== false, already: true, wallet: again, usage: latestUsageForLease(leaseId) };
     }
     let prompt = Math.max(0, Math.floor(Number(input.prompt_tokens) || 0));
@@ -44,6 +46,7 @@ export async function settlePassRequest(input, deps = {}) {
       multiplier: cost.multiplier,
       disconnected: input.disconnected === true,
       estimated: input.estimated === true,
+      non_chat: input.non_chat === true || input.nonChat === true,
     });
     const wallet = deps.settleWallet || settlePassWallet;
     if (leaseId) {
@@ -55,7 +58,7 @@ export async function settlePassRequest(input, deps = {}) {
         model: input.model || null,
       });
       if (settled && settled.ok === false) return { ok: false, usage: row, wallet: settled };
-      const raised = applyRefundCap(leaseId, settled, input.model, config);
+      const raised = applyRefundCap(leaseId, settled, input.non_chat === true || input.nonChat === true);
       if (raised) return { ok: true, usage: raised, wallet: settled };
     }
     return { ok: true, usage: row };
@@ -71,7 +74,7 @@ export async function releasePassRequest(leaseId, deps = {}) {
     if (leaseId) {
       const prior = latestUsageForLease(leaseId);
       const settled = await wallet(leaseId, prior || {});
-      if (settled?.ok !== false) applyRefundCap(leaseId, settled, prior?.model);
+      if (settled?.ok !== false) applyRefundCap(leaseId, settled, prior?.non_chat === true);
     }
   } finally {
     releasePassSlot(leaseId);

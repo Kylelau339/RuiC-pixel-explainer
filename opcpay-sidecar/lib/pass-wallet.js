@@ -565,7 +565,7 @@ async function releaseTemporaryQuota(data, hold, deps, { refundPending }) {
     hold.quota_released = true;
     return { ok: true };
   }
-  if (otherHoldUnsettled(data, hold.leaseId, hold.apiId) || wave.awaiting_refund) {
+  if (otherHoldUnsettled(data, hold.leaseId, hold.apiId)) {
     wave.temporary = Math.max(0, temporaryLeft - remove);
     wave.own = ownNow;
     wave.last_quota = left;
@@ -587,15 +587,18 @@ async function clawBackRefund(data, hold, deps) {
   const refunded = Math.max(0, Math.round(Number(hold.refunded_quota) || 0));
   const released = Math.max(0, Number(wave.released_balance) || 0);
   const own = Math.max(0, Number(wave.own) || 0);
-  const preRefund = current - refunded;
-  const expectedOwn = Math.max(0, own + (preRefund - released));
-  const remove = Math.max(0, current - expectedOwn);
+  const preRefund = Math.max(0, current - refunded);
+  const gain = Math.max(0, preRefund - released);
+  const expectedOwn = own + gain;
+  const floor = Math.max(preRefund, expectedOwn);
+  const remove = Math.max(0, current - floor);
   const debited = await debitQuota(hold, remove, deps, "pass-refund-clawback");
   if (!debited.ok) return debited;
   const left = Math.max(0, current - remove);
   hold.refund_clawed = true;
   hold.quota_released = false;
   if (otherHoldUnsettled(data, hold.leaseId, hold.apiId)) {
+    wave.own = expectedOwn;
     wave.last_quota = left;
     wave.released_balance = left;
     data.users[hold.apiId] = wave;
@@ -622,13 +625,13 @@ async function finishPassRequest(data, hold, leaseId, deps, failure) {
 export async function settlePassWallet(leaseId, usage = {}, deps = {}) {
   const data0 = readHolds();
   const hold0 = data0.holds?.[leaseId];
-  if (!hold0 || hold0.settled) return { ok: true, already: true };
+  if (!hold0 || hold0.settled) return { ok: true, already: true, credited_quota: hold0?.refunded_quota || 0 };
   const admin = deps.hasAdmin || hasNewApiAdmin;
   if (!admin()) return { ok: false, reason: "wallet_waiver_unavailable" };
   return withWalletLock(async () => {
     const data = readHolds();
     const hold = data.holds?.[leaseId];
-    if (!hold || hold.settled) return { ok: true, already: true };
+    if (!hold || hold.settled) return { ok: true, already: true, credited_quota: hold?.refunded_quota || 0 };
     hold.leaseId = leaseId;
     if (typeof usage?.model === "string" && usage.model) {
       hold.model = usage.model;
@@ -719,7 +722,7 @@ export async function reconcilePassWalletHolds(deps = {}) {
     }
     try {
       const settled = await settlePassWallet(leaseId, stored || {}, deps);
-      if (settled?.ok) applyRefundCap(leaseId, settled, readHolds().holds?.[leaseId]?.model || hold.model);
+      if (settled?.ok) applyRefundCap(leaseId, settled, latestUsageForLease(leaseId)?.non_chat === true);
     } catch {
       /* retry next tick */
     }

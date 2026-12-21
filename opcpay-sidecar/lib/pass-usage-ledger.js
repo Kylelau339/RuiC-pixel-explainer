@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { dataDir } from "./env.js";
 import { windowMs, readPassEngineConfig } from "./pass-engine-config.js";
-import { isPassChatModel, quotaToMicroUsd } from "./pass-cost.js";
+import { quotaToMicroUsd } from "./pass-cost.js";
 
 export function usageLedgerPath() {
   return path.join(dataDir(), "pass-usage.jsonl");
@@ -52,12 +52,13 @@ export function latestUsageRows(rows = readUsageRows()) {
   return [...loose, ...byLease.values()];
 }
 
-export function applyRefundCap(leaseId, settled, model, config = readPassEngineConfig()) {
+export function applyRefundCap(leaseId, settled, nonChat = false) {
   if (!leaseId || settled?.ok === false) return null;
-  const quota = Math.max(0, Math.round(Number(settled?.credited_quota) || 0));
-  if (!(quota > 0) || isPassChatModel(model, config)) return null;
-  const micro = quotaToMicroUsd(quota);
   const current = latestUsageForLease(leaseId);
+  const meter = nonChat === true || current?.non_chat === true;
+  const quota = Math.max(0, Math.round(Number(settled?.credited_quota) || 0));
+  if (!meter || !(quota > 0)) return null;
+  const micro = quotaToMicroUsd(quota);
   if (!current) return null;
   if ((Number(current.official_micro_usd) || 0) >= micro) return current;
   return appendUsage({

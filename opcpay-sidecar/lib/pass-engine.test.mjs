@@ -1011,12 +1011,26 @@ const embedCap = await settlePassRequest(
     model: "text-embedding-3-small",
     prompt_tokens: 4,
     completion_tokens: 0,
+    non_chat: true,
   },
   { settleWallet: async () => ({ ok: true, credited_quota: 250_000 }) }
 );
 assert.equal(embedCap.usage.official_micro_usd, 500_000);
 assert.equal(rollingUsage("cd_uid_99", "24h").official_micro_usd, 500_000);
 assert.equal(rollingUsage("cd_uid_99", "24h").requests, 1);
+
+const chatNamedNonChat = await settlePassRequest(
+  {
+    leaseId: "hold_chat_named_nonchat",
+    userId: "cd_uid_99",
+    model: "deepseek-v4.1-flash-eco",
+    prompt_tokens: 4,
+    completion_tokens: 0,
+    non_chat: true,
+  },
+  { settleWallet: async () => ({ ok: true, credited_quota: 250_000 }) }
+);
+assert.equal(chatNamedNonChat.usage.official_micro_usd, 500_000);
 
 const chatCap = await settlePassRequest(
   {
@@ -1029,7 +1043,25 @@ const chatCap = await settlePassRequest(
   { settleWallet: async () => ({ ok: true, credited_quota: 250_000 }) }
 );
 assert.ok(chatCap.usage.official_micro_usd < 500_000);
-assert.equal(rollingUsage("cd_uid_99", "24h").requests, 2);
+assert.equal(rollingUsage("cd_uid_99", "24h").requests, 3);
+
+const { latestUsageForLease } = await import("./pass-usage-ledger.js");
+appendUsage({
+  leaseId: "hold_cap_retry",
+  userId: "cd_uid_99",
+  model: "deepseek-v4.1-flash",
+  prompt_tokens: 4,
+  completion_tokens: 0,
+  official_micro_usd: 2,
+  upstream_micro_usd: 1,
+  non_chat: true,
+});
+const capRetry = await settlePassRequest(
+  { leaseId: "hold_cap_retry", userId: "cd_uid_99", model: "deepseek-v4.1-flash", non_chat: true },
+  { settleWallet: async () => ({ ok: true, already: true, credited_quota: 250_000 }) }
+);
+assert.equal(capRetry.usage.official_micro_usd, 500_000);
+assert.equal(latestUsageForLease("hold_cap_retry").official_micro_usd, 500_000);
 
 let pendingBalance = 100;
 const pendingDebits = [];
@@ -1250,6 +1282,168 @@ const overlapBRetry = await settlePassWallet(
 assert.equal(overlapBRetry.ok, true);
 assert.deepEqual(overlapCredits.slice(-2), [40, 30]);
 assert.equal(overlapBalance, 100);
+
+let gainBalance = 100;
+let gainLogs = [];
+const gainDeps = {
+  hasAdmin: () => true,
+  getUser: async () => ({ id: 201, username: "gain", quota: gainBalance }),
+  credit: async (_id, quota) => {
+    gainBalance += quota;
+    return { ok: true };
+  },
+  debit: async (_id, deep) => {
+    gainBalance -= Math.round(deep * 50000);
+    return { ok: true };
+  },
+  listLogs: async () => ({ ok: true, items: gainLogs }),
+  listQuotaLogs: async () => ({ ok: true, items: [] }),
+};
+await preparePassWallet(
+  { leaseId: "hold_gain_a", userId: "201", officialMicroUsd: 5_000_000, model: "deepseek-v4.1-flash-eco" },
+  gainDeps
+);
+await preparePassWallet(
+  { leaseId: "hold_gain_b", userId: "201", officialMicroUsd: 5_000_000, model: "deepseek-v4.1-flash-eco" },
+  gainDeps
+);
+gainBalance -= 40;
+await settlePassWallet("hold_gain_a", { prompt_tokens: 8, completion_tokens: 2 }, gainDeps);
+gainBalance -= 30;
+await settlePassWallet("hold_gain_b", { prompt_tokens: 6, completion_tokens: 1 }, gainDeps);
+assert.equal(gainBalance, 100);
+gainBalance += 25;
+gainLogs = [
+  {
+    id: 9601,
+    model_name: "deepseek-v4.1-flash-eco",
+    prompt_tokens: 8,
+    completion_tokens: 2,
+    quota: 40,
+    created_at: Math.floor(Date.now() / 1000),
+  },
+  {
+    id: 9602,
+    model_name: "deepseek-v4.1-flash-eco",
+    prompt_tokens: 6,
+    completion_tokens: 1,
+    quota: 30,
+    created_at: Math.floor(Date.now() / 1000),
+  },
+];
+assert.equal((await settlePassWallet("hold_gain_a", { prompt_tokens: 8, completion_tokens: 2 }, gainDeps)).ok, true);
+assert.equal(gainBalance, 125);
+assert.equal((await settlePassWallet("hold_gain_b", { prompt_tokens: 6, completion_tokens: 1 }, gainDeps)).ok, true);
+assert.equal(gainBalance, 125);
+
+let earlyBalance = 100;
+let earlyLogs = [];
+const earlyDeps = {
+  hasAdmin: () => true,
+  getUser: async () => ({ id: 202, username: "early", quota: earlyBalance }),
+  credit: async (_id, quota) => {
+    earlyBalance += quota;
+    return { ok: true };
+  },
+  debit: async (_id, deep) => {
+    earlyBalance -= Math.round(deep * 50000);
+    return { ok: true };
+  },
+  listLogs: async () => ({ ok: true, items: earlyLogs }),
+  listQuotaLogs: async () => ({ ok: true, items: [] }),
+};
+await preparePassWallet(
+  { leaseId: "hold_early_a", userId: "202", officialMicroUsd: 5_000_000, model: "deepseek-v4.1-flash-eco" },
+  earlyDeps
+);
+await preparePassWallet(
+  { leaseId: "hold_early_b", userId: "202", officialMicroUsd: 5_000_000, model: "deepseek-v4.1-flash-eco" },
+  earlyDeps
+);
+earlyBalance -= 40;
+earlyLogs = [
+  {
+    id: 9501,
+    model_name: "deepseek-v4.1-flash-eco",
+    prompt_tokens: 8,
+    completion_tokens: 2,
+    quota: 40,
+    created_at: Math.floor(Date.now() / 1000),
+  },
+];
+assert.equal((await settlePassWallet("hold_early_a", { prompt_tokens: 8, completion_tokens: 2 }, earlyDeps)).ok, true);
+earlyBalance -= 30;
+assert.equal((await settlePassWallet("hold_early_b", { prompt_tokens: 6, completion_tokens: 1 }, earlyDeps)).ok, false);
+assert.equal(earlyBalance, 100);
+earlyLogs.push({
+  id: 9502,
+  model_name: "deepseek-v4.1-flash-eco",
+  prompt_tokens: 6,
+  completion_tokens: 1,
+  quota: 30,
+  created_at: Math.floor(Date.now() / 1000),
+});
+assert.equal((await settlePassWallet("hold_early_b", { prompt_tokens: 6, completion_tokens: 1 }, earlyDeps)).ok, true);
+assert.equal(earlyBalance, 100);
+
+let waveBalance = 100;
+let waveLogs = [];
+let waveFailRelease = false;
+const waveDeps = {
+  hasAdmin: () => true,
+  getUser: async () => ({ id: 203, username: "wave", quota: waveBalance }),
+  credit: async (_id, quota) => {
+    waveBalance += quota;
+    return { ok: true };
+  },
+  debit: async (_id, deep, reason) => {
+    if (waveFailRelease && reason === "pass-hold-release") return { ok: false };
+    waveBalance -= Math.round(deep * 50000);
+    return { ok: true };
+  },
+  listLogs: async () => ({ ok: true, items: waveLogs }),
+  listQuotaLogs: async () => ({ ok: true, items: [] }),
+};
+await preparePassWallet(
+  { leaseId: "hold_wave_a", userId: "203", officialMicroUsd: 5_000_000, model: "deepseek-v4.1-flash-eco" },
+  waveDeps
+);
+await preparePassWallet(
+  { leaseId: "hold_wave_b", userId: "203", officialMicroUsd: 5_000_000, model: "deepseek-v4.1-flash-eco" },
+  waveDeps
+);
+waveBalance -= 30;
+assert.equal((await settlePassWallet("hold_wave_b", { prompt_tokens: 6, completion_tokens: 1 }, waveDeps)).ok, false);
+waveBalance -= 40;
+waveLogs = [
+  {
+    id: 9401,
+    model_name: "deepseek-v4.1-flash-eco",
+    prompt_tokens: 8,
+    completion_tokens: 2,
+    quota: 40,
+    created_at: Math.floor(Date.now() / 1000),
+  },
+];
+assert.equal((await settlePassWallet("hold_wave_a", { prompt_tokens: 8, completion_tokens: 2 }, waveDeps)).ok, true);
+waveLogs.push({
+  id: 9402,
+  model_name: "deepseek-v4.1-flash-eco",
+  prompt_tokens: 6,
+  completion_tokens: 1,
+  quota: 30,
+  created_at: Math.floor(Date.now() / 1000),
+});
+waveFailRelease = true;
+assert.equal((await settlePassWallet("hold_wave_b", { prompt_tokens: 6, completion_tokens: 1 }, waveDeps)).ok, false);
+waveFailRelease = false;
+assert.equal((await settlePassWallet("hold_wave_b", { prompt_tokens: 6, completion_tokens: 1 }, waveDeps)).ok, true);
+assert.equal(waveBalance, 100);
+const waveNext = await preparePassWallet(
+  { leaseId: "hold_wave_next", userId: "203", officialMicroUsd: 50_000, model: "deepseek-v4.1-flash-eco" },
+  waveDeps
+);
+assert.equal(waveNext.ok, true);
 
 const minted = await beginPaygAdmission("95", "payg_lost_admit");
 assert.equal(minted.leaseId, "payg_lost_admit");

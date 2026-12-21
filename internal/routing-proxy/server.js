@@ -2475,6 +2475,7 @@ const server = http.createServer(async (req, res) => {
           plan_id: passDecision.plan_id,
           model: billedModel || passDecision.model,
           route: passDecision.route,
+          non_chat: !rewriteModel,
           prompt_tokens: usage.prompt_tokens,
           completion_tokens: usage.completion_tokens,
           cache_tokens: usage.cache_tokens,

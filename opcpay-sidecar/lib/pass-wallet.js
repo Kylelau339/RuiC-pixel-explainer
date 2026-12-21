@@ -12,10 +12,12 @@ import {
   getUserById,
   hasNewApiAdmin,
   listUserConsumeLogs,
+  listUserQuotaAdjustLogs,
   QUOTA_PER_USD,
 } from "./newapi.js";
+import { readUsageRows } from "./pass-usage-ledger.js";
 
-const userLocks = new Map();
+let walletLock = Promise.resolve();
 
 function holdsPath() {
   return path.join(dataDir(), "pass-wallet-holds.json");
@@ -60,23 +62,31 @@ function receiptKey(leaseId, logId) {
   return `${leaseId}:${logId || "none"}`;
 }
 
+function leaseTtlMs() {
+  return Math.max(60_000, Number(process.env.CD_PASS_LEASE_TTL_MS) || 24 * 60 * 60_000);
+}
+
 function microToQuota(micro) {
   return Math.max(QUOTA_PER_USD / 100, Math.ceil((Math.max(0, micro) / 1_000_000) * QUOTA_PER_USD));
 }
 
-function withUserLock(userId, fn) {
-  const key = String(userId || "");
-  const prev = userLocks.get(key) || Promise.resolve();
+function withWalletLock(fn) {
+  const prev = walletLock;
   let release;
-  const gate = new Promise((resolve) => {
+  walletLock = new Promise((resolve) => {
     release = resolve;
   });
-  const next = prev.then(() => gate);
-  userLocks.set(key, next);
-  return prev.then(fn).finally(() => {
-    release();
-    if (userLocks.get(key) === next) userLocks.delete(key);
-  });
+  return prev.then(fn).finally(() => release());
+}
+
+function syncOwn(wave, current) {
+  const temporary = Math.max(0, Number(wave.temporary) || 0);
+  if (wave.last_quota != null && Number.isFinite(Number(wave.last_quota))) {
+    wave.own = Math.max(0, (Number(wave.own) || 0) + (current - Number(wave.last_quota)));
+  } else {
+    wave.own = Math.max(0, current - temporary);
+  }
+  wave.last_quota = current;
 }
 
 async function readQuota(apiId, deps) {
@@ -101,16 +111,34 @@ function logCreatedMs(log) {
   return created > 1e12 ? created : created * 1000;
 }
 
+function logIdOf(log) {
+  return String(log?.id || log?.request_id || "");
+}
+
+export function openPassHoldForUser(userId) {
+  const apiId = String(userId || "").replace(/^cd_uid_/, "");
+  if (!apiId) return false;
+  const data = readHolds();
+  return Object.values(data.holds || {}).some(
+    (hold) => hold && !hold.settled && (hold.userId === userId || String(hold.apiId) === apiId)
+  );
+}
+
 export async function preparePassWallet({ leaseId, userId, officialMicroUsd, model }, deps = {}) {
   const admin = deps.hasAdmin || hasNewApiAdmin;
   if (!admin()) return { ok: false, waived: false, reason: "wallet_waiver_unavailable" };
   const apiId = String(userId || "").replace(/^cd_uid_/, "");
-  return withUserLock(apiId, async () => {
+  return withWalletLock(async () => {
     const loadUser = deps.getUser || getUserById;
     const user = await loadUser(apiId);
     if (!user) return { ok: false, waived: false, reason: "user_missing" };
     const before = Number(user.quota || 0);
     const need = microToQuota(officialMicroUsd || 50_000);
+    const data = readHolds();
+    data.holds = data.holds || {};
+    data.users = data.users || {};
+    const wave = data.users[apiId] || { temporary: 0 };
+    syncOwn(wave, before);
     let added = 0;
     if (before < need) {
       added = need - before;
@@ -119,10 +147,8 @@ export async function preparePassWallet({ leaseId, userId, officialMicroUsd, mod
       if (!credited?.ok) return { ok: false, waived: false, reason: "hold_failed" };
     }
     const fresh = await loadUser(apiId);
-    const data = readHolds();
-    data.users = data.users || {};
-    const wave = data.users[apiId] || { temporary: 0 };
     wave.temporary = Math.max(0, Number(wave.temporary) || 0) + added;
+    wave.last_quota = Number(fresh?.quota || before + added);
     data.users[apiId] = wave;
     data.holds[leaseId] = {
       userId,
@@ -168,34 +194,15 @@ async function listHoldLogs(hold, deps) {
   return { ok: true, items, truncated: true };
 }
 
-async function refundQuotaForHold(hold, usage, deps) {
-  const prompt = Math.max(0, Math.floor(Number(usage?.prompt_tokens) || 0));
-  const completion = Math.max(0, Math.floor(Number(usage?.completion_tokens) || 0));
-  const cache = Math.max(0, Math.floor(Number(usage?.cache_tokens) || 0));
-  const estimated = usage?.estimated === true || (!prompt && completion > 0);
-  const unmatched = !prompt && !completion;
-  if (unmatched) return { ok: true, quota: 0, logId: null };
-  const logs = await listHoldLogs(hold, deps);
-  if (!logs.ok) return { ok: false, reason: "log_fetch_failed" };
+function claimedLogIds(data) {
   const claimed = new Set();
-  const data = readHolds();
   for (const other of Object.values(data.holds || {})) {
     for (const id of other?.claimed_log_ids || []) claimed.add(String(id));
   }
-  const candidates = (logs.items || []).filter((log) => {
-    const id = String(log.id || log.request_id || "");
-    if (id && claimed.has(id)) return false;
-    if (logCreatedMs(log) && logCreatedMs(log) + 1000 < Date.parse(hold.at)) return false;
-    if (logQuota(log) <= 0) return false;
-    if (hold.model && log.model_name && String(log.model_name) !== String(hold.model)) return false;
-    const logCache = logCacheTokens(log);
-    if (logCache != null && cache > 0 && logCache !== cache) return false;
-    if (estimated) return true;
-    return Number(log.prompt_tokens || 0) === prompt && Number(log.completion_tokens || 0) === completion;
-  });
-  if (!candidates.length) {
-    return { ok: false, reason: logs.truncated ? "consume_log_truncated" : "consume_log_pending" };
-  }
+  return claimed;
+}
+
+function pickConsumeLog(candidates, { estimated, prompt, completion }) {
   const ranked = estimated
     ? [...candidates].sort((a, b) => {
         const da = Math.abs(Number(a.completion_tokens || 0) - completion);
@@ -215,10 +222,212 @@ async function refundQuotaForHold(hold, usage, deps) {
   tied.sort((a, b) => {
     const created = logCreatedMs(a) - logCreatedMs(b);
     if (created) return created;
-    return String(a.id || a.request_id || "").localeCompare(String(b.id || b.request_id || ""));
+    return logIdOf(a).localeCompare(logIdOf(b));
   });
   const match = tied[0];
-  return { ok: true, quota: logQuota(match), logId: String(match.id || match.request_id || "") };
+  return { ok: true, quota: logQuota(match), logId: logIdOf(match) };
+}
+
+async function refundQuotaForHold(hold, usage, deps) {
+  const prompt = Math.max(0, Math.floor(Number(usage?.prompt_tokens) || 0));
+  const completion = Math.max(0, Math.floor(Number(usage?.completion_tokens) || 0));
+  const cache = Math.max(0, Math.floor(Number(usage?.cache_tokens) || 0));
+  const estimated = usage?.estimated === true || (!prompt && completion > 0);
+  const unmatched = !prompt && !completion;
+  const recover = usage?.recover_log === true && unmatched;
+  if (unmatched && !recover) return { ok: true, quota: 0, logId: null };
+  const logs = await listHoldLogs(hold, deps);
+  if (!logs.ok) return { ok: false, reason: "log_fetch_failed" };
+  const claimed = claimedLogIds(readHolds());
+  const windowEnd = Date.parse(hold.at) + leaseTtlMs();
+  const candidates = (logs.items || []).filter((log) => {
+    const id = logIdOf(log);
+    if (id && claimed.has(id)) return false;
+    const created = logCreatedMs(log);
+    if (created && created + 1000 < Date.parse(hold.at)) return false;
+    if (recover) {
+      if (!created || created > windowEnd) return false;
+    }
+    if (logQuota(log) <= 0) return false;
+    if (hold.model && log.model_name && String(log.model_name) !== String(hold.model)) return false;
+    if (recover) return true;
+    const logCache = logCacheTokens(log);
+    if (logCache != null && cache > 0 && logCache !== cache) return false;
+    if (estimated) return true;
+    return Number(log.prompt_tokens || 0) === prompt && Number(log.completion_tokens || 0) === completion;
+  });
+  if (!candidates.length) {
+    if (recover) return { ok: true, quota: 0, logId: null };
+    return { ok: false, reason: logs.truncated ? "consume_log_truncated" : "consume_log_pending" };
+  }
+  if (recover && candidates.length > 1) {
+    const quotas = new Set(candidates.map((log) => logQuota(log)));
+    if (quotas.size > 1 || candidates.length > 1) return { ok: false, reason: "consume_log_ambiguous" };
+  }
+  return pickConsumeLog(candidates, { estimated: recover ? false : estimated, prompt, completion });
+}
+
+function parseOther(log) {
+  const other = log?.other;
+  if (!other) return {};
+  if (typeof other === "object") return other;
+  try {
+    return JSON.parse(other);
+  } catch {
+    return {};
+  }
+}
+
+function quotaAddAmount(log) {
+  const other = parseOther(log);
+  const params = other?.op?.params || {};
+  const raw = Number(params.quota ?? params.requested_quota ?? log?.quota);
+  if (Number.isFinite(raw) && raw > 0) return Math.round(raw);
+  const content = String(log?.content || "");
+  const points = content.match(/(\d+)\s*quota points/i);
+  if (points) return Number(points[1]);
+  const usd = content.match(/[＄$]\s*([0-9]+(?:\.[0-9]+)?)/);
+  if (usd) return Math.round(Number(usd[1]) * QUOTA_PER_USD);
+  return null;
+}
+
+function isQuotaAddLog(log) {
+  const type = Number(log?.type);
+  if (type && type !== 1 && type !== 3) return false;
+  const other = parseOther(log);
+  const action = String(other?.op?.action || "");
+  if (action === "user.quota_subtract" || action === "user.quota_override") return false;
+  if (action === "user.quota_add") return true;
+  const content = String(log?.content || "");
+  return /增加用户额度|Increased user quota|quota_add/i.test(content);
+}
+
+async function listAdjustLogs(hold, sinceMs, deps) {
+  const listLogs = deps.listQuotaLogs || (deps.credit ? async () => ({ ok: true, items: [] }) : listUserQuotaAdjustLogs);
+  const start = Math.floor((sinceMs - 5000) / 1000);
+  const end = Math.ceil(Date.now() / 1000) + 1;
+  try {
+    const logs = await listLogs({
+      username: hold.username || undefined,
+      startTimestamp: start,
+      endTimestamp: end,
+      pageSize: 100,
+    });
+    if (!logs?.ok) return { ok: false, items: [] };
+    return { ok: true, items: logs.items || [] };
+  } catch {
+    return { ok: false, items: [] };
+  }
+}
+
+function claimedAdjustIds(receipts) {
+  const claimed = new Set();
+  for (const row of Object.values(receipts.credits || {})) {
+    if (row?.adjust_log_id) claimed.add(String(row.adjust_log_id));
+  }
+  return claimed;
+}
+
+async function refundCreditLanded(hold, receipt, deps) {
+  const listed = await listAdjustLogs(hold, Date.parse(receipt.at || "") || Date.now(), deps);
+  if (!listed.ok) return { ok: false, reason: "refund_witness_pending" };
+  const receipts = readReceipts();
+  const claimed = claimedAdjustIds(receipts);
+  const seen = new Set((receipt.seen_log_ids || []).map(String));
+  const fresh = (listed.items || []).filter((log) => {
+    const id = logIdOf(log);
+    if (id && (claimed.has(id) || seen.has(id))) return false;
+    if (!isQuotaAddLog(log)) return false;
+    const created = logCreatedMs(log);
+    if (created && created + 1000 < Date.parse(receipt.at || "")) return false;
+    return true;
+  });
+  const amount = Math.round(Number(receipt.quota) || 0);
+  const matched = fresh.filter((log) => {
+    const parsed = quotaAddAmount(log);
+    return parsed == null || parsed === amount;
+  });
+  const exact = matched.filter((log) => quotaAddAmount(log) === amount);
+  const pick = exact.length ? exact : matched.length === 1 && fresh.length === 1 ? matched : [];
+  if (pick.length > 1) return { ok: false, reason: "refund_witness_pending" };
+  if (pick.length === 1) return { ok: true, landed: true, logId: logIdOf(pick[0]) };
+  if (fresh.length > 1 && !exact.length) return { ok: false, reason: "refund_witness_pending" };
+  return { ok: true, landed: false };
+}
+
+function markReceipt(key, patch) {
+  const receipts = readReceipts();
+  receipts.credits = receipts.credits || {};
+  receipts.credits[key] = { ...(receipts.credits[key] || {}), ...patch, at: patch.at || new Date().toISOString() };
+  writeReceipts(receipts);
+  return receipts.credits[key];
+}
+
+async function creditRefund(hold, leaseId, deps) {
+  const amount = Math.max(0, Math.round(Number(hold.refunded_quota) || 0));
+  if (amount <= 0) return { ok: true };
+  const key = receiptKey(leaseId, hold.claimed_log_ids?.[0] || null);
+  const prior = readReceipts().credits?.[key];
+  if (prior?.status === "credited") return { ok: true };
+  if (prior?.status === "started") {
+    const witness = await refundCreditLanded(hold, prior, deps);
+    if (!witness.ok) return witness;
+    if (witness.landed) {
+      markReceipt(key, {
+        status: "credited",
+        apiId: hold.apiId,
+        quota: amount,
+        recovered: true,
+        adjust_log_id: witness.logId || null,
+        seen_log_ids: prior.seen_log_ids || [],
+      });
+      return { ok: true };
+    }
+  }
+  const listed = await listAdjustLogs(hold, Date.now(), deps);
+  if (!listed.ok) return { ok: false, reason: "refund_witness_pending" };
+  const seen = (listed.items || []).map(logIdOf).filter(Boolean);
+  markReceipt(key, {
+    status: "started",
+    apiId: hold.apiId,
+    quota: amount,
+    seen_log_ids: seen,
+  });
+  const credit = deps.credit || creditNewApiQuota;
+  let credited;
+  try {
+    credited = await credit(hold.apiId, amount);
+  } catch {
+    credited = { ok: false };
+  }
+  if (!credited?.ok) {
+    markReceipt(key, {
+      status: "failed",
+      apiId: hold.apiId,
+      quota: amount,
+      seen_log_ids: seen,
+    });
+    return { ok: false, reason: "refund_failed" };
+  }
+  markReceipt(key, {
+    status: "credited",
+    apiId: hold.apiId,
+    quota: amount,
+    seen_log_ids: seen,
+  });
+  return { ok: true };
+}
+
+function usageFromLedger(leaseId) {
+  const row = readUsageRows().find((item) => item.leaseId === leaseId);
+  if (!row) return null;
+  if (!(row.prompt_tokens || row.completion_tokens)) return null;
+  return {
+    prompt_tokens: row.prompt_tokens,
+    completion_tokens: row.completion_tokens,
+    cache_tokens: row.cache_tokens,
+    estimated: row.estimated === true,
+  };
 }
 
 export async function settlePassWallet(leaseId, usage = {}, deps = {}) {
@@ -227,7 +436,7 @@ export async function settlePassWallet(leaseId, usage = {}, deps = {}) {
   if (!hold0 || hold0.settled) return { ok: true, already: true };
   const admin = deps.hasAdmin || hasNewApiAdmin;
   if (!admin()) return { ok: false, reason: "wallet_waiver_unavailable" };
-  return withUserLock(hold0.apiId, async () => {
+  return withWalletLock(async () => {
     const data = readHolds();
     const hold = data.holds?.[leaseId];
     if (!hold || hold.settled) return { ok: true, already: true };
@@ -251,47 +460,15 @@ export async function settlePassWallet(leaseId, usage = {}, deps = {}) {
         data.holds[leaseId] = hold;
         writeHolds(data);
       }
-      const logId = hold.claimed_log_ids?.[0] || null;
-      const key = receiptKey(leaseId, logId);
-      const receipts = readReceipts();
-      receipts.credits = receipts.credits || {};
-      const prior = receipts.credits[key];
-      if ((hold.refunded_quota || 0) > 0 && prior?.status !== "credited" && prior?.status !== "started") {
-        receipts.credits[key] = {
-          status: "started",
-          apiId: hold.apiId,
-          quota: hold.refunded_quota,
-          at: new Date().toISOString(),
-        };
-        writeReceipts(receipts);
-        const credit = deps.credit || creditNewApiQuota;
-        const credited = await credit(hold.apiId, hold.refunded_quota);
-        if (!credited?.ok) {
-          receipts.credits[key] = {
-            status: "failed",
-            apiId: hold.apiId,
-            quota: hold.refunded_quota,
-            at: new Date().toISOString(),
-          };
-          writeReceipts(receipts);
-          return { ok: false, reason: "refund_failed" };
+      const credited = await creditRefund(hold, leaseId, deps);
+      if (!credited.ok) return credited;
+      const wave = data.users?.[hold.apiId];
+      if (wave && (hold.refunded_quota || 0) > 0) {
+        const after = await readQuota(hold.apiId, deps);
+        if (after != null) {
+          wave.last_quota = after;
+          data.users[hold.apiId] = wave;
         }
-        receipts.credits[key] = {
-          status: "credited",
-          apiId: hold.apiId,
-          quota: hold.refunded_quota,
-          at: new Date().toISOString(),
-        };
-        writeReceipts(receipts);
-      } else if (prior?.status === "started") {
-        receipts.credits[key] = {
-          status: "credited",
-          apiId: hold.apiId,
-          quota: hold.refunded_quota,
-          recovered: true,
-          at: new Date().toISOString(),
-        };
-        writeReceipts(receipts);
       }
       hold.refund_credited = true;
       hold.refund_pending = false;
@@ -302,17 +479,24 @@ export async function settlePassWallet(leaseId, usage = {}, deps = {}) {
       ([id, row]) => id !== leaseId && row && !row.settled && row.apiId === hold.apiId
     );
     if (!openOthers) {
-      const temporary = Math.max(0, Number(data.users?.[hold.apiId]?.temporary) || 0);
+      const wave = data.users?.[hold.apiId];
+      const temporary = Math.max(0, Number(wave?.temporary) || 0);
       if (temporary > 0) {
         const current = await readQuota(hold.apiId, deps);
         if (current == null) return { ok: false, reason: "hold_release_pending" };
-        const remove = Math.min(temporary, current);
+        const own = Math.max(0, Number(wave.own) || 0);
+        const last = wave.last_quota == null ? current : Number(wave.last_quota);
+        const drop = Math.max(0, last - current);
+        const gain = Math.max(0, current - last);
+        const ownNow = own + gain;
+        const temporaryLeft = Math.max(0, temporary - drop);
+        const remove = Math.min(temporaryLeft, Math.max(0, current - ownNow));
         if (remove > 0) {
           const debit = deps.debit || debitNewApiDeep;
           const removed = await debit(hold.apiId, remove / (QUOTA_PER_USD * 0.1), "pass-hold-release");
           if (!removed?.ok) return { ok: false, reason: "hold_release_failed" };
         }
-        if (data.users) delete data.users[hold.apiId];
+        delete data.users[hold.apiId];
       }
     }
     hold.settled = true;
@@ -325,14 +509,15 @@ export async function settlePassWallet(leaseId, usage = {}, deps = {}) {
 
 export async function reconcilePassWalletHolds(deps = {}) {
   const data = readHolds();
-  const ttl = Math.max(60_000, Number(process.env.CD_PASS_LEASE_TTL_MS) || 24 * 60 * 60_000);
+  const ttl = leaseTtlMs();
   const now = Date.now();
   const open = Object.entries(data.holds || {}).filter(([, hold]) => hold && !hold.settled);
   for (const [leaseId, hold] of open) {
+    const stored = hold.usage || usageFromLedger(leaseId);
     const age = now - Date.parse(hold.at || "");
-    if (!hold.usage && !hold.refund_credited && !hold.refund_pending && Number.isFinite(age) && age < ttl) continue;
+    if (!stored && !hold.refund_credited && !hold.refund_pending && Number.isFinite(age) && age < ttl) continue;
     try {
-      await settlePassWallet(leaseId, hold.usage || {}, deps);
+      await settlePassWallet(leaseId, stored || { recover_log: true }, deps);
     } catch {
       /* retry next tick */
     }

@@ -10,7 +10,7 @@ import { rollingUsage, readUsageRows } from "./pass-usage-ledger.js";
 import { acquirePassSlot, releasePassSlot } from "./pass-slots.js";
 import { sharedPoolState } from "./pass-pool.js";
 import { getBillingMode } from "./pass-billing-mode.js";
-import { preparePassWallet } from "./pass-wallet.js";
+import { openPassHoldForUser, preparePassWallet } from "./pass-wallet.js";
 
 function addTextChars(value, state) {
   if (typeof value === "string") {
@@ -96,7 +96,20 @@ export async function admitPassRequest(input, deps = {}) {
     max_inflight: config.payg.max_inflight,
     mode,
   };
-  if (mode === "payg_only") return payg;
+  const holdOpen = deps.openHold || openPassHoldForUser;
+  const paygOrHold = () => {
+    if (userId && holdOpen(userId)) {
+      return {
+        ok: false,
+        billing: "reject",
+        http_status: 409,
+        error: "pass_hold_open",
+        message: "通行證請求進行中，暫時不能改扣 Deep。",
+      };
+    }
+    return payg;
+  };
+  if (mode === "payg_only") return paygOrHold();
   if (!userId) {
     if (mode === "pass_only") {
       return {
@@ -107,7 +120,7 @@ export async function admitPassRequest(input, deps = {}) {
         message: "此金鑰只使用通行證。目前無法確認帳戶。",
       };
     }
-    return payg;
+    return paygOrHold();
   }
 
   const ent = activeEntitlement(userId, nowMs);
@@ -121,7 +134,7 @@ export async function admitPassRequest(input, deps = {}) {
         message: "此金鑰只使用通行證。目前沒有有效通行證。",
       };
     }
-    return payg;
+    return paygOrHold();
   }
 
   const plan = resolvePlan(ent, config);

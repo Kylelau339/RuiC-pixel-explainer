@@ -642,6 +642,45 @@ export async function listUserConsumeLogs({
 }
 
 /**
+ * Admin quota-add logs for a username. Older New API writes these as manage
+ * logs (type 3); newer builds write them as topup logs (type 1).
+ */
+export async function listUserQuotaAdjustLogs({
+  username,
+  startTimestamp,
+  endTimestamp,
+  pageSize = 100,
+} = {}) {
+  if (!hasNewApiAdmin()) {
+    return { ok: false, error: "no_admin_token", items: [] };
+  }
+  const items = [];
+  try {
+    for (const type of [1, 3]) {
+      for (let page = 1; page <= 5; page += 1) {
+        const data = await newApiAdminFetch("/api/log/", {
+          query: {
+            type,
+            username: username || undefined,
+            start_timestamp: startTimestamp || undefined,
+            end_timestamp: endTimestamp || undefined,
+            p: page,
+            page_size: pageSize,
+          },
+        });
+        const batch = data?.data?.items || data?.data || [];
+        const list = Array.isArray(batch) ? batch : [];
+        items.push(...list);
+        if (list.length < pageSize) break;
+      }
+    }
+    return { ok: true, items };
+  } catch (e) {
+    return { ok: false, error: e.message || "log_fetch_failed", items: [] };
+  }
+}
+
+/**
  * Paginate all consume logs in [start,end] (optional model filter).
  * Caps pages to avoid Admin timeouts.
  */

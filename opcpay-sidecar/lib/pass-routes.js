@@ -10,6 +10,7 @@ import { publicPublishedPlans, readPassEngineConfig } from "./pass-engine-config
 import { latestEntitlement } from "./pass-store.js";
 import { rollingUsage } from "./pass-usage-ledger.js";
 import { getBillingMode, listBillingModes, setBillingMode } from "./pass-billing-mode.js";
+import { resolveUserIdFromToken } from "./pass-token-identity.js";
 import { planById, planForSku } from "./pass-engine-config.js";
 
 const DEFAULT_CALLBACK = "https://cachedeep.com/console?tab=credits&pass=return";
@@ -128,6 +129,10 @@ export async function handlePassHttp(req, res, url, pathname, helpers) {
       if (rejectClientUser(body, res, req, send)) return;
       const tokenKey = String(body.token_key || "").trim();
       if (!tokenKey) return send(req, res, 400, { error: "token_key_required" });
+      const owner = resolveUserIdFromToken(tokenKey);
+      if (!owner || owner !== session.userId) {
+        return send(req, res, 403, { error: "token_not_owned" });
+      }
       const saved = setBillingMode({
         userId: session.userId,
         tokenKey,

@@ -252,6 +252,30 @@ mapped.plans = mapped.plans.map((plan) => (plan.id === "day_lite" ? { ...plan, s
 writePassEngineConfig(mapped, "test");
 assert.equal(readPassEngineConfig().plans.find((plan) => plan.id === "day_lite").sku_id, "sku_day_lite");
 
+await preparePassWallet(
+  { leaseId: "hold_payg_block", userId: "12", officialMicroUsd: 50_000, model: "deepseek-v4.1-flash-eco" },
+  {
+    hasAdmin: () => true,
+    getUser: async () => ({ id: 12, username: "pat", quota: 80_000 }),
+    credit: async () => ({ ok: true }),
+  }
+);
+const paygDuringHold = await admitPassRequest({
+  userId: "cd_uid_12",
+  billingMode: "payg_only",
+  payload: { messages: [{ role: "user", content: "hi" }] },
+});
+assert.equal(paygDuringHold.billing, "reject");
+assert.equal(paygDuringHold.error, "pass_hold_open");
+await settlePassWallet("hold_payg_block", { prompt_tokens: 0, completion_tokens: 0 }, {
+  hasAdmin: () => true,
+  getUser: async () => ({ id: 12, username: "pat", quota: 80_000 }),
+  credit: async () => ({ ok: true }),
+  debit: async () => ({ ok: true }),
+  listLogs: async () => ({ ok: true, items: [] }),
+  listQuotaLogs: async () => ({ ok: true, items: [] }),
+});
+
 const passOnlyMissing = await admitPassRequest({
   userId: null,
   tokenKey: "pass-only-key",
@@ -503,5 +527,222 @@ fs.writeFileSync(holdsFile, JSON.stringify(holds));
 await reconcilePassWalletHolds(expiredDeps);
 assert.deepEqual(expiredCredits, []);
 assert.equal(JSON.parse(fs.readFileSync(holdsFile, "utf8")).holds.hold_expired.settled, true);
+
+const recoveredCredits = [];
+let recoveredBalance = 100_000;
+const recoveredDeps = {
+  hasAdmin: () => true,
+  getUser: async () => ({ id: 66, username: "rec", quota: recoveredBalance }),
+  credit: async (_id, quota) => {
+    recoveredBalance += quota;
+    recoveredCredits.push(quota);
+    return { ok: true };
+  },
+  debit: async (_id, deep) => {
+    recoveredBalance -= Math.round(deep * 50000);
+    return { ok: true };
+  },
+  listLogs: async () => ({
+    ok: true,
+    items: [
+      {
+        id: 81,
+        model_name: "deepseek-v4.1-flash-eco",
+        prompt_tokens: 14,
+        completion_tokens: 3,
+        quota: 44,
+        created_at: Math.floor((Date.now() - 2 * 24 * 60 * 60_000 + 60_000) / 1000),
+      },
+    ],
+  }),
+  listQuotaLogs: async () => ({ ok: true, items: [] }),
+};
+await preparePassWallet(
+  { leaseId: "hold_recovered", userId: "66", officialMicroUsd: 50_000, model: "deepseek-v4.1-flash-eco" },
+  recoveredDeps
+);
+const recoveredHolds = JSON.parse(fs.readFileSync(holdsFile, "utf8"));
+recoveredHolds.holds.hold_recovered.at = new Date(Date.now() - 2 * 24 * 60 * 60_000).toISOString();
+fs.writeFileSync(holdsFile, JSON.stringify(recoveredHolds));
+await reconcilePassWalletHolds(recoveredDeps);
+assert.deepEqual(recoveredCredits, [44]);
+assert.equal(JSON.parse(fs.readFileSync(holdsFile, "utf8")).holds.hold_recovered.settled, true);
+
+let crashBalance = 100_000;
+let crashCredits = 0;
+const crashDeps = {
+  hasAdmin: () => true,
+  getUser: async () => ({ id: 67, username: "crash", quota: crashBalance }),
+  credit: async (_id, quota) => {
+    crashCredits += 1;
+    if (crashCredits === 1) throw new Error("credit crashed");
+    crashBalance += quota;
+    return { ok: true };
+  },
+  debit: async () => ({ ok: true }),
+  listLogs: async () => ({
+    ok: true,
+    items: [
+      {
+        id: 91,
+        model_name: "deepseek-v4.1-flash-eco",
+        prompt_tokens: 6,
+        completion_tokens: 1,
+        quota: 18,
+        created_at: Math.floor(Date.now() / 1000),
+      },
+    ],
+  }),
+  listQuotaLogs: async () => ({ ok: true, items: [] }),
+};
+await preparePassWallet(
+  { leaseId: "hold_crash", userId: "67", officialMicroUsd: 50_000, model: "deepseek-v4.1-flash-eco" },
+  crashDeps
+);
+const crashed = await settlePassWallet("hold_crash", { prompt_tokens: 6, completion_tokens: 1 }, crashDeps);
+assert.equal(crashed.ok, false);
+const crashRetry = await settlePassWallet("hold_crash", { prompt_tokens: 6, completion_tokens: 1 }, crashDeps);
+assert.equal(crashRetry.ok, true);
+assert.equal(crashCredits, 2);
+assert.equal(crashBalance, 100_018);
+
+let landedCredits = 0;
+const landedDeps = {
+  hasAdmin: () => true,
+  getUser: async () => ({ id: 68, username: "landed", quota: 100_000 }),
+  credit: async () => {
+    landedCredits += 1;
+    return { ok: true };
+  },
+  debit: async () => ({ ok: true }),
+  listLogs: async () => ({
+    ok: true,
+    items: [
+      {
+        id: 92,
+        model_name: "deepseek-v4.1-flash-eco",
+        prompt_tokens: 6,
+        completion_tokens: 1,
+        quota: 18,
+        created_at: Math.floor(Date.now() / 1000),
+      },
+    ],
+  }),
+  listQuotaLogs: async () => ({
+    ok: true,
+    items: landedCredits
+      ? [
+          {
+            id: 501,
+            type: 3,
+            content: "管理员增加用户额度 18 quota points",
+            quota: 18,
+            created_at: Math.floor(Date.now() / 1000),
+          },
+        ]
+      : [],
+  }),
+};
+await preparePassWallet(
+  { leaseId: "hold_landed", userId: "68", officialMicroUsd: 50_000, model: "deepseek-v4.1-flash-eco" },
+  landedDeps
+);
+const landedHolds = JSON.parse(fs.readFileSync(holdsFile, "utf8"));
+landedHolds.holds.hold_landed.refund_pending = true;
+landedHolds.holds.hold_landed.refunded_quota = 18;
+landedHolds.holds.hold_landed.claimed_log_ids = ["92"];
+landedHolds.holds.hold_landed.usage = { prompt_tokens: 6, completion_tokens: 1, cache_tokens: 0 };
+fs.writeFileSync(holdsFile, JSON.stringify(landedHolds));
+const refundsFile = path.join(tmp, "pass-wallet-refunds.json");
+fs.writeFileSync(
+  refundsFile,
+  JSON.stringify({
+    credits: {
+      "hold_landed:92": {
+        status: "started",
+        apiId: "68",
+        quota: 18,
+        seen_log_ids: [],
+        at: new Date(Date.now() - 1000).toISOString(),
+      },
+    },
+  })
+);
+landedCredits = 1;
+const landedRetry = await settlePassWallet("hold_landed", { prompt_tokens: 6, completion_tokens: 1 }, landedDeps);
+assert.equal(landedRetry.ok, true);
+assert.equal(landedCredits, 1);
+
+let ownBalance = 100;
+const ownDebits = [];
+const ownDeps = {
+  hasAdmin: () => true,
+  getUser: async () => ({ id: 69, username: "own", quota: ownBalance }),
+  credit: async (_id, quota) => {
+    ownBalance += quota;
+    return { ok: true };
+  },
+  debit: async (_id, deep) => {
+    const quota = Math.round(deep * 50000);
+    ownDebits.push(quota);
+    ownBalance -= quota;
+    return { ok: true };
+  },
+  listLogs: async () => ({ ok: true, items: [] }),
+  listQuotaLogs: async () => ({ ok: true, items: [] }),
+};
+await preparePassWallet(
+  { leaseId: "hold_own", userId: "69", officialMicroUsd: 50_000, model: "deepseek-v4.1-flash-eco" },
+  ownDeps
+);
+ownBalance = 80;
+const ownSettle = await settlePassWallet("hold_own", { prompt_tokens: 0, completion_tokens: 0 }, ownDeps);
+assert.equal(ownSettle.ok, true);
+assert.deepEqual(ownDebits, []);
+assert.equal(ownBalance, 80);
+
+let pairBalanceA = 100_000;
+let pairBalanceB = 100_000;
+const pairDeps = (id, username, balanceRef) => ({
+  hasAdmin: () => true,
+  getUser: async () => ({ id, username, quota: balanceRef() }),
+  credit: async (_id, quota) => {
+    if (id === 70) pairBalanceA += quota;
+    else pairBalanceB += quota;
+    return { ok: true };
+  },
+  debit: async () => ({ ok: true }),
+  listLogs: async () => ({
+    ok: true,
+    items: [
+      {
+        id: id === 70 ? 101 : 102,
+        model_name: "deepseek-v4.1-flash-eco",
+        prompt_tokens: 4,
+        completion_tokens: 1,
+        quota: 11,
+        created_at: Math.floor(Date.now() / 1000),
+      },
+    ],
+  }),
+  listQuotaLogs: async () => ({ ok: true, items: [] }),
+});
+await preparePassWallet(
+  { leaseId: "hold_pair_a", userId: "70", officialMicroUsd: 50_000, model: "deepseek-v4.1-flash-eco" },
+  pairDeps(70, "pair-a", () => pairBalanceA)
+);
+await preparePassWallet(
+  { leaseId: "hold_pair_b", userId: "71", officialMicroUsd: 50_000, model: "deepseek-v4.1-flash-eco" },
+  pairDeps(71, "pair-b", () => pairBalanceB)
+);
+const paired = await Promise.all([
+  settlePassWallet("hold_pair_a", { prompt_tokens: 4, completion_tokens: 1 }, pairDeps(70, "pair-a", () => pairBalanceA)),
+  settlePassWallet("hold_pair_b", { prompt_tokens: 4, completion_tokens: 1 }, pairDeps(71, "pair-b", () => pairBalanceB)),
+]);
+assert.equal(paired[0].ok, true);
+assert.equal(paired[1].ok, true);
+const pairReceipts = JSON.parse(fs.readFileSync(path.join(tmp, "pass-wallet-refunds.json"), "utf8"));
+assert.equal(pairReceipts.credits["hold_pair_a:101"].status, "credited");
+assert.equal(pairReceipts.credits["hold_pair_b:102"].status, "credited");
 
 console.log("pass-engine ok");

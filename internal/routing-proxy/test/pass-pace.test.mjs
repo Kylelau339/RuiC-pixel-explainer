@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { sliceSsePayload, paceSseBlock } from "../lib/sse-pace.js";
 import { createInflightSplit } from "../lib/inflight-split.js";
+import { usageFromSseText } from "../lib/pass-bridge.js";
 
 const tool = {
   choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: "{\"q\":" } }] } }],
@@ -57,5 +58,30 @@ assert.equal(reserved.snapshot().pass, 2);
 granted.release();
 b.release();
 assert.equal(reserved.snapshot().total, 0);
+
+const forwarded = [
+  `data: ${JSON.stringify({ choices: [{ delta: { content: "hello world", reasoning_content: "plan" } }] })}`,
+  `data: ${JSON.stringify({ usage: { prompt_tokens: 12, completion_tokens: 3, prompt_tokens_details: { cached_tokens: 2 } } })}`,
+  "data: [DONE]",
+].join("\n");
+const billed = usageFromSseText(forwarded);
+assert.equal(billed.prompt_tokens, 12);
+assert.equal(billed.completion_tokens, 3);
+assert.equal(billed.cache_tokens, 2);
+assert.equal(billed.estimated, false);
+assert.equal(usageFromSseText("").completion_tokens, 0);
+const jsonBill = usageFromSseText(JSON.stringify({ usage: { input_tokens: 8, output_tokens: 2 } }));
+assert.equal(jsonBill.prompt_tokens, 8);
+assert.equal(jsonBill.completion_tokens, 2);
+
+const abortSplit = createInflightSplit({ max: 2, reserved: 0, waitMs: 20, queueMax: 2 });
+const abortSlot = await abortSplit.acquire("pass");
+assert.equal(abortSlot.ok, true);
+abortSlot.release();
+abortSlot.release();
+assert.equal(abortSplit.snapshot().total, 0);
+const afterAbort = await abortSplit.acquire("pass");
+assert.equal(afterAbort.ok, true);
+afterAbort.release();
 
 console.log("pass-pace ok");

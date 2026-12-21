@@ -12,18 +12,29 @@ import { sharedPoolState } from "./pass-pool.js";
 import { getBillingMode } from "./pass-billing-mode.js";
 import { preparePassWallet } from "./pass-wallet.js";
 
-export function estimateInputTokens(payload) {
-  const messages = Array.isArray(payload?.messages) ? payload.messages : [];
-  let chars = 0;
-  for (const msg of messages) {
-    if (typeof msg?.content === "string") chars += msg.content.length;
-    else if (Array.isArray(msg?.content)) {
-      for (const part of msg.content) {
-        if (typeof part?.text === "string") chars += part.text.length;
-      }
-    }
+function addTextChars(value, state) {
+  if (typeof value === "string") {
+    state.chars += value.length;
+    return;
   }
-  return Math.ceil(chars / 4);
+  if (Array.isArray(value)) {
+    for (const part of value) addTextChars(part, state);
+    return;
+  }
+  if (!value || typeof value !== "object") return;
+  if (typeof value.text === "string") state.chars += value.text.length;
+  if (typeof value.content === "string" || Array.isArray(value.content)) addTextChars(value.content, state);
+  if (typeof value.input === "string" || Array.isArray(value.input)) addTextChars(value.input, state);
+}
+
+export function estimateInputTokens(payload) {
+  const state = { chars: 0 };
+  const messages = Array.isArray(payload?.messages) ? payload.messages : [];
+  for (const msg of messages) addTextChars(msg?.content, state);
+  addTextChars(payload?.prompt, state);
+  addTextChars(payload?.input, state);
+  addTextChars(payload?.instructions, state);
+  return Math.ceil(state.chars / 4);
 }
 
 function activeEntitlement(userId, nowMs) {
@@ -168,6 +179,7 @@ export async function admitPassRequest(input, deps = {}) {
     leaseId,
     userId,
     officialMicroUsd: usdToMicro(plan.hard_usd),
+    model: chosen.model,
   });
   if (!wallet?.ok) {
     releasePassSlot(leaseId);

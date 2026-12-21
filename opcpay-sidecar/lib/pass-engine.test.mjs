@@ -21,6 +21,8 @@ const { admitPassRequest } = await import("./pass-admit.js");
 const { appendUsage } = await import("./pass-usage-ledger.js");
 const { acquirePassSlot, releasePassSlot, passSlotCount, resetPassSlots } = await import("./pass-slots.js");
 const { usdToMicro } = await import("./pass-cost.js");
+const { preparePassWallet, settlePassWallet } = await import("./pass-wallet.js");
+const { estimateInputTokens } = await import("./pass-admit.js");
 
 const flashLog = {
   type: 2,
@@ -191,5 +193,55 @@ const afterEdit = await admitPassRequest(
 );
 assert.equal(afterEdit.tok_s, 7);
 releasePassSlot(afterEdit.lease_id);
+
+assert.equal(
+  estimateInputTokens({ input: "abcd".repeat(10), instructions: "efgh" }),
+  11
+);
+
+const credited = [];
+await preparePassWallet(
+  { leaseId: "lease_wallet", userId: "12", officialMicroUsd: 50_000, model: "deepseek-v4.1-flash-eco" },
+  {
+    hasAdmin: () => true,
+    getUser: async () => ({ id: 12, username: "pat", quota: 80_000 }),
+    credit: async () => ({ ok: true }),
+  }
+);
+const walletSettle = await settlePassWallet(
+  "lease_wallet",
+  { prompt_tokens: 10, completion_tokens: 4 },
+  {
+    hasAdmin: () => true,
+    listLogs: async () => ({
+      ok: true,
+      items: [
+        {
+          id: 1,
+          model_name: "deepseek-v4.1-flash",
+          prompt_tokens: 900,
+          completion_tokens: 40,
+          quota: 5000,
+          created_at: Math.floor(Date.now() / 1000),
+        },
+        {
+          id: 2,
+          model_name: "deepseek-v4.1-flash-eco",
+          prompt_tokens: 10,
+          completion_tokens: 4,
+          quota: 120,
+          created_at: Math.floor(Date.now() / 1000),
+        },
+      ],
+    }),
+    credit: async (_id, quota) => {
+      credited.push(quota);
+      return { ok: true };
+    },
+    debit: async () => ({ ok: true }),
+  }
+);
+assert.equal(walletSettle.ok, true);
+assert.deepEqual(credited, [120]);
 
 console.log("pass-engine ok");

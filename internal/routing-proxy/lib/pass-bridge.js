@@ -101,8 +101,38 @@ export async function releasePass(leaseId) {
   }
 }
 
+function usageFromObject(usage) {
+  if (!usage || typeof usage !== "object") return null;
+  const prompt = Number(usage.prompt_tokens || usage.input_tokens || 0);
+  const completion = Number(usage.completion_tokens || usage.output_tokens || 0);
+  const cache = Number(
+    usage.prompt_tokens_details?.cached_tokens ||
+      usage.input_tokens_details?.cached_tokens ||
+      usage.cache_tokens ||
+      0
+  );
+  if (!prompt && !completion) return null;
+  return {
+    prompt_tokens: prompt,
+    completion_tokens: completion,
+    cache_tokens: cache,
+    estimated: false,
+  };
+}
+
 export function usageFromSseText(text) {
-  const lines = String(text || "").split("\n");
+  const rawText = String(text || "");
+  const trimmed = rawText.trim();
+  if (trimmed.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      const direct = usageFromObject(parsed?.usage);
+      if (direct) return direct;
+    } catch {
+      /* fall through to SSE scan */
+    }
+  }
+  const lines = rawText.split("\n");
   let usage = null;
   let contentChars = 0;
   for (const line of lines) {
@@ -114,18 +144,14 @@ export function usageFromSseText(text) {
       if (payload?.usage) usage = payload.usage;
       const delta = payload?.choices?.[0]?.delta?.content;
       if (typeof delta === "string") contentChars += delta.length;
+      const responseDelta = payload?.delta;
+      if (typeof responseDelta === "string") contentChars += responseDelta.length;
     } catch {
       /* ignore */
     }
   }
-  const prompt = Number(usage?.prompt_tokens || 0);
-  const completion = Number(usage?.completion_tokens || 0);
-  const cache = Number(
-    usage?.prompt_tokens_details?.cached_tokens || usage?.cache_tokens || 0
-  );
-  if (prompt || completion) {
-    return { prompt_tokens: prompt, completion_tokens: completion, cache_tokens: cache, estimated: false };
-  }
+  const parsed = usageFromObject(usage);
+  if (parsed) return parsed;
   return {
     prompt_tokens: 0,
     completion_tokens: contentChars ? Math.max(1, Math.ceil(contentChars / 4)) : 0,

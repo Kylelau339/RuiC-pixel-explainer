@@ -66,7 +66,7 @@ function logCreatedMs(log) {
   return created > 1e12 ? created : created * 1000;
 }
 
-export async function preparePassWallet({ leaseId, userId, officialMicroUsd }, deps = {}) {
+export async function preparePassWallet({ leaseId, userId, officialMicroUsd, model }, deps = {}) {
   const admin = deps.hasAdmin || hasNewApiAdmin;
   if (!admin()) return { ok: false, waived: false, reason: "wallet_waiver_unavailable" };
   const apiId = String(userId || "").replace(/^cd_uid_/, "");
@@ -89,6 +89,7 @@ export async function preparePassWallet({ leaseId, userId, officialMicroUsd }, d
       userId,
       apiId,
       username: user.username || null,
+      model: model || null,
       quota_before: Number(fresh?.quota || before + added),
       added,
       at: new Date().toISOString(),
@@ -125,7 +126,9 @@ async function refundQuotaForHold(hold, usage, deps) {
     if (logCreatedMs(log) && logCreatedMs(log) + 1000 < Date.parse(hold.at)) return false;
     const logPrompt = Number(log.prompt_tokens || 0);
     const logCompletion = Number(log.completion_tokens || 0);
-    return logPrompt === prompt && logCompletion === completion && logQuota(log) > 0;
+    if (logPrompt !== prompt || logCompletion !== completion || logQuota(log) <= 0) return false;
+    if (hold.model && log.model_name && String(log.model_name) !== String(hold.model)) return false;
+    return true;
   });
   if (!match) return { ok: false, reason: "consume_log_pending" };
   return { ok: true, quota: logQuota(match), logId: String(match.id || match.request_id || "") };

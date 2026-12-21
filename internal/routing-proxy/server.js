@@ -1215,7 +1215,7 @@ async function fetchUpstreamWithRetry(target, init, { retries = UPSTREAM_RETRIES
   };
 }
 
-async function proxy(req, res, { rewriteBody, filterModels } = {}) {
+async function proxy(req, res, { rewriteBody, filterModels, preferPool } = {}) {
   const url = new URL(req.url || "/", `http://${req.headers.host}`);
   const target = `${UPSTREAM}${url.pathname}${url.search}`;
   const clientLocale = resolveClientLocale(req.headers["accept-language"]);
@@ -1224,6 +1224,7 @@ async function proxy(req, res, { rewriteBody, filterModels } = {}) {
   delete headers.host;
   delete headers["content-length"];
   stripClientForceHeaders(headers);
+  if (preferPool) headers["x-cd-prefer-pool"] = preferPool;
 
   let body = rewriteBody;
   if (body == null && req.method !== "GET" && req.method !== "HEAD") {
@@ -1311,6 +1312,7 @@ async function proxy(req, res, { rewriteBody, filterModels } = {}) {
 
   res.writeHead(upstream.status, outHeaders);
   res.end(outBuf);
+  return { status: upstream.status, body: outBuf };
 }
 
 async function handleChat(req, res) {
@@ -1447,6 +1449,7 @@ async function handleChat(req, res) {
     return;
   }
   let passSettled = false;
+  let passUsageText = "";
   const finishPass = async (text, disconnected) => {
     if (!passActive || passSettled) return;
     passSettled = true;
@@ -1470,7 +1473,7 @@ async function handleChat(req, res) {
       if (done) return;
       done = true;
       slot.release?.();
-      if (passActive && !passSettled) void finishPass("", true);
+      if (passActive && !passSettled) void finishPass(passUsageText, true);
     };
   })();
   res.on("close", releaseOnce);
@@ -1962,6 +1965,7 @@ async function handleChat(req, res) {
     } else if (clientGone) {
       clearKa();
       cancelActiveReader();
+      await finishPass(passUsageText, true);
       return;
     } else {
       if (bootstrapResumed) {
@@ -1974,8 +1978,10 @@ async function handleChat(req, res) {
       let textBuf = "";
       let clientBytes = 0;
       const writeScrubbed = async (rawChunk) => {
-        if (!rawChunk || clientGone) return;
+        if (!rawChunk) return;
         textBuf += rawChunk;
+        passUsageText = textBuf;
+        if (clientGone) return;
         if (textBuf.length > 2_000_000) {
           textBuf = textBuf.slice(-500_000);
         }
@@ -2031,6 +2037,7 @@ async function handleChat(req, res) {
           return;
         }
         textBuf += decoder.decode();
+        passUsageText = textBuf;
         const tail = scrubber.flush();
         if (tail) {
           try {
@@ -2039,6 +2046,7 @@ async function handleChat(req, res) {
           } catch {
             markClientGone();
             clearKa();
+            await finishPass(textBuf, true);
             return;
           }
         }
@@ -2063,6 +2071,7 @@ async function handleChat(req, res) {
         // API-194: client already left — release quietly (inflight via close/finish)
         if (clientGone || res.writableEnded || res.destroyed) {
           cancelActiveReader();
+          await finishPass(passUsageText || textBuf, true);
           return;
         }
         // API-181: never abrupt destroy — soft SSE if client already got headers
@@ -2111,6 +2120,7 @@ async function handleChat(req, res) {
                       return;
                     }
                     textBuf += decoder.decode();
+                    passUsageText = textBuf;
                     const midTail = scrubber.flush();
                     if (midTail) res.write(Buffer.from(midTail));
                     recordUsage(tokensFromStreamText(textBuf));
@@ -2183,6 +2193,7 @@ async function handleChat(req, res) {
   }
   recordUsage(tokensFromChatJson(outBuf));
   if (passActive) {
+    passUsageText = outBuf.toString("utf8");
     passSettled = true;
     let parsed = {};
     try {
@@ -2363,32 +2374,15 @@ const server = http.createServer(async (req, res) => {
     // API-192: soft admit on other heavy relay paths (e.g. /v1/responses)
     if (req.method === "POST" && isHeavyRelayPath(url.pathname)) {
       const locale = resolveClientLocale(req.headers["accept-language"]);
-      const slot = await acquireInflightSlot("payg");
-      if (!slot.ok) {
-        const soft = softUnavailableError({
-          status: 503,
-          detail: slot.reason === "queue_full" ? "busy_queue_full" : "busy_retry",
-          retryable: true,
-          locale,
-          retryAfter: 5,
-        });
-        soft.headers["x-cd-inflight"] = "shed";
-        res.writeHead(soft.status, soft.headers);
-        res.end(JSON.stringify(soft.body));
-        return;
+      let identity = { userId: null, username: null, tokenKey: null };
+      try {
+        identity = resolveNewApiIdentity(req.headers.authorization);
+      } catch {
+        /* identity optional */
       }
-      const releaseOnce = (() => {
-        let done = false;
-        return () => {
-          if (done) return;
-          done = true;
-          slot.release?.();
-        };
-      })();
-      res.on("close", releaseOnce);
-      res.on("finish", releaseOnce);
       // Public-model scrub (eco hide) + API-232 legacy `[cd-debug]` strip when messages[] present.
       let rewriteBody = null;
+      let payload = null;
       try {
         const raw = await readBody(req);
         const publicModel = enforcePublicModelBody(raw);
@@ -2397,7 +2391,7 @@ const server = http.createServer(async (req, res) => {
           res.end(JSON.stringify(publicModel.body));
           return;
         }
-        let payload = publicModel.payload;
+        payload = publicModel.payload;
         if (payload == null && raw && raw.length) {
           try {
             payload = JSON.parse(raw.toString("utf8"));
@@ -2421,7 +2415,8 @@ const server = http.createServer(async (req, res) => {
               })
             );
           }
-          rewriteBody = Buffer.from(JSON.stringify(debug.payload));
+          payload = debug.payload;
+          rewriteBody = Buffer.from(JSON.stringify(payload));
         } else if (payload != null && publicModel.changed) {
           rewriteBody = Buffer.from(JSON.stringify(payload));
         } else {
@@ -2430,7 +2425,87 @@ const server = http.createServer(async (req, res) => {
       } catch {
         /* fall through — proxy will read empty / fail open */
       }
-      await proxy(req, res, rewriteBody != null ? { rewriteBody } : {});
+      const passDecision = await admitPass({
+        userId: identity.userId,
+        tokenKey: identity.tokenKey,
+        payload: payload || {},
+      });
+      if (passDecision?.billing === "reject") {
+        res.writeHead(passDecision.http_status || 403, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            error: {
+              message: passDecision.message || "通行證請求未能完成。",
+              type: "invalid_request_error",
+              code: passDecision.error || "pass_rejected",
+            },
+          })
+        );
+        return;
+      }
+      const passActive = passDecision?.billing === "pass";
+      if (passActive && passDecision.model && payload && typeof payload === "object") {
+        payload.model = passDecision.model;
+        if (payload.stream) {
+          payload.stream_options = { ...(payload.stream_options || {}), include_usage: true };
+        }
+        rewriteBody = Buffer.from(JSON.stringify(payload));
+      }
+      const slot = await acquireInflightSlot(passActive ? "pass" : "payg");
+      if (!slot.ok) {
+        if (passActive) await releasePass(passDecision.lease_id);
+        const soft = softUnavailableError({
+          status: 503,
+          detail: slot.reason === "queue_full" ? "busy_queue_full" : "busy_retry",
+          retryable: true,
+          locale,
+          retryAfter: 5,
+        });
+        soft.headers["x-cd-inflight"] = "shed";
+        res.writeHead(soft.status, soft.headers);
+        res.end(JSON.stringify(soft.body));
+        return;
+      }
+      let passSettled = false;
+      const finishPass = async (text, disconnected) => {
+        if (!passActive || passSettled) return;
+        passSettled = true;
+        const usage = usageFromSseText(text || "");
+        await settlePass({
+          lease_id: passDecision.lease_id,
+          user_id: identity.userId,
+          plan_id: passDecision.plan_id,
+          model: passDecision.model,
+          route: passDecision.route,
+          prompt_tokens: usage.prompt_tokens,
+          completion_tokens: usage.completion_tokens,
+          cache_tokens: usage.cache_tokens,
+          disconnected: Boolean(disconnected),
+          estimated: usage.estimated,
+        });
+      };
+      const releaseOnce = (() => {
+        let done = false;
+        return () => {
+          if (done) return;
+          done = true;
+          slot.release?.();
+        };
+      })();
+      res.on("close", releaseOnce);
+      res.on("finish", releaseOnce);
+      let proxied = null;
+      try {
+        proxied = await proxy(req, res, {
+          ...(rewriteBody != null ? { rewriteBody } : {}),
+          preferPool: passActive && passDecision.prefer_plus ? "plus" : undefined,
+        });
+      } finally {
+        releaseOnce();
+        const disconnected = Boolean(res.destroyed || !res.writableEnded);
+        const bodyText = proxied?.body ? proxied.body.toString("utf8") : "";
+        await finishPass(bodyText, disconnected);
+      }
       return;
     }
 

@@ -73,23 +73,46 @@ function laterPassActivity(userId, validUntil) {
   if (!Number.isFinite(until)) return false;
   return listPassLedger().some((row) => {
     if (row.userId !== userId) return false;
-    const started = purchaseStartedAt(row);
     const redeemedAt = row.redeemedAt ? Date.parse(row.redeemedAt) : NaN;
-    return (Number.isFinite(started) && started > until) || (Number.isFinite(redeemedAt) && redeemedAt > until);
+    if (Number.isFinite(redeemedAt) && redeemedAt > until) return true;
+    // An abandoned checkout writes a ledger row before payment. Only a paid
+    // purchase that started after the window can change the leftover count.
+    if (!row.paidAt) return false;
+    const started = purchaseStartedAt(row);
+    return Number.isFinite(started) && started > until;
   });
+}
+
+function paidPassIds(userId) {
+  return listPassLedger()
+    .filter((row) => row.userId === userId && row.paidAt)
+    .map((row) => row.id);
 }
 
 function reconstructedExpiryRemaining(row) {
   const base = row.remainingAtRedeem?.remaining;
   if (base == null || !Number.isFinite(Number(base))) return null;
-  const from = row.redeemedAt ? Date.parse(row.redeemedAt) : NaN;
+  const snapAt = Date.parse(row.remainingAtRedeem?.at || row.redeemedAt || "");
   const until = Date.parse(row.validUntil);
+  const counted = Array.isArray(row.remainingAtRedeem?.countedPurchaseIds)
+    ? new Set(row.remainingAtRedeem.countedPurchaseIds)
+    : null;
   let extra = 0;
   for (const other of listPassLedger()) {
     if (other.userId !== row.userId || other.id === row.id || !other.paidAt) continue;
     const started = purchaseStartedAt(other);
-    if (!Number.isFinite(started) || !Number.isFinite(from) || !Number.isFinite(until)) continue;
-    if (started >= from && started <= until) extra += Number(other.quotaAmount || 0);
+    const confirmed = Date.parse(other.paidAt);
+    if (!Number.isFinite(started) || !Number.isFinite(until)) continue;
+    if (started > until) continue;
+    // Prefer the paid-pack set taken with remainingAtRedeem. A checkout started
+    // before redeem and confirmed afterwards is absent from that set, and a
+    // pack already inside the snapshot is present even when timestamps match.
+    if (counted) {
+      if (!counted.has(other.id)) extra += Number(other.quotaAmount || 0);
+      continue;
+    }
+    if (!Number.isFinite(confirmed) || !Number.isFinite(snapAt)) continue;
+    if (confirmed > snapAt) extra += Number(other.quotaAmount || 0);
   }
   return {
     at: row.remainingAtRedeem.at || row.validUntil,
@@ -1033,6 +1056,7 @@ export function createPassService({
       try {
         const access = await pay.access(userId, 1);
         remainingAtRedeem = snapshotRemaining(access, new Date(now()).toISOString());
+        if (remainingAtRedeem) remainingAtRedeem.countedPurchaseIds = paidPassIds(userId);
         noteOpenWindowRemaining(userId, access, now());
       } catch {
         remainingAtRedeem = null;

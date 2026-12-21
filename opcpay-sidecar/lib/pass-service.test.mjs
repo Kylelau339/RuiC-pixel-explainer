@@ -853,6 +853,107 @@ await test("expiry snapshot does not absorb a purchase confirmed during the bala
   assert.equal(getPassLedgerByPurchase("cd_uid_95", "passbuy_race_exp").remainingAtExpiry.remaining, 0);
 });
 
+await test("expiry reconstruction includes a checkout started before redeem and confirmed after", async () => {
+  const state = {
+    caps: caps(),
+    product: countProduct(),
+    remaining: 0,
+    txStatus: "PENDING",
+    consumeCount: 0,
+  };
+  let nowMs = Date.parse("2026-12-21T10:00:00Z");
+  const service = createPassService({ client: mockClient(state), now: () => nowMs });
+  await buyAndPay(service, state, "cd_uid_96", "passbuy_pre_a");
+  state.txStatus = "PENDING";
+  await service.purchase({
+    userId: "cd_uid_96",
+    skuId: "sku_live_a",
+    idempotencyKey: "passbuy_pre_b",
+    callbackURL: "https://cachedeep.com/console?tab=credits&pass=return",
+  });
+  await service.redeem({ userId: "cd_uid_96", idempotencyKey: "passrdm_pre_a" });
+  const { getPassLedgerByPurchase } = await import("./pass-store.js");
+  assert.equal(getPassLedgerByPurchase("cd_uid_96", "passbuy_pre_a").remainingAtRedeem.remaining, 0);
+  nowMs += 1;
+  state.txStatus = "PAID";
+  state.remaining = 1;
+  await service.queryTransaction({
+    userId: "cd_uid_96",
+    idempotencyKey: "passbuy_pre_b",
+    force: true,
+  });
+  nowMs += 24 * 60 * 60 * 1000 + 1;
+  await buyAndPay(service, state, "cd_uid_96", "passbuy_pre_c");
+  await service.gate({ userId: "cd_uid_96" });
+  assert.equal(getPassLedgerByPurchase("cd_uid_96", "passbuy_pre_a").remainingAtExpiry.remaining, 1);
+});
+
+await test("expiry reconstruction does not double-count a pack paid before redeem", async () => {
+  const state = {
+    caps: caps(),
+    product: countProduct(),
+    remaining: 0,
+    txStatus: "PENDING",
+    consumeCount: 0,
+  };
+  let nowMs = Date.parse("2026-12-21T11:00:00Z");
+  const service = createPassService({ client: mockClient(state), now: () => nowMs });
+  await buyAndPay(service, state, "cd_uid_97", "passbuy_prepaid_a");
+  nowMs += 1;
+  await buyAndPay(service, state, "cd_uid_97", "passbuy_prepaid_b");
+  state.remaining = 2;
+  await service.redeem({ userId: "cd_uid_97", idempotencyKey: "passrdm_prepaid_a" });
+  const { getPassLedgerByPurchase } = await import("./pass-store.js");
+  const redeemed = getPassLedgerByPurchase("cd_uid_97", "passbuy_prepaid_a");
+  assert.equal(redeemed.remainingAtRedeem.remaining, 1);
+  assert.equal(redeemed.remainingAtRedeem.countedPurchaseIds.includes(redeemed.id), true);
+  assert.equal(
+    redeemed.remainingAtRedeem.countedPurchaseIds.includes(
+      getPassLedgerByPurchase("cd_uid_97", "passbuy_prepaid_b").id
+    ),
+    true
+  );
+  nowMs += 24 * 60 * 60 * 1000 + 1;
+  await buyAndPay(service, state, "cd_uid_97", "passbuy_prepaid_c");
+  await service.gate({ userId: "cd_uid_97" });
+  assert.equal(getPassLedgerByPurchase("cd_uid_97", "passbuy_prepaid_a").remainingAtExpiry.remaining, 1);
+});
+
+await test("abandoned later checkout does not block an expiry snapshot", async () => {
+  const state = {
+    caps: caps(),
+    product: countProduct(),
+    remaining: 0,
+    txStatus: "PENDING",
+    consumeCount: 0,
+  };
+  let nowMs = Date.parse("2026-12-21T12:00:00Z");
+  const service = createPassService({ client: mockClient(state), now: () => nowMs });
+  await buyAndPay(service, state, "cd_uid_98", "passbuy_abandon_a");
+  await service.redeem({ userId: "cd_uid_98", idempotencyKey: "passrdm_abandon_a" });
+  const { getPassLedgerByPurchase, savePassIntent, savePassLedger } = await import("./pass-store.js");
+  const redeemed = getPassLedgerByPurchase("cd_uid_98", "passbuy_abandon_a");
+  savePassLedger({ id: redeemed.id, userId: "cd_uid_98", remainingAtRedeem: null });
+  nowMs += 24 * 60 * 60 * 1000 + 1;
+  state.txStatus = "PENDING";
+  await service.purchase({
+    userId: "cd_uid_98",
+    skuId: "sku_live_a",
+    idempotencyKey: "passbuy_abandon_b",
+    callbackURL: "https://cachedeep.com/console?tab=credits&pass=return",
+  });
+  savePassIntent({
+    userId: "cd_uid_98",
+    idempotencyKey: "passbuy_abandon_b",
+    createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString(),
+  });
+  state.remaining = 3;
+  await service.gate({ userId: "cd_uid_98" });
+  const snapped = getPassLedgerByPurchase("cd_uid_98", "passbuy_abandon_a");
+  assert.equal(snapped.remainingAtExpiry.remaining, 3);
+  assert.equal(snapped.remainingAtExpiry.reconstructed, undefined);
+});
+
 await test("expiry snapshot is not replaced by a later live balance", async () => {
   const state = {
     caps: caps(),

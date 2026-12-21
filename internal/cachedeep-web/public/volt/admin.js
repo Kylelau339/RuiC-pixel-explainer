@@ -421,9 +421,9 @@ async function mergeLiveOpcPayOrders() {
     if (note) {
       const q = String(financeState.userQuery || "").trim();
       const shown = q
-        ? live.filter((o) => orderMatchesClientQuery(o, q)).length
-        : live.length;
-      note.textContent = `OPCPay 1% CNY · Stripe HKD = deep×0.1×${STRIPE_CUSTOMER_MARKUP}×7.8 · Stripe cost ${(STRIPE_FEE_RATE * 100).toFixed(1)}% of HKD · 1 Deep = $0.1 · live ${live.length} order(s)${q ? ` · 顯示 ${shown}（搜尋「${q}」）` : ""}`;
+        ? financeState.orders.filter((o) => orderMatchesClientQuery(o, q)).length
+        : financeState.orders.length;
+      note.textContent = `OPCPay 1% CNY · Stripe HKD = deep×0.1×${STRIPE_CUSTOMER_MARKUP}×7.8 · Stripe cost ${(STRIPE_FEE_RATE * 100).toFixed(1)}% of HKD · 1 Deep = $0.1 · live ${financeState.orders.length} order(s)${q ? ` · 顯示 ${shown}（搜尋「${q}」）` : ""}`;
     }
   } catch (e) {
     const note = document.querySelector(".cd-finance_locknote");
@@ -4045,6 +4045,10 @@ wireDetectors();
 wireProviders();
 $("#passReloadBtn")?.addEventListener("click", () => void loadPassAdmin());
 $("#passStatusFilter")?.addEventListener("change", () => void loadPassAdmin());
+$("#passUserFilter")?.addEventListener("change", () => void loadPassAdmin());
+$("#passUserFilter")?.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") void loadPassAdmin();
+});
 boot().catch((e) => {
   console.warn("[cd-admin] boot", e);
   const el = document.getElementById("siteConfigResult");

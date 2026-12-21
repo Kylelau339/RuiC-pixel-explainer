@@ -24,6 +24,12 @@ import {
   redeemSharedPromo,
   promoRedeemErrorMessage,
   fetchPendingPurchases,
+  fetchPassStatus,
+  fetchPassProduct,
+  fetchPassAccess,
+  startPassPurchase,
+  queryPassTransaction,
+  redeemPassVoucher,
   opcStatusLabel,
   orderStatusLabel,
   POLL_MIN_MS,
@@ -31,7 +37,7 @@ import {
   opcConfirmTimeoutMsg,
   OPC_CONFIRM_TIMEOUT_MSG,
   clearPaySession,
-} from "./console-payments.js?v=api215";
+} from "./console-payments.js?v=pass-01";
 import { qrDataUrl } from "./qr-lite.js?v=stripe-01";
 import {
   bootAuthChrome,
@@ -88,7 +94,7 @@ import {
   publicFacingModelName,
 } from "./console-api.js?v=api238c";
 import { formatDeep, usdToDeep, deepToUsd } from "./currency.js?v=deep-01";
-import { t, onLangChange } from "./i18n.js?v=api234b";
+import { t, onLangChange } from "./i18n.js?v=pass-01";
 import { bindInviteReferralPoster } from "./invite-referral-popup.js?v=api209d";
 import { stripeChargeHkd } from "./finance-constants.js?v=api234b";
 import { getCachedSiteConfig } from "./site-announce.js?v=api99-revert-01";
@@ -2035,9 +2041,11 @@ function openPayModal(purchase) {
   if (summary) {
     const deep = purchase.deep != null ? formatDeep(deepToUsd(purchase.deep), { digits: 0 }) : "";
     const cny = purchase.cny != null ? ` · ¥${purchase.cny}` : "";
-    summary.textContent = deep
-      ? t("rt.pay.scanDeep", { deep, cny })
-      : t("rt.pay.scan");
+    summary.textContent = purchase.summary
+      ? purchase.summary
+      : deep
+        ? t("rt.pay.scanDeep", { deep, cny })
+        : t("rt.pay.scan");
   }
 
   const img = document.getElementById("payModalQrImg");
@@ -2236,6 +2244,152 @@ function paintOpcPackTiles() {
     pkgBox.appendChild(btn);
   });
   syncPayMethodStep();
+}
+
+let passLivePacks = [];
+let selectedPassSku = null;
+let passPollTimer = null;
+let passPollKey = null;
+
+function setPassStatus(text, show = true) {
+  const el = document.getElementById("passPayStatus");
+  if (!el) return;
+  el.hidden = !show || !text;
+  el.textContent = text || "";
+}
+
+function paintPassPacks() {
+  const box = document.getElementById("passPackages");
+  if (!box) return;
+  box.innerHTML = "";
+  if (!passLivePacks.length) {
+    box.innerHTML = `<span class="volt-muted">${t("console.pass.empty")}</span>`;
+    return;
+  }
+  passLivePacks.forEach((pack) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "cd-pack-tile";
+    btn.dataset.passSku = pack.skuId;
+    btn.setAttribute("role", "option");
+    btn.setAttribute("aria-selected", selectedPassSku === pack.skuId ? "true" : "false");
+    if (selectedPassSku === pack.skuId) btn.classList.add("is-selected");
+    btn.innerHTML = `
+      <strong>${escapeHtml(pack.name)}</strong>
+      <em class="cd-pack-tile_price">¥${escapeHtml(String(pack.cny))}</em>
+      <span class="cd-pack-tile_hint">${t("console.pass.counts", { n: escapeHtml(String(pack.counts)) })}</span>`;
+    box.appendChild(btn);
+  });
+}
+
+function paintPassEntitlement(access) {
+  const line = document.getElementById("passEntitlementLine");
+  const redeemBtn = document.getElementById("passRedeemBtn");
+  if (!line) return;
+  const remaining = Number(access?.remaining || 0);
+  const gate = access?.gate || {};
+  const bits = [t("console.pass.remaining", { n: String(remaining) })];
+  if (gate.status === "active") {
+    bits.push(
+      t("console.pass.active", {
+        until: gate.valid_until || "",
+        used: String(gate.usage_used ?? 0),
+        cap: String(gate.usage_cap_requests ?? ""),
+      })
+    );
+  } else if (gate.status === "capped") {
+    bits.push(t("console.pass.capped"));
+  } else if (gate.status === "expired") {
+    bits.push(t("console.pass.expired"));
+  }
+  line.hidden = false;
+  line.textContent = bits.join(" ");
+  if (redeemBtn) {
+    redeemBtn.disabled = !(remaining >= 1 && gate.status !== "active" && gate.status !== "capped");
+  }
+}
+
+async function refreshPassPanel(user) {
+  const statusLine = document.getElementById("passStatusLine");
+  const buyBtn = document.getElementById("passBuyBtn");
+  const redeemBtn = document.getElementById("passRedeemBtn");
+  if (!statusLine) return;
+  try {
+    const status = await fetchPassStatus();
+    if (!status?.enabled) {
+      statusLine.textContent = t("console.pass.disabled");
+      passLivePacks = [];
+      paintPassPacks();
+      if (buyBtn) buyBtn.disabled = true;
+      if (redeemBtn) redeemBtn.disabled = true;
+      return;
+    }
+    await bindPaySession(user);
+    const product = await fetchPassProduct();
+    passLivePacks = (product.product?.charging_options || []).map((opt) => ({
+      skuId: opt.sku_id,
+      name: opt.display_name || opt.sku_id,
+      cny: opt.price,
+      counts: opt.quota_amount,
+    }));
+    if (selectedPassSku && !passLivePacks.some((p) => p.skuId === selectedPassSku)) {
+      selectedPassSku = null;
+    }
+    paintPassPacks();
+    statusLine.textContent = product.sellable
+      ? t("console.pass.lead")
+      : t("console.pass.empty");
+    if (buyBtn) buyBtn.disabled = !selectedPassSku || !product.sellable;
+    const access = await fetchPassAccess();
+    paintPassEntitlement(access);
+  } catch (err) {
+    statusLine.textContent = t("console.pass.loadFail", {
+      err: err.message || "error",
+    });
+    if (buyBtn) buyBtn.disabled = true;
+  }
+}
+
+function stopPassPoll() {
+  if (passPollTimer) {
+    clearInterval(passPollTimer);
+    passPollTimer = null;
+  }
+  passPollKey = null;
+}
+
+function startPassPoll(idempotencyKey) {
+  stopPassPoll();
+  passPollKey = idempotencyKey;
+  const started = Date.now();
+  const tick = async () => {
+    if (passPollKey !== idempotencyKey) return;
+    if (Date.now() - started > OPC_CONFIRM_TTL_MS) {
+      stopPassPoll();
+      setPassStatus(opcConfirmTimeoutMsg(), true);
+      return;
+    }
+    try {
+      const tx = await queryPassTransaction({ idempotencyKey });
+      if (tx.status === "PAID") {
+        stopPassPoll();
+        closePayModal();
+        setPassStatus(t("console.pass.paid"), true);
+        const state = ensureSeed(load());
+        const user = userRecord(state);
+        if (user) void refreshPassPanel(user);
+        return;
+      }
+      if (tx.status === "REFUNDED") {
+        stopPassPoll();
+        setPassStatus(t("rt.pay.status", { status: "REFUNDED" }), true);
+      }
+    } catch {
+      /* keep polling; UNKNOWN and transient errors are not unpaid */
+    }
+  };
+  void tick();
+  passPollTimer = setInterval(() => void tick(), POLL_MIN_MS);
 }
 
 async function refreshOpcPacks(user, { force = false } = {}) {
@@ -2671,6 +2825,7 @@ function renderCredits(user, { hydrate = true } = {}) {
   paintOrdersBody(user.orders);
   if (!hydrate) return;
   void refreshOpcPacks(user);
+  void refreshPassPanel(user);
   void syncPendingOpcOrders(user);
   // Quiet sidecar fold — never withUser→render (that re-entered every paint and flashed the page).
   void mergeOrdersFromSidecar(user).then((u) => {
@@ -3792,6 +3947,93 @@ function bind() {
     hideSessionStatusChip();
   });
 
+  document.getElementById("passPackages")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-pass-sku]");
+    if (!btn) return;
+    selectedPassSku = btn.getAttribute("data-pass-sku");
+    paintPassPacks();
+    const buyBtn = document.getElementById("passBuyBtn");
+    if (buyBtn) buyBtn.disabled = !selectedPassSku;
+  });
+
+  document.getElementById("passBuyBtn")?.addEventListener("click", async () => {
+    const pack = passLivePacks.find((p) => p.skuId === selectedPassSku);
+    const btn = document.getElementById("passBuyBtn");
+    if (!pack || !btn) {
+      flash(t("console.pass.pick"));
+      return;
+    }
+    btn.disabled = true;
+    try {
+      const state = ensureSeed(load());
+      const user = userRecord(state);
+      if (!user) return;
+      if (!requireVerified(user)) {
+        flash(t("rt.flash.email.verifyTopup"));
+        return;
+      }
+      await bindPaySession(user);
+      const purchase = await startPassPurchase({ skuId: pack.skuId });
+      try {
+        sessionStorage.setItem("cd_pass_pending", purchase.idempotencyKey);
+      } catch {
+        /* ignore */
+      }
+      setPassStatus(t("rt.flash.alipay.waiting"), true);
+      openPayModal({
+        purchaseUrl: purchase.purchaseUrl,
+        purchaseQrCode: purchase.purchaseQrCode,
+        cny: purchase.grossCny ?? pack.cny,
+        summary: `${pack.name} · ¥${purchase.grossCny ?? pack.cny}`,
+      });
+      startPassPoll(purchase.idempotencyKey);
+    } catch (err) {
+      flash(t("console.pass.loadFail", { err: err.message || "error" }));
+      setPassStatus("", false);
+      closePayModal();
+    } finally {
+      btn.disabled = !selectedPassSku;
+    }
+  });
+
+  document.getElementById("passRedeemBtn")?.addEventListener("click", async () => {
+    const btn = document.getElementById("passRedeemBtn");
+    if (btn) btn.disabled = true;
+    try {
+      const state = ensureSeed(load());
+      const user = userRecord(state);
+      if (!user) return;
+      await bindPaySession(user);
+      let redeemKey = "";
+      try {
+        redeemKey = sessionStorage.getItem("cd_pass_redeem") || "";
+      } catch {
+        redeemKey = "";
+      }
+      if (!redeemKey) {
+        redeemKey = `passrdm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+        try {
+          sessionStorage.setItem("cd_pass_redeem", redeemKey);
+        } catch {
+          /* ignore */
+        }
+      }
+      await redeemPassVoucher({ idempotencyKey: redeemKey });
+      try {
+        sessionStorage.removeItem("cd_pass_redeem");
+      } catch {
+        /* ignore */
+      }
+      setPassStatus(t("console.pass.redeemOk"), true);
+      void refreshPassPanel(user);
+    } catch (err) {
+      const code = err.body?.error || err.message;
+      if (code === "purchase_required") setPassStatus(t("console.pass.needBuy"), true);
+      else setPassStatus(err.body?.message || err.message || "error", true);
+      if (btn) btn.disabled = false;
+    }
+  });
+
   document.getElementById("opcPackages").addEventListener("click", (e) => {
     const btn = e.target.closest("[data-opc-sku]");
     if (!btn) return;
@@ -4228,10 +4470,21 @@ function bind() {
     payReturn === "return" ||
     payReturn === "stripe_return" ||
     payReturn === "stripe_cancel" ||
-    params.get("tab") === "credits"
+    params.get("tab") === "credits" ||
+    params.get("pass") === "return"
   ) {
     if (loadApiSession()) {
       location.hash = "credits";
+      if (params.get("pass") === "return") {
+        setPassStatus(t("console.pass.return"), true);
+        let pendingPass = "";
+        try {
+          pendingPass = sessionStorage.getItem("cd_pass_pending") || "";
+        } catch {
+          pendingPass = "";
+        }
+        if (pendingPass) startPassPoll(pendingPass);
+      }
       if (payReturn === "stripe_return") {
         setOpcStatus(t("rt.flash.stripe.return"), true);
         withUser((user) => {

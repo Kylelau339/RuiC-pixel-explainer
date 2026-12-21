@@ -411,7 +411,7 @@ async function mergeLiveOpcPayOrders() {
     // Always load the full feed; client-side filter keeps clear/edit correct.
     const data = await payAdminFetch("/admin/orders");
     const live = Array.isArray(data?.orders) ? data.orders : [];
-    financeState.orders = live.slice();
+    financeState.orders = live.filter((o) => o.product !== "pass");
     try {
       localStorage.removeItem(FINANCE_STORAGE_KEY);
     } catch {
@@ -474,6 +474,7 @@ function filteredOrders() {
   const f = financeState.railFilter;
   const q = financeState.userQuery;
   return financeState.orders
+    .filter((o) => o.product !== "pass")
     .filter((o) => (f === "all" ? true : o.rail === f))
     .filter((o) => orderMatchesClientQuery(o, q))
     .slice()
@@ -1127,6 +1128,7 @@ function setTab(id, { load = true } = {}) {
     void loadSignupInvites();
   }
   if (tab === "finance") void mergeLiveOpcPayOrders().then(() => renderFinance());
+  if (tab === "passes") void loadPassAdmin();
 }
 
 const PROVIDERS_URL = "/api/providers";
@@ -3306,7 +3308,92 @@ function openUserDrawer(user) {
   if (result) result.textContent = "";
   void loadUserOrders(user.id);
   void loadUserUsage(user.id);
+  void loadUserPass(user.id);
   renderUsersTable();
+}
+
+async function loadUserPass(userId) {
+  const facts = $("#userPassFacts");
+  const empty = $("#userPassEmpty");
+  if (facts) facts.innerHTML = "";
+  try {
+    const data = await payAdminFetch(`/admin/users/${userId}`);
+    const pass = data?.pass;
+    if (!pass || pass.status === "none") {
+      if (empty) empty.hidden = false;
+      return;
+    }
+    if (empty) empty.hidden = true;
+    if (facts) {
+      facts.innerHTML = `
+        <dt>狀態</dt><dd>${escapeHtml(String(pass.status || "—"))}</dd>
+        <dt>有效至</dt><dd>${escapeHtml(String(pass.valid_until || "—"))}</dd>
+        <dt>剩餘次數</dt><dd>${escapeHtml(String(pass.remaining_counts ?? "—"))}</dd>
+        <dt>時效內用量</dt><dd>${escapeHtml(String(pass.usage_used ?? 0))} / ${escapeHtml(String(pass.usage_cap ?? "—"))}</dd>`;
+    }
+  } catch {
+    if (empty) {
+      empty.hidden = false;
+      empty.textContent = "無法載入通行證。";
+    }
+  }
+}
+
+async function loadPassAdmin() {
+  const note = $("#passAdminNote");
+  try {
+    const summary = await payAdminFetch("/admin/passes/summary");
+    const status = $("#passStatusFilter")?.value || "";
+    const user = $("#passUserFilter")?.value || "";
+    const list = await payAdminFetch("/admin/passes", { query: { status, user } });
+    if ($("#passKpiMonth")) $("#passKpiMonth").textContent = String(summary.month?.count ?? 0);
+    if ($("#passKpiMonthSub")) {
+      $("#passKpiMonthSub").textContent = `淨額 ¥${summary.month?.net_cny ?? 0}`;
+    }
+    if ($("#passKpiToday")) $("#passKpiToday").textContent = String(summary.today?.count ?? 0);
+    if ($("#passKpiUnredeemed")) $("#passKpiUnredeemed").textContent = String(summary.paid_unredeemed ?? 0);
+    if ($("#passKpiActive")) $("#passKpiActive").textContent = String(summary.active ?? 0);
+    if (note) {
+      note.textContent = summary.configured
+        ? "通行證帳本。頁面返回不代表已付款。"
+        : "通行證帳本。opcpay_pass_api_key 未設定，即時剩餘次數不會查詢。積分包 Finance 不受影響。";
+    }
+    const tbody = $("#passRows");
+    const empty = $("#passEmpty");
+    if (tbody) tbody.innerHTML = "";
+    const rows = Array.isArray(list.passes) ? list.passes : [];
+    if (empty) empty.hidden = rows.length > 0;
+    rows.forEach((row) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td><code>${escapeHtml(String(row.user_id || ""))}</code></td>
+        <td>${escapeHtml(String(row.display_name || row.sku_id || "—"))}</td>
+        <td>${escapeHtml(String(row.gross_cny ?? "—"))}</td>
+        <td>${escapeHtml(String(row.paid_at || "—"))}</td>
+        <td>${escapeHtml(String(row.redeemed_at || "—"))}</td>
+        <td>${escapeHtml(String(row.valid_until || "—"))}</td>
+        <td><code>${escapeHtml(String(row.consume_id || "—"))}</code></td>
+        <td>${escapeHtml(String(row.remaining_at_redeem?.remaining ?? row.remaining_at_pay?.remaining ?? "—"))}</td>
+        <td>${escapeHtml(String(row.status || ""))}</td>`;
+      tr.addEventListener("click", () => void showPassDetail(row.id));
+      tbody?.appendChild(tr);
+    });
+  } catch (e) {
+    if (note) note.textContent = `通行證載入失敗：${e.message || e}`;
+  }
+}
+
+async function showPassDetail(id) {
+  const box = $("#passDetail");
+  if (!box) return;
+  try {
+    const data = await payAdminFetch(`/admin/passes/${encodeURIComponent(id)}`);
+    box.hidden = false;
+    box.textContent = JSON.stringify(data.pass || data, null, 2);
+  } catch (e) {
+    box.hidden = false;
+    box.textContent = e.message || "detail failed";
+  }
 }
 
 async function loadUserOrders(userId) {
@@ -3956,6 +4043,8 @@ wireInvite();
 wireRouteMix();
 wireDetectors();
 wireProviders();
+$("#passReloadBtn")?.addEventListener("click", () => void loadPassAdmin());
+$("#passStatusFilter")?.addEventListener("change", () => void loadPassAdmin());
 boot().catch((e) => {
   console.warn("[cd-admin] boot", e);
   const el = document.getElementById("siteConfigResult");

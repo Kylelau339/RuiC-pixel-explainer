@@ -1,0 +1,273 @@
+/**
+ * Admin pass ledger views. Empty lists when the count project has no rows.
+ * Live remaining counts are re-queried only when opcpay_pass_api_key is set.
+ */
+import { passConfigured } from "./pass-config.js";
+import { createPassClient } from "./pass-client.js";
+import {
+  getPassLedger,
+  listPassEvents,
+  listPassLedger,
+  savePassLedger,
+} from "./pass-store.js";
+import { evaluatePassGate } from "./pass-service.js";
+import { getUserById } from "./newapi.js";
+import { listAllUserConsumeLogs, mapUsageRow } from "./user-usage.js";
+
+function dayStart(now = new Date()) {
+  const d = new Date(now);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+function monthStart(now = new Date()) {
+  return new Date(now.getFullYear(), now.getMonth(), 1);
+}
+
+function inRange(iso, start) {
+  const t = Date.parse(iso || "");
+  return Number.isFinite(t) && t >= start.getTime();
+}
+
+export function passStatus(row, nowMs = Date.now()) {
+  if (!row) return "intent";
+  if (row.status === "failed") return "failed";
+  if (!row.paidAt) return row.status === "failed" ? "failed" : "intent";
+  if (!row.redeemedAt) return "paid_unredeemed";
+  const until = Date.parse(row.validUntil || "");
+  if (Number.isFinite(until) && nowMs >= until) return "expired";
+  return "active";
+}
+
+function publicPass(row, nowMs = Date.now()) {
+  const status = passStatus(row, nowMs);
+  return {
+    id: row.id,
+    user_id: row.userId,
+    sku_id: row.skuId || null,
+    display_name: row.displayName || null,
+    quota_amount: row.quotaAmount ?? null,
+    gross_cny: row.grossCny ?? null,
+    fee_cny: row.feeCny ?? null,
+    net_cny: row.netCny ?? null,
+    purchase_key: row.purchaseKey || null,
+    trade_no: row.tradeNo || null,
+    paid_at: row.paidAt || null,
+    redeemed_at: row.redeemedAt || null,
+    valid_from: row.validFrom || null,
+    valid_until: row.validUntil || null,
+    consume_id: row.consumeId || null,
+    consume_status: row.consumeStatus || null,
+    remaining_at_pay: row.remainingAtPay || null,
+    remaining_at_redeem: row.remainingAtRedeem || null,
+    remaining_at_expiry: row.remainingAtExpiry || null,
+    usage_cap: row.usageCap ?? null,
+    usage_used: row.usageUsed ?? 0,
+    status,
+    product: "pass",
+  };
+}
+
+function salesBucket(rows, start) {
+  const paid = rows.filter((row) => row.paidAt && inRange(row.paidAt, start));
+  const bySku = {};
+  let gross = 0;
+  let fee = 0;
+  let net = 0;
+  for (const row of paid) {
+    const key = row.skuId || "unknown";
+    if (!bySku[key]) {
+      bySku[key] = {
+        sku_id: key,
+        display_name: row.displayName || key,
+        count: 0,
+        gross_cny: 0,
+        fee_cny: 0,
+        net_cny: 0,
+      };
+    }
+    bySku[key].count += 1;
+    bySku[key].gross_cny += Number(row.grossCny || 0);
+    bySku[key].fee_cny += Number(row.feeCny || 0);
+    bySku[key].net_cny += Number(row.netCny || 0);
+    gross += Number(row.grossCny || 0);
+    fee += Number(row.feeCny || 0);
+    net += Number(row.netCny || 0);
+  }
+  return {
+    count: paid.length,
+    gross_cny: Math.round(gross * 100) / 100,
+    fee_cny: Math.round(fee * 100) / 100,
+    net_cny: Math.round(net * 100) / 100,
+    by_sku: Object.values(bySku),
+  };
+}
+
+export function buildPassSummary(now = new Date()) {
+  const rows = listPassLedger();
+  const nowMs = now.getTime();
+  const today = dayStart(now);
+  const month = monthStart(now);
+  const failures = {};
+  for (const event of listPassEvents()) {
+    if (
+      event.kind === "pay_unknown" ||
+      event.kind === "consume_failed" ||
+      event.kind === "consume_unconfirmed" ||
+      event.kind === "refused_after_expiry"
+    ) {
+      failures[event.kind] = (failures[event.kind] || 0) + 1;
+    }
+  }
+  const expired = rows.filter((row) => passStatus(row, nowMs) === "expired");
+  return {
+    ok: true,
+    configured: passConfigured(),
+    env: "opcpay_pass_api_key",
+    today: salesBucket(rows, today),
+    month: salesBucket(rows, month),
+    paid_unredeemed: rows.filter((row) => passStatus(row, nowMs) === "paid_unredeemed").length,
+    active: rows.filter((row) => passStatus(row, nowMs) === "active").length,
+    expired_today: expired.filter((row) => inRange(row.validUntil, today)).length,
+    leftover_counts_on_expired: expired.reduce((sum, row) => {
+      const remaining = Number(
+        row.remainingAtExpiry?.remaining ?? row.remainingAtRedeem?.remaining ?? 0
+      );
+      return sum + (Number.isFinite(remaining) ? remaining : 0);
+    }, 0),
+    failures,
+  };
+}
+
+export function listAdminPasses(query = {}) {
+  const nowMs = Date.now();
+  const status = String(query.status || "").trim();
+  const sku = String(query.sku || query.sku_id || "").trim();
+  const user = String(query.user || query.user_id || "").trim().toLowerCase();
+  const from = query.from ? Date.parse(query.from) : null;
+  const to = query.to ? Date.parse(query.to) : null;
+  const rows = listPassLedger()
+    .map((row) => publicPass(row, nowMs))
+    .filter((row) => (status ? row.status === status : true))
+    .filter((row) => (sku ? row.sku_id === sku : true))
+    .filter((row) =>
+      user ? String(row.user_id || "").toLowerCase().includes(user) : true
+    )
+    .filter((row) => {
+      const stamp = Date.parse(row.paid_at || row.redeemed_at || "");
+      if (from && (!Number.isFinite(stamp) || stamp < from)) return false;
+      if (to && (!Number.isFinite(stamp) || stamp > to)) return false;
+      return true;
+    });
+  return { ok: true, passes: rows, count: rows.length };
+}
+
+async function usageInWindow(userId, validFrom, validUntil) {
+  const apiId = String(userId || "").replace(/^cd_uid_/, "");
+  if (!/^\d+$/.test(apiId) || !validFrom || !validUntil) {
+    return { ok: false, error: "window_missing" };
+  }
+  try {
+    const user = await getUserById(apiId);
+    if (!user?.username) return { ok: false, error: "user_missing" };
+    const logs = await listAllUserConsumeLogs({
+      username: user.username,
+      startTimestamp: Math.floor(Date.parse(validFrom) / 1000),
+      endTimestamp: Math.floor(Date.parse(validUntil) / 1000),
+    });
+    if (!logs.ok) return { ok: false, error: logs.error || "usage_unavailable" };
+    const rows = (logs.items || []).map(mapUsageRow).filter(Boolean);
+    return {
+      ok: true,
+      requests: rows.length,
+      tokens: rows.reduce((sum, row) => sum + Number(row.tokens || 0), 0),
+      cache_hit_tokens: rows.reduce((sum, row) => sum + Number(row.cache_tokens || 0), 0),
+      cache_miss_tokens: rows.reduce((sum, row) => sum + Number(row.miss_tokens || 0), 0),
+      flash: rows.filter((row) => row.route === "flash").length,
+      eco: rows.filter((row) => row.route === "eco").length,
+      wallet_deep: rows.reduce((sum, row) => sum + Number(row.deep || 0), 0),
+      note: "Wallet Deep is listed separately. Pass window usage is request and token counts.",
+    };
+  } catch (e) {
+    return { ok: false, error: e.message || "usage_unavailable" };
+  }
+}
+
+export async function getAdminPass(id) {
+  const row = getPassLedger(id);
+  if (!row) return null;
+  const nowMs = Date.now();
+  let liveRemaining = null;
+  if (passConfigured()) {
+    try {
+      const access = await createPassClient().access(row.userId, 1);
+      liveRemaining = {
+        at: new Date().toISOString(),
+        total: access?.total ?? null,
+        used: access?.used ?? null,
+        remaining: access?.remaining ?? null,
+      };
+    } catch (e) {
+      liveRemaining = { error: e.code || e.message || "access_failed" };
+    }
+  }
+  let usage = row.usageSnapshot || null;
+  if (row.validFrom && row.validUntil) {
+    const fresh = await usageInWindow(row.userId, row.validFrom, row.validUntil);
+    if (fresh.ok) {
+      usage = { ...fresh, snapped_at: new Date().toISOString() };
+      savePassLedger({ id: row.id, usageSnapshot: usage });
+    } else if (!usage) {
+      usage = fresh;
+    }
+  }
+  if (passStatus(row, nowMs) === "expired" && !row.remainingAtExpiry && liveRemaining && liveRemaining.remaining != null) {
+    savePassLedger({ id: row.id, remainingAtExpiry: liveRemaining, status: "expired" });
+  }
+  return {
+    ok: true,
+    pass: {
+      ...publicPass(getPassLedger(id) || row, nowMs),
+      live_remaining: liveRemaining,
+      live_remaining_note: passConfigured()
+        ? null
+        : "opcpay_pass_api_key is unset; live remaining count query did not run.",
+      usage,
+      events: listPassEvents({ passId: row.id }),
+      refund: "not_available",
+    },
+  };
+}
+
+export function userPassSummary(apiUserId) {
+  const payUserId = `cd_uid_${String(apiUserId).replace(/^cd_uid_/, "")}`;
+  const rows = listPassLedger().filter((row) => row.userId === payUserId);
+  const nowMs = Date.now();
+  const active = rows.find((row) => passStatus(row, nowMs) === "active") || null;
+  const latest = rows[0] || null;
+  const gate = active
+    ? evaluatePassGate(
+        {
+          validUntil: active.validUntil,
+          usageCap: active.usageCap,
+          usageUsed: active.usageUsed,
+          validFrom: active.validFrom,
+          skuId: active.skuId,
+        },
+        nowMs
+      )
+    : null;
+  return {
+    pay_user_id: payUserId,
+    status: active ? "active" : latest ? passStatus(latest, nowMs) : "none",
+    valid_until: active?.validUntil || latest?.validUntil || null,
+    remaining_counts:
+      active?.remainingAtRedeem?.remaining ??
+      latest?.remainingAtPay?.remaining ??
+      null,
+    usage_used: active?.usageUsed ?? 0,
+    usage_cap: active?.usageCap ?? null,
+    pass_id: active?.id || latest?.id || null,
+    gate,
+  };
+}

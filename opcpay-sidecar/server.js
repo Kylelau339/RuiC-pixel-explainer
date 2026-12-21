@@ -10,6 +10,13 @@ import { randomUUID } from "node:crypto";
 import { requireSafeToken } from "./lib/order-id-validate.js";
 import { opcpay, opcpayError } from "opcpay";
 import { bootEnv } from "./lib/env.js";
+import { handlePassHttp } from "./lib/pass-routes.js";
+import {
+  buildPassSummary,
+  listAdminPasses,
+  getAdminPass,
+  userPassSummary,
+} from "./lib/pass-admin.js";
 import {
   mintSession,
   sessionFromRequest,
@@ -329,6 +336,7 @@ console.log(
     port: PORT,
     secretNamesPresent: envBoot.secretNamesPresent,
     opcEnvLoaded: envBoot.loadedOpc,
+    passConfigured: Boolean(envBoot.hasPassKey),
   })
 );
 
@@ -2467,6 +2475,15 @@ async function handler(req, res) {
       return send(req, res, 200, publicPayHealth());
     }
 
+    // 通行證 count project — separate key. Missing key disables only this path.
+    if (pathname === "/pass" || pathname.startsWith("/pass/")) {
+      return handlePassHttp(req, res, url, pathname, {
+        send,
+        requireSession,
+        readJson,
+      });
+    }
+
     // Admin-only ops dump (replaces former unauth fat GET /api/pay/).
     if (req.method === "GET" && pathname === "/admin/status") {
       const gate = await requirePayAdminOrSend(req, res, url);
@@ -3085,6 +3102,36 @@ async function handler(req, res) {
       }
     }
 
+    if (req.method === "GET" && pathname === "/admin/passes/summary") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      return send(req, res, 200, buildPassSummary());
+    }
+    if (req.method === "GET" && pathname === "/admin/passes") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      return send(
+        req,
+        res,
+        200,
+        listAdminPasses({
+          status: url.searchParams.get("status") || "",
+          sku: url.searchParams.get("sku") || "",
+          user: url.searchParams.get("user") || url.searchParams.get("q") || "",
+          from: url.searchParams.get("from") || "",
+          to: url.searchParams.get("to") || "",
+        })
+      );
+    }
+    const passDetail = pathname.match(/^\/admin\/passes\/([^/]+)$/);
+    if (req.method === "GET" && passDetail) {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const detail = await getAdminPass(decodeURIComponent(passDetail[1]));
+      if (!detail) return send(req, res, 404, { ok: false, error: "not_found" });
+      return send(req, res, 200, detail);
+    }
+
     // --- Admin user ops (New API proxies; role ≥ 10 + server admin token) ---
     if (req.method === "GET" && pathname === "/admin/users") {
       const me = await requireAdminOrSend(req, res);
@@ -3157,7 +3204,8 @@ async function handler(req, res) {
           return send(req, res, 200, {
             ok: true,
             user: publicUser(user),
-            orders_count: ordersForUser(user.id).length,
+            orders_count: ordersForUser(user.id).filter((o) => o.product !== "pass").length,
+            pass: userPassSummary(user.id),
           });
         } catch (e) {
           return send(req, res, e.status || 502, {
@@ -3171,7 +3219,7 @@ async function handler(req, res) {
         try {
           const user = await getUserById(targetId);
           if (!user) return send(req, res, 404, { ok: false, error: "not_found" });
-          const raw = ordersForUser(user.id);
+          const raw = ordersForUser(user.id).filter((o) => o.product !== "pass");
           let orders = raw;
           try {
             const { enrichAdminOrders } = await import("./lib/admin-orders-enrich.js");
@@ -3299,6 +3347,7 @@ async function handler(req, res) {
       const session = requireSession(req, res);
       if (!session) return;
       const orders = ordersForUser(session.userId)
+        .filter((o) => o.product !== "pass")
         .map(toConsoleOrder)
         .filter(Boolean)
         .sort((a, b) =>

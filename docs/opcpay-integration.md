@@ -8,6 +8,7 @@ Server-only Alipay top-up for CacheDeep. API key never goes to the browser, git,
 |------|----------|-------|
 | `/opt/cachedeep/secrets/opcpay.env` | `opcpay_api_key` | chmod 600; npm package env name is exact |
 | `/opt/cachedeep/secrets/opcpay-session.env` | `CD_PAY_SESSION_SECRET` | HttpOnly pay-session HMAC; chmod 600 |
+| `/opt/cachedeep/secrets/opcpay-pass.env` | `opcpay_pass_api_key` | 通行證 count project only. Do not reuse `opcpay_api_key`. Unset → pass checkout disabled |
 
 Do not put the key in Cursor vault UI, frontend, or chat. Rotate if a transcript may have been exposed.
 
@@ -82,6 +83,19 @@ On TTL: stop poll, clear `sessionStorage` pending job, set order `expired`. Mess
 ## Related
 
 - Stripe Checkout (parallel rail): [`stripe-integration.md`](./stripe-integration.md)
+
+## 通行證 (count pack)
+
+Separate 一人付 project. Sidecar routes live under `/api/pay/pass/*` and use only `opcpay_pass_api_key`.
+
+1. Query live `capabilities` and `product`. Do not hardcode prices or SKUs.
+2. Purchase persists the business id, then opens Alipay. Page return is not paid.
+3. Confirm with `transactionQuery` (`PAID` only). This does **not** call Deep `settlePaid`.
+4. Console redeem consumes **1** count and starts a window (24h unless the package query states a duration).
+5. CacheDeep enforces window expiry and a finite request cap (`CD_PASS_USAGE_CAP_REQUESTS`, safe default **200**). This does not set GroupRatio 0 and does not waive the Deep wallet.
+6. Refund and consume-reversal stay closed — do not call them.
+7. If `opcpay_pass_api_key` is unset, pass routes return `pass_not_configured` and the 積分包 checkout is unchanged.
+8. After `transactionQuery` is `PAID`, sidecar appends a finance order with `product=pass` and `deep=0`. It does not call `settlePaid`. Admin tab 通行證 reads `GET /api/pay/admin/passes/summary`, `/passes`, and `/passes/:id`. Finance KPIs and the Deep order table ignore `product=pass`.
 
 ## Out of scope
 

@@ -1,0 +1,228 @@
+/**
+ * Pass-project purchase intents, redeem receipts, and entitlements.
+ * Separate files from the Deep point ledger so a pass key can never settle Deep.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { dataDir } from "./env.js";
+
+function ensureDir(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+}
+
+function readJson(file, fallback) {
+  try {
+    if (!fs.existsSync(file)) return fallback;
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJson(file, value) {
+  ensureDir(path.dirname(file));
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(value, null, 2));
+  fs.renameSync(tmp, file);
+}
+
+function intentsPath() {
+  return path.join(dataDir(), "pass-intents.json");
+}
+
+function redeemsPath() {
+  return path.join(dataDir(), "pass-redeems.json");
+}
+
+function entitlementsPath() {
+  return path.join(dataDir(), "pass-entitlements.json");
+}
+
+function ordersPath() {
+  return path.join(dataDir(), "pass-orders.json");
+}
+
+function ledgerPath() {
+  return path.join(dataDir(), "passes.json");
+}
+
+function eventsPath() {
+  return path.join(dataDir(), "pass-events.json");
+}
+
+function intentKey(userId, idempotencyKey) {
+  return `${userId}::${idempotencyKey}`;
+}
+
+export function getPassIntent(userId, idempotencyKey) {
+  const data = readJson(intentsPath(), { intents: {} });
+  return data.intents?.[intentKey(userId, idempotencyKey)] || null;
+}
+
+export function savePassIntent(intent) {
+  const data = readJson(intentsPath(), { intents: {} });
+  data.intents = data.intents || {};
+  const key = intentKey(intent.userId, intent.idempotencyKey);
+  data.intents[key] = { ...(data.intents[key] || {}), ...intent };
+  data.updatedAt = new Date().toISOString();
+  writeJson(intentsPath(), data);
+  return data.intents[key];
+}
+
+export function listUnsettledPassIntents(userId, { maxAgeMs } = {}) {
+  const data = readJson(intentsPath(), { intents: {} });
+  const now = Date.now();
+  return Object.values(data.intents || {}).filter((intent) => {
+    if (intent.userId !== userId || intent.paid || intent.kind === "redeem") return false;
+    if (maxAgeMs && intent.createdAt) {
+      const age = now - Date.parse(intent.createdAt);
+      if (Number.isFinite(age) && age > maxAgeMs) return false;
+    }
+    return true;
+  });
+}
+
+export function getPassRedeem(userId, idempotencyKey) {
+  const data = readJson(redeemsPath(), { redeems: {} });
+  return data.redeems?.[intentKey(userId, idempotencyKey)] || null;
+}
+
+export function savePassRedeem(redeem) {
+  const data = readJson(redeemsPath(), { redeems: {} });
+  data.redeems = data.redeems || {};
+  const key = intentKey(redeem.userId, redeem.idempotencyKey);
+  data.redeems[key] = { ...(data.redeems[key] || {}), ...redeem };
+  data.updatedAt = new Date().toISOString();
+  writeJson(redeemsPath(), data);
+  return data.redeems[key];
+}
+
+export function listEntitlements(userId) {
+  const data = readJson(entitlementsPath(), { byUser: {} });
+  const rows = data.byUser?.[userId];
+  return Array.isArray(rows) ? rows : [];
+}
+
+export function getEntitlementByRedeemKey(userId, idempotencyKey) {
+  return (
+    listEntitlements(userId).find((row) => row.redeemKey === idempotencyKey) || null
+  );
+}
+
+export function saveEntitlement(entitlement) {
+  const data = readJson(entitlementsPath(), { byUser: {} });
+  data.byUser = data.byUser || {};
+  const rows = Array.isArray(data.byUser[entitlement.userId])
+    ? data.byUser[entitlement.userId]
+    : [];
+  const idx = rows.findIndex(
+    (row) =>
+      row.id === entitlement.id || row.redeemKey === entitlement.redeemKey
+  );
+  if (idx >= 0) rows[idx] = { ...rows[idx], ...entitlement };
+  else rows.push(entitlement);
+  data.byUser[entitlement.userId] = rows;
+  data.updatedAt = new Date().toISOString();
+  writeJson(entitlementsPath(), data);
+  return idx >= 0 ? rows[idx] : entitlement;
+}
+
+export function latestEntitlement(userId) {
+  const rows = listEntitlements(userId);
+  if (!rows.length) return null;
+  return rows.reduce((best, row) => {
+    if (!best) return row;
+    return Date.parse(row.validUntil || 0) >= Date.parse(best.validUntil || 0)
+      ? row
+      : best;
+  }, null);
+}
+
+export function appendPassOrder(order) {
+  const data = readJson(ordersPath(), { orders: [] });
+  const orders = Array.isArray(data.orders) ? data.orders : [];
+  if (
+    orders.some(
+      (row) =>
+        row.id === order.id ||
+        (row.idempotencyKey &&
+          row.idempotencyKey === order.idempotencyKey &&
+          row.userId === order.userId)
+    )
+  ) {
+    return orders.find(
+      (row) =>
+        row.id === order.id ||
+        (row.idempotencyKey === order.idempotencyKey && row.userId === order.userId)
+    );
+  }
+  orders.unshift(order);
+  writeJson(ordersPath(), { orders, updatedAt: new Date().toISOString() });
+  return order;
+}
+
+export function listPassOrders(userId) {
+  const data = readJson(ordersPath(), { orders: [] });
+  const orders = Array.isArray(data.orders) ? data.orders : [];
+  return orders.filter((row) => row.userId === userId);
+}
+
+export function listPassLedger() {
+  const data = readJson(ledgerPath(), { passes: [] });
+  return Array.isArray(data.passes) ? data.passes : [];
+}
+
+export function getPassLedger(id) {
+  return listPassLedger().find((row) => row.id === id) || null;
+}
+
+export function getPassLedgerByPurchase(userId, idempotencyKey) {
+  return (
+    listPassLedger().find(
+      (row) => row.userId === userId && row.purchaseKey === idempotencyKey
+    ) || null
+  );
+}
+
+export function savePassLedger(record) {
+  const data = readJson(ledgerPath(), { passes: [] });
+  const passes = Array.isArray(data.passes) ? data.passes : [];
+  const idx = passes.findIndex((row) => row.id === record.id);
+  if (idx >= 0) passes[idx] = { ...passes[idx], ...record };
+  else passes.unshift(record);
+  writeJson(ledgerPath(), { passes, updatedAt: new Date().toISOString() });
+  return idx >= 0 ? passes[idx] : record;
+}
+
+export function oldestPaidUnredeemed(userId) {
+  return (
+    listPassLedger()
+      .filter((row) => row.userId === userId && row.paidAt && !row.redeemedAt)
+      .sort((a, b) => String(a.paidAt).localeCompare(String(b.paidAt)))[0] || null
+  );
+}
+
+export function appendPassEvent(event) {
+  const data = readJson(eventsPath(), { events: [] });
+  const events = Array.isArray(data.events) ? data.events : [];
+  events.unshift({
+    id: event.id || `passevt_${Date.now()}_${events.length}`,
+    at: event.at || new Date().toISOString(),
+    ...event,
+  });
+  writeJson(eventsPath(), {
+    events: events.slice(0, 2000),
+    updatedAt: new Date().toISOString(),
+  });
+  return events[0];
+}
+
+export function listPassEvents({ passId, userId } = {}) {
+  const data = readJson(eventsPath(), { events: [] });
+  const events = Array.isArray(data.events) ? data.events : [];
+  return events.filter((row) => {
+    if (passId && row.passId !== passId) return false;
+    if (userId && row.userId !== userId) return false;
+    return true;
+  });
+}

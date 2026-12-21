@@ -48,7 +48,7 @@
     <link rel="stylesheet" href="/volt/overlay.css?v=api104-03" />
     <link rel="stylesheet" href="/volt/admin.css?v=api248" />
     <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
-    <script type="module" src="/volt/admin.js?v=api248"></script>
+    <script type="module" src="/volt/admin.js?v=pass-01"></script>
   </head>
   <body class="volt-page cd-admin"><!-- Google Tag Manager (noscript) -->
 <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-M3LJ8TJK" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
@@ -109,6 +109,7 @@
         <button type="button" data-tab="ops" aria-selected="false">Ops</button>
         <button type="button" data-tab="announce" aria-selected="false">公告／優惠</button>
         <button type="button" data-tab="finance" aria-selected="false">Finance</button>
+        <button type="button" data-tab="passes" aria-selected="false">通行證</button>
         <button type="button" data-tab="invite" aria-selected="false">邀請</button>
         <button type="button" data-tab="campaigns" aria-selected="false">活動</button>
         <button type="button" data-tab="notify" aria-selected="false">通知</button>
@@ -258,6 +259,10 @@
                 </table>
                 <p class="cd-admin_note" id="userUsageEmpty" hidden>此區間尚無用量。</p>
               </div>
+
+              <h3 style="margin:20px 0 8px;font-size:15px">通行證</h3>
+              <dl class="cd-user_usage_summary" id="userPassFacts"></dl>
+              <p class="cd-admin_note" id="userPassEmpty">尚無通行證。</p>
 
               <h3 style="margin:20px 0 8px;font-size:15px">此用戶訂單</h3>
               <table class="cd-admin_table">
@@ -723,6 +728,41 @@
             <p class="cd-admin_note" id="welcomeDeepResult"></p>
           </form>
         </div>
+      </section>
+
+      <!-- 通行證 -->
+      <section class="cd-admin_panel" data-panel="passes" hidden>
+        <div class="cd-admin_grid" id="passSummaryKpis">
+          <article class="cd-admin_tile"><h2>本月銷售</h2><div class="cd-admin_metric" id="passKpiMonth">—</div><p class="cd-admin_metric_sub" id="passKpiMonthSub">次數包 · CNY</p></article>
+          <article class="cd-admin_tile"><h2>今日銷售</h2><div class="cd-admin_metric" id="passKpiToday">—</div><p class="cd-admin_metric_sub">已確認付款</p></article>
+          <article class="cd-admin_tile"><h2>已付未兌</h2><div class="cd-admin_metric" id="passKpiUnredeemed">—</div></article>
+          <article class="cd-admin_tile"><h2>有效中</h2><div class="cd-admin_metric" id="passKpiActive">—</div></article>
+        </div>
+        <p class="cd-admin_note" id="passAdminNote">通行證帳本。頁面返回不代表已付款。未設定 opcpay_pass_api_key 時即時剩餘次數不會查詢。</p>
+        <div class="cd-admin_actions">
+          <label>狀態
+            <select id="passStatusFilter">
+              <option value="">全部</option>
+              <option value="intent">intent</option>
+              <option value="paid_unredeemed">paid_unredeemed</option>
+              <option value="active">active</option>
+              <option value="expired">expired</option>
+              <option value="failed">failed</option>
+            </select>
+          </label>
+          <input id="passUserFilter" type="search" placeholder="用戶 cd_uid" />
+          <button class="cd-admin_btn" type="button" id="passReloadBtn">重新整理</button>
+        </div>
+        <table class="cd-admin_table">
+          <thead>
+            <tr>
+              <th>用戶</th><th>SKU</th><th>CNY</th><th>付款</th><th>兌換</th><th>時效</th><th>核銷號</th><th>剩餘</th><th>狀態</th>
+            </tr>
+          </thead>
+          <tbody id="passRows"></tbody>
+        </table>
+        <p class="cd-admin_note" id="passEmpty" hidden>尚無通行證紀錄。</p>
+        <pre class="cd-admin_note" id="passDetail" hidden></pre>
       </section>
 
       <!-- FINANCE -->

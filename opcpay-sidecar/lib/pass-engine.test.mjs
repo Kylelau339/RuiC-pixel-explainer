@@ -1292,6 +1292,218 @@ assert.equal((await settlePassWallet("hold_delayed_refund", { prompt_tokens: 8, 
 assert.equal(delayedCredits, delayedCreditsAfterHold + 1);
 assert.equal(delayedBalance, 100);
 
+function quotaLogsSince(items, query) {
+  const start = Number(query?.startTimestamp) || 0;
+  return { ok: true, items: items.filter((log) => !log.created_at || Number(log.created_at) >= start) };
+}
+
+let lateReleaseBalance = 100;
+let lateReleaseCredits = 0;
+let failLateReleaseCredit = false;
+let lateReleaseLogs = [];
+const lateReleaseConsume = [
+  {
+    id: 9307,
+    model_name: "deepseek-v4.1-flash-eco",
+    prompt_tokens: 8,
+    completion_tokens: 2,
+    quota: 40,
+    created_at: Math.floor(Date.now() / 1000),
+  },
+];
+const lateReleaseDeps = {
+  hasAdmin: () => true,
+  getUser: async () => ({ id: 307, username: "late-release", quota: lateReleaseBalance }),
+  credit: async (_id, quota) => {
+    lateReleaseCredits += 1;
+    if (failLateReleaseCredit) return { ok: false };
+    lateReleaseBalance += quota;
+    return { ok: true };
+  },
+  debit: async (_id, deep) => {
+    lateReleaseBalance -= Math.round(deep * 50000);
+    return { ok: true };
+  },
+  listLogs: async () => ({ ok: true, items: lateReleaseConsume }),
+  listQuotaLogs: async (query) => quotaLogsSince(lateReleaseLogs, query),
+};
+await preparePassWallet(
+  { leaseId: "hold_late_release", userId: "307", officialMicroUsd: 5_000_000, model: "deepseek-v4.1-flash-eco" },
+  lateReleaseDeps
+);
+const lateReleaseCreditsAfterHold = lateReleaseCredits;
+lateReleaseBalance -= 40;
+failLateReleaseCredit = true;
+assert.equal((await settlePassWallet("hold_late_release", { prompt_tokens: 8, completion_tokens: 2 }, lateReleaseDeps)).ok, false);
+assert.equal(lateReleaseBalance, 100);
+lateReleaseBalance += 40;
+const lateReceipts = JSON.parse(fs.readFileSync(path.join(tmp, "pass-wallet-refunds.json"), "utf8"));
+const lateReceiptKey = Object.keys(lateReceipts.credits).find((key) => key.startsWith("hold_late_release:"));
+lateReceipts.credits[lateReceiptKey].at = new Date(Date.now() - 12_000).toISOString();
+fs.writeFileSync(path.join(tmp, "pass-wallet-refunds.json"), JSON.stringify(lateReceipts));
+lateReleaseLogs = [
+  {
+    id: 8307,
+    type: 3,
+    content: "管理员增加用户额度 40 quota points",
+    quota: 40,
+    created_at: Math.floor(Date.now() / 1000) - 10,
+  },
+];
+failLateReleaseCredit = false;
+assert.equal((await settlePassWallet("hold_late_release", { prompt_tokens: 8, completion_tokens: 2 }, lateReleaseDeps)).ok, true);
+assert.equal(lateReleaseCredits, lateReleaseCreditsAfterHold + 1);
+assert.equal(lateReleaseBalance, 140);
+
+let sameSecondBalance = 100;
+let sameSecondCredits = 0;
+let sameSecondLogs = [];
+const sameSecondConsume = [
+  {
+    id: 9308,
+    model_name: "deepseek-v4.1-flash-eco",
+    prompt_tokens: 8,
+    completion_tokens: 2,
+    quota: 40,
+    created_at: Math.floor(Date.now() / 1000),
+  },
+];
+const sameSecondDeps = {
+  hasAdmin: () => true,
+  getUser: async () => ({ id: 308, username: "same-second", quota: sameSecondBalance }),
+  credit: async (_id, quota) => {
+    sameSecondCredits += 1;
+    sameSecondBalance += quota;
+    return { ok: true };
+  },
+  debit: async (_id, deep) => {
+    sameSecondBalance -= Math.round(deep * 50000);
+    return { ok: true };
+  },
+  listLogs: async () => ({ ok: true, items: sameSecondConsume }),
+  listQuotaLogs: async (query) => quotaLogsSince(sameSecondLogs, query),
+};
+await preparePassWallet(
+  { leaseId: "hold_same_second", userId: "308", officialMicroUsd: 5_000_000, model: "deepseek-v4.1-flash-eco" },
+  sameSecondDeps
+);
+const sameSecondCreditsAfterHold = sameSecondCredits;
+sameSecondBalance = 100;
+const sameSecondHolds = JSON.parse(fs.readFileSync(path.join(tmp, "pass-wallet-holds.json"), "utf8"));
+const sameSecondReceipts = JSON.parse(fs.readFileSync(path.join(tmp, "pass-wallet-refunds.json"), "utf8"));
+sameSecondHolds.holds.hold_same_second.refund_pending = true;
+sameSecondHolds.holds.hold_same_second.refunded_quota = 40;
+sameSecondHolds.holds.hold_same_second.claimed_log_ids = ["9308"];
+sameSecondHolds.holds.hold_same_second.quota_released = true;
+sameSecondHolds.holds.hold_same_second.quota_released_at = new Date().toISOString();
+sameSecondHolds.holds.hold_same_second.release_adjust_ids = ["8308"];
+sameSecondHolds.holds.hold_same_second.request_done = true;
+sameSecondHolds.users = sameSecondHolds.users || {};
+sameSecondHolds.users["308"] = {
+  temporary: 0,
+  own: 100,
+  last_quota: 100,
+  awaiting_refund: true,
+  released_balance: 100,
+  outstanding_refund: 40,
+};
+sameSecondHolds.holds.hold_same_second.refund_counted = true;
+sameSecondReceipts.credits["hold_same_second:9308"] = {
+  status: "failed",
+  apiId: "308",
+  quota: 40,
+  at: new Date().toISOString(),
+  seen_log_ids: [],
+};
+fs.writeFileSync(path.join(tmp, "pass-wallet-holds.json"), JSON.stringify(sameSecondHolds));
+fs.writeFileSync(path.join(tmp, "pass-wallet-refunds.json"), JSON.stringify(sameSecondReceipts));
+sameSecondLogs = [
+  {
+    id: 8308,
+    type: 3,
+    content: "管理员增加用户额度 40 quota points",
+    quota: 40,
+    created_at: Math.floor(Date.now() / 1000),
+  },
+];
+sameSecondBalance += 40;
+assert.equal((await settlePassWallet("hold_same_second", { prompt_tokens: 8, completion_tokens: 2 }, sameSecondDeps)).ok, true);
+assert.equal(sameSecondCredits, sameSecondCreditsAfterHold);
+assert.equal(sameSecondBalance, 140);
+
+let wrongLogBalance = 100;
+let wrongLogItems = [];
+const wrongLogConsume = [
+  {
+    id: 9309,
+    model_name: "deepseek-v4.1-flash-eco",
+    prompt_tokens: 8,
+    completion_tokens: 2,
+    quota: 40,
+    created_at: Math.floor(Date.now() / 1000),
+  },
+];
+const wrongLogDeps = {
+  hasAdmin: () => true,
+  getUser: async () => ({ id: 309, username: "wrong-log", quota: wrongLogBalance }),
+  credit: async (_id, quota) => {
+    wrongLogBalance += quota;
+    return { ok: true };
+  },
+  debit: async (_id, deep) => {
+    wrongLogBalance -= Math.round(deep * 50000);
+    return { ok: true };
+  },
+  listLogs: async () => ({ ok: true, items: wrongLogConsume }),
+  listQuotaLogs: async (query) => quotaLogsSince(wrongLogItems, query),
+};
+await preparePassWallet(
+  { leaseId: "hold_wrong_log", userId: "309", officialMicroUsd: 5_000_000, model: "deepseek-v4.1-flash-eco" },
+  wrongLogDeps
+);
+wrongLogBalance -= 40;
+assert.equal((await settlePassWallet("hold_wrong_log", { prompt_tokens: 8, completion_tokens: 2 }, wrongLogDeps)).ok, true);
+assert.equal(wrongLogBalance, 100);
+const wrongHolds = JSON.parse(fs.readFileSync(path.join(tmp, "pass-wallet-holds.json"), "utf8"));
+const wrongReceipts = JSON.parse(fs.readFileSync(path.join(tmp, "pass-wallet-refunds.json"), "utf8"));
+const wrongReceiptKey = Object.keys(wrongReceipts.credits).find((key) => key.startsWith("hold_wrong_log:"));
+wrongReceipts.credits[wrongReceiptKey].status = "credited";
+delete wrongReceipts.credits[wrongReceiptKey].adjust_log_id;
+wrongReceipts.credits[wrongReceiptKey].seen_log_ids = [];
+wrongHolds.holds.hold_wrong_log.settled = false;
+wrongHolds.holds.hold_wrong_log.refund_credited = false;
+wrongHolds.holds.hold_wrong_log.refund_pending = true;
+wrongHolds.holds.hold_wrong_log.refund_clawed = false;
+wrongHolds.holds.hold_wrong_log.refund_counted = false;
+wrongHolds.holds.hold_wrong_log.quota_released = true;
+wrongHolds.holds.hold_wrong_log.quota_released_at = new Date().toISOString();
+wrongHolds.holds.hold_wrong_log.release_adjust_ids = ["8109"];
+wrongHolds.holds.hold_wrong_log.refunded_quota = 40;
+wrongHolds.users = wrongHolds.users || {};
+wrongHolds.users["309"] = {
+  temporary: 0,
+  own: 100,
+  last_quota: 100,
+  awaiting_refund: true,
+  released_balance: 100,
+  outstanding_refund: 40,
+};
+fs.writeFileSync(path.join(tmp, "pass-wallet-holds.json"), JSON.stringify(wrongHolds));
+fs.writeFileSync(path.join(tmp, "pass-wallet-refunds.json"), JSON.stringify(wrongReceipts));
+wrongLogBalance = 140;
+wrongLogItems = [
+  { id: 8109, type: 3, content: "管理员增加用户额度", created_at: Math.floor(Date.now() / 1000) - 3 },
+  {
+    id: 8309,
+    type: 3,
+    content: "管理员增加用户额度 40 quota points",
+    quota: 40,
+    created_at: Math.floor(Date.now() / 1000),
+  },
+];
+assert.equal((await settlePassWallet("hold_wrong_log", { prompt_tokens: 8, completion_tokens: 2 }, wrongLogDeps)).ok, true);
+assert.equal(wrongLogBalance, 100);
+
 let releaseBalance = 20;
 let releaseFails = true;
 const releaseDeps = {

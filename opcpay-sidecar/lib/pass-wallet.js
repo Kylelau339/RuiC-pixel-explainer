@@ -555,6 +555,8 @@ async function releaseTemporaryQuota(data, hold, deps, { refundPending }) {
   const debited = await debitQuota(hold, remove, deps, "pass-hold-release");
   if (!debited.ok) return debited;
   const left = Math.max(0, current - remove);
+  const outstanding = Math.max(0, Number(wave.outstanding_refund) || 0);
+  if (outstanding > 0) wave.outstanding_refund = Math.max(0, outstanding - Math.min(outstanding, remove));
   if (refundPending) {
     wave.temporary = Math.max(0, temporaryLeft - remove);
     wave.own = ownNow;
@@ -585,22 +587,21 @@ async function clawBackRefund(data, hold, deps) {
   const current = await readQuota(hold.apiId, deps);
   if (current == null) return { ok: false, reason: "hold_release_pending" };
   const refunded = Math.max(0, Math.round(Number(hold.refunded_quota) || 0));
-  const released = Math.max(0, Number(wave.released_balance) || 0);
-  const own = Math.max(0, Number(wave.own) || 0);
-  const preRefund = Math.max(0, current - refunded);
-  const gain = Math.max(0, preRefund - released);
-  const expectedOwn = own + gain;
-  const floor = Math.max(preRefund, expectedOwn);
-  const remove = Math.max(0, current - floor);
+  const outstanding = wave.outstanding_refund == null
+    ? refunded
+    : Math.max(0, Number(wave.outstanding_refund) || 0);
+  const remove = Math.min(refunded, outstanding, current);
   const debited = await debitQuota(hold, remove, deps, "pass-refund-clawback");
   if (!debited.ok) return debited;
   const left = Math.max(0, current - remove);
+  wave.outstanding_refund = Math.max(0, outstanding - remove);
   hold.refund_clawed = true;
   hold.quota_released = false;
   if (otherHoldUnsettled(data, hold.leaseId, hold.apiId)) {
-    wave.own = expectedOwn;
+    const still = Math.max(0, Number(wave.outstanding_refund) || 0);
+    wave.own = Math.max(0, left - still);
     wave.last_quota = left;
-    wave.released_balance = left;
+    wave.released_balance = Math.max(0, left - still);
     data.users[hold.apiId] = wave;
     return { ok: true };
   }
@@ -670,6 +671,15 @@ export async function settlePassWallet(leaseId, usage = {}, deps = {}) {
       }
       hold.refund_credited = true;
       hold.refund_pending = false;
+      const creditedAmount = Math.max(0, Math.round(Number(hold.refunded_quota) || 0));
+      if (creditedAmount > 0 && !hold.refund_counted) {
+        const wave = data.users?.[hold.apiId];
+        if (wave) {
+          wave.outstanding_refund = Math.max(0, Number(wave.outstanding_refund) || 0) + creditedAmount;
+          data.users[hold.apiId] = wave;
+        }
+        hold.refund_counted = true;
+      }
       data.holds[leaseId] = hold;
       writeHolds(data);
     }

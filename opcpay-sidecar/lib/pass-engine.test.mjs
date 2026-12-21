@@ -314,6 +314,30 @@ const passOnlyMissing = await admitPassRequest({
 assert.equal(passOnlyMissing.billing, "reject");
 assert.equal(passOnlyMissing.error, "pass_required");
 
+const savedAdmin = process.env.CD_NEWAPI_ADMIN_TOKEN;
+const savedNewApi = process.env.NEW_API_TOKEN;
+delete process.env.CD_NEWAPI_ADMIN_TOKEN;
+delete process.env.NEW_API_TOKEN;
+saveEntitlement({
+  id: "ent_no_admin",
+  userId: "cd_uid_77",
+  redeemKey: "r77",
+  planId: "day_std",
+  validFrom: new Date(Date.now() - 1000).toISOString(),
+  validUntil: new Date(Date.now() + 3600_000).toISOString(),
+});
+const missingAdmin = await admitPassRequest({
+  userId: "cd_uid_77",
+  billingMode: "auto",
+  payload: { messages: [{ role: "user", content: "hi" }] },
+});
+assert.equal(missingAdmin.billing, "reject");
+assert.equal(missingAdmin.error, "pass_billing_unavailable");
+if (savedAdmin == null) delete process.env.CD_NEWAPI_ADMIN_TOKEN;
+else process.env.CD_NEWAPI_ADMIN_TOKEN = savedAdmin;
+if (savedNewApi == null) delete process.env.NEW_API_TOKEN;
+else process.env.NEW_API_TOKEN = savedNewApi;
+
 let balance = 10;
 const credits = [];
 const debits = [];
@@ -1121,6 +1145,43 @@ const pendingRetry = await settlePassWallet(
 );
 assert.equal(pendingRetry.ok, true);
 assert.equal(pendingBalance, 100);
+
+let spendBalance = 100;
+let spendLogs = [];
+const spendDeps = {
+  hasAdmin: () => true,
+  getUser: async () => ({ id: 93, username: "spend", quota: spendBalance }),
+  credit: async (_id, quota) => {
+    spendBalance += quota;
+    return { ok: true };
+  },
+  debit: async (_id, deep) => {
+    spendBalance -= Math.round(deep * 50000);
+    return { ok: true };
+  },
+  listLogs: async () => ({ ok: true, items: spendLogs }),
+  listQuotaLogs: async () => ({ ok: true, items: [] }),
+};
+await preparePassWallet(
+  { leaseId: "hold_payg_spend", userId: "304", officialMicroUsd: 5_000_000, model: "deepseek-v4.1-flash-eco" },
+  spendDeps
+);
+spendBalance -= 40;
+assert.equal((await settlePassWallet("hold_payg_spend", { prompt_tokens: 8, completion_tokens: 2 }, spendDeps)).ok, false);
+assert.equal(spendBalance, 100);
+spendBalance -= 15;
+spendLogs = [
+  {
+    id: 9304,
+    model_name: "deepseek-v4.1-flash-eco",
+    prompt_tokens: 8,
+    completion_tokens: 2,
+    quota: 40,
+    created_at: Math.floor(Date.now() / 1000),
+  },
+];
+assert.equal((await settlePassWallet("hold_payg_spend", { prompt_tokens: 8, completion_tokens: 2 }, spendDeps)).ok, true);
+assert.equal(spendBalance, 85);
 
 let releaseBalance = 20;
 let releaseFails = true;

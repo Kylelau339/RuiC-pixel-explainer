@@ -978,6 +978,51 @@ await test("expiry snapshot is not replaced by a later live balance", async () =
   assert.equal(getPassLedgerByPurchase("cd_uid_51", "passbuy_expiry").remainingAtExpiry.remaining, 4);
 });
 
+await test("redeem maps each paid sku to its plan", async () => {
+  const { defaultPassEngineConfig, writePassEngineConfig } = await import("./pass-engine-config.js");
+  const { admitPassRequest } = await import("./pass-admit.js");
+  const { releasePassSlot } = await import("./pass-slots.js");
+  const config = defaultPassEngineConfig();
+  config.plans = config.plans.map((plan) => {
+    if (plan.id === "day_std") return { ...plan, sku_id: "sku_live_a", published: true };
+    if (plan.id === "day_fast") return { ...plan, sku_id: "sku_live_b", published: true };
+    return plan;
+  });
+  writePassEngineConfig(config, "test");
+  const state = {
+    caps: caps(),
+    product: countProduct(),
+    remaining: 0,
+    txStatus: "PENDING",
+    consumeCount: 0,
+  };
+  const service = createPassService({ client: mockClient(state), now: () => Date.parse("2026-12-21T05:00:00Z") });
+  await buyAndPay(service, state, "cd_uid_201", "passbuy_std", "sku_live_a");
+  const std = await service.redeem({ userId: "cd_uid_201", idempotencyKey: "passrdm_std" });
+  assert.equal(std.entitlement.skuId, "sku_live_a");
+  assert.equal(std.entitlement.planId, "day_std");
+  const stdAdmit = await admitPassRequest(
+    { userId: "cd_uid_201", billingMode: "auto", payload: { messages: [{ role: "user", content: "hi" }] } },
+    { prepareWallet: async () => ({ ok: true, waived: true }) }
+  );
+  assert.equal(stdAdmit.billing, "pass");
+  assert.equal(stdAdmit.plan_id, "day_std");
+  releasePassSlot(stdAdmit.lease_id);
+
+  await buyAndPay(service, state, "cd_uid_202", "passbuy_fast", "sku_live_b");
+  const fast = await service.redeem({ userId: "cd_uid_202", idempotencyKey: "passrdm_fast" });
+  assert.equal(fast.entitlement.skuId, "sku_live_b");
+  assert.equal(fast.entitlement.planId, "day_fast");
+  const fastAdmit = await admitPassRequest(
+    { userId: "cd_uid_202", billingMode: "auto", payload: { messages: [{ role: "user", content: "hi" }] } },
+    { prepareWallet: async () => ({ ok: true, waived: true }) }
+  );
+  assert.equal(fastAdmit.billing, "pass");
+  assert.equal(fastAdmit.plan_id, "day_fast");
+  assert.equal(fastAdmit.route, "fast");
+  releasePassSlot(fastAdmit.lease_id);
+});
+
 if (failed) {
   console.error(`${failed} failed`);
   process.exit(1);

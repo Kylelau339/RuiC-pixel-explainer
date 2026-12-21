@@ -1237,6 +1237,61 @@ assert.equal((await settlePassWallet("hold_landed_refund", { prompt_tokens: 8, c
 assert.equal(unackedCredits, creditsAfterHold + 1);
 assert.equal(unackedBalance, 100);
 
+let delayedBalance = 100;
+let delayedCredits = 0;
+let failDelayedCredit = false;
+let delayedQuotaLogs = [];
+const delayedLogs = [
+  {
+    id: 9306,
+    model_name: "deepseek-v4.1-flash-eco",
+    prompt_tokens: 8,
+    completion_tokens: 2,
+    quota: 40,
+    created_at: Math.floor(Date.now() / 1000),
+  },
+];
+const delayedDeps = {
+  hasAdmin: () => true,
+  getUser: async () => ({ id: 306, username: "delayed", quota: delayedBalance }),
+  credit: async (_id, quota) => {
+    delayedCredits += 1;
+    if (failDelayedCredit) return { ok: false };
+    delayedBalance += quota;
+    return { ok: true };
+  },
+  debit: async (_id, deep) => {
+    delayedBalance -= Math.round(deep * 50000);
+    return { ok: true };
+  },
+  listLogs: async () => ({ ok: true, items: delayedLogs }),
+  listQuotaLogs: async () => ({ ok: true, items: delayedQuotaLogs }),
+};
+await preparePassWallet(
+  { leaseId: "hold_delayed_refund", userId: "306", officialMicroUsd: 5_000_000, model: "deepseek-v4.1-flash-eco" },
+  delayedDeps
+);
+const delayedCreditsAfterHold = delayedCredits;
+delayedBalance -= 40;
+failDelayedCredit = true;
+assert.equal((await settlePassWallet("hold_delayed_refund", { prompt_tokens: 8, completion_tokens: 2 }, delayedDeps)).ok, false);
+assert.equal(delayedCredits, delayedCreditsAfterHold + 1);
+assert.equal(delayedBalance, 100);
+failDelayedCredit = false;
+delayedBalance += 40;
+delayedQuotaLogs = [
+  {
+    id: 8306,
+    type: 3,
+    content: "管理员增加用户额度 40 quota points",
+    quota: 40,
+    created_at: Math.floor(Date.now() / 1000),
+  },
+];
+assert.equal((await settlePassWallet("hold_delayed_refund", { prompt_tokens: 8, completion_tokens: 2 }, delayedDeps)).ok, true);
+assert.equal(delayedCredits, delayedCreditsAfterHold + 1);
+assert.equal(delayedBalance, 100);
+
 let releaseBalance = 20;
 let releaseFails = true;
 const releaseDeps = {

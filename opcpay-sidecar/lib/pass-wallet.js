@@ -434,7 +434,9 @@ async function creditRefund(hold, leaseId, deps) {
   if (amount <= 0) return { ok: true };
   const key = receiptKey(leaseId, hold.claimed_log_ids?.[0] || null);
   const prior = readReceipts().credits?.[key];
-  if (prior?.status === "credited") return { ok: true, applied: false };
+  if (prior?.status === "credited") {
+    return { ok: true, applied: false, logId: prior.adjust_log_id || null, receiptAt: prior.at || null };
+  }
   if (prior?.status === "started" || prior?.status === "failed") {
     const witness = await refundCreditLanded(hold, prior, deps);
     if (!witness.ok) return witness;
@@ -447,7 +449,7 @@ async function creditRefund(hold, leaseId, deps) {
         adjust_log_id: witness.logId || null,
         seen_log_ids: prior.seen_log_ids || [],
       });
-      return { ok: true, applied: false };
+      return { ok: true, applied: false, logId: witness.logId || null, receiptAt: prior.at || null };
     }
   }
   const listed = await listAdjustLogs(hold, Date.now(), deps);
@@ -481,7 +483,7 @@ async function creditRefund(hold, leaseId, deps) {
         adjust_log_id: witness.logId || null,
         seen_log_ids: seen,
       });
-      return { ok: true, applied: false };
+      return { ok: true, applied: false, logId: witness.logId || null, receiptAt: started.at || null };
     }
     markReceipt(key, {
       status: witness.ok ? "failed" : "started",
@@ -498,6 +500,30 @@ async function creditRefund(hold, leaseId, deps) {
     seen_log_ids: seen,
   });
   return { ok: true, applied: true };
+}
+
+async function recoveredCreditLandedAfterRelease(hold, credited, deps) {
+  const releasedAt = Date.parse(hold.quota_released_at || "");
+  if (!Number.isFinite(releasedAt)) return false;
+  const amount = Math.max(0, Math.round(Number(hold.refunded_quota) || 0));
+  if (!(amount > 0)) return false;
+  const listed = await listAdjustLogs(hold, releasedAt, deps);
+  let matched = null;
+  if (listed.ok) {
+    matched = (listed.items || []).find((log) => {
+      if (credited.logId && logIdOf(log) !== String(credited.logId)) return false;
+      if (!isQuotaAddLog(log)) return false;
+      const parsed = quotaAddAmount(log);
+      return parsed == null || parsed === amount;
+    }) || null;
+  }
+  const created = matched ? logCreatedMs(matched) : 0;
+  if (created && created >= releasedAt) return true;
+  if (created && created + 1000 < releasedAt) return false;
+  const wave = readHolds().users?.[hold.apiId];
+  const released = Number(wave?.released_balance);
+  const current = await readQuota(hold.apiId, deps);
+  return Number.isFinite(released) && current != null && current - released >= amount;
 }
 
 async function refundAlreadyLanded(hold, deps) {
@@ -580,6 +606,7 @@ async function releaseTemporaryQuota(data, hold, deps, { refundPending }) {
     wave.released_balance = left;
     data.users[hold.apiId] = wave;
     hold.quota_released = true;
+    hold.quota_released_at = new Date().toISOString();
     if (landedUnacked) hold.refund_kept_on_release = true;
     return { ok: true };
   }
@@ -705,6 +732,10 @@ export async function settlePassWallet(leaseId, usage = {}, deps = {}) {
         return finishPassRequest(data, hold, leaseId, deps, credited);
       }
       if (hold.quota_released && credited.applied) hold.refund_applied_after_release = true;
+      if (hold.quota_released && !credited.applied && !hold.refund_kept_on_release) {
+        const landedAfter = await recoveredCreditLandedAfterRelease(hold, credited, deps);
+        if (landedAfter) hold.refund_applied_after_release = true;
+      }
       const wave = data.users?.[hold.apiId];
       if (wave && (hold.refunded_quota || 0) > 0) {
         const after = await readQuota(hold.apiId, deps);

@@ -61,6 +61,12 @@ import {
   freeApiUsageStats,
 } from "./lib/free-api-usage.js";
 import { admitPass, settlePass, releasePass, usageFromSseText } from "./lib/pass-bridge.js";
+import {
+  normalizePathname,
+  isChatCompletions,
+  isPassAdmitPath,
+  isModelsList,
+} from "./lib/pass-paths.js";
 import { paceSseBlock, paceDelayMs } from "./lib/sse-pace.js";
 import { createInflightSplit } from "./lib/inflight-split.js";
 
@@ -388,28 +394,6 @@ function authFingerprint(authHeader) {
   const raw = String(authHeader || "").trim();
   if (!raw) return null;
   return createHash("sha256").update(raw).digest("hex").slice(0, 12);
-}
-
-function isChatCompletions(pathname) {
-  return (
-    pathname === "/v1/chat/completions" ||
-    pathname === "/chat/completions"
-  );
-}
-
-/** Heavy relay paths that can stampede shared upstream under concurrency. */
-function isHeavyRelayPath(pathname) {
-  return (
-    isChatCompletions(pathname) ||
-    pathname === "/v1/completions" ||
-    pathname === "/completions" ||
-    pathname === "/v1/responses" ||
-    pathname === "/responses"
-  );
-}
-
-function isModelsList(pathname) {
-  return pathname === "/v1/models" || pathname === "/models";
 }
 
 function readBody(req) {
@@ -1436,6 +1420,7 @@ async function handleChat(req, res) {
   const slot = await acquireInflightSlot(passActive ? "pass" : "payg");
   if (!slot.ok) {
     if (passActive) await releasePass(passDecision.lease_id);
+    else if (passDecision?.payg_lease_id) await releasePass(passDecision.payg_lease_id);
     const soft = softUnavailableError({
       status: 503,
       detail: slot.reason === "queue_full" ? "busy_queue_full" : "busy_retry",
@@ -1453,7 +1438,7 @@ async function handleChat(req, res) {
   const finishPass = async (text, disconnected) => {
     if (!passActive || passSettled) return;
     passSettled = true;
-    const usage = usageFromSseText(text || "");
+    const usage = usageFromSseText(text || "", next);
     await settlePass({
       lease_id: passDecision.lease_id,
       user_id: identity.userId,
@@ -1474,6 +1459,7 @@ async function handleChat(req, res) {
       done = true;
       slot.release?.();
       if (passActive && !passSettled) void finishPass(passUsageText, true);
+      if (!passActive && passDecision?.payg_lease_id) void releasePass(passDecision.payg_lease_id);
     };
   })();
   res.on("close", releaseOnce);
@@ -2201,18 +2187,18 @@ async function handleChat(req, res) {
     } catch {
       parsed = {};
     }
-    const usage = parsed.usage || {};
+    const usage = usageFromSseText(outBuf.toString("utf8"), next);
     await settlePass({
       lease_id: passDecision.lease_id,
       user_id: identity.userId,
       plan_id: passDecision.plan_id,
       model: passDecision.model,
       route: passDecision.route,
-      prompt_tokens: Number(usage.prompt_tokens || 0),
-      completion_tokens: Number(usage.completion_tokens || 0),
-      cache_tokens: Number(usage.prompt_tokens_details?.cached_tokens || usage.cache_tokens || 0),
+      prompt_tokens: usage.prompt_tokens,
+      completion_tokens: usage.completion_tokens,
+      cache_tokens: usage.cache_tokens,
       disconnected: false,
-      estimated: !usage.prompt_tokens,
+      estimated: usage.estimated === true,
     });
   }
   outBuf = scrubResponseModelJson(outBuf); // API-168 eco model field
@@ -2225,6 +2211,7 @@ async function handleChat(req, res) {
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url || "/", `http://${req.headers.host}`);
+    url.pathname = normalizePathname(url.pathname);
     if (req.method === "GET" && url.pathname === "/health") {
       const snap = snapshot();
       const freeWin = resolveFreeApiWindow();
@@ -2372,7 +2359,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     // API-192: soft admit on other heavy relay paths (e.g. /v1/responses)
-    if (req.method === "POST" && isHeavyRelayPath(url.pathname)) {
+    if (req.method === "POST" && isPassAdmitPath(url.pathname) && !isChatCompletions(url.pathname)) {
       const locale = resolveClientLocale(req.headers["accept-language"]);
       let identity = { userId: null, username: null, tokenKey: null };
       try {
@@ -2454,6 +2441,7 @@ const server = http.createServer(async (req, res) => {
       const slot = await acquireInflightSlot(passActive ? "pass" : "payg");
       if (!slot.ok) {
         if (passActive) await releasePass(passDecision.lease_id);
+        else if (passDecision?.payg_lease_id) await releasePass(passDecision.payg_lease_id);
         const soft = softUnavailableError({
           status: 503,
           detail: slot.reason === "queue_full" ? "busy_queue_full" : "busy_retry",
@@ -2470,7 +2458,7 @@ const server = http.createServer(async (req, res) => {
       const finishPass = async (text, disconnected) => {
         if (!passActive || passSettled) return;
         passSettled = true;
-        const usage = usageFromSseText(text || "");
+        const usage = usageFromSseText(text || "", payload || {});
         await settlePass({
           lease_id: passDecision.lease_id,
           user_id: identity.userId,
@@ -2490,6 +2478,7 @@ const server = http.createServer(async (req, res) => {
           if (done) return;
           done = true;
           slot.release?.();
+          if (!passActive && passDecision?.payg_lease_id) void releasePass(passDecision.payg_lease_id);
         };
       })();
       res.on("close", releaseOnce);

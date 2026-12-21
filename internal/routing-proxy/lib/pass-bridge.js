@@ -65,6 +65,23 @@ function localPassOnly(tokenKey) {
   return data?.byKey?.[fp]?.mode === "pass_only";
 }
 
+function billingModesKnown() {
+  return Boolean(readBillingModes());
+}
+
+function sidecarFallback(tokenKey, sidecar) {
+  const unavailable = {
+    ok: false,
+    billing: "reject",
+    http_status: 503,
+    error: "pass_billing_unavailable",
+    message: "通行證計費暫時無法確認，請稍後再試。",
+    sidecar,
+  };
+  if (!billingModesKnown() || localPassOnly(tokenKey)) return unavailable;
+  return { billing: "payg", ok: true, sidecar };
+}
+
 export function resetBillingModeCache() {
   lastGoodModes = null;
   try {
@@ -99,27 +116,16 @@ async function post(pathname, body) {
 
 export async function admitPass({ userId, tokenKey, payload }) {
   if (!userId && !tokenKey) return { billing: "payg", ok: true };
-  const unavailable = {
-    ok: false,
-    billing: "reject",
-    http_status: 503,
-    error: "pass_billing_unavailable",
-    message: "通行證計費暫時無法確認，請稍後再試。",
-  };
   try {
     const { data } = await post("/internal/pass/admit", {
       user_id: userId,
       token_key: tokenKey,
       payload,
     });
-    if (!data || !data.billing) {
-      if (localPassOnly(tokenKey)) return { ...unavailable, sidecar: "empty" };
-      return { billing: "payg", ok: true, sidecar: "empty" };
-    }
+    if (!data || !data.billing) return sidecarFallback(tokenKey, "empty");
     return data;
   } catch {
-    if (localPassOnly(tokenKey)) return { ...unavailable, sidecar: "unreachable" };
-    return { billing: "payg", ok: true, sidecar: "unreachable" };
+    return sidecarFallback(tokenKey, "unreachable");
   }
 }
 
@@ -138,6 +144,44 @@ export async function releasePass(leaseId) {
   } catch {
     /* ignore */
   }
+}
+
+function addTextChars(value, state) {
+  if (typeof value === "string") {
+    state.chars += value.length;
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const part of value) addTextChars(part, state);
+    return;
+  }
+  if (!value || typeof value !== "object") return;
+  if (typeof value.text === "string") state.chars += value.text.length;
+  if (typeof value.content === "string" || Array.isArray(value.content)) addTextChars(value.content, state);
+  if (typeof value.input === "string" || Array.isArray(value.input)) addTextChars(value.input, state);
+}
+
+export function estimatePromptTokens(payload) {
+  const state = { chars: 0 };
+  const messages = Array.isArray(payload?.messages) ? payload.messages : [];
+  for (const msg of messages) addTextChars(msg?.content, state);
+  addTextChars(payload?.prompt, state);
+  addTextChars(payload?.input, state);
+  addTextChars(payload?.instructions, state);
+  return Math.ceil(state.chars / 4);
+}
+
+function withPromptFloor(usage, payload) {
+  const prompt = Math.max(0, Math.floor(Number(usage?.prompt_tokens) || 0));
+  if (prompt > 0) return usage;
+  const estimated = estimatePromptTokens(payload);
+  if (!(estimated > 0)) return usage;
+  return {
+    prompt_tokens: estimated,
+    completion_tokens: Math.max(0, Math.floor(Number(usage?.completion_tokens) || 0)),
+    cache_tokens: Math.max(0, Math.floor(Number(usage?.cache_tokens) || 0)),
+    estimated: true,
+  };
 }
 
 function usageFromObject(usage) {
@@ -159,14 +203,14 @@ function usageFromObject(usage) {
   };
 }
 
-export function usageFromSseText(text) {
+export function usageFromSseText(text, payload) {
   const rawText = String(text || "");
   const trimmed = rawText.trim();
   if (trimmed.startsWith("{")) {
     try {
       const parsed = JSON.parse(trimmed);
       const direct = usageFromObject(parsed?.usage);
-      if (direct) return direct;
+      if (direct) return withPromptFloor(direct, payload);
     } catch {
       /* fall through to SSE scan */
     }
@@ -190,11 +234,14 @@ export function usageFromSseText(text) {
     }
   }
   const parsed = usageFromObject(usage);
-  if (parsed) return parsed;
-  return {
-    prompt_tokens: 0,
-    completion_tokens: contentChars ? Math.max(1, Math.ceil(contentChars / 4)) : 0,
-    cache_tokens: 0,
-    estimated: true,
-  };
+  if (parsed) return withPromptFloor(parsed, payload);
+  return withPromptFloor(
+    {
+      prompt_tokens: 0,
+      completion_tokens: contentChars ? Math.max(1, Math.ceil(contentChars / 4)) : 0,
+      cache_tokens: 0,
+      estimated: true,
+    },
+    payload
+  );
 }

@@ -10,7 +10,7 @@ import { rollingUsage, readUsageRows } from "./pass-usage-ledger.js";
 import { acquirePassSlot, releasePassSlot } from "./pass-slots.js";
 import { sharedPoolState } from "./pass-pool.js";
 import { getBillingMode } from "./pass-billing-mode.js";
-import { openPassHoldForUser, preparePassWallet } from "./pass-wallet.js";
+import { beginPaygAdmission, openPassHoldForUser, preparePassWallet } from "./pass-wallet.js";
 
 function addTextChars(value, state) {
   if (typeof value === "string") {
@@ -96,9 +96,11 @@ export async function admitPassRequest(input, deps = {}) {
     max_inflight: config.payg.max_inflight,
     mode,
   };
-  const holdOpen = deps.openHold || openPassHoldForUser;
-  const paygOrHold = () => {
-    if (userId && holdOpen(userId)) {
+  const beginPayg = deps.beginPayg || beginPaygAdmission;
+  const paygOrHold = async () => {
+    if (!userId) return payg;
+    const started = await beginPayg(userId);
+    if (!started?.ok) {
       return {
         ok: false,
         billing: "reject",
@@ -107,9 +109,9 @@ export async function admitPassRequest(input, deps = {}) {
         message: "通行證請求進行中，暫時不能改扣 Deep。",
       };
     }
-    return payg;
+    return { ...payg, payg_lease_id: started.leaseId || null };
   };
-  if (mode === "payg_only") return paygOrHold();
+  if (mode === "payg_only") return await paygOrHold();
   if (!userId) {
     if (mode === "pass_only") {
       return {
@@ -120,7 +122,7 @@ export async function admitPassRequest(input, deps = {}) {
         message: "此金鑰只使用通行證。目前無法確認帳戶。",
       };
     }
-    return paygOrHold();
+    return await paygOrHold();
   }
 
   const ent = activeEntitlement(userId, nowMs);
@@ -134,7 +136,7 @@ export async function admitPassRequest(input, deps = {}) {
         message: "此金鑰只使用通行證。目前沒有有效通行證。",
       };
     }
-    return paygOrHold();
+    return await paygOrHold();
   }
 
   const plan = resolvePlan(ent, config);
@@ -205,6 +207,7 @@ export async function admitPassRequest(input, deps = {}) {
     userId,
     officialMicroUsd: usdToMicro(plan.hard_usd),
     model: chosen.model,
+    inputTokens,
   });
   if (!wallet?.ok) {
     releasePassSlot(leaseId);

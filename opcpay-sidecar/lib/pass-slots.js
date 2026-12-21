@@ -29,6 +29,11 @@ export function releasePassSlot(leaseId) {
   return leases.delete(leaseId);
 }
 
+export function passSlotHeld(leaseId) {
+  expirePassSlots();
+  return Boolean(leaseId) && leases.has(leaseId);
+}
+
 export function passSlotCount(userId) {
   let held = 0;
   for (const lease of leases.values()) {

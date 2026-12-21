@@ -4,7 +4,7 @@
 import { appendUsage, readUsageRows } from "./pass-usage-ledger.js";
 import { upstreamMicroUsd } from "./pass-cost.js";
 import { releasePassSlot } from "./pass-slots.js";
-import { settlePassWallet } from "./pass-wallet.js";
+import { endPaygAdmission, passHoldInputTokens, settlePassWallet } from "./pass-wallet.js";
 import { readPassEngineConfig } from "./pass-engine-config.js";
 
 export async function settlePassRequest(input, deps = {}) {
@@ -15,7 +15,9 @@ export async function settlePassRequest(input, deps = {}) {
       const again = await wallet(leaseId, input);
       return { ok: again?.ok !== false, already: true, wallet: again };
     }
-    const prompt = Math.max(0, Math.floor(Number(input.prompt_tokens) || 0));
+    let prompt = Math.max(0, Math.floor(Number(input.prompt_tokens) || 0));
+    const floor = passHoldInputTokens(leaseId);
+    if ((input.estimated === true || prompt <= 0) && floor > prompt) prompt = floor;
     const completion = Math.max(0, Math.floor(Number(input.completion_tokens) || 0));
     const cache = Math.min(prompt, Math.max(0, Math.floor(Number(input.cache_tokens) || 0)));
     const miss = Math.max(0, prompt - cache);
@@ -57,6 +59,7 @@ export async function settlePassRequest(input, deps = {}) {
 }
 
 export async function releasePassRequest(leaseId, deps = {}) {
+  if (endPaygAdmission(leaseId)) return { ok: true, released: true, billing: "payg" };
   try {
     const wallet = deps.settleWallet || settlePassWallet;
     if (leaseId) {

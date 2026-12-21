@@ -4,6 +4,7 @@
  */
 import { admitPassRequest } from "./pass-admit.js";
 import { settlePassRequest, releasePassRequest } from "./pass-settle.js";
+import { endPaygAdmission } from "./pass-wallet.js";
 import { readPassEngineConfig } from "./pass-engine-config.js";
 import { resolvePayUserId } from "./session.js";
 import { resolveUserIdFromToken } from "./pass-token-identity.js";
@@ -42,6 +43,12 @@ export async function handlePassInternal(req, res, url, helpers) {
       payload: body.payload || {},
       leaseId: body.lease_id,
     });
+    const clientGone = Boolean(req.aborted || req.destroyed || req.socket?.destroyed);
+    if (clientGone) {
+      if (decision.lease_id) await releasePassRequest(decision.lease_id);
+      if (decision.payg_lease_id) endPaygAdmission(decision.payg_lease_id);
+      return;
+    }
     return send(req, res, decision.ok ? 200 : decision.http_status || 403, decision);
   }
   if (url.pathname === "/internal/pass/settle") {

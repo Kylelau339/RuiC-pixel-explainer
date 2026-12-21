@@ -41,6 +41,85 @@ function passFinanceKey(userId, idempotencyKey) {
   return `pass:${userId}:${idempotencyKey}`;
 }
 
+/** Stable finance/pass-order ids. Hash so a 64-char cut cannot merge two sales. */
+function passHashedId(prefix, userId, idempotencyKey) {
+  const digest = createHash("sha256")
+    .update(`${prefix}\0${userId}\0${idempotencyKey}`)
+    .digest("hex")
+    .slice(0, 32);
+  return `${prefix}_${digest}`;
+}
+
+function passSaleOrderId(userId, idempotencyKey) {
+  return passHashedId("passord", userId, idempotencyKey);
+}
+
+function passFinanceOrderId(userId, idempotencyKey) {
+  return passHashedId("ord_pass", userId, idempotencyKey);
+}
+
+function laterPassActivity(userId, validUntil) {
+  const until = Date.parse(validUntil);
+  if (!Number.isFinite(until)) return false;
+  return listPassLedger().some((row) => {
+    if (row.userId !== userId) return false;
+    const paidAt = row.paidAt ? Date.parse(row.paidAt) : NaN;
+    const redeemedAt = row.redeemedAt ? Date.parse(row.redeemedAt) : NaN;
+    return (Number.isFinite(paidAt) && paidAt > until) || (Number.isFinite(redeemedAt) && redeemedAt > until);
+  });
+}
+
+function reconstructedExpiryRemaining(row) {
+  const observedAt = row.remainingObserved?.at ? Date.parse(row.remainingObserved.at) : NaN;
+  const until = Date.parse(row.validUntil);
+  if (
+    row.remainingObserved &&
+    row.remainingObserved.remaining != null &&
+    Number.isFinite(observedAt) &&
+    Number.isFinite(until) &&
+    observedAt <= until
+  ) {
+    return row.remainingObserved;
+  }
+  const base = row.remainingAtRedeem?.remaining;
+  if (base == null || !Number.isFinite(Number(base))) return null;
+  const from = row.redeemedAt ? Date.parse(row.redeemedAt) : NaN;
+  let extra = 0;
+  for (const other of listPassLedger()) {
+    if (other.userId !== row.userId || other.id === row.id || !other.paidAt) continue;
+    const paidAt = Date.parse(other.paidAt);
+    if (!Number.isFinite(paidAt) || !Number.isFinite(from) || !Number.isFinite(until)) continue;
+    if (paidAt > from && paidAt <= until) extra += Number(other.quotaAmount || 0);
+  }
+  return {
+    at: row.remainingAtRedeem.at || row.validUntil,
+    total: row.remainingAtRedeem.total ?? null,
+    used: row.remainingAtRedeem.used ?? null,
+    remaining: Number(base) + extra,
+    quota_unit: row.remainingAtRedeem.quota_unit || null,
+    reconstructed: true,
+  };
+}
+
+function noteOpenWindowRemaining(userId, access, nowMs) {
+  const rows = listPassLedger().filter(
+    (row) =>
+      row.userId === userId &&
+      row.redeemedAt &&
+      row.validUntil &&
+      nowMs < Date.parse(row.validUntil) &&
+      !row.remainingAtExpiry
+  );
+  const snap = snapshotRemaining(access, new Date(nowMs).toISOString());
+  for (const row of rows) {
+    savePassLedger({
+      id: row.id,
+      userId,
+      remainingObserved: snap,
+    });
+  }
+}
+
 function snapshotRemaining(access, at) {
   return {
     at,
@@ -294,6 +373,8 @@ export function createPassService({
       throw err;
     }
     const access = await pay.access(userId, 1);
+    noteOpenWindowRemaining(userId, access, now());
+    await snapshotExpiry(pay, userId);
     return {
       ok: true,
       user_id: userId,
@@ -350,22 +431,40 @@ export function createPassService({
           message: "此購買編號已確認付款。",
         };
       }
+      const boundLedger = getPassLedgerByPurchase(userId, idempotencyKey);
+      const boundSku = existing?.skuId || boundLedger?.skuId || null;
+      if (boundSku && boundSku !== skuId) {
+        const err = new Error("sku_mismatch");
+        err.status = 409;
+        err.body = {
+          error: "sku_mismatch",
+          message: "此購買編號已綁定建立付款時的套餐，不能改用其他 sku。",
+          sku_id: boundSku,
+          requested_sku_id: skuId,
+        };
+        throw err;
+      }
 
       const createdAt = existing?.createdAt || new Date(now()).toISOString();
       const ledgerId = passLedgerId(userId, idempotencyKey);
-      if (!getPassLedgerByPurchase(userId, idempotencyKey)) {
+      const chargeSku = boundSku || skuId;
+      const chargeOption =
+        (existing?.skuId === chargeSku && existing.chargingOption) ||
+        (boundLedger?.skuId === chargeSku && boundLedger.chargingOption) ||
+        option;
+      if (!boundLedger) {
         savePassLedger({
           id: ledgerId,
           userId,
           purchaseKey: idempotencyKey,
-          skuId,
-          displayName: option.display_name,
-          quotaAmount: option.quota_amount,
-          grossCny: option.price != null ? Number(option.price) : null,
-          chargingOption: option,
-          durationHours: option.duration_hours ?? null,
-          durationPeriod: option.duration_period || null,
-          windowMs: option.window_ms || windowMsFromOption(option),
+          skuId: chargeSku,
+          displayName: chargeOption.display_name,
+          quotaAmount: chargeOption.quota_amount,
+          grossCny: chargeOption.price != null ? Number(chargeOption.price) : null,
+          chargingOption: chargeOption,
+          durationHours: chargeOption.duration_hours ?? null,
+          durationPeriod: chargeOption.duration_period || null,
+          windowMs: chargeOption.window_ms || windowMsFromOption(chargeOption),
           status: "intent",
           createdAt,
           paidAt: null,
@@ -378,40 +477,48 @@ export function createPassService({
           userId,
           kind: "purchase_intent",
           purchaseKey: idempotencyKey,
-          skuId,
+          skuId: chargeSku,
         });
       }
-      savePassIntent({
-        userId,
-        idempotencyKey,
-        skuId,
-        quotaAmount: option.quota_amount,
-        gross: option.price != null ? Number(option.price) : null,
-        displayName: option.display_name,
-        chargingOption: option,
-        windowMs: option.window_ms || windowMsFromOption(option),
-        callbackURL,
-        createdAt,
-        status: "INTENT",
-        paid: false,
-      });
+      if (!existing?.skuId) {
+        savePassIntent({
+          userId,
+          idempotencyKey,
+          skuId: chargeSku,
+          quotaAmount: chargeOption.quota_amount,
+          gross: chargeOption.price != null ? Number(chargeOption.price) : null,
+          displayName: chargeOption.display_name,
+          chargingOption: chargeOption,
+          windowMs: chargeOption.window_ms || windowMsFromOption(chargeOption),
+          callbackURL,
+          createdAt,
+          status: "INTENT",
+          paid: false,
+        });
+      }
 
       const purchase = await pay.purchase({
         userId,
         idempotencyKey,
-        skuId,
+        skuId: chargeSku,
         callbackURL,
       });
 
       savePassIntent({
         userId,
         idempotencyKey,
-        skuId,
-        quotaAmount: option.quota_amount,
-        gross: option.price != null ? Number(option.price) : null,
-        displayName: option.display_name,
-        chargingOption: option,
-        windowMs: option.window_ms || windowMsFromOption(option),
+        skuId: chargeSku,
+        quotaAmount: existing?.quotaAmount ?? chargeOption.quota_amount,
+        gross:
+          existing?.gross != null
+            ? existing.gross
+            : chargeOption.price != null
+              ? Number(chargeOption.price)
+              : null,
+        displayName: existing?.displayName || chargeOption.display_name,
+        chargingOption: existing?.chargingOption || chargeOption,
+        windowMs:
+          existing?.windowMs || chargeOption.window_ms || windowMsFromOption(chargeOption),
         callbackURL,
         purchaseStatus: purchase.status,
         purchaseUrl: purchase.purchase_url || null,
@@ -425,9 +532,14 @@ export function createPassService({
         ...purchase,
         idempotency_key: idempotencyKey,
         user_id: userId,
-        sku_id: skuId,
-        quota_amount: option.quota_amount,
-        gross_cny: option.price != null ? Number(option.price) : null,
+        sku_id: chargeSku,
+        quota_amount: existing?.quotaAmount ?? chargeOption.quota_amount,
+        gross_cny:
+          existing?.gross != null
+            ? Number(existing.gross)
+            : chargeOption.price != null
+              ? Number(chargeOption.price)
+              : null,
         poll_min_ms: POLL_MIN_MS,
         page_return_is_not_paid: true,
       };
@@ -446,17 +558,28 @@ export function createPassService({
     } catch {
       remainingSnap = null;
     }
-    const gross = intent.gross != null ? Number(intent.gross) : 0;
+    const skuId = existing?.skuId || intent.skuId;
+    const displayName = existing?.displayName || intent.displayName || null;
+    const quotaAmount = existing?.quotaAmount ?? intent.quotaAmount ?? null;
+    const chargingOption = existing?.chargingOption || intent.chargingOption || null;
+    const windowMs =
+      existing?.windowMs || intent.windowMs || windowMsFromOption(chargingOption);
+    const gross =
+      existing?.grossCny != null
+        ? Number(existing.grossCny)
+        : intent.gross != null
+          ? Number(intent.gross)
+          : 0;
     const fee = opcpayFee(gross);
     const financeKey = passFinanceKey(userId, idempotencyKey);
     appendPassOrder({
-      id: ledgerId.slice(0, 64),
+      id: passSaleOrderId(userId, idempotencyKey),
       userId,
       idempotencyKey,
-      skuId: intent.skuId,
-      displayName: intent.displayName || null,
-      quotaAmount: intent.quotaAmount ?? null,
-      grossCny: intent.gross ?? null,
+      skuId,
+      displayName,
+      quotaAmount,
+      grossCny: existing?.grossCny ?? intent.gross ?? null,
       status: "paid",
       rail: "opcpay_pass",
       createdAt: intent.createdAt,
@@ -466,11 +589,11 @@ export function createPassService({
     // Finance sale row. deep=0 so paidCumulativeDeep and invite bonuses stay unchanged.
     // Do not call settlePaid. Key is per user so two buyers can reuse a client key.
     appendOrder({
-      id: `ord_${ledgerId}`.slice(0, 64),
+      id: passFinanceOrderId(userId, idempotencyKey),
       createdAt: checkedAt,
       product: "pass",
-      packId: intent.skuId || "pass",
-      packLabel: intent.displayName || "通行證",
+      packId: skuId || "pass",
+      packLabel: displayName || "通行證",
       deep: 0,
       gross: roundMoney(gross),
       fee,
@@ -485,20 +608,20 @@ export function createPassService({
       idempotencyKey: financeKey,
       purchaseKey: idempotencyKey,
       tradeNo: transaction?.trade_no || null,
-      skuId: intent.skuId || null,
+      skuId: skuId || null,
     });
     const saved = savePassLedger({
       id: ledgerId,
       userId,
       purchaseKey: idempotencyKey,
-      skuId: intent.skuId,
-      displayName: intent.displayName || null,
-      quotaAmount: intent.quotaAmount ?? null,
-      grossCny: intent.gross ?? null,
+      skuId,
+      displayName,
+      quotaAmount,
+      grossCny: existing?.grossCny ?? intent.gross ?? null,
       feeCny: fee,
       netCny: roundMoney(gross - fee),
-      chargingOption: intent.chargingOption || existing?.chargingOption || null,
-      windowMs: intent.windowMs || existing?.windowMs || windowMsFromOption(intent.chargingOption),
+      chargingOption,
+      windowMs,
       status: "paid_unredeemed",
       paidAt: checkedAt,
       tradeNo: transaction?.trade_no || null,
@@ -630,15 +753,28 @@ export function createPassService({
     );
     for (const row of rows) {
       try {
-        const access = await pay.access(userId, 1);
+        let remainingAtExpiry = reconstructedExpiryRemaining(row);
+        if (!laterPassActivity(userId, row.validUntil)) {
+          const access = await pay.access(userId, 1);
+          remainingAtExpiry = snapshotRemaining(access, new Date(nowMs).toISOString());
+        } else if (!remainingAtExpiry) {
+          continue;
+        }
         savePassLedger({
           id: row.id,
           userId,
           status: "expired",
-          remainingAtExpiry: snapshotRemaining(access, new Date(nowMs).toISOString()),
+          remainingAtExpiry,
         });
       } catch {
-        /* leave unset rather than copying a later balance */
+        const fallback = reconstructedExpiryRemaining(row);
+        if (!fallback) continue;
+        savePassLedger({
+          id: row.id,
+          userId,
+          status: "expired",
+          remainingAtExpiry: fallback,
+        });
       }
     }
   }
@@ -866,10 +1002,9 @@ export function createPassService({
 
       let remainingAtRedeem = null;
       try {
-        remainingAtRedeem = snapshotRemaining(
-          await pay.access(userId, 1),
-          new Date(now()).toISOString()
-        );
+        const access = await pay.access(userId, 1);
+        remainingAtRedeem = snapshotRemaining(access, new Date(now()).toISOString());
+        noteOpenWindowRemaining(userId, access, now());
       } catch {
         remainingAtRedeem = null;
       }
@@ -934,7 +1069,12 @@ export function createPassService({
     redeem,
     gate,
     pending(userId) {
-      return listUnsettledPassIntents(userId, { maxAgeMs: 24 * 60 * 60 * 1000 });
+      return listUnsettledPassIntents(userId, { maxAgeMs: 24 * 60 * 60 * 1000 })
+        .slice()
+        .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+    },
+    snapshotExpired(userId) {
+      return requireClient().then((pay) => snapshotExpiry(pay, userId));
     },
     orders(userId) {
       return listPassOrders(userId);

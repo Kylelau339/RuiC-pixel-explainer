@@ -10,9 +10,9 @@ import { meterOpenPasses } from "./pass-meter.js";
 import {
   listAllUnsettledPassIntents,
   listPaidPassIntentsMissingSale,
-  listPassLedger,
+  listPassEntitlementUsers,
+  savePassIntent,
 } from "./pass-store.js";
-import { passStatus } from "./pass-admin.js";
 
 const DEFAULT_INTERVAL_MS = 2 * 60 * 1000;
 const RECOVER_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -48,13 +48,27 @@ export async function runPassRecoverOnce({ client, now = () => Date.now() } = {}
   try {
     const pay = client || createPassClient();
     const service = createPassService({ client: pay, now });
-    const unsettled = listAllUnsettledPassIntents({ maxAgeMs: RECOVER_MAX_AGE_MS })
-      .slice()
-      .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")))
-      .slice(0, MAX_PER_TICK);
-    const missing = listPaidPassIntentsMissingSale().slice(0, MAX_PER_TICK);
-    const seen = new Set();
+    const unsettled = listAllUnsettledPassIntents({ maxAgeMs: RECOVER_MAX_AGE_MS });
+    const missing = listPaidPassIntentsMissingSale();
+    const seenKeys = new Set();
+    const candidates = [];
     for (const intent of [...missing, ...unsettled]) {
+      const key = `${intent.userId}::${intent.idempotencyKey}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      candidates.push(intent);
+    }
+    // Least recently checked first, then oldest. Newer abandoned checkouts
+    // cannot occupy every tick and starve an older paid intent.
+    candidates.sort((a, b) => {
+      const checkedA = Date.parse(a.recoverCheckedAt || "") || 0;
+      const checkedB = Date.parse(b.recoverCheckedAt || "") || 0;
+      if (checkedA !== checkedB) return checkedA - checkedB;
+      return String(a.createdAt || "").localeCompare(String(b.createdAt || ""));
+    });
+    const batch = candidates.slice(0, MAX_PER_TICK);
+    const seen = new Set();
+    for (const intent of batch) {
       const key = `${intent.userId}::${intent.idempotencyKey}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -77,38 +91,23 @@ export async function runPassRecoverOnce({ client, now = () => Date.now() } = {}
           error: e?.message || "query_failed",
         });
       }
+      savePassIntent({
+        userId: intent.userId,
+        idempotencyKey: intent.idempotencyKey,
+        recoverCheckedAt: new Date(now()).toISOString(),
+      });
     }
     await meterOpenPasses({ nowMs: now() });
-    await snapshotExpiredRemaining(pay, now());
+    for (const userId of listPassEntitlementUsers()) {
+      try {
+        await service.snapshotExpired(userId);
+      } catch {
+        /* leave unset; do not copy a later live balance */
+      }
+    }
     return { ok: true, checked: results.length, results };
   } finally {
     running = false;
   }
 }
 
-async function snapshotExpiredRemaining(pay, nowMs) {
-  if (!pay?.access) return;
-  const expired = listPassLedger().filter(
-    (row) => passStatus(row, nowMs) === "expired" && !row.remainingAtExpiry
-  );
-  for (const row of expired.slice(0, MAX_PER_TICK)) {
-    try {
-      const access = await pay.access(row.userId, 1);
-      const { savePassLedger } = await import("./pass-store.js");
-      savePassLedger({
-        id: row.id,
-        status: "expired",
-        remainingAtExpiry: {
-          at: new Date(nowMs).toISOString(),
-          total: access?.total ?? null,
-          used: access?.used ?? null,
-          remaining: access?.remaining ?? null,
-          quota_unit: access?.quota_unit || null,
-          observed_after_expiry: true,
-        },
-      });
-    } catch {
-      /* leave unset; admin must not fill this from a later balance */
-    }
-  }
-}

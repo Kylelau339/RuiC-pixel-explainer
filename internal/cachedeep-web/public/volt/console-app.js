@@ -38,7 +38,8 @@ import {
   opcConfirmTimeoutMsg,
   OPC_CONFIRM_TIMEOUT_MSG,
   clearPaySession,
-} from "./console-payments.js?v=pass-02";
+} from "./console-payments.js?v=pass-03";
+import { pickPassResumeKey } from "./pass-resume.js?v=pass-03";
 import { qrDataUrl } from "./qr-lite.js?v=stripe-01";
 import {
   bootAuthChrome,
@@ -2343,8 +2344,17 @@ async function refreshPassPanel(user) {
     if (buyBtn) buyBtn.disabled = !selectedPassSku || !product.sellable;
     const pending = await fetchPassPending();
     const open = Array.isArray(pending?.pending) ? pending.pending : [];
-    const resumeKey = open[0]?.idempotencyKey || open[0]?.idempotency_key || "";
-    if (resumeKey && passPollKey !== resumeKey) startPassPoll(resumeKey);
+    let savedKey = "";
+    try {
+      savedKey = sessionStorage.getItem("cd_pass_pending") || "";
+    } catch {
+      savedKey = "";
+    }
+    // Keep the purchase already being confirmed, including the key saved for Alipay return.
+    if (!passPollKey) {
+      const resumeKey = pickPassResumeKey(open, { savedKey });
+      if (resumeKey) startPassPoll(resumeKey);
+    }
     const access = await fetchPassAccess();
     paintPassEntitlement(access);
   } catch (err) {

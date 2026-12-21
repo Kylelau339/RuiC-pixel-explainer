@@ -221,9 +221,6 @@ export async function getAdminPass(id) {
       usage = fresh;
     }
   }
-  if (passStatus(row, nowMs) === "expired" && !row.remainingAtExpiry && liveRemaining && liveRemaining.remaining != null) {
-    savePassLedger({ id: row.id, remainingAtExpiry: liveRemaining, status: "expired" });
-  }
   return {
     ok: true,
     pass: {

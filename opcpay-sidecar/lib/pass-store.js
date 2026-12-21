@@ -73,12 +73,27 @@ export function listUnsettledPassIntents(userId, { maxAgeMs } = {}) {
   const data = readJson(intentsPath(), { intents: {} });
   const now = Date.now();
   return Object.values(data.intents || {}).filter((intent) => {
-    if (intent.userId !== userId || intent.paid || intent.kind === "redeem") return false;
+    if (userId && intent.userId !== userId) return false;
+    if (intent.paid || intent.kind === "redeem") return false;
     if (maxAgeMs && intent.createdAt) {
       const age = now - Date.parse(intent.createdAt);
       if (Number.isFinite(age) && age > maxAgeMs) return false;
     }
     return true;
+  });
+}
+
+export function listAllUnsettledPassIntents({ maxAgeMs } = {}) {
+  return listUnsettledPassIntents(null, { maxAgeMs });
+}
+
+/** Intents marked paid whose sale row never landed. */
+export function listPaidPassIntentsMissingSale() {
+  const data = readJson(intentsPath(), { intents: {} });
+  return Object.values(data.intents || {}).filter((intent) => {
+    if (!intent.paid || !intent.userId || !intent.idempotencyKey) return false;
+    const ledger = getPassLedgerByPurchase(intent.userId, intent.idempotencyKey);
+    return !ledger?.paidAt;
   });
 }
 
@@ -188,10 +203,24 @@ export function savePassLedger(record) {
   const data = readJson(ledgerPath(), { passes: [] });
   const passes = Array.isArray(data.passes) ? data.passes : [];
   const idx = passes.findIndex((row) => row.id === record.id);
-  if (idx >= 0) passes[idx] = { ...passes[idx], ...record };
-  else passes.unshift(record);
+  if (idx >= 0) {
+    const prev = passes[idx];
+    if (prev.userId && record.userId && prev.userId !== record.userId) {
+      const err = new Error("pass_ledger_user_mismatch");
+      err.code = "pass_ledger_user_mismatch";
+      throw err;
+    }
+    passes[idx] = { ...prev, ...record, userId: prev.userId || record.userId };
+  } else {
+    passes.unshift(record);
+  }
   writeJson(ledgerPath(), { passes, updatedAt: new Date().toISOString() });
   return idx >= 0 ? passes[idx] : record;
+}
+
+export function listPassEntitlementUsers() {
+  const data = readJson(entitlementsPath(), { byUser: {} });
+  return Object.keys(data.byUser || {});
 }
 
 export function oldestPaidUnredeemed(userId) {

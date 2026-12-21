@@ -11,6 +11,7 @@ import { requireSafeToken } from "./lib/order-id-validate.js";
 import { opcpay, opcpayError } from "opcpay";
 import { bootEnv } from "./lib/env.js";
 import { handlePassHttp } from "./lib/pass-routes.js";
+import { startPassRecover } from "./lib/pass-recover.js";
 import {
   buildPassSummary,
   listAdminPasses,
@@ -4002,6 +4003,7 @@ server.listen(PORT, BIND, () => {
   );
   startFreeCardBilling();
   startSettleRecover(pay);
+  startPassRecover();
   startStatusHistoryJob();
   startPricingWindowSync();
   // API-134: keep GroupRatio=0 inside free window; restore when it ends.

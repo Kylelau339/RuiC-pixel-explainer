@@ -224,24 +224,46 @@ await test("purchase return is not paid and PAID does not credit Deep", async ()
   const balance = getCreditBalance("cd_uid_9");
   assert.equal(balance.deep, 0);
   assert.equal(paidCumulativeDeep("cd_uid_9"), 0);
-  const sale = listOrders().find((row) => row.idempotencyKey === "passbuy_pending1");
+  const sale = listOrders().find(
+    (row) => row.userId === "cd_uid_9" && row.product === "pass" && row.purchaseKey === "passbuy_pending1"
+  );
   assert.equal(sale?.product, "pass");
   assert.equal(sale?.deep, 0);
   assert.equal(sale?.status, "paid");
   assert.equal(client.calls.includes("refund"), false);
 });
 
+async function buyAndPay(service, state, userId, key, skuId = "sku_live_a") {
+  state.txStatus = "PENDING";
+  await service.purchase({
+    userId,
+    skuId,
+    idempotencyKey: key,
+    callbackURL: "https://cachedeep.com/console?tab=credits&pass=return",
+  });
+  state.txStatus = "PAID";
+  state.remaining = Math.max(1, Number(state.remaining || 0));
+  const paid = await service.queryTransaction({
+    userId,
+    idempotencyKey: key,
+    force: true,
+  });
+  assert.equal(paid.paid, true);
+  return paid;
+}
+
 await test("redeem consumes 1, starts window, retry does not consume twice", async () => {
   const state = {
     caps: caps(),
     product: countProduct(),
-    remaining: 1,
-    txStatus: "PAID",
+    remaining: 0,
+    txStatus: "PENDING",
     consumeCount: 0,
   };
   const client = mockClient(state);
   let nowMs = Date.parse("2026-12-21T01:00:00Z");
   const service = createPassService({ client, now: () => nowMs });
+  await buyAndPay(service, state, "cd_uid_11", "passbuy_once");
   const first = await service.redeem({
     userId: "cd_uid_11",
     idempotencyKey: "passrdm_once",
@@ -285,6 +307,7 @@ await test("expiry and usage cap close the gate", async () => {
     client: mockClient(state),
     now: () => nowMs,
   });
+  await buyAndPay(service, state, "cd_uid_12", "passbuy_cap");
   const redeemed = await service.redeem({
     userId: "cd_uid_12",
     idempotencyKey: "passrdm_cap",
@@ -315,7 +338,7 @@ await test("zero remaining asks for purchase and closed consume stays closed", a
   const service = createPassService({ client: mockClient(state) });
   await assert.rejects(
     () => service.redeem({ userId: "cd_uid_13", idempotencyKey: "passrdm_empty" }),
-    (err) => err.status === 402 && err.body.error === "purchase_required"
+    (err) => err.body?.error === "payment_unconfirmed"
   );
 
   state.caps = caps({ consumption: false });
@@ -336,13 +359,15 @@ await test("unconfirmed consume does not open a window", async () => {
     consumeMode: "unknown",
   };
   const service = createPassService({ client: mockClient(state) });
+  await buyAndPay(service, state, "cd_uid_15", "passbuy_unk");
+  state.consumeMode = "unknown";
   await assert.rejects(
     () => service.redeem({ userId: "cd_uid_15", idempotencyKey: "passrdm_unk" }),
     (err) => err.body?.error === "consume_unconfirmed"
   );
   const gate = evaluatePassGate(null);
   assert.equal(gate.pass_access, false);
-  const shown = service.entitlement("cd_uid_15");
+  const shown = await service.entitlement("cd_uid_15");
   assert.equal(shown.entitlement, null);
 });
 
@@ -371,6 +396,172 @@ await test("point product billing is rejected on the pass annotator path", async
   const product = await service.readProduct();
   assert.equal(product.sellable, false);
   assert.equal(product.sellable_error, "pass_quota_unit_mismatch");
+});
+
+await test("recover records a paid pass after the browser never polls", async () => {
+  const state = {
+    caps: caps(),
+    product: countProduct(),
+    remaining: 0,
+    txStatus: "PENDING",
+    consumeCount: 0,
+  };
+  const service = createPassService({ client: mockClient(state) });
+  await service.purchase({
+    userId: "cd_uid_21",
+    skuId: "sku_live_a",
+    idempotencyKey: "passbuy_recover",
+    callbackURL: "https://cachedeep.com/console?tab=credits&pass=return",
+  });
+  state.txStatus = "PAID";
+  state.remaining = 1;
+  await service.recoverUser("cd_uid_21");
+  const sale = listOrders().find((row) => row.userId === "cd_uid_21" && row.product === "pass");
+  assert.equal(sale?.deep, 0);
+  assert.equal(sale?.status, "paid");
+  const redeemed = await service.redeem({
+    userId: "cd_uid_21",
+    idempotencyKey: "passrdm_recover",
+  });
+  assert.equal(redeemed.consumed, 1);
+});
+
+await test("redeem uses the paid package window and SKU cap", async () => {
+  process.env.CD_PASS_SKU_CAPS = JSON.stringify({ sku_live_b: 7 });
+  const state = {
+    caps: caps(),
+    product: {
+      ...countProduct(),
+      charging_options: countProduct().charging_options.map((row) =>
+        row.sku_id === "sku_live_b" ? { ...row, duration_hours: 12 } : row
+      ),
+    },
+    remaining: 0,
+    txStatus: "PENDING",
+    consumeCount: 0,
+  };
+  let nowMs = Date.parse("2026-12-21T03:00:00Z");
+  const service = createPassService({ client: mockClient(state), now: () => nowMs });
+  await buyAndPay(service, state, "cd_uid_22", "passbuy_window", "sku_live_b");
+  const redeemed = await service.redeem({
+    userId: "cd_uid_22",
+    idempotencyKey: "passrdm_window",
+  });
+  assert.equal(redeemed.entitlement.usageCap, 7);
+  assert.equal(Date.parse(redeemed.entitlement.validUntil) - nowMs, 12 * 60 * 60 * 1000);
+  delete process.env.CD_PASS_SKU_CAPS;
+});
+
+await test("window usage is metered from request counts and then refused", async () => {
+  process.env.CD_PASS_USAGE_CAP_REQUESTS = "2";
+  const state = {
+    caps: caps(),
+    product: countProduct(),
+    remaining: 0,
+    txStatus: "PENDING",
+    consumeCount: 0,
+  };
+  let requests = 0;
+  const service = createPassService({
+    client: mockClient(state),
+    readUsage: async () => ({ ok: true, requests }),
+  });
+  await buyAndPay(service, state, "cd_uid_23", "passbuy_meter");
+  await service.redeem({ userId: "cd_uid_23", idempotencyKey: "passrdm_meter" });
+  requests = 2;
+  const shown = await service.entitlement("cd_uid_23");
+  assert.equal(shown.entitlement.usage_used, 2);
+  const refused = await service.gate({ userId: "cd_uid_23", record: true });
+  assert.equal(refused.refused, true);
+  assert.equal(refused.gate.reason, "usage_cap");
+  assert.equal(refused.gate.covers_api_request, false);
+  delete process.env.CD_PASS_USAGE_CAP_REQUESTS;
+});
+
+await test("same client key does not overwrite another user's pass", async () => {
+  const state = {
+    caps: caps(),
+    product: countProduct(),
+    remaining: 0,
+    txStatus: "PENDING",
+    consumeCount: 0,
+  };
+  const service = createPassService({ client: mockClient(state) });
+  await buyAndPay(service, state, "cd_uid_31", "shared_key");
+  await buyAndPay(service, state, "cd_uid_32", "shared_key");
+  const { listPassLedger } = await import("./pass-store.js");
+  const rows = listPassLedger().filter((row) => row.purchaseKey === "shared_key");
+  assert.equal(rows.length, 2);
+  assert.equal(rows.some((row) => row.userId === "cd_uid_31" && row.paidAt), true);
+  assert.equal(rows.some((row) => row.userId === "cd_uid_32" && row.paidAt), true);
+  const sales = listOrders().filter((row) => row.product === "pass" && row.purchaseKey === "shared_key");
+  assert.equal(sales.length, 2);
+});
+
+await test("paid flag is written only after the sale row exists", async () => {
+  const state = {
+    caps: caps(),
+    product: countProduct(),
+    remaining: 0,
+    txStatus: "PENDING",
+    consumeCount: 0,
+  };
+  const service = createPassService({ client: mockClient(state) });
+  await service.purchase({
+    userId: "cd_uid_41",
+    skuId: "sku_live_a",
+    idempotencyKey: "passbuy_repair",
+    callbackURL: "https://cachedeep.com/console?tab=credits&pass=return",
+  });
+  const { savePassIntent, savePassLedger, getPassIntent, getPassLedgerByPurchase } = await import(
+    "./pass-store.js"
+  );
+  state.txStatus = "PAID";
+  state.remaining = 1;
+  await service.queryTransaction({
+    userId: "cd_uid_41",
+    idempotencyKey: "passbuy_repair",
+    force: true,
+  });
+  const ledger = getPassLedgerByPurchase("cd_uid_41", "passbuy_repair");
+  savePassLedger({ id: ledger.id, userId: "cd_uid_41", paidAt: null, status: "intent" });
+  savePassIntent({
+    userId: "cd_uid_41",
+    idempotencyKey: "passbuy_repair",
+    paid: true,
+    lastTransaction: { status: "PAID" },
+    lastQueryAt: new Date().toISOString(),
+  });
+  assert.equal(getPassIntent("cd_uid_41", "passbuy_repair").paid, true);
+  await service.queryTransaction({
+    userId: "cd_uid_41",
+    idempotencyKey: "passbuy_repair",
+  });
+  assert.equal(getPassLedgerByPurchase("cd_uid_41", "passbuy_repair")?.paidAt != null, true);
+});
+
+await test("expiry snapshot is not replaced by a later live balance", async () => {
+  const state = {
+    caps: caps(),
+    product: countProduct(),
+    remaining: 0,
+    txStatus: "PENDING",
+    consumeCount: 0,
+  };
+  let nowMs = Date.parse("2026-12-21T04:00:00Z");
+  const service = createPassService({ client: mockClient(state), now: () => nowMs });
+  await buyAndPay(service, state, "cd_uid_51", "passbuy_expiry");
+  await service.redeem({ userId: "cd_uid_51", idempotencyKey: "passrdm_expiry" });
+  state.remaining = 4;
+  nowMs += 24 * 60 * 60 * 1000 + 1;
+  await service.gate({ userId: "cd_uid_51" });
+  const { getPassLedgerByPurchase } = await import("./pass-store.js");
+  const snapped = getPassLedgerByPurchase("cd_uid_51", "passbuy_expiry");
+  assert.equal(snapped.remainingAtExpiry.remaining, 4);
+  state.remaining = 9;
+  const { getAdminPass } = await import("./pass-admin.js");
+  await getAdminPass(snapped.id);
+  assert.equal(getPassLedgerByPurchase("cd_uid_51", "passbuy_expiry").remainingAtExpiry.remaining, 4);
 });
 
 if (failed) {

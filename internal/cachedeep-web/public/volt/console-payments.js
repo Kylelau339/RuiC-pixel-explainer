@@ -512,6 +512,10 @@ export async function fetchPassAccess() {
   return payFetch("/pass/access");
 }
 
+export async function fetchPassPending() {
+  return payFetch("/pass/pending");
+}
+
 export async function fetchPassEntitlement() {
   return payFetch("/pass/entitlement");
 }

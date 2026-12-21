@@ -5,6 +5,7 @@ import { requireSafeToken } from "./order-id-validate.js";
 import { passConfigured } from "./pass-config.js";
 import { createPassClient } from "./pass-client.js";
 import { createPassService, disabledPassPayload } from "./pass-service.js";
+import { readPassWindowUsage } from "./pass-meter.js";
 
 const DEFAULT_CALLBACK = "https://cachedeep.com/console?tab=credits&pass=return";
 
@@ -64,7 +65,10 @@ export async function handlePassHttp(req, res, url, pathname, helpers) {
     return send(req, res, 503, disabledPassPayload());
   }
 
-  const service = createPassService({ client: createPassClient() });
+  const service = createPassService({
+    client: createPassClient(),
+    readUsage: readPassWindowUsage,
+  });
 
   try {
     if (req.method === "GET" && sub === "/product") {
@@ -89,10 +93,11 @@ export async function handlePassHttp(req, res, url, pathname, helpers) {
       return send(req, res, 200, {
         ok: true,
         user_id: session.userId,
-        ...service.entitlement(session.userId),
+        ...(await service.entitlement(session.userId)),
       });
     }
     if (req.method === "GET" && sub === "/pending") {
+      await service.recoverUser(session.userId);
       return send(req, res, 200, {
         ok: true,
         pending: service.pending(session.userId),

@@ -2,7 +2,7 @@
  * 通行證 business rules: live count packs, pay confirm, redeem, expiry, usage cap.
  * Page return is never payment. Refund and consume-reversal are never called.
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   passConfigured,
   passPublicConfig,
@@ -20,6 +20,7 @@ import {
   getPassLedgerByPurchase,
   getPassRedeem,
   latestEntitlement,
+  listPassLedger,
   listPassOrders,
   listUnsettledPassIntents,
   oldestPaidUnredeemed,
@@ -28,9 +29,16 @@ import {
   savePassLedger,
   savePassRedeem,
 } from "./pass-store.js";
+import { meterUserPass } from "./pass-meter.js";
 
-function passLedgerId(idempotencyKey) {
-  return `pass_${idempotencyKey}`.slice(0, 80);
+function passLedgerId(userId, idempotencyKey) {
+  const raw = `pass_${userId}_${idempotencyKey}`;
+  if (raw.length <= 80) return raw;
+  return `pass_${createHash("sha256").update(raw).digest("hex").slice(0, 40)}`;
+}
+
+function passFinanceKey(userId, idempotencyKey) {
+  return `pass:${userId}:${idempotencyKey}`;
 }
 
 function snapshotRemaining(access, at) {
@@ -207,7 +215,11 @@ function consumeConfirmed(consumption) {
   );
 }
 
-export function createPassService({ client, now = () => Date.now() } = {}) {
+export function createPassService({
+  client,
+  now = () => Date.now(),
+  readUsage,
+} = {}) {
   async function requireClient() {
     if (!passConfigured() || !client) {
       const err = new Error("pass_not_configured");
@@ -249,7 +261,26 @@ export function createPassService({ client, now = () => Date.now() } = {}) {
     };
   }
 
+  async function recoverUserUnlocked(userId) {
+    const pending = listUnsettledPassIntents(userId, {
+      maxAgeMs: 24 * 60 * 60 * 1000,
+    });
+    for (const intent of pending) {
+      try {
+        await queryUnlocked({
+          userId,
+          idempotencyKey: intent.idempotencyKey,
+          force: true,
+        });
+      } catch {
+        /* keep the intent unsettled; recovery retries */
+      }
+    }
+  }
+
   async function accessFor(userId) {
+    await withUserLock(userId, () => recoverUserUnlocked(userId));
+    await meterUserPass(userId, { readUsage });
     const pay = await requireClient();
     const caps = await pay.capabilities();
     if (!capabilityOn(caps, "entitlement_query")) {
@@ -321,7 +352,7 @@ export function createPassService({ client, now = () => Date.now() } = {}) {
       }
 
       const createdAt = existing?.createdAt || new Date(now()).toISOString();
-      const ledgerId = passLedgerId(idempotencyKey);
+      const ledgerId = passLedgerId(userId, idempotencyKey);
       if (!getPassLedgerByPurchase(userId, idempotencyKey)) {
         savePassLedger({
           id: ledgerId,
@@ -331,6 +362,10 @@ export function createPassService({ client, now = () => Date.now() } = {}) {
           displayName: option.display_name,
           quotaAmount: option.quota_amount,
           grossCny: option.price != null ? Number(option.price) : null,
+          chargingOption: option,
+          durationHours: option.duration_hours ?? null,
+          durationPeriod: option.duration_period || null,
+          windowMs: option.window_ms || windowMsFromOption(option),
           status: "intent",
           createdAt,
           paidAt: null,
@@ -354,6 +389,7 @@ export function createPassService({ client, now = () => Date.now() } = {}) {
         gross: option.price != null ? Number(option.price) : null,
         displayName: option.display_name,
         chargingOption: option,
+        windowMs: option.window_ms || windowMsFromOption(option),
         callbackURL,
         createdAt,
         status: "INTENT",
@@ -375,6 +411,7 @@ export function createPassService({ client, now = () => Date.now() } = {}) {
         gross: option.price != null ? Number(option.price) : null,
         displayName: option.display_name,
         chargingOption: option,
+        windowMs: option.window_ms || windowMsFromOption(option),
         callbackURL,
         purchaseStatus: purchase.status,
         purchaseUrl: purchase.purchase_url || null,
@@ -397,164 +434,237 @@ export function createPassService({ client, now = () => Date.now() } = {}) {
     });
   }
 
-  async function queryTransaction({ userId, idempotencyKey }) {
-    return withUserLock(userId, async () => {
-      const pay = await requireClient();
-      const caps = await pay.capabilities();
-      if (!capabilityOn(caps, "transaction_query")) {
-        const err = new Error("capability_closed");
-        err.status = 409;
-        err.body = {
-          error: "capability_closed",
-          capability: "transaction_query",
-          message: "訂單支付狀態查詢尚未開放，不能確認付款。",
-        };
-        throw err;
-      }
-      const intent = getPassIntent(userId, idempotencyKey);
-      if (!intent) {
-        const err = new Error("unknown_purchase");
-        err.status = 404;
-        err.body = { error: "unknown_purchase" };
-        throw err;
-      }
-      const lastAt = intent.lastQueryAt ? Date.parse(intent.lastQueryAt) : 0;
-      if (
-        intent.lastTransaction &&
-        Number.isFinite(lastAt) &&
-        now() - lastAt < POLL_MIN_MS
-      ) {
-        return {
-          ...intent.lastTransaction,
-          user_id: userId,
-          cached: true,
-          poll_min_ms: POLL_MIN_MS,
-          page_return_is_not_paid: true,
-          unknown_is_not_unpaid: true,
-          paid: Boolean(intent.paid),
-        };
-      }
-
-      const transaction = await pay.transactionQuery({
-        user_id: userId,
-        idempotency_key: idempotencyKey,
-      });
-      const paid = transaction?.status === "PAID";
-      const checkedAt = new Date(now()).toISOString();
-      savePassIntent({
+  async function recordPaidSale(pay, intent, transaction, checkedAt) {
+    const userId = intent.userId;
+    const idempotencyKey = intent.idempotencyKey;
+    const ledgerId = passLedgerId(userId, idempotencyKey);
+    const existing = getPassLedgerByPurchase(userId, idempotencyKey);
+    if (existing?.paidAt) return existing;
+    let remainingSnap = null;
+    try {
+      remainingSnap = snapshotRemaining(await pay.access(userId, 1), checkedAt);
+    } catch {
+      remainingSnap = null;
+    }
+    const gross = intent.gross != null ? Number(intent.gross) : 0;
+    const fee = opcpayFee(gross);
+    const financeKey = passFinanceKey(userId, idempotencyKey);
+    appendPassOrder({
+      id: ledgerId.slice(0, 64),
+      userId,
+      idempotencyKey,
+      skuId: intent.skuId,
+      displayName: intent.displayName || null,
+      quotaAmount: intent.quotaAmount ?? null,
+      grossCny: intent.gross ?? null,
+      status: "paid",
+      rail: "opcpay_pass",
+      createdAt: intent.createdAt,
+      paidAt: checkedAt,
+      deep: 0,
+    });
+    // Finance sale row. deep=0 so paidCumulativeDeep and invite bonuses stay unchanged.
+    // Do not call settlePaid. Key is per user so two buyers can reuse a client key.
+    appendOrder({
+      id: `ord_${ledgerId}`.slice(0, 64),
+      createdAt: checkedAt,
+      product: "pass",
+      packId: intent.skuId || "pass",
+      packLabel: intent.displayName || "通行證",
+      deep: 0,
+      gross: roundMoney(gross),
+      fee,
+      net: roundMoney(gross - fee),
+      usdLedger: 0,
+      feeRate: 0.01,
+      currency: "CNY",
+      rail: "opcpay",
+      status: "paid",
+      note: "通行證次數包；不入帳 Deep",
+      userId,
+      idempotencyKey: financeKey,
+      purchaseKey: idempotencyKey,
+      tradeNo: transaction?.trade_no || null,
+      skuId: intent.skuId || null,
+    });
+    const saved = savePassLedger({
+      id: ledgerId,
+      userId,
+      purchaseKey: idempotencyKey,
+      skuId: intent.skuId,
+      displayName: intent.displayName || null,
+      quotaAmount: intent.quotaAmount ?? null,
+      grossCny: intent.gross ?? null,
+      feeCny: fee,
+      netCny: roundMoney(gross - fee),
+      chargingOption: intent.chargingOption || existing?.chargingOption || null,
+      windowMs: intent.windowMs || existing?.windowMs || windowMsFromOption(intent.chargingOption),
+      status: "paid_unredeemed",
+      paidAt: checkedAt,
+      tradeNo: transaction?.trade_no || null,
+      checkedAt: transaction?.checked_at || null,
+      remainingAtPay: remainingSnap,
+      product: "pass",
+    });
+    if (!existing?.paidAt) {
+      appendPassEvent({
+        passId: ledgerId,
         userId,
-        idempotencyKey,
-        lastQueryAt: checkedAt,
-        lastTransaction: transaction,
-        paid: paid || Boolean(intent.paid),
-        status: transaction?.status || intent.status,
+        kind: "paid",
+        purchaseKey: idempotencyKey,
+        tradeNo: transaction?.trade_no || null,
       });
-      const ledgerId = passLedgerId(idempotencyKey);
-      const ledger = getPassLedgerByPurchase(userId, idempotencyKey);
-      if (
-        (transaction?.status === "UNKNOWN" || transaction?.status === "PENDING") &&
-        ledger?.lastPayStatus !== transaction.status
-      ) {
-        savePassLedger({ id: ledgerId, lastPayStatus: transaction.status });
-        appendPassEvent({
-          passId: ledgerId,
-          userId,
-          kind: transaction.status === "UNKNOWN" ? "pay_unknown" : "pay_pending",
-          purchaseKey: idempotencyKey,
-          checkedAt: transaction.checked_at || null,
-        });
-      }
-      if (paid && !intent.paid) {
-        let remainingSnap = null;
-        try {
-          remainingSnap = snapshotRemaining(await pay.access(userId, 1), checkedAt);
-        } catch {
-          remainingSnap = null;
-        }
-        const gross = intent.gross != null ? Number(intent.gross) : 0;
-        const fee = opcpayFee(gross);
-        appendPassOrder({
-          id: ledgerId.slice(0, 64),
-          userId,
-          idempotencyKey,
-          skuId: intent.skuId,
-          displayName: intent.displayName || null,
-          quotaAmount: intent.quotaAmount ?? null,
-          grossCny: intent.gross ?? null,
-          status: "paid",
-          rail: "opcpay_pass",
-          createdAt: intent.createdAt,
-          paidAt: checkedAt,
-          deep: 0,
-        });
-        // Finance sale row. deep=0 so paidCumulativeDeep and invite bonuses stay unchanged.
-        // Do not call settlePaid.
-        appendOrder({
-          id: `ord_pass_${idempotencyKey}`.slice(0, 64),
-          createdAt: checkedAt,
-          product: "pass",
-          packId: intent.skuId || "pass",
-          packLabel: intent.displayName || "通行證",
-          deep: 0,
-          gross: roundMoney(gross),
-          fee,
-          net: roundMoney(gross - fee),
-          usdLedger: 0,
-          feeRate: 0.01,
-          currency: "CNY",
-          rail: "opcpay",
-          status: "paid",
-          note: "通行證次數包；不入帳 Deep",
-          userId,
-          idempotencyKey,
-          tradeNo: transaction.trade_no || null,
-          skuId: intent.skuId || null,
-        });
-        savePassLedger({
-          id: ledgerId,
-          userId,
-          purchaseKey: idempotencyKey,
-          skuId: intent.skuId,
-          displayName: intent.displayName || null,
-          quotaAmount: intent.quotaAmount ?? null,
-          grossCny: intent.gross ?? null,
-          feeCny: fee,
-          netCny: roundMoney(gross - fee),
-          status: "paid_unredeemed",
-          paidAt: checkedAt,
-          tradeNo: transaction.trade_no || null,
-          checkedAt: transaction.checked_at || null,
-          remainingAtPay: remainingSnap,
-          product: "pass",
-        });
-        appendPassEvent({
-          passId: ledgerId,
-          userId,
-          kind: "paid",
-          purchaseKey: idempotencyKey,
-          tradeNo: transaction.trade_no || null,
-        });
+    }
+    return saved;
+  }
+
+  async function queryUnlocked({ userId, idempotencyKey, force = false }) {
+    const pay = await requireClient();
+    const caps = await pay.capabilities();
+    if (!capabilityOn(caps, "transaction_query")) {
+      const err = new Error("capability_closed");
+      err.status = 409;
+      err.body = {
+        error: "capability_closed",
+        capability: "transaction_query",
+        message: "訂單支付狀態查詢尚未開放，不能確認付款。",
+      };
+      throw err;
+    }
+    const intent = getPassIntent(userId, idempotencyKey);
+    if (!intent) {
+      const err = new Error("unknown_purchase");
+      err.status = 404;
+      err.body = { error: "unknown_purchase" };
+      throw err;
+    }
+    const ledger = getPassLedgerByPurchase(userId, idempotencyKey);
+    const lastAt = intent.lastQueryAt ? Date.parse(intent.lastQueryAt) : 0;
+    if (
+      !force &&
+      intent.lastTransaction &&
+      Number.isFinite(lastAt) &&
+      now() - lastAt < POLL_MIN_MS
+    ) {
+      if (intent.lastTransaction.status === "PAID" && !ledger?.paidAt) {
+        await recordPaidSale(
+          pay,
+          intent,
+          intent.lastTransaction,
+          intent.lastQueryAt || new Date(now()).toISOString()
+        );
+        savePassIntent({ userId, idempotencyKey, paid: true, status: "PAID" });
       }
       return {
-        ...transaction,
+        ...intent.lastTransaction,
         user_id: userId,
+        cached: true,
         poll_min_ms: POLL_MIN_MS,
         page_return_is_not_paid: true,
         unknown_is_not_unpaid: true,
-        paid,
-        deep_credited: false,
+        paid: Boolean(getPassLedgerByPurchase(userId, idempotencyKey)?.paidAt),
       };
+    }
+
+    const transaction = await pay.transactionQuery({
+      user_id: userId,
+      idempotency_key: idempotencyKey,
     });
+    const paid = transaction?.status === "PAID";
+    const checkedAt = new Date(now()).toISOString();
+    // Persist the rail status, but do not mark paid until the sale rows exist.
+    savePassIntent({
+      userId,
+      idempotencyKey,
+      lastQueryAt: checkedAt,
+      lastTransaction: transaction,
+      status: transaction?.status || intent.status,
+    });
+    const ledgerId = passLedgerId(userId, idempotencyKey);
+    if (
+      (transaction?.status === "UNKNOWN" || transaction?.status === "PENDING") &&
+      ledger?.lastPayStatus !== transaction.status
+    ) {
+      savePassLedger({ id: ledgerId, userId, lastPayStatus: transaction.status });
+      appendPassEvent({
+        passId: ledgerId,
+        userId,
+        kind: transaction.status === "UNKNOWN" ? "pay_unknown" : "pay_pending",
+        purchaseKey: idempotencyKey,
+        checkedAt: transaction.checked_at || null,
+      });
+    }
+    if (paid) {
+      await recordPaidSale(pay, { ...intent, userId, idempotencyKey }, transaction, checkedAt);
+      savePassIntent({
+        userId,
+        idempotencyKey,
+        paid: true,
+        status: "PAID",
+      });
+    }
+    return {
+      ...transaction,
+      user_id: userId,
+      poll_min_ms: POLL_MIN_MS,
+      page_return_is_not_paid: true,
+      unknown_is_not_unpaid: true,
+      paid: Boolean(getPassLedgerByPurchase(userId, idempotencyKey)?.paidAt),
+      deep_credited: false,
+    };
+  }
+
+  async function queryTransaction({ userId, idempotencyKey, force = false }) {
+    return withUserLock(userId, () => queryUnlocked({ userId, idempotencyKey, force }));
+  }
+
+  async function snapshotExpiry(pay, userId) {
+    const nowMs = now();
+    const rows = listPassLedger().filter(
+      (row) =>
+        row.userId === userId &&
+        row.redeemedAt &&
+        row.validUntil &&
+        nowMs >= Date.parse(row.validUntil) &&
+        !row.remainingAtExpiry
+    );
+    for (const row of rows) {
+      try {
+        const access = await pay.access(userId, 1);
+        savePassLedger({
+          id: row.id,
+          userId,
+          status: "expired",
+          remainingAtExpiry: snapshotRemaining(access, new Date(nowMs).toISOString()),
+        });
+      } catch {
+        /* leave unset rather than copying a later balance */
+      }
+    }
   }
 
   async function deliverRedeem(userId, redeem) {
     const existing = getEntitlementByRedeemKey(userId, redeem.idempotencyKey);
     if (existing) return existing;
-    const cap = resolveUsageCap(redeem.skuId || null);
-    const windowMs = redeem.windowMs || windowMsFromOption(redeem.chargingOption);
+    const sale = oldestPaidUnredeemed(userId);
+    if (!sale) {
+      const err = new Error("payment_unconfirmed");
+      err.status = 409;
+      err.body = {
+        error: "payment_unconfirmed",
+        message: "尚未確認通行證付款，不能開始時效。",
+        page_return_is_not_paid: true,
+      };
+      throw err;
+    }
+    const option = sale.chargingOption || redeem.chargingOption || null;
+    const cap = resolveUsageCap(sale.skuId || null);
+    const windowMs =
+      Number(sale.windowMs) > 0
+        ? Number(sale.windowMs)
+        : windowMsFromOption(option);
     const validFrom = new Date(now()).toISOString();
     const validUntil = new Date(now() + windowMs).toISOString();
-    const sale = oldestPaidUnredeemed(userId);
     const entitlement = saveEntitlement({
       id: `passent_${redeem.idempotencyKey}`.slice(0, 80),
       userId,
@@ -631,6 +741,10 @@ export function createPassService({ client, now = () => Date.now() } = {}) {
         };
       }
 
+      await recoverUserUnlocked(userId);
+      await meterUserPass(userId, { readUsage });
+      await snapshotExpiry(pay, userId);
+
       const active = latestEntitlement(userId);
       const activeGate = evaluatePassGate(active, now());
       if (activeGate.window_open && (!prior || prior.idempotencyKey !== idempotencyKey)) {
@@ -640,6 +754,18 @@ export function createPassService({ client, now = () => Date.now() } = {}) {
           error: "pass_already_active",
           message: "目前通行證仍在有效期內，請待時效結束後再兌換。",
           valid_until: active.validUntil,
+        };
+        throw err;
+      }
+
+      const sale = oldestPaidUnredeemed(userId);
+      if (!sale && !prior) {
+        const err = new Error("payment_unconfirmed");
+        err.status = 409;
+        err.body = {
+          error: "payment_unconfirmed",
+          message: "尚未確認通行證付款，不能兌換。頁面返回不代表已付款。",
+          page_return_is_not_paid: true,
         };
         throw err;
       }
@@ -659,12 +785,18 @@ export function createPassService({ client, now = () => Date.now() } = {}) {
         throw err;
       }
 
-      const windowMs = windowMsFromOption(null);
+      const option = sale?.chargingOption || prior?.chargingOption || null;
+      const windowMs =
+        Number(sale?.windowMs) > 0
+          ? Number(sale.windowMs)
+          : windowMsFromOption(option);
       const redeemRow = savePassRedeem({
         userId,
         idempotencyKey,
         amount: 1,
         reason: prior?.reason || "cachedeep_pass_redeem",
+        skuId: sale?.skuId || prior?.skuId || null,
+        chargingOption: option,
         windowMs: prior?.windowMs || windowMs,
         createdAt: prior?.createdAt || new Date(now()).toISOString(),
         status: prior?.status || "CONSUME_INTENT",
@@ -761,8 +893,21 @@ export function createPassService({ client, now = () => Date.now() } = {}) {
 
   async function gate({ userId, record = false }) {
     return withUserLock(userId, async () => {
+      await meterUserPass(userId, { readUsage });
+      const pay = client;
+      if (pay) await snapshotExpiry(pay, userId);
       const entitlement = latestEntitlement(userId);
       const verdict = evaluatePassGate(entitlement, now());
+      if (!verdict.pass_access && (verdict.reason === "expired" || verdict.reason === "usage_cap")) {
+        if (record && entitlement?.passId) {
+          appendPassEvent({
+            passId: entitlement.passId,
+            userId,
+            kind: verdict.reason === "expired" ? "refused_after_expiry" : "refused_usage_cap",
+          });
+        }
+        return { ok: true, recorded: false, refused: true, gate: verdict };
+      }
       if (record && verdict.pass_access && entitlement) {
         const next = saveEntitlement({
           ...entitlement,
@@ -775,13 +920,6 @@ export function createPassService({ client, now = () => Date.now() } = {}) {
           });
         }
         return { ok: true, recorded: true, gate: evaluatePassGate(next, now()) };
-      }
-      if (record && verdict.reason === "expired" && entitlement?.passId) {
-        appendPassEvent({
-          passId: entitlement.passId,
-          userId,
-          kind: "refused_after_expiry",
-        });
       }
       return { ok: true, recorded: false, gate: verdict };
     });
@@ -796,13 +934,18 @@ export function createPassService({ client, now = () => Date.now() } = {}) {
     redeem,
     gate,
     pending(userId) {
-      return listUnsettledPassIntents(userId, { maxAgeMs: 30 * 60 * 1000 });
+      return listUnsettledPassIntents(userId, { maxAgeMs: 24 * 60 * 60 * 1000 });
     },
     orders(userId) {
       return listPassOrders(userId);
     },
-    entitlement(userId) {
+    async entitlement(userId) {
+      await meterUserPass(userId, { readUsage });
+      if (client) await snapshotExpiry(client, userId);
       return publicEntitlement(userId, now());
+    },
+    recoverUser(userId) {
+      return withUserLock(userId, () => recoverUserUnlocked(userId));
     },
     newKey(prefix) {
       return `${prefix}_${randomUUID().replace(/-/g, "")}`.slice(0, 64);

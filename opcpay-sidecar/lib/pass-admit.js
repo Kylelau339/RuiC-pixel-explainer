@@ -96,7 +96,19 @@ export async function admitPassRequest(input, deps = {}) {
     max_inflight: config.payg.max_inflight,
     mode,
   };
-  if (!userId || mode === "payg_only") return payg;
+  if (mode === "payg_only") return payg;
+  if (!userId) {
+    if (mode === "pass_only") {
+      return {
+        ok: false,
+        billing: "reject",
+        http_status: 403,
+        error: "pass_required",
+        message: "此金鑰只使用通行證。目前無法確認帳戶。",
+      };
+    }
+    return payg;
+  }
 
   const ent = activeEntitlement(userId, nowMs);
   if (!ent) {

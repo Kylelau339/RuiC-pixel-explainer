@@ -678,7 +678,10 @@ export async function listConsumeLogs({
       if (list.length < pageSize) break;
       if (total != null && items.length >= total) break;
     }
-    return { ok: true, items, pages, total: total ?? items.length };
+    const truncated =
+      pages >= maxPages &&
+      (total == null ? items.length >= maxPages * pageSize : items.length < total);
+    return { ok: true, items, pages, total: total ?? items.length, truncated };
   } catch (e) {
     return {
       ok: false,

@@ -3,7 +3,7 @@
  * are not restored. Release is required on settle, error, and disconnect.
  */
 const leases = new Map();
-const LEASE_TTL_MS = Math.max(60_000, Number(process.env.CD_PASS_LEASE_TTL_MS) || 15 * 60_000);
+const LEASE_TTL_MS = Math.max(60_000, Number(process.env.CD_PASS_LEASE_TTL_MS) || 24 * 60 * 60_000);
 
 export function expirePassSlots(nowMs = Date.now()) {
   for (const [leaseId, lease] of leases) {

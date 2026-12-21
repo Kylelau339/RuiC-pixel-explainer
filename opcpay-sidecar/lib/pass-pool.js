@@ -27,8 +27,13 @@ async function consumeLogBurn(config, nowMs) {
   if (logCache.ok && nowMs - logCache.at < 5000) return logCache;
   const start = Math.floor((nowMs - (windowMs("7d") || 7 * 86400000)) / 1000);
   const end = Math.ceil(nowMs / 1000);
-  const logs = await listConsumeLogs({ startTimestamp: start, endTimestamp: end });
+  const logs = await listConsumeLogs({
+    startTimestamp: start,
+    endTimestamp: end,
+    maxPages: 500,
+  });
   if (!logs.ok) return { ok: false, reason: logs.error || "log_fetch_failed" };
+  if (logs.truncated) return { ok: false, reason: "log_truncated" };
   const burn7 = await creditsMicroFromLogs(logs.items, config, nowMs - windowMs("7d"), nowMs);
   const burn5 = await creditsMicroFromLogs(logs.items, config, nowMs - windowMs("5h"), nowMs);
   logCache = { at: nowMs, burn7, burn5, ok: true };

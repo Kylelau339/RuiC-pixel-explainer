@@ -116,7 +116,10 @@ const { expirePassSlots, acquirePassSlot: acquireAgain } = await import("./pass-
 resetPassSlots();
 assert.equal(acquireAgain({ leaseId: "ttl", userId: "cd_uid_8", limit: 1 }).ok, true);
 expirePassSlots(Date.now() + 16 * 60_000);
+assert.equal(passSlotCount("cd_uid_8"), 1);
+expirePassSlots(Date.now() + 24 * 60 * 60_000 + 1000);
 assert.equal(passSlotCount("cd_uid_8"), 0);
+resetPassSlots();
 
 appendUsage({
   userId: "cd_uid_8",
@@ -243,5 +246,65 @@ const walletSettle = await settlePassWallet(
 );
 assert.equal(walletSettle.ok, true);
 assert.deepEqual(credited, [120]);
+
+const passOnlyMissing = await admitPassRequest({
+  userId: null,
+  tokenKey: "pass-only-key",
+  billingMode: "pass_only",
+  payload: { messages: [{ role: "user", content: "hi" }] },
+});
+assert.equal(passOnlyMissing.billing, "reject");
+assert.equal(passOnlyMissing.error, "pass_required");
+
+let balance = 10;
+const credits = [];
+const debits = [];
+const walletDeps = {
+  hasAdmin: () => true,
+  getUser: async () => ({ id: 44, username: "lee", quota: balance }),
+  credit: async (_id, quota) => {
+    balance += quota;
+    credits.push(quota);
+    return { ok: true };
+  },
+  debit: async (_id, deep) => {
+    const quota = Math.round(deep * 50000);
+    if (balance < quota) return { ok: false };
+    balance -= quota;
+    debits.push(quota);
+    return { ok: true };
+  },
+  listLogs: async () => ({
+    ok: true,
+    items: [
+      {
+        id: 9,
+        model_name: "deepseek-v4.1-flash-eco",
+        prompt_tokens: 20,
+        completion_tokens: 5,
+        quota: 30,
+        created_at: Math.floor(Date.now() / 1000),
+      },
+    ],
+  }),
+};
+await preparePassWallet(
+  { leaseId: "hold_a", userId: "44", officialMicroUsd: 5_000_000, model: "deepseek-v4.1-flash-eco" },
+  walletDeps
+);
+await preparePassWallet(
+  { leaseId: "hold_b", userId: "44", officialMicroUsd: 5_000_000, model: "deepseek-v4.1-flash-eco" },
+  walletDeps
+);
+const firstHold = await settlePassWallet("hold_a", { prompt_tokens: 20, completion_tokens: 5 }, walletDeps);
+assert.equal(firstHold.ok, true);
+assert.equal(debits.length, 0);
+const secondHold = await settlePassWallet("hold_b", { prompt_tokens: 0, completion_tokens: 0 }, {
+  ...walletDeps,
+  listLogs: async () => ({ ok: true, items: [] }),
+});
+assert.equal(secondHold.ok, true);
+assert.equal(debits.length, 1);
+assert.ok(balance < 100);
 
 console.log("pass-engine ok");

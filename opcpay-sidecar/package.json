@@ -4,6 +4,9 @@
   "type": "module",
   "scripts": {
     "assert:detectors": "bash scripts/assert-admin-detectors-route.sh .",
-    "test": "node lib/admin-detectors.test.mjs && node lib/admin-usage-board.test.mjs && node lib/ext-trial.test.mjs && npm run assert:detectors"
+    "test": "node lib/admin-detectors.test.mjs && node lib/admin-usage-board.test.mjs && node lib/ext-trial.test.mjs && node lib/pass-service.test.mjs && node lib/pass-admin.test.mjs && node lib/pass-resume.test.mjs && node lib/pass-engine.test.mjs && npm run assert:detectors"
+  },
+  "dependencies": {
+    "opcpay": "0.3.5"
   }
 }

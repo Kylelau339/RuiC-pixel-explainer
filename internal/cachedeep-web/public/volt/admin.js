@@ -411,7 +411,7 @@ async function mergeLiveOpcPayOrders() {
     // Always load the full feed; client-side filter keeps clear/edit correct.
     const data = await payAdminFetch("/admin/orders");
     const live = Array.isArray(data?.orders) ? data.orders : [];
-    financeState.orders = live.slice();
+    financeState.orders = live.filter((o) => o.product !== "pass");
     try {
       localStorage.removeItem(FINANCE_STORAGE_KEY);
     } catch {
@@ -421,9 +421,9 @@ async function mergeLiveOpcPayOrders() {
     if (note) {
       const q = String(financeState.userQuery || "").trim();
       const shown = q
-        ? live.filter((o) => orderMatchesClientQuery(o, q)).length
-        : live.length;
-      note.textContent = `OPCPay 1% CNY · Stripe HKD = deep×0.1×${STRIPE_CUSTOMER_MARKUP}×7.8 · Stripe cost ${(STRIPE_FEE_RATE * 100).toFixed(1)}% of HKD · 1 Deep = $0.1 · live ${live.length} order(s)${q ? ` · 顯示 ${shown}（搜尋「${q}」）` : ""}`;
+        ? financeState.orders.filter((o) => orderMatchesClientQuery(o, q)).length
+        : financeState.orders.length;
+      note.textContent = `OPCPay 1% CNY · Stripe HKD = deep×0.1×${STRIPE_CUSTOMER_MARKUP}×7.8 · Stripe cost ${(STRIPE_FEE_RATE * 100).toFixed(1)}% of HKD · 1 Deep = $0.1 · live ${financeState.orders.length} order(s)${q ? ` · 顯示 ${shown}（搜尋「${q}」）` : ""}`;
     }
   } catch (e) {
     const note = document.querySelector(".cd-finance_locknote");
@@ -474,6 +474,7 @@ function filteredOrders() {
   const f = financeState.railFilter;
   const q = financeState.userQuery;
   return financeState.orders
+    .filter((o) => o.product !== "pass")
     .filter((o) => (f === "all" ? true : o.rail === f))
     .filter((o) => orderMatchesClientQuery(o, q))
     .slice()
@@ -1127,6 +1128,7 @@ function setTab(id, { load = true } = {}) {
     void loadSignupInvites();
   }
   if (tab === "finance") void mergeLiveOpcPayOrders().then(() => renderFinance());
+  if (tab === "passes") void loadPassAdmin();
 }
 
 const PROVIDERS_URL = "/api/providers";
@@ -2091,7 +2093,7 @@ function renderRouteMix(data) {
   if (packNote) {
     const p = data.economics?.pack || {};
     const t = data.totals || {};
-    packNote.textContent = `包額：flash $${p.flash_credit_usd ?? 160} · eco $${p.eco_credit_usd ?? 290} · 共用 extra $${p.shared_extra_usd ?? 20}（非各加）· 合計剩餘估 ${moneyUsd(t.est_remaining_total_usd, 2)} · 月重置 $${p.monthly_reset_usd ?? 14}`;
+    packNote.textContent = `共用 1× 池剩餘 ${moneyUsd(t.est_remaining_total_usd, 2)} · 1214 面額 ${moneyUsd(t.remaining_1214_face_usd, 2)} · Eco 面額 ${moneyUsd(t.remaining_eco_face_usd, 2)} · 月費 $${p.monthly_reset_usd ?? 14}`;
   }
 
   if (forgoneRows) {
@@ -3306,7 +3308,219 @@ function openUserDrawer(user) {
   if (result) result.textContent = "";
   void loadUserOrders(user.id);
   void loadUserUsage(user.id);
+  void loadUserPass(user.id);
   renderUsersTable();
+}
+
+async function loadUserPass(userId) {
+  const facts = $("#userPassFacts");
+  const empty = $("#userPassEmpty");
+  if (facts) facts.innerHTML = "";
+  try {
+    const data = await payAdminFetch(`/admin/users/${userId}`);
+    const pass = data?.pass;
+    if (!pass || pass.status === "none") {
+      if (empty) empty.hidden = false;
+      return;
+    }
+    if (empty) empty.hidden = true;
+    if (facts) {
+      facts.innerHTML = `
+        <dt>狀態</dt><dd>${escapeHtml(String(pass.status || "—"))}</dd>
+        <dt>有效至</dt><dd>${escapeHtml(String(pass.valid_until || "—"))}</dd>
+        <dt>剩餘次數</dt><dd>${escapeHtml(String(pass.remaining_counts ?? "—"))}</dd>
+        <dt>時效內用量</dt><dd>${escapeHtml(String(pass.usage_used ?? 0))} / ${escapeHtml(String(pass.usage_cap ?? "—"))}</dd>`;
+    }
+  } catch {
+    if (empty) {
+      empty.hidden = false;
+      empty.textContent = "無法載入通行證。";
+    }
+  }
+}
+
+async function loadPassAdmin() {
+  const note = $("#passAdminNote");
+  try {
+    const summary = await payAdminFetch("/admin/passes/summary");
+    const status = $("#passStatusFilter")?.value || "";
+    const user = $("#passUserFilter")?.value || "";
+    const list = await payAdminFetch("/admin/passes", { query: { status, user } });
+    if ($("#passKpiMonth")) $("#passKpiMonth").textContent = String(summary.month?.count ?? 0);
+    if ($("#passKpiMonthSub")) {
+      $("#passKpiMonthSub").textContent = `淨額 ¥${summary.month?.net_cny ?? 0}`;
+    }
+    if ($("#passKpiToday")) $("#passKpiToday").textContent = String(summary.today?.count ?? 0);
+    if ($("#passKpiUnredeemed")) $("#passKpiUnredeemed").textContent = String(summary.paid_unredeemed ?? 0);
+    if ($("#passKpiActive")) $("#passKpiActive").textContent = String(summary.active ?? 0);
+    if (note) {
+      note.textContent = summary.configured
+        ? "通行證帳本。頁面返回不代表已付款。"
+        : "通行證帳本。opcpay_pass_api_key 未設定，即時剩餘次數不會查詢。積分包 Finance 不受影響。";
+    }
+    const tbody = $("#passRows");
+    const empty = $("#passEmpty");
+    if (tbody) tbody.innerHTML = "";
+    const rows = Array.isArray(list.passes) ? list.passes : [];
+    if (empty) empty.hidden = rows.length > 0;
+    rows.forEach((row) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td><code>${escapeHtml(String(row.user_id || ""))}</code></td>
+        <td>${escapeHtml(String(row.display_name || row.sku_id || "—"))}</td>
+        <td>${escapeHtml(String(row.gross_cny ?? "—"))}</td>
+        <td>${escapeHtml(String(row.paid_at || "—"))}</td>
+        <td>${escapeHtml(String(row.redeemed_at || "—"))}</td>
+        <td>${escapeHtml(String(row.valid_until || "—"))}</td>
+        <td><code>${escapeHtml(String(row.consume_id || "—"))}</code></td>
+        <td>${escapeHtml(String(row.remaining_at_redeem?.remaining ?? row.remaining_at_pay?.remaining ?? "—"))}</td>
+        <td>${escapeHtml(String(row.status || ""))}</td>`;
+      tr.addEventListener("click", () => void showPassDetail(row.id));
+      tbody?.appendChild(tr);
+    });
+  } catch (e) {
+    if (note) note.textContent = `通行證載入失敗：${e.message || e}`;
+  }
+  try {
+    await loadPassEngine();
+  } catch (e) {
+    if ($("#passEngineNote")) $("#passEngineNote").textContent = `方案設定載入失敗：${e.message || e}`;
+  }
+}
+
+async function postPassAdmin(path, body) {
+  return payAdminFetch(path, { method: "POST", body });
+}
+
+function bindPassEngineAdmin() {
+  $("#passEngineSave")?.addEventListener("click", async () => {
+    try {
+      await payAdminFetch("/admin/passes/engine", { method: "PUT", body: { config: collectPassEngineConfig() } });
+      await loadPassEngine();
+    } catch (e) {
+      if ($("#passEngineNote")) $("#passEngineNote").textContent = e.message || "儲存失敗";
+    }
+  });
+  const userId = () => $("#passGrantUser")?.value || "";
+  $("#passGrantBtn")?.addEventListener("click", () => void postPassAdmin("/admin/passes/grant", { user_id: userId(), plan_id: $("#passGrantPlan")?.value }).then(loadPassAdmin));
+  $("#passPauseBtn")?.addEventListener("click", () => void postPassAdmin("/admin/passes/pause", { user_id: userId(), paused: true }).then(loadPassAdmin));
+  $("#passExtendBtn")?.addEventListener("click", () => void postPassAdmin("/admin/passes/extend", { user_id: userId(), hours: Number($("#passExtendHours")?.value) }).then(loadPassAdmin));
+  $("#passRevokeBtn")?.addEventListener("click", () => void postPassAdmin("/admin/passes/revoke", { user_id: userId() }).then(loadPassAdmin));
+  $("#passResetBtn")?.addEventListener("click", async () => {
+    try {
+      const res = await postPassAdmin("/admin/passes/reset-card", { owner: $("#passResetOwner")?.value, note: $("#passResetNote")?.value });
+      if ($("#passResetNoteLine")) $("#passResetNoteLine").textContent = `已登記 ${res.used}/${res.max}`;
+    } catch (e) {
+      if ($("#passResetNoteLine")) $("#passResetNoteLine").textContent = e.message || "登記失敗";
+    }
+  });
+}
+
+bindPassEngineAdmin();
+
+async function loadPassEngine() {
+  window.__passEngineReady = false;
+  const data = await payAdminFetch("/admin/passes/engine");
+  const cfg = data.config || {};
+  const pool = data.pool || {};
+  if ($("#passPoolRemain")) $("#passPoolRemain").textContent = String(pool.window_7d?.remaining_credits_usd ?? "—");
+  if ($("#passPool1214")) $("#passPool1214").textContent = String(pool.remaining_face_usd?.flash_1214 ?? "—");
+  if ($("#passPoolEco")) $("#passPoolEco").textContent = String(pool.remaining_face_usd?.eco ?? "—");
+  if ($("#passPoolReset")) {
+    const ms = Number(pool.reset_countdown_ms);
+    $("#passPoolReset").textContent = Number.isFinite(ms) && ms > 0 ? `${Math.ceil(ms / 3600000)} 小時` : "未有快照";
+  }
+  if ($("#passPilotSub")) {
+    const pilot = data.pilot || {};
+    $("#passPilotSub").textContent = `24h 官方面額 ${pilot.official_micro_usd_24h ?? 0} micro-USD · 命中 ${pilot.cache_hit_pct ?? 0}% · 降級 ${pilot.downgrade_pct ?? 0}%`;
+  }
+  if ($("#passMult1214")) $("#passMult1214").value = cfg.multipliers?.flash_1214 ?? "";
+  if ($("#passMultEco")) $("#passMultEco").value = cfg.multipliers?.eco ?? "";
+  if ($("#passFxCny")) $("#passFxCny").value = cfg.fx?.cny_per_usd ?? "";
+  if ($("#passMonthlyFee")) $("#passMonthlyFee").value = cfg.monthly_fee_usd ?? "";
+  if ($("#passResetCost")) $("#passResetCost").value = cfg.reset_card_cost_usd ?? "";
+  if ($("#passShield7d")) $("#passShield7d").value = cfg.pool?.shield_7d_credits_usd ?? "";
+  if ($("#passShield5h")) $("#passShield5h").value = cfg.pool?.shield_5h_credits_usd ?? "";
+  if ($("#passAlertPct")) $("#passAlertPct").value = cfg.pool?.alert_pct ?? "";
+  if ($("#passPaygSlots")) $("#passPaygSlots").value = cfg.payg?.reserved_slots ?? "";
+  if ($("#passAbuseReq")) $("#passAbuseReq").value = cfg.abuse?.min_requests ?? "";
+  const editor = $("#passPlanEditor");
+  if (editor) {
+    editor.innerHTML = "";
+    (cfg.plans || []).forEach((plan) => {
+      const row = document.createElement("div");
+      row.className = "cd-admin_actions";
+      row.dataset.planId = plan.id;
+      row.innerHTML = `<strong>${plan.id}</strong>
+        <label>名稱 <input data-k="name" value="${String(plan.name || "").replace(/"/g, "")}" /></label>
+        <label>CNY <input data-k="price_cny" type="number" step="0.1" value="${plan.price_cny ?? ""}" /></label>
+        <label>上架 <input data-k="published" type="checkbox" ${plan.published ? "checked" : ""} /></label>
+        <label>軟上限 <input data-k="soft_usd" type="number" step="0.1" value="${plan.soft_usd ?? ""}" /></label>
+        <label>硬上限 <input data-k="hard_usd" type="number" step="0.1" value="${plan.hard_usd ?? ""}" /></label>
+        <label>tok/s <input data-k="tok_s" type="number" value="${plan.tok_s ?? ""}" /></label>
+        <label>SKU <input data-k="sku_id" value="${String(plan.sku_id || "").replace(/"/g, "")}" /></label>`;
+      editor.appendChild(row);
+    });
+  }
+  const audit = $("#passAuditBox");
+  if (audit) {
+    audit.hidden = false;
+    audit.textContent = JSON.stringify(data.audit || [], null, 2);
+  }
+  window.__passEngineConfig = cfg;
+  window.__passEngineReady = true;
+}
+
+function collectPassEngineConfig() {
+  if (!window.__passEngineReady || !window.__passEngineConfig) {
+    throw new Error("方案尚未載入，不能儲存。");
+  }
+  const cfg = window.__passEngineConfig;
+  cfg.multipliers = {
+    flash_1214: Number($("#passMult1214")?.value),
+    eco: Number($("#passMultEco")?.value),
+  };
+  cfg.fx = { ...(cfg.fx || {}), cny_per_usd: Number($("#passFxCny")?.value) };
+  cfg.monthly_fee_usd = Number($("#passMonthlyFee")?.value);
+  cfg.reset_card_cost_usd = Number($("#passResetCost")?.value);
+  cfg.pool = {
+    ...(cfg.pool || {}),
+    shield_7d_credits_usd: Number($("#passShield7d")?.value),
+    shield_5h_credits_usd: Number($("#passShield5h")?.value),
+    alert_pct: Number($("#passAlertPct")?.value),
+  };
+  cfg.payg = { ...(cfg.payg || {}), reserved_slots: Number($("#passPaygSlots")?.value) };
+  cfg.abuse = { ...(cfg.abuse || {}), min_requests: Number($("#passAbuseReq")?.value) };
+  const rows = [...document.querySelectorAll("#passPlanEditor [data-plan-id]")];
+  cfg.plans = (cfg.plans || []).map((plan) => {
+    const row = rows.find((el) => el.dataset.planId === plan.id);
+    if (!row) return plan;
+    const val = (k) => row.querySelector(`[data-k="${k}"]`);
+    return {
+      ...plan,
+      name: val("name")?.value || plan.name,
+      price_cny: val("price_cny")?.value === "" ? null : Number(val("price_cny")?.value),
+      published: Boolean(val("published")?.checked),
+      soft_usd: Number(val("soft_usd")?.value),
+      hard_usd: Number(val("hard_usd")?.value),
+      tok_s: Number(val("tok_s")?.value),
+      sku_id: val("sku_id")?.value?.trim() || null,
+    };
+  });
+  return cfg;
+}
+
+async function showPassDetail(id) {
+  const box = $("#passDetail");
+  if (!box) return;
+  try {
+    const data = await payAdminFetch(`/admin/passes/${encodeURIComponent(id)}`);
+    box.hidden = false;
+    box.textContent = JSON.stringify(data.pass || data, null, 2);
+  } catch (e) {
+    box.hidden = false;
+    box.textContent = e.message || "detail failed";
+  }
 }
 
 async function loadUserOrders(userId) {
@@ -3956,6 +4170,12 @@ wireInvite();
 wireRouteMix();
 wireDetectors();
 wireProviders();
+$("#passReloadBtn")?.addEventListener("click", () => void loadPassAdmin());
+$("#passStatusFilter")?.addEventListener("change", () => void loadPassAdmin());
+$("#passUserFilter")?.addEventListener("change", () => void loadPassAdmin());
+$("#passUserFilter")?.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") void loadPassAdmin();
+});
 boot().catch((e) => {
   console.warn("[cd-admin] boot", e);
   const el = document.getElementById("siteConfigResult");

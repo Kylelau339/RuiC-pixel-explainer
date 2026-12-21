@@ -12,6 +12,8 @@ import {
 } from "./newapi.js";
 import { readSiteConfig } from "./site-config.js";
 import { listRebatesApplied } from "./free-cards.js";
+import { readPassEngineConfig } from "./pass-engine-config.js";
+import { sharedPoolState } from "./pass-pool.js";
 export {
   parseRange,
   rangeLabel,
@@ -29,20 +31,39 @@ import {
 export const FLASH_MODEL = "deepseek-v4.1-flash";
 export const ECO_MODEL = "deepseek-v4.1-flash-eco";
 
-/** Supplier unit prices USD / 1M tokens (same for flash + eco). */
+/** Official unit prices USD / 1M tokens. Admin config overrides these defaults. */
 export const SUPPLIER_USD_PER_1M = {
   input: 0.3,
   output: 1.2,
   cache_read: 0.006,
 };
 
-/** Prepaid pack credits (USD face). Shared +$20 is one pool, not per model. */
+/**
+ * Shared 1× Coding Plan pool. Flash 1214 and Eco debit this one budget.
+ * Legacy split fields stay for older admin payloads; remaining math uses shared_pool.
+ */
 export const PACK = {
-  flash_credit_usd: 160,
-  eco_credit_usd: 290,
-  shared_extra_usd: 20,
+  flash_credit_usd: 74,
+  eco_credit_usd: 74,
+  shared_extra_usd: 0,
+  shared_pool_credits_usd: 74,
   monthly_reset_usd: 14,
 };
+
+export function liveSupplierPrices(config = readPassEngineConfig()) {
+  return {
+    input: config.official_usd_per_1m.miss,
+    output: config.official_usd_per_1m.output,
+    cache_read: config.official_usd_per_1m.hit,
+  };
+}
+
+export function liveMultipliers(config = readPassEngineConfig()) {
+  return {
+    flash_1214: config.multipliers.flash_1214,
+    eco: config.multipliers.eco,
+  };
+}
 
 /** Sell cache-hit list rate USD / 1M (standard half off-peak). */
 export const SELL_CACHE_HIT_USD_PER_1M = 0.0015;
@@ -73,16 +94,16 @@ function modelBucket(modelName) {
  * Supplier $ burn for one consume row.
  * cache_read billed at cache rate; remaining prompt at input rate.
  */
-export function burnUsdFromLog(log) {
+export function burnUsdFromLog(log, prices = liveSupplierPrices()) {
   const prompt = Number(log?.prompt_tokens || 0);
   const completion = Number(log?.completion_tokens || 0);
   const other = parseOther(log);
   const cacheTok = Math.max(0, Number(other.cache_tokens || 0));
   const missTok = Math.max(0, prompt - cacheTok);
   const usd =
-    (cacheTok / 1e6) * SUPPLIER_USD_PER_1M.cache_read +
-    (missTok / 1e6) * SUPPLIER_USD_PER_1M.input +
-    (completion / 1e6) * SUPPLIER_USD_PER_1M.output;
+    (cacheTok / 1e6) * prices.cache_read +
+    (missTok / 1e6) * prices.input +
+    (completion / 1e6) * prices.output;
   return {
     usd,
     prompt_tokens: prompt,
@@ -90,6 +111,14 @@ export function burnUsdFromLog(log) {
     cache_tokens: cacheTok,
     total_tokens: prompt + completion,
   };
+}
+
+/** Coding Plan credits = official face × model multiplier. */
+export function codingCreditsFromLog(log, config = readPassEngineConfig()) {
+  const face = burnUsdFromLog(log, liveSupplierPrices(config));
+  const bucket = modelBucket(log?.model_name);
+  const mult = bucket === "eco" ? config.multipliers.eco : config.multipliers.flash_1214;
+  return { ...face, multiplier: mult, credits: face.usd * mult, bucket };
 }
 
 /** Forgone sell revenue when hit was free (USD). */
@@ -212,10 +241,12 @@ function topReasons(byReason, limit = 8) {
 /**
  * Aggregate consume logs into flash vs eco burn + forgone (global CacheRatio=0).
  */
-export function aggregateConsumeLogs(items, { siteCacheHitFree = false } = {}) {
-  const flash = emptyModelAgg(FLASH_MODEL, "flash（內部）", PACK.flash_credit_usd);
-  const eco = emptyModelAgg(ECO_MODEL, "eco（內部）", PACK.eco_credit_usd);
+export function aggregateConsumeLogs(items, { siteCacheHitFree = false, config = readPassEngineConfig() } = {}) {
+  const sharedBudget = config.pool.window_7d_credits_usd;
+  const flash = emptyModelAgg(FLASH_MODEL, "flash（內部）", sharedBudget);
+  const eco = emptyModelAgg(ECO_MODEL, "eco（內部）", sharedBudget);
   const other = emptyModelAgg("other", "其他", 0);
+  let sharedCredits = 0;
 
   let forgoneGlobalHitTokens = 0;
   let forgoneGlobalRows = 0;
@@ -224,13 +255,15 @@ export function aggregateConsumeLogs(items, { siteCacheHitFree = false } = {}) {
     if (Number(log.type) !== 2 && log.type != null) continue;
     const bucket = modelBucket(log.model_name);
     const target = bucket === "eco" ? eco : bucket === "flash" ? flash : other;
-    const burn = burnUsdFromLog(log);
+    const burn = codingCreditsFromLog(log, config);
     target.requests += 1;
     target.tokens += burn.total_tokens;
     target.prompt_tokens += burn.prompt_tokens;
     target.completion_tokens += burn.completion_tokens;
     target.cache_tokens += burn.cache_tokens;
-    target.est_burn_usd += burn.usd;
+    target.est_face_usd = (target.est_face_usd || 0) + burn.usd;
+    target.est_burn_usd += burn.credits;
+    sharedCredits += burn.credits;
 
     const otherFields = parseOther(log);
     const cacheTok = Math.max(0, Number(otherFields.cache_tokens || 0));
@@ -248,8 +281,8 @@ export function aggregateConsumeLogs(items, { siteCacheHitFree = false } = {}) {
     row.request_pct = reqTotal > 0 ? Math.round((row.requests / reqTotal) * 1000) / 10 : 0;
     row.token_pct = tokTotal > 0 ? Math.round((row.tokens / tokTotal) * 1000) / 10 : 0;
     row.est_burn_usd = Math.round(row.est_burn_usd * 1e6) / 1e6;
-    row.est_remaining_usd =
-      Math.round((row.pack_credit_usd - row.est_burn_usd) * 1e4) / 1e4;
+    row.est_face_usd = Math.round((row.est_face_usd || 0) * 1e6) / 1e6;
+    row.est_remaining_usd = Math.round((sharedBudget - sharedCredits) * 1e4) / 1e4;
   }
 
   const forgone_global_usd = forgoneSellUsdFromHitTokens(forgoneGlobalHitTokens);
@@ -258,9 +291,8 @@ export function aggregateConsumeLogs(items, { siteCacheHitFree = false } = {}) {
     totals: {
       requests: reqTotal,
       tokens: tokTotal,
-      est_burn_usd:
-        Math.round((flash.est_burn_usd + eco.est_burn_usd + other.est_burn_usd) * 1e6) /
-        1e6,
+      est_burn_usd: Math.round(sharedCredits * 1e6) / 1e6,
+      shared_remaining_credits_usd: Math.round((sharedBudget - sharedCredits) * 1e4) / 1e4,
     },
     forgone_global: {
       kind: "global_cache_ratio_0",
@@ -429,9 +461,10 @@ export async function buildRouteMixReport(rangeRaw = "24h") {
     void poolToModel;
   }
 
+  const config = readPassEngineConfig();
   const burnSum = agg.totals.est_burn_usd;
-  const packTotal =
-    PACK.flash_credit_usd + PACK.eco_credit_usd + PACK.shared_extra_usd;
+  const packTotal = config.pool.window_7d_credits_usd;
+  const pool = await sharedPoolState(config);
 
   const cache_hit = cacheHitSummary(agg.models);
   cache_hit.range_label = rangeLabel(window.range);
@@ -446,9 +479,16 @@ export async function buildRouteMixReport(rangeRaw = "24h") {
     label: "內部路由",
     customer_visible: false,
     economics: {
-      supplier_usd_per_1m: SUPPLIER_USD_PER_1M,
-      pack: { ...PACK },
-      note: "flash/eco 單價相同；包額不同；+$20 extra 為共用池",
+      supplier_usd_per_1m: liveSupplierPrices(config),
+      multipliers: liveMultipliers(config),
+      pack: {
+        ...PACK,
+        shared_pool_credits_usd: packTotal,
+        flash_credit_usd: packTotal,
+        eco_credit_usd: packTotal,
+      },
+      shared_pool: pool,
+      note: "Flash 1214 與 Eco 共用一個 1× Coding Plan 池；扣減 = 官方面額 × 模型倍率",
     },
     models: agg.models,
     cache_hit,
@@ -457,6 +497,8 @@ export async function buildRouteMixReport(rangeRaw = "24h") {
       pack_credit_total_usd: packTotal,
       est_remaining_total_usd:
         Math.round((packTotal - burnSum) * 1e4) / 1e4,
+      remaining_1214_face_usd: Math.round(pool.remaining_face_usd.flash_1214 * 1e4) / 1e4,
+      remaining_eco_face_usd: Math.round(pool.remaining_face_usd.eco * 1e4) / 1e4,
       shared_extra_usd: PACK.shared_extra_usd,
       cache_hit_tokens: cache_hit.hit_tokens,
       cache_miss_tokens: cache_hit.miss_tokens,

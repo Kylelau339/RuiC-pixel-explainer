@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server.js",
     "smoke": "node server.js --smoke",
-    "test": "node --test test/no-debug-leak.test.mjs"
+    "test": "node --test test/no-debug-leak.test.mjs && node test/pass-pace.test.mjs && node test/pass-bridge-mode.test.mjs"
   },
   "engines": {
     "node": ">=20"

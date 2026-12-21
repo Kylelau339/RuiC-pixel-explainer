@@ -10,6 +10,14 @@ import { randomUUID } from "node:crypto";
 import { requireSafeToken } from "./lib/order-id-validate.js";
 import { opcpay, opcpayError } from "opcpay";
 import { bootEnv } from "./lib/env.js";
+import { handlePassHttp } from "./lib/pass-routes.js";
+import { startPassRecover } from "./lib/pass-recover.js";
+import {
+  buildPassSummary,
+  listAdminPasses,
+  getAdminPass,
+  userPassSummary,
+} from "./lib/pass-admin.js";
 import {
   mintSession,
   sessionFromRequest,
@@ -208,6 +216,24 @@ import {
   consumeEmailChangeChallenge,
 } from "./lib/email-change.js";
 import { buildRouteMixReport } from "./lib/route-mix.js";
+import { handlePassInternal } from "./lib/pass-internal.js";
+import {
+  readPassEngineConfig,
+  writePassEngineConfig,
+  readPassAudit,
+  publicPublishedPlans,
+} from "./lib/pass-engine-config.js";
+import { sharedPoolState } from "./lib/pass-pool.js";
+import {
+  grantPass,
+  pausePass,
+  extendPass,
+  revokePass,
+  registerResetCard,
+  listResetCards,
+} from "./lib/pass-admin-ops.js";
+import { reconcilePassWalletHolds } from "./lib/pass-wallet.js";
+import { readUsageRows, sumOfficialMicro } from "./lib/pass-usage-ledger.js";
 import { buildAdminDetectors } from "./lib/admin-detectors.js";
 import { buildAdminUsageBoard } from "./lib/admin-usage-board.js";
 import { buildUserUsageReport } from "./lib/user-usage.js";
@@ -329,6 +355,7 @@ console.log(
     port: PORT,
     secretNamesPresent: envBoot.secretNamesPresent,
     opcEnvLoaded: envBoot.loadedOpc,
+    passConfigured: Boolean(envBoot.hasPassKey),
   })
 );
 
@@ -828,6 +855,10 @@ function annotateProduct(product) {
 async function handler(req, res) {
   const url = new URL(req.url || "/", `http://${req.headers.host}`);
   const rawPath = url.pathname;
+
+  if (rawPath.startsWith("/internal/pass")) {
+    return handlePassInternal(req, res, url, { send, readJson });
+  }
 
   if (req.method === "OPTIONS") return send(req, res, 204, null);
 
@@ -2467,6 +2498,15 @@ async function handler(req, res) {
       return send(req, res, 200, publicPayHealth());
     }
 
+    // 通行證 count project — separate key. Missing key disables only this path.
+    if (pathname === "/pass" || pathname.startsWith("/pass/")) {
+      return handlePassHttp(req, res, url, pathname, {
+        send,
+        requireSession,
+        readJson,
+      });
+    }
+
     // Admin-only ops dump (replaces former unauth fat GET /api/pay/).
     if (req.method === "GET" && pathname === "/admin/status") {
       const gate = await requirePayAdminOrSend(req, res, url);
@@ -3085,6 +3125,109 @@ async function handler(req, res) {
       }
     }
 
+    if (req.method === "GET" && pathname === "/admin/passes/summary") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      return send(req, res, 200, buildPassSummary());
+    }
+    if (req.method === "GET" && pathname === "/admin/passes") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      return send(
+        req,
+        res,
+        200,
+        listAdminPasses({
+          status: url.searchParams.get("status") || "",
+          sku: url.searchParams.get("sku") || "",
+          user: url.searchParams.get("user") || url.searchParams.get("q") || "",
+          from: url.searchParams.get("from") || "",
+          to: url.searchParams.get("to") || "",
+        })
+      );
+    }
+    if (req.method === "GET" && pathname === "/admin/passes/engine") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const config = readPassEngineConfig();
+      const since = Date.now() - 24 * 3600 * 1000;
+      const day = sumOfficialMicro(readUsageRows(), { sinceMs: since });
+      const pool = await sharedPoolState(config);
+      let resetCountdownMs = null;
+      try {
+        const accounts = readProviders()?.accounts || [];
+        const resets = accounts
+          .map((acc) => Date.parse(acc.windowResetsAt || ""))
+          .filter((ms) => Number.isFinite(ms) && ms > Date.now());
+        if (resets.length) resetCountdownMs = Math.min(...resets) - Date.now();
+      } catch {
+        resetCountdownMs = null;
+      }
+      pool.reset_countdown_ms = resetCountdownMs;
+      const hitPct =
+        day.prompt_tokens > 0 ? Math.round((day.cache_tokens / day.prompt_tokens) * 1000) / 10 : 0;
+      const downgrade = day.fast + day.eco > 0 ? Math.round((day.eco / (day.fast + day.eco)) * 1000) / 10 : 0;
+      return send(req, res, 200, {
+        ok: true,
+        config,
+        pool,
+        audit: readPassAudit(40),
+        reset_cards: listResetCards(),
+        published_plans: publicPublishedPlans(config),
+        pilot: {
+          official_micro_usd_24h: day.official_micro_usd,
+          cache_hit_pct: hitPct,
+          downgrade_pct: downgrade,
+          upstream_micro_usd_24h: day.upstream_micro_usd,
+        },
+      });
+    }
+    if (req.method === "PUT" && pathname === "/admin/passes/engine") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const body = await readJson(req);
+      const saved = writePassEngineConfig(body.config || body, me.username || String(me.id));
+      return send(req, res, 200, { ok: true, config: saved });
+    }
+    if (req.method === "POST" && pathname === "/admin/passes/grant") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const body = await readJson(req);
+      return send(req, res, 200, grantPass({ userId: body.user_id, planId: body.plan_id, actor: me.username }));
+    }
+    if (req.method === "POST" && pathname === "/admin/passes/pause") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const body = await readJson(req);
+      return send(req, res, 200, pausePass({ userId: body.user_id, paused: body.paused !== false, actor: me.username }));
+    }
+    if (req.method === "POST" && pathname === "/admin/passes/extend") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const body = await readJson(req);
+      return send(req, res, 200, extendPass({ userId: body.user_id, hours: body.hours, actor: me.username }));
+    }
+    if (req.method === "POST" && pathname === "/admin/passes/revoke") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const body = await readJson(req);
+      return send(req, res, 200, revokePass({ userId: body.user_id, actor: me.username }));
+    }
+    if (req.method === "POST" && pathname === "/admin/passes/reset-card") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const body = await readJson(req);
+      return send(req, res, 200, registerResetCard({ owner: body.owner, note: body.note, actor: me.username }));
+    }
+    const passDetail = pathname.match(/^\/admin\/passes\/([^/]+)$/);
+    if (req.method === "GET" && passDetail) {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const detail = await getAdminPass(decodeURIComponent(passDetail[1]));
+      if (!detail) return send(req, res, 404, { ok: false, error: "not_found" });
+      return send(req, res, 200, detail);
+    }
+
     // --- Admin user ops (New API proxies; role ≥ 10 + server admin token) ---
     if (req.method === "GET" && pathname === "/admin/users") {
       const me = await requireAdminOrSend(req, res);
@@ -3157,7 +3300,8 @@ async function handler(req, res) {
           return send(req, res, 200, {
             ok: true,
             user: publicUser(user),
-            orders_count: ordersForUser(user.id).length,
+            orders_count: ordersForUser(user.id).filter((o) => o.product !== "pass").length,
+            pass: userPassSummary(user.id),
           });
         } catch (e) {
           return send(req, res, e.status || 502, {
@@ -3171,7 +3315,7 @@ async function handler(req, res) {
         try {
           const user = await getUserById(targetId);
           if (!user) return send(req, res, 404, { ok: false, error: "not_found" });
-          const raw = ordersForUser(user.id);
+          const raw = ordersForUser(user.id).filter((o) => o.product !== "pass");
           let orders = raw;
           try {
             const { enrichAdminOrders } = await import("./lib/admin-orders-enrich.js");
@@ -3299,6 +3443,7 @@ async function handler(req, res) {
       const session = requireSession(req, res);
       if (!session) return;
       const orders = ordersForUser(session.userId)
+        .filter((o) => o.product !== "pass")
         .map(toConsoleOrder)
         .filter(Boolean)
         .sort((a, b) =>
@@ -3953,6 +4098,11 @@ server.listen(PORT, BIND, () => {
   );
   startFreeCardBilling();
   startSettleRecover(pay);
+  startPassRecover();
+  void reconcilePassWalletHolds();
+  setInterval(() => {
+    void reconcilePassWalletHolds();
+  }, 60_000).unref?.();
   startStatusHistoryJob();
   startPricingWindowSync();
   // API-134: keep GroupRatio=0 inside free window; restore when it ends.

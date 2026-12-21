@@ -1,5 +1,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
 import http from "node:http";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -61,6 +63,9 @@ function listen(server) {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server.address().port)));
 }
 
+const modeDir = fs.mkdtempSync(path.join(os.tmpdir(), "cd-debug-leak-"));
+fs.writeFileSync(path.join(modeDir, "pass-billing-modes.json"), JSON.stringify({ byKey: {} }));
+
 before(async () => {
   // Fake model: echoes the last user turn back, like a translator would.
   upstream = http.createServer((req, res) => {
@@ -101,6 +106,8 @@ before(async () => {
       CD_ROUTE_BIND: "127.0.0.1",
       CD_NEWAPI_BASE: `http://127.0.0.1:${upstreamPort}`,
       CD_ROUTE_MIX_DIR: "",
+      CD_PAY_DATA_DIR: modeDir,
+      CD_PASS_SIDECAR_URL: "http://127.0.0.1:1",
     },
     stdio: ["ignore", "pipe", "inherit"],
   });
@@ -159,6 +166,29 @@ test("non-stream response never contains [cd-debug]", async () => {
   assert.ok(text.includes("world"));
   assertClean("body", text);
   assertClean("upstream request", JSON.stringify(upstreamBodies[0]));
+});
+
+test("embeddings keeps the caller model", async () => {
+  upstreamBodies.length = 0;
+  const res = await fetch(`http://127.0.0.1:${proxyPort}/v1/embeddings`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer sk-test" },
+    body: JSON.stringify({ model: "text-embedding-3-small", input: "hello" }),
+  });
+  assert.equal(res.status, 200);
+  assert.equal(upstreamBodies.length, 1);
+  assert.equal(upstreamBodies[0].model, "text-embedding-3-small");
+});
+
+test("completions still rewrite a foreign chat model", async () => {
+  upstreamBodies.length = 0;
+  const res = await fetch(`http://127.0.0.1:${proxyPort}/v1/completions`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer sk-test" },
+    body: JSON.stringify({ model: "other-chat", prompt: "hello" }),
+  });
+  assert.equal(res.status, 200);
+  assert.equal(upstreamBodies.at(-1).model, "deepseek-v4.1-flash");
 });
 
 test("client-echoed legacy header in history is not forwarded", async () => {

@@ -1,0 +1,71 @@
+/**
+ * Loopback or shared-secret admission API for the routing proxy.
+ * Not published on Caddy.
+ */
+import { admitPassRequest } from "./pass-admit.js";
+import { settlePassRequest, releasePassRequest } from "./pass-settle.js";
+import { endPaygAdmission } from "./pass-wallet.js";
+import { readPassEngineConfig } from "./pass-engine-config.js";
+import { resolvePayUserId } from "./session.js";
+import { resolveUserIdFromToken } from "./pass-token-identity.js";
+
+export function internalPassAllowed(req) {
+  const remote = String(req.socket?.remoteAddress || "").replace(/^::ffff:/, "");
+  if (remote === "127.0.0.1" || remote === "::1") return true;
+  const secret = String(process.env.CD_PASS_INTERNAL_SECRET || "");
+  const got = String(req.headers["x-cd-pass-internal"] || "");
+  return Boolean(secret) && got === secret;
+}
+
+export async function handlePassInternal(req, res, url, helpers) {
+  const { send, readJson } = helpers;
+  if (!internalPassAllowed(req)) {
+    return send(req, res, 403, { ok: false, error: "internal_only" });
+  }
+  if (req.method === "GET" && url.pathname === "/internal/pass/config") {
+    const config = readPassEngineConfig();
+    return send(req, res, 200, {
+      ok: true,
+      updated_at: config.updated_at,
+      multipliers: config.multipliers,
+      payg: config.payg,
+      models: { public: config.models.public },
+    });
+  }
+  if (req.method !== "POST") return send(req, res, 405, { ok: false, error: "method" });
+  const body = await readJson(req);
+  if (url.pathname === "/internal/pass/admit") {
+    const tokenKey = body.token_key || body.tokenKey;
+    const userId = resolvePayUserId(body.user_id || body.userId) || resolveUserIdFromToken(tokenKey);
+    let clientGone = Boolean(req.aborted || req.destroyed || req.socket?.destroyed);
+    const markGone = () => {
+      clientGone = true;
+    };
+    req.on("close", markGone);
+    const decision = await admitPassRequest({
+      userId,
+      tokenKey,
+      payload: body.payload || {},
+      leaseId: body.lease_id,
+      paygLeaseId: body.payg_lease_id || body.paygLeaseId,
+      billingModel: body.billing_model || body.billingModel,
+    });
+    clientGone = clientGone || Boolean(req.aborted || req.destroyed || req.socket?.destroyed);
+    if (clientGone) {
+      if (decision.lease_id) await releasePassRequest(decision.lease_id);
+      if (decision.payg_lease_id) endPaygAdmission(decision.payg_lease_id);
+      return;
+    }
+    return send(req, res, decision.ok ? 200 : decision.http_status || 403, decision);
+  }
+  if (url.pathname === "/internal/pass/settle") {
+    const userId = resolvePayUserId(body.user_id || body.userId);
+    const result = await settlePassRequest({ ...body, userId });
+    return send(req, res, 200, result);
+  }
+  if (url.pathname === "/internal/pass/release") {
+    const result = await releasePassRequest(body.lease_id || body.leaseId);
+    return send(req, res, 200, result);
+  }
+  return send(req, res, 404, { ok: false, error: "not_found" });
+}

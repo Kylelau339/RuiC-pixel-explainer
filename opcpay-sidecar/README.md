@@ -6,7 +6,8 @@ Node 18+ service wrapping [`opcpay`](https://www.npmjs.com/package/opcpay) and S
 
 | File | Vars |
 |------|------|
-| `/opt/cachedeep/secrets/opcpay.env` | `opcpay_api_key=…` (chmod 600) |
+| `/opt/cachedeep/secrets/opcpay.env` | `opcpay_api_key=…` (chmod 600) — 積分包 point project |
+| `/opt/cachedeep/secrets/opcpay-pass.env` | `opcpay_pass_api_key=…` (chmod 600) — 通行證 count project. Unset → pass checkout stays disabled; point flow unchanged |
 | `/opt/cachedeep/secrets/opcpay-session.env` | `CD_PAY_SESSION_SECRET=…` (chmod 600) |
 | `/opt/cachedeep/secrets/stripe.env` | `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` (empty → Stripe Coming soon) |
 | `/opt/cachedeep/secrets/site-admin.env` | `CD_SITE_ADMIN_TOKEN=…` (PUT `/api/site-config`) |
@@ -41,6 +42,15 @@ Node 18+ service wrapping [`opcpay`](https://www.npmjs.com/package/opcpay) and S
 | POST | `/api/pay/stripe/checkout` | Hosted Checkout Session → `{ url }` |
 | POST | `/api/stripe/webhook` | Raw body; `checkout.session.completed` → settle |
 | POST | `/api/pay/consume` | Idempotent consume |
+| GET | `/api/pay/pass/status` | Pass project enabled? (`opcpay_pass_api_key` present). No key value |
+| GET | `/api/pay/pass/product` | Live count packs from the pass project |
+| POST | `/api/pay/pass/purchase` | Session + live `sku_id` → Alipay URL. Return ≠ paid |
+| POST | `/api/pay/pass/transaction/query` | Poll ≥15s. `PAID` records the voucher only — does not credit Deep |
+| POST | `/api/pay/pass/redeem` | Consume 1 count and start the pass window |
+| GET | `/api/pay/pass/entitlement` | Window, expiry, and usage-cap gate |
+| GET | `/api/pay/admin/passes/summary` | Admin pass sales, active, expired, failures |
+| GET | `/api/pay/admin/passes` | Admin pass ledger list |
+| GET | `/api/pay/admin/passes/:id` | Admin pass detail |
 | GET | `/api/ext/health` | Extension device trial readiness (+ `bind: true`) |
 | POST | `/api/ext/bind` | Login session → mint opaque `cdx_` bind token (server stores sk) |
 | GET/POST | `/api/ext/account` | Bind token → account Deep status |

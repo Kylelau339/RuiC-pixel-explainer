@@ -499,6 +499,84 @@ export function orderStatusLabel(status, method) {
   return map[status] || status || "—";
 }
 
+/** Pass project status. Missing key → enabled false; Deep packs stay live. */
+export async function fetchPassStatus() {
+  return payFetch("/pass/status");
+}
+
+export async function fetchPassProduct() {
+  return payFetch("/pass/product");
+}
+
+export async function fetchPassAccess() {
+  return payFetch("/pass/access");
+}
+
+export async function fetchPassDashboard() {
+  return payFetch("/pass/dashboard");
+}
+
+export async function savePassBillingMode({ tokenKey, mode }) {
+  return payFetch("/pass/billing-mode", {
+    method: "POST",
+    body: JSON.stringify({ token_key: tokenKey, mode }),
+  });
+}
+
+export async function fetchPassPending() {
+  return payFetch("/pass/pending");
+}
+
+export async function fetchPassEntitlement() {
+  return payFetch("/pass/entitlement");
+}
+
+export async function startPassPurchase(opts) {
+  const idempotencyKey =
+    opts.idempotencyKey ||
+    `passbuy_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  const defaultCallback = `${location.origin}/console?tab=credits&pass=return`;
+  const data = await payFetch("/pass/purchase", {
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey },
+    body: JSON.stringify({
+      sku_id: opts.skuId,
+      idempotency_key: idempotencyKey,
+      callback_url: opts.callbackURL || defaultCallback,
+    }),
+  });
+  return {
+    ...data,
+    idempotencyKey: data.idempotency_key || idempotencyKey,
+    purchaseUrl: data.purchase_url || "",
+    purchaseQrCode:
+      (typeof data.purchase_qr_code === "string" && data.purchase_qr_code.trim()) ||
+      "",
+    pageReturnIsNotPaid: true,
+    pollMinMs: data.poll_min_ms || POLL_MIN_MS,
+    grossCny: data.gross_cny,
+    displayName: data.charging_option?.display_name || "",
+  };
+}
+
+export async function queryPassTransaction(opts) {
+  return payFetch("/pass/transaction/query", {
+    method: "POST",
+    body: JSON.stringify({ idempotency_key: opts.idempotencyKey }),
+  });
+}
+
+export async function redeemPassVoucher(opts = {}) {
+  const idempotencyKey =
+    opts.idempotencyKey ||
+    `passrdm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  return payFetch("/pass/redeem", {
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey },
+    body: JSON.stringify({ idempotency_key: idempotencyKey }),
+  });
+}
+
 export { formatDeep };
 
 export const paymentAdapters = {

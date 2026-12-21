@@ -70,7 +70,7 @@ export function recordRoute(meta = {}) {
     client_model: String(clientModel).slice(0, 80),
     upstream_model: upstream,
     /** true when public flash was rewritten to internal eco */
-    eco_rewrite: upstream === "deepseek-v4.1-flash-eco",
+    eco_rewrite: String(upstream || "").includes("-eco"),
     status: meta.status ?? null,
     /** Short non-secret fingerprint of Authorization (never the raw key). */
     auth_fp: meta.auth_fp || null,

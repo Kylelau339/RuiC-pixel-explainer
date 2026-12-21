@@ -45,6 +45,15 @@ if (eco.route !== "eco") {
   console.error("FAIL: eco route", eco);
   process.exit(1);
 }
+
+const eco1214 = mapAdminUsageRow(
+  { ...sample, model_name: "deepseek-v4.1-flash-eco-1214" },
+  new Map()
+);
+if (eco1214.route !== "eco") {
+  console.error("FAIL: eco-1214 route", eco1214);
+  process.exit(1);
+}
 if (eco.user.email !== "a@b.com") {
   console.error("FAIL: email enrich", eco);
   process.exit(1);

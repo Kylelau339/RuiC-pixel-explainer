@@ -2,10 +2,17 @@
 
 Sits in front of New API `/v1` on `api.cachedeep.com`.
 
-| Client model | Pool | Upstream model id |
-|--------------|------|-------------------|
-| `deepseek-v4.1-flash` (only public) | `text_simple` | `deepseek-v4.1-flash-eco` |
-| same | `text_full` / `vision` | `deepseek-v4.1-flash` |
+| Client model | Pool | New API ability id | OpenDesign upstream id |
+|--------------|------|--------------------|------------------------|
+| `deepseek-v4.1-flash` (only public) | `text_simple` | `deepseek-v4.1-flash-eco` | `CD_OD_ECO_UPSTREAM_MODEL` (default `deepseek-v4.1-flash-eco`; set `deepseek-v4.1-flash-eco-1214` after live confirm) |
+| same | `text_full` / `vision` | `deepseek-v4.1-flash` | `deepseek-v4.1-flash-1214` |
+
+New API `model_mapping` is the hop that sends OpenDesign ids. Routing-proxy still
+rewrites to New API ability names so billing keys stay `deepseek-v4.1-flash` /
+`deepseek-v4.1-flash-eco`. Incoming `deepseek-v4.1-flash-1214` is rewritten to
+the public name. Direct `*-eco*` client calls stay 400. Response bodies scrub
+eco and `-1214` aliases back to `deepseek-v4.1-flash`. Ops script:
+`internal/ops/od-channels/apply-od-model-mapping.sh` (dry-run by default).
 
 - Direct `*-eco` calls → 400
 - `GET /v1/models` strips eco

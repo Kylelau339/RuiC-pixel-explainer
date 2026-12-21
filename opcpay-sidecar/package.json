@@ -4,6 +4,6 @@
   "type": "module",
   "scripts": {
     "assert:detectors": "bash scripts/assert-admin-detectors-route.sh .",
-    "test": "node lib/admin-detectors.test.mjs && node lib/admin-usage-board.test.mjs && node lib/ext-trial.test.mjs && npm run assert:detectors"
+    "test": "node lib/admin-detectors.test.mjs && node lib/admin-usage-board.test.mjs && node lib/ext-trial.test.mjs && node scripts/smoke-admin-usage-board.mjs && npm run assert:detectors"
   }
 }

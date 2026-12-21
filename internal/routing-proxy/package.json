@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server.js",
     "smoke": "node server.js --smoke",
-    "test": "node --test test/no-debug-leak.test.mjs"
+    "test": "node --test test/no-debug-leak.test.mjs test/model-ids.test.mjs test/upstream-rewrite.test.mjs"
   },
   "engines": {
     "node": ">=20"

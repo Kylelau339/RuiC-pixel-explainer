@@ -935,7 +935,7 @@ export function hitQuotaFromOther(other, cacheTokens) {
 export function publicFacingModelName(raw) {
   const id = String(raw || "").trim();
   if (!id) return "deepseek-v4.1-flash";
-  if (id === "deepseek-v4.1-flash-eco" || id.endsWith("-eco")) {
+  if (id.includes("-eco") || id.includes("-1214")) {
     return "deepseek-v4.1-flash";
   }
   return id;

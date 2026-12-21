@@ -7,7 +7,9 @@
 set -euo pipefail
 
 DB="${CD_NEWAPI_DB:-/opt/cachedeep/new-api/data/one-api.db}"
-MODEL="${CD_REAPER_MODEL:-deepseek-v4.1-flash}"
+# Probe OpenDesign directly (channel key). Must use the OD Flash id, not the
+# public / New API ability name. Override with CD_REAPER_MODEL if needed.
+MODEL="${CD_REAPER_MODEL:-deepseek-v4.1-flash-1214}"
 LOCK="${CD_REAPER_LOCK:-/tmp/od-channel-health-reaper.lock}"
 COMPOSE_DIR="${CD_NEWAPI_COMPOSE:-/opt/cachedeep/new-api}"
 
@@ -26,7 +28,7 @@ python3 - <<'PY'
 import json, os, sqlite3, time, urllib.request
 
 db = os.environ.get("CD_NEWAPI_DB", "/opt/cachedeep/new-api/data/one-api.db")
-model = os.environ.get("CD_REAPER_MODEL", "deepseek-v4.1-flash")
+model = os.environ.get("CD_REAPER_MODEL", "deepseek-v4.1-flash-1214")
 con = sqlite3.connect(db)
 cur = con.cursor()
 rows = list(

@@ -64,6 +64,7 @@ import { admitPass, settlePass, releasePass, usageFromSseText } from "./lib/pass
 import {
   normalizePathname,
   isChatCompletions,
+  isHeavyRelayPath,
   isPassAdmitPath,
   isModelsList,
 } from "./lib/pass-paths.js";
@@ -2367,23 +2368,29 @@ const server = http.createServer(async (req, res) => {
       } catch {
         /* identity optional */
       }
-      // Public-model scrub (eco hide) + API-232 legacy `[cd-debug]` strip when messages[] present.
+      // Text relay paths keep the public chat model. Other /v1 APIs keep the caller's model.
+      const rewriteModel = isHeavyRelayPath(url.pathname);
       let rewriteBody = null;
       let payload = null;
       try {
         const raw = await readBody(req);
-        const publicModel = enforcePublicModelBody(raw);
-        if (!publicModel.ok) {
-          res.writeHead(publicModel.status, { "content-type": "application/json" });
-          res.end(JSON.stringify(publicModel.body));
-          return;
+        let publicChanged = false;
+        if (rewriteModel) {
+          const publicModel = enforcePublicModelBody(raw);
+          if (!publicModel.ok) {
+            res.writeHead(publicModel.status, { "content-type": "application/json" });
+            res.end(JSON.stringify(publicModel.body));
+            return;
+          }
+          payload = publicModel.payload;
+          publicChanged = publicModel.changed;
+          rewriteBody = publicModel.body;
         }
-        payload = publicModel.payload;
         if (payload == null && raw && raw.length) {
           try {
             payload = JSON.parse(raw.toString("utf8"));
           } catch {
-            rewriteBody = publicModel.body;
+            rewriteBody = raw;
             payload = null;
           }
         }
@@ -2404,10 +2411,10 @@ const server = http.createServer(async (req, res) => {
           }
           payload = debug.payload;
           rewriteBody = Buffer.from(JSON.stringify(payload));
-        } else if (payload != null && publicModel.changed) {
+        } else if (payload != null && publicChanged) {
           rewriteBody = Buffer.from(JSON.stringify(payload));
-        } else {
-          rewriteBody = publicModel.body;
+        } else if (rewriteBody == null) {
+          rewriteBody = raw;
         }
       } catch {
         /* fall through — proxy will read empty / fail open */
@@ -2431,7 +2438,7 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       const passActive = passDecision?.billing === "pass";
-      if (passActive && passDecision.model && payload && typeof payload === "object") {
+      if (rewriteModel && passActive && passDecision.model && payload && typeof payload === "object") {
         payload.model = passDecision.model;
         if (payload.stream) {
           payload.stream_options = { ...(payload.stream_options || {}), include_usage: true };

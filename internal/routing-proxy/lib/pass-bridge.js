@@ -116,15 +116,21 @@ async function post(pathname, body) {
 
 export async function admitPass({ userId, tokenKey, payload }) {
   if (!userId && !tokenKey) return { billing: "payg", ok: true };
+  const paygLeaseId = `payg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
   try {
     const { data } = await post("/internal/pass/admit", {
       user_id: userId,
       token_key: tokenKey,
       payload,
+      payg_lease_id: paygLeaseId,
     });
-    if (!data || !data.billing) return sidecarFallback(tokenKey, "empty");
+    if (!data || !data.billing) {
+      await releasePass(data?.payg_lease_id || paygLeaseId);
+      return sidecarFallback(tokenKey, "empty");
+    }
     return data;
   } catch {
+    await releasePass(paygLeaseId);
     return sidecarFallback(tokenKey, "unreachable");
   }
 }
@@ -139,10 +145,13 @@ export async function settlePass(body) {
 
 export async function releasePass(leaseId) {
   if (!leaseId) return;
-  try {
-    await post("/internal/pass/release", { lease_id: leaseId });
-  } catch {
-    /* ignore */
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await post("/internal/pass/release", { lease_id: leaseId });
+      return;
+    } catch {
+      /* retry once; sidecar lease TTL clears a lease that never releases */
+    }
   }
 }
 

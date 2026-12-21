@@ -28,6 +28,7 @@ const {
   beginPaygAdmission,
   endPaygAdmission,
   openPassHoldForUser,
+  forgetStalePaygLeases,
 } = await import("./pass-wallet.js");
 const { estimateInputTokens } = await import("./pass-admit.js");
 
@@ -981,5 +982,119 @@ const floored = await settlePassRequest(
 );
 assert.equal(floored.usage.prompt_tokens, 4000);
 assert.ok(floored.usage.official_micro_usd > 0);
+
+let pendingBalance = 100;
+const pendingDebits = [];
+let pendingLogs = [];
+const pendingDeps = {
+  hasAdmin: () => true,
+  getUser: async () => ({ id: 93, username: "pending", quota: pendingBalance }),
+  credit: async (_id, quota) => {
+    pendingBalance += quota;
+    return { ok: true };
+  },
+  debit: async (_id, deep) => {
+    const quota = Math.round(deep * 50000);
+    pendingDebits.push(quota);
+    pendingBalance -= quota;
+    return { ok: true };
+  },
+  listLogs: async () => ({ ok: true, items: pendingLogs }),
+  listQuotaLogs: async () => ({ ok: true, items: [] }),
+};
+await preparePassWallet(
+  { leaseId: "hold_pending", userId: "93", officialMicroUsd: 5_000_000, model: "deepseek-v4.1-flash-eco" },
+  pendingDeps
+);
+pendingBalance -= 40;
+const pendingSettle = await settlePassWallet(
+  "hold_pending",
+  { prompt_tokens: 8, completion_tokens: 2 },
+  pendingDeps
+);
+assert.equal(pendingSettle.ok, false);
+assert.equal(pendingBalance, 100);
+assert.equal(openPassHoldForUser("93"), false);
+const paygDuringRefund = await beginPaygAdmission("93");
+assert.equal(paygDuringRefund.ok, true);
+endPaygAdmission(paygDuringRefund.leaseId);
+const blockedWhileRefund = await preparePassWallet(
+  { leaseId: "hold_pending_next", userId: "93", officialMicroUsd: 50_000, model: "deepseek-v4.1-flash-eco" },
+  pendingDeps
+);
+assert.equal(blockedWhileRefund.ok, false);
+assert.equal(blockedWhileRefund.reason, "refund_pending");
+pendingLogs = [
+  {
+    id: 9301,
+    model_name: "deepseek-v4.1-flash-eco",
+    prompt_tokens: 8,
+    completion_tokens: 2,
+    quota: 40,
+    created_at: Math.floor(Date.now() / 1000),
+  },
+];
+const pendingRetry = await settlePassWallet(
+  "hold_pending",
+  { prompt_tokens: 8, completion_tokens: 2 },
+  pendingDeps
+);
+assert.equal(pendingRetry.ok, true);
+assert.equal(pendingBalance, 100);
+
+let releaseBalance = 20;
+let releaseFails = true;
+const releaseDeps = {
+  hasAdmin: () => true,
+  getUser: async () => ({ id: 94, username: "release", quota: releaseBalance }),
+  credit: async (_id, quota) => {
+    releaseBalance += quota;
+    return { ok: true };
+  },
+  debit: async (_id, deep) => {
+    if (releaseFails) return { ok: false };
+    releaseBalance -= Math.round(deep * 50000);
+    return { ok: true };
+  },
+  listLogs: async () => ({ ok: true, items: [] }),
+  listQuotaLogs: async () => ({ ok: true, items: [] }),
+};
+await preparePassWallet(
+  { leaseId: "hold_release_fail", userId: "94", officialMicroUsd: 5_000_000, model: "deepseek-v4.1-flash-eco" },
+  releaseDeps
+);
+const failedRelease = await settlePassWallet(
+  "hold_release_fail",
+  { prompt_tokens: 0, completion_tokens: 0 },
+  releaseDeps
+);
+assert.equal(failedRelease.ok, false);
+assert.equal(openPassHoldForUser("94"), true);
+const paygWhileReleaseOpen = await beginPaygAdmission("94");
+assert.equal(paygWhileReleaseOpen.ok, false);
+releaseFails = false;
+const releasedRetry = await settlePassWallet(
+  "hold_release_fail",
+  { prompt_tokens: 0, completion_tokens: 0 },
+  releaseDeps
+);
+assert.equal(releasedRetry.ok, true);
+assert.equal(openPassHoldForUser("94"), false);
+
+const minted = await beginPaygAdmission("95", "payg_lost_admit");
+assert.equal(minted.leaseId, "payg_lost_admit");
+assert.equal(endPaygAdmission("payg_lost_admit"), true);
+const stale = await beginPaygAdmission("96", "payg_stale");
+assert.equal(stale.ok, true);
+forgetStalePaygLeases(Date.now() + 25 * 60 * 60_000);
+const afterStale = await preparePassWallet(
+  { leaseId: "hold_after_stale", userId: "96", officialMicroUsd: 50_000, model: "deepseek-v4.1-flash-eco" },
+  {
+    hasAdmin: () => true,
+    getUser: async () => ({ id: 96, username: "stale", quota: 100_000 }),
+    credit: async () => ({ ok: true }),
+  }
+);
+assert.equal(afterStale.ok, true);
 
 console.log("pass-engine ok");

@@ -133,21 +133,48 @@ export function openPassHoldForUser(userId) {
   return Object.values(data.holds || {}).some((hold) => holdBlocksPayg(hold, userId, apiId));
 }
 
+export function forgetStalePaygLeases(now = Date.now()) {
+  const ttl = leaseTtlMs();
+  for (const [leaseId, row] of paygLeases) {
+    const at = typeof row === "object" ? Number(row.at) || 0 : 0;
+    if (!at || now - at >= ttl) paygLeases.delete(leaseId);
+  }
+}
+
+function paygOwner(row) {
+  return typeof row === "object" ? row.userId : row;
+}
+
 function paygInflight(userId) {
+  forgetStalePaygLeases();
   const apiId = String(userId || "").replace(/^cd_uid_/, "");
-  for (const owner of paygLeases.values()) {
+  for (const row of paygLeases.values()) {
+    const owner = paygOwner(row);
     if (owner === userId || String(owner).replace(/^cd_uid_/, "") === apiId) return true;
   }
   return false;
 }
 
-export async function beginPaygAdmission(userId) {
+function refundWaveOpen(userId) {
+  const apiId = String(userId || "").replace(/^cd_uid_/, "");
+  if (!apiId) return false;
+  const wave = readHolds().users?.[apiId];
+  return Boolean(wave?.awaiting_refund);
+}
+
+export async function beginPaygAdmission(userId, leaseId) {
   if (!userId) return { ok: true, leaseId: null };
   return withWalletLock(async () => {
+    forgetStalePaygLeases();
     if (openPassHoldForUser(userId)) return { ok: false, reason: "pass_hold_open" };
-    const leaseId = `payg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-    paygLeases.set(leaseId, userId);
-    return { ok: true, leaseId };
+    const id =
+      typeof leaseId === "string" && leaseId.startsWith("payg_")
+        ? leaseId
+        : `payg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    const existing = paygLeases.get(id);
+    if (existing && paygOwner(existing) !== userId) return { ok: false, reason: "payg_lease_conflict" };
+    paygLeases.set(id, { userId, at: Date.now() });
+    return { ok: true, leaseId: id };
   });
 }
 
@@ -171,6 +198,9 @@ export async function preparePassWallet({ leaseId, userId, officialMicroUsd, mod
     if (!user) return { ok: false, waived: false, reason: "user_missing" };
     if (paygInflight(userId) || paygInflight(apiId)) {
       return { ok: false, waived: false, reason: "payg_inflight" };
+    }
+    if (refundWaveOpen(userId) || refundWaveOpen(apiId)) {
+      return { ok: false, waived: false, reason: "refund_pending" };
     }
     const before = Number(user.quota || 0);
     const need = microToQuota(officialMicroUsd || 50_000);
@@ -488,42 +518,82 @@ function otherHoldInFlight(data, leaseId, apiId) {
   );
 }
 
+async function debitQuota(hold, quota, deps, reason) {
+  const amount = Math.max(0, Math.round(Number(quota) || 0));
+  if (!(amount > 0)) return { ok: true };
+  const debit = deps.debit || debitNewApiDeep;
+  const removed = await debit(hold.apiId, amount / (QUOTA_PER_USD * 0.1), reason);
+  if (!removed?.ok) return { ok: false, reason: "hold_release_failed" };
+  return { ok: true };
+}
+
 async function releaseTemporaryQuota(data, hold, deps, { refundPending }) {
   if (otherHoldInFlight(data, hold.leaseId, hold.apiId)) return { ok: true };
   const wave = data.users?.[hold.apiId];
-  const temporary = Math.max(0, Number(wave?.temporary) || 0);
-  if (!(temporary > 0)) return { ok: true };
+  if (!wave) return { ok: true };
+  const temporary = Math.max(0, Number(wave.temporary) || 0);
+  if (!(temporary > 0) && !wave.awaiting_refund) {
+    if (!refundPending) delete data.users[hold.apiId];
+    return { ok: true };
+  }
   const current = await readQuota(hold.apiId, deps);
   if (current == null) return { ok: false, reason: "hold_release_pending" };
-  let remove = 0;
+  const own = Math.max(0, Number(wave.own) || 0);
+  const last = wave.last_quota == null ? current : Number(wave.last_quota);
+  const drop = Math.max(0, last - current);
+  const gain = Math.max(0, current - last);
+  const ownNow = own + gain;
+  const temporaryLeft = Math.max(0, temporary - drop);
+  const remove = Math.min(temporaryLeft, Math.max(0, current - ownNow));
+  const debited = await debitQuota(hold, remove, deps, "pass-hold-release");
+  if (!debited.ok) return debited;
+  const left = Math.max(0, current - remove);
   if (refundPending) {
-    remove = Math.min(temporary, current);
-  } else {
-    const own = Math.max(0, Number(wave.own) || 0);
-    const last = wave.last_quota == null ? current : Number(wave.last_quota);
-    const drop = Math.max(0, last - current);
-    const gain = Math.max(0, current - last);
-    const ownNow = own + gain;
-    const temporaryLeft = Math.max(0, temporary - drop);
-    remove = Math.min(temporaryLeft, Math.max(0, current - ownNow));
-  }
-  if (remove > 0) {
-    const debit = deps.debit || debitNewApiDeep;
-    const removed = await debit(hold.apiId, remove / (QUOTA_PER_USD * 0.1), "pass-hold-release");
-    if (!removed?.ok) return { ok: false, reason: "hold_release_failed" };
+    wave.temporary = Math.max(0, temporaryLeft - remove);
+    wave.own = ownNow;
+    wave.last_quota = left;
+    wave.awaiting_refund = true;
+    wave.released_balance = left;
+    data.users[hold.apiId] = wave;
+    hold.quota_released = true;
+    return { ok: true };
   }
   delete data.users[hold.apiId];
   return { ok: true };
 }
 
+async function clawBackRefund(data, hold, deps) {
+  const wave = data.users?.[hold.apiId];
+  if (!wave?.awaiting_refund || !hold.quota_released) return { ok: true };
+  if (otherHoldInFlight(data, hold.leaseId, hold.apiId)) {
+    return { ok: false, reason: "hold_release_pending" };
+  }
+  const current = await readQuota(hold.apiId, deps);
+  if (current == null) return { ok: false, reason: "hold_release_pending" };
+  const refunded = Math.max(0, Math.round(Number(hold.refunded_quota) || 0));
+  const released = Math.max(0, Number(wave.released_balance) || 0);
+  const own = Math.max(0, Number(wave.own) || 0);
+  const preRefund = current - refunded;
+  const expectedOwn = Math.max(0, own + (preRefund - released));
+  const remove = Math.max(0, current - expectedOwn);
+  const debited = await debitQuota(hold, remove, deps, "pass-refund-clawback");
+  if (!debited.ok) return debited;
+  delete data.users[hold.apiId];
+  hold.quota_released = false;
+  return { ok: true };
+}
+
 async function finishPassRequest(data, hold, leaseId, deps, failure) {
   hold.leaseId = leaseId;
+  const released = await releaseTemporaryQuota(data, hold, deps, { refundPending: !hold.refund_credited });
+  if (!released.ok) {
+    data.holds[leaseId] = hold;
+    writeHolds(data);
+    return released;
+  }
   hold.request_done = true;
   data.holds[leaseId] = hold;
   writeHolds(data);
-  const released = await releaseTemporaryQuota(data, hold, deps, { refundPending: !hold.refund_credited });
-  writeHolds(data);
-  if (!released.ok) return released;
   return failure;
 }
 
@@ -573,13 +643,19 @@ export async function settlePassWallet(leaseId, usage = {}, deps = {}) {
       data.holds[leaseId] = hold;
       writeHolds(data);
     }
-    hold.request_done = true;
+    const clawed = await clawBackRefund(data, hold, deps);
+    if (!clawed.ok) {
+      data.holds[leaseId] = hold;
+      writeHolds(data);
+      return clawed;
+    }
     const released = await releaseTemporaryQuota(data, hold, deps, { refundPending: false });
     if (!released.ok) {
       data.holds[leaseId] = hold;
       writeHolds(data);
       return released;
     }
+    hold.request_done = true;
     hold.settled = true;
     hold.settledAt = new Date().toISOString();
     data.holds[leaseId] = hold;
@@ -589,6 +665,7 @@ export async function settlePassWallet(leaseId, usage = {}, deps = {}) {
 }
 
 export async function reconcilePassWalletHolds(deps = {}) {
+  forgetStalePaygLeases();
   const data = readHolds();
   const ttl = leaseTtlMs();
   const now = Date.now();

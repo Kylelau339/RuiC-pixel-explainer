@@ -168,6 +168,29 @@ test("non-stream response never contains [cd-debug]", async () => {
   assertClean("upstream request", JSON.stringify(upstreamBodies[0]));
 });
 
+test("embeddings keeps the caller model", async () => {
+  upstreamBodies.length = 0;
+  const res = await fetch(`http://127.0.0.1:${proxyPort}/v1/embeddings`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer sk-test" },
+    body: JSON.stringify({ model: "text-embedding-3-small", input: "hello" }),
+  });
+  assert.equal(res.status, 200);
+  assert.equal(upstreamBodies.length, 1);
+  assert.equal(upstreamBodies[0].model, "text-embedding-3-small");
+});
+
+test("completions still rewrite a foreign chat model", async () => {
+  upstreamBodies.length = 0;
+  const res = await fetch(`http://127.0.0.1:${proxyPort}/v1/completions`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer sk-test" },
+    body: JSON.stringify({ model: "other-chat", prompt: "hello" }),
+  });
+  assert.equal(res.status, 200);
+  assert.equal(upstreamBodies.at(-1).model, "deepseek-v4.1-flash");
+});
+
 test("client-echoed legacy header in history is not forwarded", async () => {
   upstreamBodies.length = 0;
   const { text } = await chat({

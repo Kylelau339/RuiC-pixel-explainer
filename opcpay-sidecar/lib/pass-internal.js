@@ -37,13 +37,19 @@ export async function handlePassInternal(req, res, url, helpers) {
   if (url.pathname === "/internal/pass/admit") {
     const tokenKey = body.token_key || body.tokenKey;
     const userId = resolvePayUserId(body.user_id || body.userId) || resolveUserIdFromToken(tokenKey);
+    let clientGone = Boolean(req.aborted || req.destroyed || req.socket?.destroyed);
+    const markGone = () => {
+      clientGone = true;
+    };
+    req.on("close", markGone);
     const decision = await admitPassRequest({
       userId,
       tokenKey,
       payload: body.payload || {},
       leaseId: body.lease_id,
+      paygLeaseId: body.payg_lease_id || body.paygLeaseId,
     });
-    const clientGone = Boolean(req.aborted || req.destroyed || req.socket?.destroyed);
+    clientGone = clientGone || Boolean(req.aborted || req.destroyed || req.socket?.destroyed);
     if (clientGone) {
       if (decision.lease_id) await releasePassRequest(decision.lease_id);
       if (decision.payg_lease_id) endPaygAdmission(decision.payg_lease_id);

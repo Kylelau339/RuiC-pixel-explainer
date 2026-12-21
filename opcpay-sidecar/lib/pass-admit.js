@@ -99,7 +99,7 @@ export async function admitPassRequest(input, deps = {}) {
   const beginPayg = deps.beginPayg || beginPaygAdmission;
   const paygOrHold = async () => {
     if (!userId) return payg;
-    const started = await beginPayg(userId);
+    const started = await beginPayg(userId, input.paygLeaseId);
     if (!started?.ok) {
       return {
         ok: false,

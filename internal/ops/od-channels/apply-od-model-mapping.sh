@@ -43,28 +43,70 @@ fi
 
 python3 - "$DB" "$MAPPING" "$APPLY" <<'PY'
 import json, sqlite3, sys
+from urllib.parse import urlparse
 
 db, mapping, apply = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
-json.loads(mapping)
+wanted = json.loads(mapping)
+if not isinstance(wanted, dict):
+    raise SystemExit("mapping must be a JSON object")
+
+def is_od_channel(base_url):
+    host = (urlparse(base_url or "").hostname or "").lower()
+    return "open-design" in host
+
+def merged_mapping(current):
+    existing = {}
+    raw = (current or "").strip()
+    if raw:
+        try:
+            parsed = json.loads(raw)
+        except Exception:
+            parsed = None
+        if isinstance(parsed, dict):
+            existing = parsed
+        else:
+            return None
+    next_map = dict(existing)
+    next_map.update(wanted)
+    return json.dumps(next_map, separators=(",", ":"), ensure_ascii=False)
+
 con = sqlite3.connect(db)
 cur = con.cursor()
 rows = list(cur.execute(
-    "SELECT id, name, status, models, model_mapping FROM channels ORDER BY id"
+    "SELECT id, name, status, models, model_mapping, base_url FROM channels ORDER BY id"
 ))
 print(f"channels={len(rows)}")
-for cid, name, status, models, current in rows:
+updated = 0
+skipped = 0
+for cid, name, status, models, current, base_url in rows:
+    host = urlparse(base_url or "").hostname or ""
     current = current or ""
-    print(f"ch{cid} status={status} name={name!r} models={models!r} mapping_len={len(current)}")
-    if apply and current != mapping:
-        cur.execute("UPDATE channels SET model_mapping=? WHERE id=?", (mapping, cid))
+    print(
+        f"ch{cid} status={status} name={name!r} host={host!r} "
+        f"models={models!r} mapping_len={len(current)}"
+    )
+    if not is_od_channel(base_url):
+        skipped += 1
+        print(f"ch{cid} skip (not OpenDesign)")
+        continue
+    merged = merged_mapping(current)
+    if merged is None:
+        skipped += 1
+        print(f"ch{cid} skip (existing model_mapping is not a JSON object)")
+        continue
+    if apply and merged != current:
+        cur.execute("UPDATE channels SET model_mapping=? WHERE id=?", (merged, cid))
+        updated += 1
         print(f"ch{cid} mapping_updated")
     elif apply:
         print(f"ch{cid} mapping_unchanged")
+    else:
+        print(f"ch{cid} would_write mapping_len={len(merged)}")
 if apply:
     con.commit()
-    print("applied")
+    print(f"applied updated={updated} skipped={skipped}")
 else:
-    print("dry-run (pass --apply to write)")
+    print(f"dry-run skipped_non_od_or_bad_mapping={skipped} (pass --apply to write)")
 con.close()
 PY
 

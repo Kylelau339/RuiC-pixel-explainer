@@ -42,7 +42,9 @@ Public / New API ability names stay `deepseek-v4.1-flash` and internal
 | `deepseek-v4.1-flash-eco` | `CD_OD_ECO_UPSTREAM_MODEL` (default legacy `deepseek-v4.1-flash-eco`; optional `deepseek-v4.1-flash-eco-1214`) |
 
 The 2026-12-21 OpenDesign price table still lists both eco ids. Do not switch
-eco until the live channel id is confirmed. Dry-run first:
+eco until the live channel id is confirmed. The apply script writes mapping
+only on channels whose `base_url` host contains `open-design`, and merges into
+any existing mapping keys. Dry-run first:
 
 ```bash
 # print mapping only
@@ -57,4 +59,5 @@ sudo CD_OD_ECO_UPSTREAM_MODEL=deepseek-v4.1-flash-eco \
   internal/ops/od-channels/apply-od-model-mapping.sh --apply
 ```
 
-Health reaper probes OpenDesign with `deepseek-v4.1-flash-1214`.
+Health reaper probes OpenDesign channels with `deepseek-v4.1-flash-1214`.
+Other channel hosts keep `deepseek-v4.1-flash`.

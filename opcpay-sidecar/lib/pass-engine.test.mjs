@@ -21,7 +21,7 @@ const { admitPassRequest } = await import("./pass-admit.js");
 const { appendUsage } = await import("./pass-usage-ledger.js");
 const { acquirePassSlot, releasePassSlot, passSlotCount, resetPassSlots } = await import("./pass-slots.js");
 const { usdToMicro } = await import("./pass-cost.js");
-const { preparePassWallet, settlePassWallet } = await import("./pass-wallet.js");
+const { preparePassWallet, settlePassWallet, reconcilePassWalletHolds } = await import("./pass-wallet.js");
 const { estimateInputTokens } = await import("./pass-admit.js");
 
 const flashLog = {
@@ -311,5 +311,197 @@ const secondHold = await settlePassWallet("hold_b", { prompt_tokens: 0, completi
 assert.equal(secondHold.ok, true);
 assert.equal(debits.length, 1);
 assert.ok(balance < 100);
+
+let twinBalance = 100_000;
+const twinCredits = [];
+const twinLogs = [
+  {
+    id: 31,
+    model_name: "deepseek-v4.1-flash-eco",
+    prompt_tokens: 12,
+    completion_tokens: 3,
+    quota: 25,
+    created_at: Math.floor(Date.now() / 1000),
+  },
+  {
+    id: 32,
+    model_name: "deepseek-v4.1-flash-eco",
+    prompt_tokens: 12,
+    completion_tokens: 3,
+    quota: 25,
+    created_at: Math.floor(Date.now() / 1000) + 1,
+  },
+];
+const twinDeps = {
+  hasAdmin: () => true,
+  getUser: async () => ({ id: 61, username: "twin", quota: twinBalance }),
+  credit: async (_id, quota) => {
+    twinBalance += quota;
+    twinCredits.push(quota);
+    return { ok: true };
+  },
+  debit: async (_id, deep) => {
+    const quota = Math.round(deep * 50000);
+    if (twinBalance < quota) return { ok: false };
+    twinBalance -= quota;
+    return { ok: true };
+  },
+  listLogs: async () => ({ ok: true, items: twinLogs }),
+};
+await preparePassWallet(
+  { leaseId: "hold_twin_a", userId: "61", officialMicroUsd: 50_000, model: "deepseek-v4.1-flash-eco" },
+  twinDeps
+);
+await preparePassWallet(
+  { leaseId: "hold_twin_b", userId: "61", officialMicroUsd: 50_000, model: "deepseek-v4.1-flash-eco" },
+  twinDeps
+);
+assert.equal((await settlePassWallet("hold_twin_a", { prompt_tokens: 12, completion_tokens: 3 }, twinDeps)).ok, true);
+assert.equal((await settlePassWallet("hold_twin_b", { prompt_tokens: 12, completion_tokens: 3 }, twinDeps)).ok, true);
+assert.deepEqual(twinCredits, [25, 25]);
+
+const mixedCredits = [];
+const mixedDeps = {
+  ...twinDeps,
+  getUser: async () => ({ id: 62, username: "mix", quota: 100_000 }),
+  credit: async (_id, quota) => {
+    mixedCredits.push(quota);
+    return { ok: true };
+  },
+  listLogs: async () => ({
+    ok: true,
+    items: [
+      { ...twinLogs[0], id: 41, quota: 25 },
+      { ...twinLogs[1], id: 42, quota: 80 },
+    ],
+  }),
+};
+await preparePassWallet(
+  { leaseId: "hold_mix", userId: "62", officialMicroUsd: 50_000, model: "deepseek-v4.1-flash-eco" },
+  mixedDeps
+);
+const mixed = await settlePassWallet("hold_mix", { prompt_tokens: 12, completion_tokens: 3 }, mixedDeps);
+assert.equal(mixed.ok, false);
+assert.equal(mixed.reason, "consume_log_ambiguous");
+assert.deepEqual(mixedCredits, []);
+
+let retryBalance = 20;
+const retryCredits = [];
+let releaseAttempts = 0;
+const retryDeps = {
+  hasAdmin: () => true,
+  getUser: async () => ({ id: 63, username: "retry", quota: retryBalance }),
+  credit: async (_id, quota) => {
+    retryBalance += quota;
+    retryCredits.push(quota);
+    return { ok: true };
+  },
+  debit: async (_id, deep) => {
+    releaseAttempts += 1;
+    if (releaseAttempts === 1) return { ok: false };
+    const quota = Math.round(deep * 50000);
+    if (retryBalance < quota) return { ok: false };
+    retryBalance -= quota;
+    return { ok: true };
+  },
+  listLogs: async () => ({
+    ok: true,
+    items: [
+      {
+        id: 51,
+        model_name: "deepseek-v4.1-flash-eco",
+        prompt_tokens: 9,
+        completion_tokens: 2,
+        quota: 40,
+        created_at: Math.floor(Date.now() / 1000),
+      },
+    ],
+  }),
+};
+await preparePassWallet(
+  { leaseId: "hold_retry", userId: "63", officialMicroUsd: 5_000_000, model: "deepseek-v4.1-flash-eco" },
+  retryDeps
+);
+const firstRetry = await settlePassWallet("hold_retry", { prompt_tokens: 9, completion_tokens: 2 }, retryDeps);
+assert.equal(firstRetry.ok, false);
+retryBalance = Math.max(0, retryBalance - 15);
+const secondRetry = await settlePassWallet("hold_retry", { prompt_tokens: 9, completion_tokens: 2 }, retryDeps);
+assert.equal(secondRetry.ok, true);
+assert.deepEqual(retryCredits.filter((quota) => quota === 40), [40]);
+
+let lowBalance = 0;
+const lowDebits = [];
+const lowDeps = {
+  hasAdmin: () => true,
+  getUser: async () => ({ id: 64, username: "low", quota: lowBalance }),
+  credit: async (_id, quota) => {
+    lowBalance += quota;
+    return { ok: true };
+  },
+  debit: async (_id, deep) => {
+    const quota = Math.round(deep * 50000);
+    if (lowBalance < quota) return { ok: false };
+    lowBalance -= quota;
+    lowDebits.push(quota);
+    return { ok: true };
+  },
+  listLogs: async () => ({
+    ok: true,
+    items: [
+      {
+        id: 61,
+        model_name: "deepseek-v4.1-flash-eco",
+        prompt_tokens: 8,
+        completion_tokens: 2,
+        quota: 40,
+        created_at: Math.floor(Date.now() / 1000),
+      },
+    ],
+  }),
+};
+await preparePassWallet(
+  { leaseId: "hold_low", userId: "64", officialMicroUsd: 5_000_000, model: "deepseek-v4.1-flash-eco" },
+  lowDeps
+);
+lowBalance = 15;
+const lowSettle = await settlePassWallet("hold_low", { prompt_tokens: 8, completion_tokens: 2 }, lowDeps);
+assert.equal(lowSettle.ok, true);
+assert.deepEqual(lowDebits, [55]);
+assert.equal(lowBalance, 0);
+
+const expiredCredits = [];
+const expiredDeps = {
+  hasAdmin: () => true,
+  getUser: async () => ({ id: 65, username: "exp", quota: 100_000 }),
+  credit: async (_id, quota) => {
+    expiredCredits.push(quota);
+    return { ok: true };
+  },
+  debit: async () => ({ ok: true }),
+  listLogs: async () => ({
+    ok: true,
+    items: [
+      {
+        id: 71,
+        model_name: "deepseek-v4.1-flash-eco",
+        prompt_tokens: 30,
+        completion_tokens: 6,
+        quota: 70,
+        created_at: Math.floor(Date.now() / 1000),
+      },
+    ],
+  }),
+};
+await preparePassWallet(
+  { leaseId: "hold_expired", userId: "65", officialMicroUsd: 50_000, model: "deepseek-v4.1-flash-eco" },
+  expiredDeps
+);
+const holdsFile = path.join(tmp, "pass-wallet-holds.json");
+const holds = JSON.parse(fs.readFileSync(holdsFile, "utf8"));
+holds.holds.hold_expired.at = new Date(Date.now() - 2 * 24 * 60 * 60_000).toISOString();
+fs.writeFileSync(holdsFile, JSON.stringify(holds));
+await reconcilePassWalletHolds(expiredDeps);
+assert.deepEqual(expiredCredits, []);
+assert.equal(JSON.parse(fs.readFileSync(holdsFile, "utf8")).holds.hold_expired.settled, true);
 
 console.log("pass-engine ok");

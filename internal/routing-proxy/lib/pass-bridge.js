@@ -23,15 +23,54 @@ function billingModeFile() {
   return path.join(dir, "pass-billing-modes.json");
 }
 
+let lastGoodModes = null;
+
+function lastGoodModeFile() {
+  return `${billingModeFile()}.last-good`;
+}
+
+function parseModeFile(file) {
+  const data = JSON.parse(fs.readFileSync(file, "utf8"));
+  if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("bad_modes");
+  return data;
+}
+
+function readBillingModes() {
+  try {
+    const data = parseModeFile(billingModeFile());
+    lastGoodModes = data;
+    try {
+      fs.writeFileSync(lastGoodModeFile(), JSON.stringify(data));
+    } catch {
+      /* memory cache still covers this process */
+    }
+    return data;
+  } catch {
+    if (lastGoodModes) return lastGoodModes;
+    try {
+      lastGoodModes = parseModeFile(lastGoodModeFile());
+      return lastGoodModes;
+    } catch {
+      return null;
+    }
+  }
+}
+
 function localPassOnly(tokenKey) {
   const raw = normalizeTokenKey(tokenKey);
   if (!raw) return false;
+  const data = readBillingModes();
+  if (!data) return false;
+  const fp = createHash("sha256").update(raw).digest("hex").slice(0, 24);
+  return data?.byKey?.[fp]?.mode === "pass_only";
+}
+
+export function resetBillingModeCache() {
+  lastGoodModes = null;
   try {
-    const data = JSON.parse(fs.readFileSync(billingModeFile(), "utf8"));
-    const fp = createHash("sha256").update(raw).digest("hex").slice(0, 24);
-    return data?.byKey?.[fp]?.mode === "pass_only";
+    fs.unlinkSync(lastGoodModeFile());
   } catch {
-    return fs.existsSync(billingModeFile());
+    /* absent */
   }
 }
 

@@ -247,6 +247,11 @@ const walletSettle = await settlePassWallet(
 assert.equal(walletSettle.ok, true);
 assert.deepEqual(credited, [120]);
 
+const mapped = defaultPassEngineConfig();
+mapped.plans = mapped.plans.map((plan) => (plan.id === "day_lite" ? { ...plan, sku_id: "sku_day_lite" } : plan));
+writePassEngineConfig(mapped, "test");
+assert.equal(readPassEngineConfig().plans.find((plan) => plan.id === "day_lite").sku_id, "sku_day_lite");
+
 const passOnlyMissing = await admitPassRequest({
   userId: null,
   tokenKey: "pass-only-key",

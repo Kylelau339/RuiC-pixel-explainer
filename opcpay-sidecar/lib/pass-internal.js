@@ -6,6 +6,7 @@ import { admitPassRequest } from "./pass-admit.js";
 import { settlePassRequest, releasePassRequest } from "./pass-settle.js";
 import { readPassEngineConfig } from "./pass-engine-config.js";
 import { resolvePayUserId } from "./session.js";
+import { resolveUserIdFromToken } from "./pass-token-identity.js";
 
 export function internalPassAllowed(req) {
   const remote = String(req.socket?.remoteAddress || "").replace(/^::ffff:/, "");
@@ -33,10 +34,11 @@ export async function handlePassInternal(req, res, url, helpers) {
   if (req.method !== "POST") return send(req, res, 405, { ok: false, error: "method" });
   const body = await readJson(req);
   if (url.pathname === "/internal/pass/admit") {
-    const userId = resolvePayUserId(body.user_id || body.userId);
+    const tokenKey = body.token_key || body.tokenKey;
+    const userId = resolvePayUserId(body.user_id || body.userId) || resolveUserIdFromToken(tokenKey);
     const decision = await admitPassRequest({
       userId,
-      tokenKey: body.token_key || body.tokenKey,
+      tokenKey,
       payload: body.payload || {},
       leaseId: body.lease_id,
     });

@@ -31,7 +31,7 @@ function localPassOnly(tokenKey) {
     const fp = createHash("sha256").update(raw).digest("hex").slice(0, 24);
     return data?.byKey?.[fp]?.mode === "pass_only";
   } catch {
-    return false;
+    return fs.existsSync(billingModeFile());
   }
 }
 

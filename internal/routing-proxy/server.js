@@ -574,6 +574,8 @@ function stripClientForceHeaders(headers) {
     "x-cd-route-reason",
     "x-cd-upstream-model",
     "x-cd-vision-hint",
+    "x-cd-prefer-pool",
+    "x-cd-sticky",
   ]);
   for (const k of Object.keys(headers)) {
     const low = k.toLowerCase();
@@ -1425,7 +1427,7 @@ async function handleChat(req, res) {
   if (passActive && passDecision.model) {
     next.model = passDecision.model;
   }
-  if (next.stream) {
+  if (next.stream && (passActive || next.stream_options?.include_usage)) {
     next.stream_options = { ...(next.stream_options || {}), include_usage: true };
   }
 
@@ -2105,6 +2107,7 @@ async function handleChat(req, res) {
                     if (clientGone) {
                       clearKa();
                       cancelActiveReader();
+                      await finishPass(textBuf, true);
                       return;
                     }
                     textBuf += decoder.decode();
@@ -2180,6 +2183,7 @@ async function handleChat(req, res) {
   }
   recordUsage(tokensFromChatJson(outBuf));
   if (passActive) {
+    passSettled = true;
     let parsed = {};
     try {
       parsed = JSON.parse(outBuf.toString("utf8"));
@@ -2195,11 +2199,10 @@ async function handleChat(req, res) {
       route: passDecision.route,
       prompt_tokens: Number(usage.prompt_tokens || 0),
       completion_tokens: Number(usage.completion_tokens || 0),
-      cache_tokens: Number(usage.prompt_tokens_details?.cached_tokens || 0),
+      cache_tokens: Number(usage.prompt_tokens_details?.cached_tokens || usage.cache_tokens || 0),
       disconnected: false,
       estimated: !usage.prompt_tokens,
     });
-    passSettled = true;
   }
   outBuf = scrubResponseModelJson(outBuf); // API-168 eco model field
   outBuf = scrubClientResponseBuffer(outBuf); // API-172 OD ids/strings

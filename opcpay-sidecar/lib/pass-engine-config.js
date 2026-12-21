@@ -177,10 +177,12 @@ export function validatePassEngineConfig(input) {
     hit: positive(src.official_usd_per_1m?.hit, base.official_usd_per_1m.hit),
     output: positive(src.official_usd_per_1m?.output, base.official_usd_per_1m.output),
   };
-  const plansIn = Array.isArray(src.plans) ? src.plans : base.plans;
+  const plansIn = Array.isArray(src.plans) && src.plans.length ? src.plans : null;
+  if (!plansIn) errors.push("plans");
+  const planSource = plansIn || base.plans;
   const plans = [];
   const seen = new Set();
-  for (const raw of plansIn) {
+  for (const raw of planSource) {
     const id = String(raw?.id || "").trim();
     if (!id || seen.has(id)) {
       errors.push(`plan_id:${id || "missing"}`);

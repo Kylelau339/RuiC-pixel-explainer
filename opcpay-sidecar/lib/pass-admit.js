@@ -103,10 +103,7 @@ export async function admitPassRequest(input, deps = {}) {
 
   const plan = resolvePlan(ent, config);
   if (!plan || !(plan.hard_usd > 0)) {
-    if (mode === "pass_only") {
-      return { ok: false, billing: "reject", http_status: 403, error: "pass_plan_missing", message: "通行證方案未設定上限。" };
-    }
-    return payg;
+    return { ok: false, billing: "reject", http_status: 403, error: "pass_plan_missing", message: "通行證方案未設定上限。" };
   }
 
   const inputTokens = estimateInputTokens(input.payload);
@@ -141,7 +138,7 @@ export async function admitPassRequest(input, deps = {}) {
     };
   }
 
-  const pool = sharedPoolState(config, nowMs, rows);
+  const pool = deps.pool || (await sharedPoolState(config, nowMs, rows));
   if (pool.pass_blocked) {
     return {
       ok: false,

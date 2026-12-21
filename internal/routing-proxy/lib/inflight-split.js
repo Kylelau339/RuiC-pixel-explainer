@@ -37,18 +37,18 @@ export function createInflightSplit({ max, reserved, waitMs, queueMax }) {
 
   function release(kind) {
     if (max <= 0) return;
-    const preferPayg = paygWait.length > 0;
-    const queue = preferPayg ? paygWait : passWait;
-    if (queue.length) {
-      const next = queue.shift();
+    const passAfterRelease = kind === "pass" ? Math.max(0, pass - 1) : pass;
+    const nextPayg = paygWait[0] || null;
+    const nextPass = !nextPayg && passWait[0] && passAfterRelease < passCap() ? passWait[0] : null;
+    const next = nextPayg || nextPass;
+    if (next) {
+      const queue = next.kind === "payg" ? paygWait : passWait;
+      queue.shift();
       clearTimeout(next.timer);
       if (next.kind === "pass") {
-        /* slot transferred; counts stay */
-        if (kind !== "pass") {
-          pass += 1;
-        }
-      } else if (kind === "pass") {
-        pass = Math.max(0, pass - 1);
+        pass = passAfterRelease + 1;
+      } else {
+        pass = passAfterRelease;
       }
       next.resolve({ ok: true, queued: true });
       return;

@@ -464,7 +464,7 @@ export async function buildRouteMixReport(rangeRaw = "24h") {
   const config = readPassEngineConfig();
   const burnSum = agg.totals.est_burn_usd;
   const packTotal = config.pool.window_7d_credits_usd;
-  const pool = sharedPoolState(config);
+  const pool = await sharedPoolState(config);
 
   const cache_hit = cacheHitSummary(agg.models);
   cache_hit.range_label = rangeLabel(window.range);

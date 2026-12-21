@@ -117,6 +117,11 @@ export function pausePass({ userId, paused, actor }) {
     err.status = 404;
     throw err;
   }
+  if (ent.revoked) {
+    const err = new Error("pass_revoked");
+    err.status = 409;
+    throw err;
+  }
   const next = saveEntitlement({ ...ent, paused: paused !== false });
   appendPassAudit({ actor, action: next.paused ? "pause" : "resume", userId: id });
   return { ok: true, entitlement: next };
@@ -126,7 +131,7 @@ export function extendPass({ userId, hours, actor }) {
   const id = requireUser(userId);
   const ent = latestEntitlement(id);
   const add = Number(hours);
-  if (!ent || !(add > 0) || add > 24 * 366) {
+  if (!ent || ent.revoked || !(add > 0) || add > 24 * 366) {
     const err = new Error("extend_invalid");
     err.status = 400;
     throw err;

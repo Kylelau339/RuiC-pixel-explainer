@@ -144,7 +144,7 @@ export function saveEntitlement(entitlement) {
 }
 
 export function latestEntitlement(userId) {
-  const rows = listEntitlements(userId);
+  const rows = listEntitlements(userId).filter((row) => !row.revoked);
   if (!rows.length) return null;
   return rows.reduce((best, row) => {
     if (!best) return row;

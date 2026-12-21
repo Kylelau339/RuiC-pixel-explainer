@@ -3152,7 +3152,7 @@ async function handler(req, res) {
       const config = readPassEngineConfig();
       const since = Date.now() - 24 * 3600 * 1000;
       const day = sumOfficialMicro(readUsageRows(), { sinceMs: since });
-      const pool = sharedPoolState(config);
+      const pool = await sharedPoolState(config);
       let resetCountdownMs = null;
       try {
         const accounts = readProviders()?.accounts || [];
@@ -4100,6 +4100,9 @@ server.listen(PORT, BIND, () => {
   startSettleRecover(pay);
   startPassRecover();
   void reconcilePassWalletHolds();
+  setInterval(() => {
+    void reconcilePassWalletHolds();
+  }, 60_000).unref?.();
   startStatusHistoryJob();
   startPricingWindowSync();
   // API-134: keep GroupRatio=0 inside free window; restore when it ends.

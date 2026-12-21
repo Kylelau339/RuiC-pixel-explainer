@@ -3419,6 +3419,7 @@ function bindPassEngineAdmin() {
 bindPassEngineAdmin();
 
 async function loadPassEngine() {
+  window.__passEngineReady = false;
   const data = await payAdminFetch("/admin/passes/engine");
   const cfg = data.config || {};
   const pool = data.pool || {};
@@ -3456,7 +3457,8 @@ async function loadPassEngine() {
         <label>上架 <input data-k="published" type="checkbox" ${plan.published ? "checked" : ""} /></label>
         <label>軟上限 <input data-k="soft_usd" type="number" step="0.1" value="${plan.soft_usd ?? ""}" /></label>
         <label>硬上限 <input data-k="hard_usd" type="number" step="0.1" value="${plan.hard_usd ?? ""}" /></label>
-        <label>tok/s <input data-k="tok_s" type="number" value="${plan.tok_s ?? ""}" /></label>`;
+        <label>tok/s <input data-k="tok_s" type="number" value="${plan.tok_s ?? ""}" /></label>
+        <label>SKU <input data-k="sku_id" value="${String(plan.sku_id || "").replace(/"/g, "")}" /></label>`;
       editor.appendChild(row);
     });
   }
@@ -3466,10 +3468,14 @@ async function loadPassEngine() {
     audit.textContent = JSON.stringify(data.audit || [], null, 2);
   }
   window.__passEngineConfig = cfg;
+  window.__passEngineReady = true;
 }
 
 function collectPassEngineConfig() {
-  const cfg = window.__passEngineConfig || { plans: [] };
+  if (!window.__passEngineReady || !window.__passEngineConfig) {
+    throw new Error("方案尚未載入，不能儲存。");
+  }
+  const cfg = window.__passEngineConfig;
   cfg.multipliers = {
     flash_1214: Number($("#passMult1214")?.value),
     eco: Number($("#passMultEco")?.value),
@@ -3498,6 +3504,7 @@ function collectPassEngineConfig() {
       soft_usd: Number(val("soft_usd")?.value),
       hard_usd: Number(val("hard_usd")?.value),
       tok_s: Number(val("tok_s")?.value),
+      sku_id: val("sku_id")?.value?.trim() || null,
     };
   });
   return cfg;

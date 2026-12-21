@@ -1,7 +1,7 @@
 /**
  * Settle a pass request from tokens already sent, including early disconnect.
  */
-import { appendUsage } from "./pass-usage-ledger.js";
+import { appendUsage, readUsageRows } from "./pass-usage-ledger.js";
 import { upstreamMicroUsd } from "./pass-cost.js";
 import { releasePassSlot } from "./pass-slots.js";
 import { settlePassWallet } from "./pass-wallet.js";
@@ -10,6 +10,11 @@ import { readPassEngineConfig } from "./pass-engine-config.js";
 export async function settlePassRequest(input, deps = {}) {
   const leaseId = input.leaseId || input.lease_id;
   try {
+    if (leaseId && readUsageRows().some((row) => row.leaseId === leaseId)) {
+      const wallet = deps.settleWallet || settlePassWallet;
+      const again = await wallet(leaseId, input);
+      return { ok: again?.ok !== false, already: true, wallet: again };
+    }
     const prompt = Math.max(0, Math.floor(Number(input.prompt_tokens) || 0));
     const completion = Math.max(0, Math.floor(Number(input.completion_tokens) || 0));
     const cache = Math.min(prompt, Math.max(0, Math.floor(Number(input.cache_tokens) || 0)));
@@ -36,7 +41,14 @@ export async function settlePassRequest(input, deps = {}) {
       estimated: input.estimated === true,
     });
     const wallet = deps.settleWallet || settlePassWallet;
-    if (leaseId) await wallet(leaseId);
+    if (leaseId) {
+      const settled = await wallet(leaseId, {
+        prompt_tokens: prompt,
+        completion_tokens: completion,
+        cache_tokens: cache,
+      });
+      if (settled && settled.ok === false) return { ok: false, usage: row, wallet: settled };
+    }
     return { ok: true, usage: row };
   } finally {
     releasePassSlot(leaseId);
@@ -46,7 +58,10 @@ export async function settlePassRequest(input, deps = {}) {
 export async function releasePassRequest(leaseId, deps = {}) {
   try {
     const wallet = deps.settleWallet || settlePassWallet;
-    if (leaseId) await wallet(leaseId);
+    if (leaseId) {
+      const prior = readUsageRows().find((row) => row.leaseId === leaseId);
+      await wallet(leaseId, prior || {});
+    }
   } finally {
     releasePassSlot(leaseId);
   }

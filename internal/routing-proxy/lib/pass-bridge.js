@@ -2,7 +2,38 @@
  * Routing-proxy client for sidecar pass admission.
  * Sidecar down → PAYG continues. Pass decisions never leak upstream names.
  */
+import fs from "node:fs";
+import path from "node:path";
+import { createHash } from "node:crypto";
+
 const SIDECAR = (process.env.CD_PASS_SIDECAR_URL || "http://127.0.0.1:8790").replace(/\/$/, "");
+
+function normalizeTokenKey(tokenKey) {
+  let raw = String(tokenKey || "").trim();
+  if (!raw) return "";
+  if (/^bearer\s+/i.test(raw)) raw = raw.replace(/^bearer\s+/i, "").trim();
+  if (/^sk-/i.test(raw)) raw = raw.slice(3);
+  return raw;
+}
+
+function billingModeFile() {
+  const dir =
+    process.env.CD_PAY_DATA_DIR ||
+    "/opt/cachedeep/opcpay-sidecar/data";
+  return path.join(dir, "pass-billing-modes.json");
+}
+
+function localPassOnly(tokenKey) {
+  const raw = normalizeTokenKey(tokenKey);
+  if (!raw) return false;
+  try {
+    const data = JSON.parse(fs.readFileSync(billingModeFile(), "utf8"));
+    const fp = createHash("sha256").update(raw).digest("hex").slice(0, 24);
+    return data?.byKey?.[fp]?.mode === "pass_only";
+  } catch {
+    return false;
+  }
+}
 
 function internalHeaders() {
   const headers = { "content-type": "application/json", accept: "application/json" };
@@ -28,16 +59,27 @@ async function post(pathname, body) {
 }
 
 export async function admitPass({ userId, tokenKey, payload }) {
-  if (!userId) return { billing: "payg", ok: true };
+  if (!userId && !tokenKey) return { billing: "payg", ok: true };
+  const unavailable = {
+    ok: false,
+    billing: "reject",
+    http_status: 503,
+    error: "pass_billing_unavailable",
+    message: "通行證計費暫時無法確認，請稍後再試。",
+  };
   try {
     const { data } = await post("/internal/pass/admit", {
       user_id: userId,
       token_key: tokenKey,
       payload,
     });
-    if (!data || !data.billing) return { billing: "payg", ok: true, sidecar: "empty" };
+    if (!data || !data.billing) {
+      if (localPassOnly(tokenKey)) return { ...unavailable, sidecar: "empty" };
+      return { billing: "payg", ok: true, sidecar: "empty" };
+    }
     return data;
   } catch {
+    if (localPassOnly(tokenKey)) return { ...unavailable, sidecar: "unreachable" };
     return { billing: "payg", ok: true, sidecar: "unreachable" };
   }
 }

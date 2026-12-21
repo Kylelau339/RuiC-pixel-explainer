@@ -33,11 +33,13 @@ export function sliceSsePayload(payload, { maxChars = 24, jsonObject = false } =
   const out = [];
   for (let i = 0; i < text.length; i += maxChars) {
     const piece = text.slice(i, i + maxChars);
+    const last = i + maxChars >= text.length;
     out.push({
       ...payload,
       choices: [
         {
           ...choice,
+          finish_reason: last ? choice.finish_reason ?? null : null,
           delta: { ...delta, content: piece },
         },
       ],

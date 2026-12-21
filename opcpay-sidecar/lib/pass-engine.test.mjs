@@ -81,6 +81,41 @@ const fallback = await admitPassRequest(
 );
 assert.equal(fallback.billing, "payg");
 
+saveEntitlement({
+  id: "ent_unmapped",
+  userId: "cd_uid_11",
+  redeemKey: "r11",
+  skuId: "sku_unmapped",
+  validFrom: new Date(Date.now() - 1000).toISOString(),
+  validUntil: new Date(Date.now() + 3600_000).toISOString(),
+});
+const unmapped = await admitPassRequest(
+  { userId: "cd_uid_11", billingMode: "auto", payload: { messages: [{ role: "user", content: "hi" }] } },
+  { prepareWallet: wallet }
+);
+assert.equal(unmapped.billing, "reject");
+assert.equal(unmapped.error, "pass_plan_missing");
+
+const { keyFingerprint } = await import("./pass-billing-mode.js");
+assert.equal(keyFingerprint("sk-abc"), keyFingerprint("abc"));
+assert.equal(keyFingerprint("  sk-abc  "), keyFingerprint("abc"));
+
+const { sharedPoolState } = await import("./pass-pool.js");
+const blockedPool = await sharedPoolState(readPassEngineConfig(), Date.now(), [], {
+  logBurn: { ok: true, burn7: usdToMicro(74), burn5: 0 },
+});
+assert.equal(blockedPool.pass_blocked, true);
+assert.equal(blockedPool.spill_to_api_wallet, false);
+
+const { writePassEngineConfig: writeCfg } = await import("./pass-engine-config.js");
+assert.throws(() => writeCfg({ plans: [] }, "test"), /invalid_pass_config/);
+
+const { expirePassSlots, acquirePassSlot: acquireAgain } = await import("./pass-slots.js");
+resetPassSlots();
+assert.equal(acquireAgain({ leaseId: "ttl", userId: "cd_uid_8", limit: 1 }).ok, true);
+expirePassSlots(Date.now() + 16 * 60_000);
+assert.equal(passSlotCount("cd_uid_8"), 0);
+
 appendUsage({
   userId: "cd_uid_8",
   official_micro_usd: usdToMicro(13),

@@ -13,8 +13,17 @@ function modePath() {
   return path.join(dataDir(), "pass-billing-modes.json");
 }
 
+/** Same normalization as the routing proxy: trim, drop Bearer, drop a leading sk-. */
+export function normalizeTokenKey(tokenKey) {
+  let raw = String(tokenKey || "").trim();
+  if (!raw) return "";
+  if (/^bearer\s+/i.test(raw)) raw = raw.replace(/^bearer\s+/i, "").trim();
+  if (/^sk-/i.test(raw)) raw = raw.slice(3);
+  return raw;
+}
+
 export function keyFingerprint(tokenKey) {
-  const raw = String(tokenKey || "");
+  const raw = normalizeTokenKey(tokenKey);
   if (!raw) return null;
   return createHash("sha256").update(raw).digest("hex").slice(0, 24);
 }

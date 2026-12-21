@@ -14,10 +14,12 @@ assert.equal(sliceSsePayload(reasoning, { maxChars: 8 }).length, 1);
 const jsonPayload = { choices: [{ delta: { content: "{\"a\":\"" + "x".repeat(40) + "\"}" } }] };
 assert.equal(sliceSsePayload(jsonPayload, { jsonObject: true, maxChars: 8 }).length, 1);
 
-const text = { choices: [{ delta: { content: "abcdefghijklmnop" } }] };
+const text = { choices: [{ delta: { content: "abcdefghijklmnop" }, finish_reason: "stop" }] };
 const slices = sliceSsePayload(text, { maxChars: 4 });
 assert.ok(slices.length > 1);
 assert.equal(slices.map((s) => s.choices[0].delta.content).join(""), "abcdefghijklmnop");
+assert.equal(slices[0].choices[0].finish_reason, null);
+assert.equal(slices.at(-1).choices[0].finish_reason, "stop");
 
 const kept = paceSseBlock(": ping\n\n");
 assert.equal(kept[0], ": ping\n\n");
@@ -39,5 +41,21 @@ assert.equal(split.snapshot().total, 0);
 const held = await split.acquire("pass");
 held.release();
 assert.equal(split.snapshot().total, 0);
+
+const reserved = createInflightSplit({ max: 4, reserved: 2, waitMs: 200, queueMax: 4 });
+const a = await reserved.acquire("pass");
+const b = await reserved.acquire("pass");
+const queued = reserved.acquire("pass");
+const paygSlot = await reserved.acquire("payg");
+assert.equal(paygSlot.ok, true);
+paygSlot.release();
+assert.equal(reserved.snapshot().pass, 2);
+a.release();
+const granted = await queued;
+assert.equal(granted.ok, true);
+assert.equal(reserved.snapshot().pass, 2);
+granted.release();
+b.release();
+assert.equal(reserved.snapshot().total, 0);
 
 console.log("pass-pace ok");

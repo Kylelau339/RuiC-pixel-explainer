@@ -3,6 +3,7 @@
  * 1 USD = 1_000_000 micro-USD. Upstream cost = official face × model multiplier.
  */
 import { readPassEngineConfig } from "./pass-engine-config.js";
+import { QUOTA_PER_USD } from "./newapi.js";
 
 export function officialMicroUsd(tokens, config = readPassEngineConfig()) {
   const miss = Math.max(0, Math.floor(Number(tokens?.miss) || 0));
@@ -31,6 +32,16 @@ export function upstreamMicroUsd(tokens, model, config = readPassEngineConfig())
     multiplier: mult,
     upstream_micro_usd: Math.round(face * mult),
   };
+}
+
+export function quotaToMicroUsd(quota) {
+  const n = Math.max(0, Math.round(Number(quota) || 0));
+  return Math.round((n / QUOTA_PER_USD) * 1_000_000);
+}
+
+export function isPassChatModel(model, config = readPassEngineConfig()) {
+  const name = String(model || "");
+  return name === config.models.public || name === config.models.fast || name === config.models.eco;
 }
 
 export function usdToMicro(usd) {

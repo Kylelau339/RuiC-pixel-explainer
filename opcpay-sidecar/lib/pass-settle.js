@@ -1,19 +1,23 @@
 /**
  * Settle a pass request from tokens already sent, including early disconnect.
  */
-import { appendUsage, readUsageRows } from "./pass-usage-ledger.js";
+import { appendUsage, applyRefundCap, latestUsageForLease, readUsageRows } from "./pass-usage-ledger.js";
 import { upstreamMicroUsd } from "./pass-cost.js";
 import { releasePassSlot } from "./pass-slots.js";
 import { endPaygAdmission, passHoldInputTokens, settlePassWallet } from "./pass-wallet.js";
 import { readPassEngineConfig } from "./pass-engine-config.js";
 
+export { applyRefundCap };
+
 export async function settlePassRequest(input, deps = {}) {
   const leaseId = input.leaseId || input.lease_id;
+  const config = deps.config || readPassEngineConfig();
   try {
     if (leaseId && readUsageRows().some((row) => row.leaseId === leaseId)) {
       const wallet = deps.settleWallet || settlePassWallet;
       const again = await wallet(leaseId, input);
-      return { ok: again?.ok !== false, already: true, wallet: again };
+      if (again?.ok !== false) applyRefundCap(leaseId, again, input.model || latestUsageForLease(leaseId)?.model, config);
+      return { ok: again?.ok !== false, already: true, wallet: again, usage: latestUsageForLease(leaseId) };
     }
     let prompt = Math.max(0, Math.floor(Number(input.prompt_tokens) || 0));
     const floor = passHoldInputTokens(leaseId);
@@ -21,7 +25,6 @@ export async function settlePassRequest(input, deps = {}) {
     const completion = Math.max(0, Math.floor(Number(input.completion_tokens) || 0));
     const cache = Math.min(prompt, Math.max(0, Math.floor(Number(input.cache_tokens) || 0)));
     const miss = Math.max(0, prompt - cache);
-    const config = deps.config || readPassEngineConfig();
     const cost = upstreamMicroUsd(
       { miss, hit: cache, output: completion },
       input.model,
@@ -52,6 +55,8 @@ export async function settlePassRequest(input, deps = {}) {
         model: input.model || null,
       });
       if (settled && settled.ok === false) return { ok: false, usage: row, wallet: settled };
+      const raised = applyRefundCap(leaseId, settled, input.model, config);
+      if (raised) return { ok: true, usage: raised, wallet: settled };
     }
     return { ok: true, usage: row };
   } finally {
@@ -64,8 +69,9 @@ export async function releasePassRequest(leaseId, deps = {}) {
   try {
     const wallet = deps.settleWallet || settlePassWallet;
     if (leaseId) {
-      const prior = readUsageRows().find((row) => row.leaseId === leaseId);
-      await wallet(leaseId, prior || {});
+      const prior = latestUsageForLease(leaseId);
+      const settled = await wallet(leaseId, prior || {});
+      if (settled?.ok !== false) applyRefundCap(leaseId, settled, prior?.model);
     }
   } finally {
     releasePassSlot(leaseId);

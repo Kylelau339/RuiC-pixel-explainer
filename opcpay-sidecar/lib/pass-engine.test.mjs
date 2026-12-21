@@ -1003,6 +1003,34 @@ const floored = await settlePassRequest(
 assert.equal(floored.usage.prompt_tokens, 4000);
 assert.ok(floored.usage.official_micro_usd > 0);
 
+const { rollingUsage } = await import("./pass-usage-ledger.js");
+const embedCap = await settlePassRequest(
+  {
+    leaseId: "hold_embed_cap",
+    userId: "cd_uid_99",
+    model: "text-embedding-3-small",
+    prompt_tokens: 4,
+    completion_tokens: 0,
+  },
+  { settleWallet: async () => ({ ok: true, credited_quota: 250_000 }) }
+);
+assert.equal(embedCap.usage.official_micro_usd, 500_000);
+assert.equal(rollingUsage("cd_uid_99", "24h").official_micro_usd, 500_000);
+assert.equal(rollingUsage("cd_uid_99", "24h").requests, 1);
+
+const chatCap = await settlePassRequest(
+  {
+    leaseId: "hold_chat_cap",
+    userId: "cd_uid_99",
+    model: "deepseek-v4.1-flash-eco",
+    prompt_tokens: 4,
+    completion_tokens: 0,
+  },
+  { settleWallet: async () => ({ ok: true, credited_quota: 250_000 }) }
+);
+assert.ok(chatCap.usage.official_micro_usd < 500_000);
+assert.equal(rollingUsage("cd_uid_99", "24h").requests, 2);
+
 let pendingBalance = 100;
 const pendingDebits = [];
 let pendingLogs = [];

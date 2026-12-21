@@ -15,7 +15,7 @@ import {
   listUserQuotaAdjustLogs,
   QUOTA_PER_USD,
 } from "./newapi.js";
-import { readUsageRows } from "./pass-usage-ledger.js";
+import { applyRefundCap, latestUsageForLease } from "./pass-usage-ledger.js";
 import { passSlotHeld } from "./pass-slots.js";
 
 let walletLock = Promise.resolve();
@@ -501,7 +501,7 @@ async function creditRefund(hold, leaseId, deps) {
 }
 
 function usageFromLedger(leaseId) {
-  const row = readUsageRows().find((item) => item.leaseId === leaseId);
+  const row = latestUsageForLease(leaseId);
   if (!row) return null;
   if (!(row.prompt_tokens || row.completion_tokens)) return null;
   return {
@@ -718,7 +718,8 @@ export async function reconcilePassWalletHolds(deps = {}) {
       continue;
     }
     try {
-      await settlePassWallet(leaseId, stored || {}, deps);
+      const settled = await settlePassWallet(leaseId, stored || {}, deps);
+      if (settled?.ok) applyRefundCap(leaseId, settled, readHolds().holds?.[leaseId]?.model || hold.model);
     } catch {
       /* retry next tick */
     }

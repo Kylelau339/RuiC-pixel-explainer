@@ -409,10 +409,20 @@ async function refundCreditLanded(hold, receipt, deps) {
     return parsed == null || parsed === amount;
   });
   const exact = matched.filter((log) => quotaAddAmount(log) === amount);
-  if (exact.length > 1 || otherOpenRefund(hold, amount)) return { ok: false, reason: "refund_witness_pending" };
-  const pick = exact.length === 1 ? exact : matched.length === 1 && fresh.length === 1 ? matched : [];
-  if (pick.length > 1) return { ok: false, reason: "refund_witness_pending" };
-  if (pick.length === 1) return { ok: true, landed: true, logId: logIdOf(pick[0]) };
+  if (exact.length > 1) return { ok: false, reason: "refund_witness_pending" };
+  if (exact.length === 1) {
+    if (!refundLogBelongsToHold(hold, amount, logIdOf(exact[0]), receipt)) {
+      return { ok: false, reason: "refund_witness_pending" };
+    }
+    return { ok: true, landed: true, logId: logIdOf(exact[0]) };
+  }
+  const pick = matched.length === 1 && fresh.length === 1 ? matched : [];
+  if (pick.length === 1) {
+    if (!refundLogBelongsToHold(hold, amount, logIdOf(pick[0]), receipt)) {
+      return { ok: false, reason: "refund_witness_pending" };
+    }
+    return { ok: true, landed: true, logId: logIdOf(pick[0]) };
+  }
   if (fresh.length > 1 && !exact.length) return { ok: false, reason: "refund_witness_pending" };
   return { ok: true, landed: false };
 }
@@ -437,6 +447,9 @@ function receiptRecovery(prior, logId) {
     logId: logId || prior?.adjust_log_id || null,
     receiptAt: prior?.at || null,
     seenLogIds: prior?.seen_log_ids || [],
+    quotaBefore: prior?.quota_before,
+    quotaAfter: prior?.quota_after,
+    quotaCheckedAt: prior?.quota_checked_at || null,
   };
 }
 
@@ -454,16 +467,44 @@ async function findFreshAdjustLogId(hold, receipt, deps) {
     if (created && created + 1000 < since) return false;
     return quotaAddAmount(log) === amount;
   });
-  if (fresh.length !== 1 || otherOpenRefund(hold, amount)) return null;
-  return logIdOf(fresh[0]);
+  if (fresh.length !== 1) return null;
+  const logId = logIdOf(fresh[0]);
+  if (!refundLogBelongsToHold(hold, amount, logId, receipt)) return null;
+  return logId;
 }
 
-function otherOpenRefund(hold, amount) {
+function siblingRefundReceipts(hold, amount) {
   const data = readHolds();
-  return Object.entries(data.holds || {}).some(([leaseId, other]) => {
-    if (!other || other.settled || leaseId === hold.leaseId) return false;
-    if (String(other.apiId) !== String(hold.apiId)) return false;
-    return Math.round(Number(other.refunded_quota) || 0) === amount;
+  const receipts = readReceipts().credits || {};
+  const siblings = [];
+  for (const [leaseId, other] of Object.entries(data.holds || {})) {
+    if (!other || other.settled || leaseId === hold.leaseId) continue;
+    if (String(other.apiId) !== String(hold.apiId)) continue;
+    if (Math.round(Number(other.refunded_quota) || 0) !== amount) continue;
+    const key = receiptKey(leaseId, other.claimed_log_ids?.[0] || null);
+    siblings.push({ leaseId, receipt: receipts[key] || null });
+  }
+  return siblings;
+}
+
+function refundLogBelongsToHold(hold, amount, logId, receipt) {
+  if (!logId) return false;
+  const siblings = siblingRefundReceipts(hold, amount);
+  if (!siblings.length) return true;
+  for (const sibling of siblings) {
+    if (sibling.receipt?.adjust_log_id && String(sibling.receipt.adjust_log_id) === String(logId)) return false;
+  }
+  // One matching log cannot be assigned while another same-amount refund is still open
+  // and has not already observed that log. A missing log still lets the credit retry.
+  if (siblings.some((sibling) => !sibling.receipt)) return false;
+  for (const sibling of siblings) {
+    const seen = new Set((sibling.receipt.seen_log_ids || []).map(String));
+    if (!seen.has(String(logId))) return false;
+  }
+  const mine = Date.parse(receipt?.at || "") || 0;
+  return siblings.every((sibling) => {
+    const theirs = Date.parse(sibling.receipt?.at || "") || 0;
+    return !theirs || !mine || mine <= theirs;
   });
 }
 
@@ -521,6 +562,7 @@ async function creditRefund(hold, leaseId, deps) {
     quota: amount,
     seen_log_ids: seen,
   });
+  const quotaBefore = await readQuota(hold.apiId, deps);
   const credit = deps.credit || creditNewApiQuota;
   let credited;
   try {
@@ -528,6 +570,9 @@ async function creditRefund(hold, leaseId, deps) {
   } catch {
     credited = { ok: false };
   }
+  const quotaAfter = await readQuota(hold.apiId, deps);
+  const quotaCheckedAt = new Date().toISOString();
+  markReceipt(key, { quota_before: quotaBefore, quota_after: quotaAfter, quota_checked_at: quotaCheckedAt });
   if (!credited?.ok) {
     const witness = await refundCreditLanded(
       hold,
@@ -543,7 +588,14 @@ async function creditRefund(hold, leaseId, deps) {
         adjust_log_id: witness.logId || null,
         seen_log_ids: seen,
       });
-      return receiptRecovery({ at: started.at, seen_log_ids: seen, adjust_log_id: witness.logId }, witness.logId);
+      return receiptRecovery({
+        at: started.at,
+        seen_log_ids: seen,
+        adjust_log_id: witness.logId,
+        quota_before: quotaBefore,
+        quota_after: quotaAfter,
+        quota_checked_at: quotaCheckedAt,
+      }, witness.logId);
     }
     markReceipt(key, {
       status: witness.ok ? "failed" : "started",
@@ -603,10 +655,21 @@ async function recoveredCreditLandedAfterRelease(hold, credited, deps) {
   if (created && Math.floor(created / 1000) > releaseSecond) return true;
   if (created && Math.floor(created / 1000) < releaseSecond) return false;
   if (snapshot && id && snapshot.includes(id)) return false;
+  const before = Number(credited.quotaBefore);
+  const after = Number(credited.quotaAfter);
+  const checkedAt = Date.parse(credited.quotaCheckedAt || "");
+  const rose = Number.isFinite(before) && Number.isFinite(after) && after - before >= amount;
+  // A rise recorded after release is the post-release refund, even in the same second.
+  if (rose && Number.isFinite(checkedAt) && checkedAt >= releasedAt) return true;
+  // A rise recorded before release was already in the balance when the hold was released.
+  if (rose) return false;
   const wave = readHolds().users?.[hold.apiId];
   const released = Number(wave?.released_balance);
-  const current = await readQuota(hold.apiId, deps);
-  return Number.isFinite(released) && current != null && current - released >= amount;
+  const own = Number(wave?.own);
+  if (Number.isFinite(released) && Number.isFinite(own) && released - own >= amount) return false;
+  if (Number.isFinite(before) && Number.isFinite(after) && after - before < amount) return true;
+  if (Number.isFinite(released) && Number.isFinite(own) && released - own < amount) return true;
+  return false;
 }
 
 async function refundAlreadyLanded(hold, deps) {

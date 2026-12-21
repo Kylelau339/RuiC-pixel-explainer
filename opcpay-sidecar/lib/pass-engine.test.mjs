@@ -1183,6 +1183,60 @@ spendLogs = [
 assert.equal((await settlePassWallet("hold_payg_spend", { prompt_tokens: 8, completion_tokens: 2 }, spendDeps)).ok, true);
 assert.equal(spendBalance, 85);
 
+let unackedBalance = 100;
+let unackedCredits = 0;
+let failUnackedCredit = false;
+let unackedQuotaLogs = [];
+const unackedLogs = [
+  {
+    id: 9305,
+    model_name: "deepseek-v4.1-flash-eco",
+    prompt_tokens: 8,
+    completion_tokens: 2,
+    quota: 40,
+    created_at: Math.floor(Date.now() / 1000),
+  },
+];
+const unackedDeps = {
+  hasAdmin: () => true,
+  getUser: async () => ({ id: 305, username: "unacked", quota: unackedBalance }),
+  credit: async (_id, quota) => {
+    unackedBalance += quota;
+    unackedCredits += 1;
+    if (failUnackedCredit) return { ok: false };
+    return { ok: true };
+  },
+  debit: async (_id, deep) => {
+    unackedBalance -= Math.round(deep * 50000);
+    return { ok: true };
+  },
+  listLogs: async () => ({ ok: true, items: unackedLogs }),
+  listQuotaLogs: async () => ({ ok: true, items: unackedQuotaLogs }),
+};
+await preparePassWallet(
+  { leaseId: "hold_landed_refund", userId: "305", officialMicroUsd: 5_000_000, model: "deepseek-v4.1-flash-eco" },
+  unackedDeps
+);
+const creditsAfterHold = unackedCredits;
+unackedBalance -= 40;
+failUnackedCredit = true;
+assert.equal((await settlePassWallet("hold_landed_refund", { prompt_tokens: 8, completion_tokens: 2 }, unackedDeps)).ok, false);
+assert.equal(unackedCredits, creditsAfterHold + 1);
+assert.equal(unackedBalance, 140);
+failUnackedCredit = false;
+unackedQuotaLogs = [
+  {
+    id: 8305,
+    type: 3,
+    content: "管理员增加用户额度 40 quota points",
+    quota: 40,
+    created_at: Math.floor(Date.now() / 1000),
+  },
+];
+assert.equal((await settlePassWallet("hold_landed_refund", { prompt_tokens: 8, completion_tokens: 2 }, unackedDeps)).ok, true);
+assert.equal(unackedCredits, creditsAfterHold + 1);
+assert.equal(unackedBalance, 100);
+
 let releaseBalance = 20;
 let releaseFails = true;
 const releaseDeps = {

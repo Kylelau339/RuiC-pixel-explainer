@@ -434,7 +434,7 @@ async function creditRefund(hold, leaseId, deps) {
   if (amount <= 0) return { ok: true };
   const key = receiptKey(leaseId, hold.claimed_log_ids?.[0] || null);
   const prior = readReceipts().credits?.[key];
-  if (prior?.status === "credited") return { ok: true };
+  if (prior?.status === "credited") return { ok: true, applied: false };
   if (prior?.status === "started" || prior?.status === "failed") {
     const witness = await refundCreditLanded(hold, prior, deps);
     if (!witness.ok) return witness;
@@ -447,7 +447,7 @@ async function creditRefund(hold, leaseId, deps) {
         adjust_log_id: witness.logId || null,
         seen_log_ids: prior.seen_log_ids || [],
       });
-      return { ok: true };
+      return { ok: true, applied: false };
     }
   }
   const listed = await listAdjustLogs(hold, Date.now(), deps);
@@ -481,7 +481,7 @@ async function creditRefund(hold, leaseId, deps) {
         adjust_log_id: witness.logId || null,
         seen_log_ids: seen,
       });
-      return { ok: true };
+      return { ok: true, applied: false };
     }
     markReceipt(key, {
       status: witness.ok ? "failed" : "started",
@@ -497,7 +497,20 @@ async function creditRefund(hold, leaseId, deps) {
     quota: amount,
     seen_log_ids: seen,
   });
-  return { ok: true };
+  return { ok: true, applied: true };
+}
+
+async function refundAlreadyLanded(hold, deps) {
+  if (hold.refund_credited || hold.refund_landed_unacked) return true;
+  const amount = Math.max(0, Math.round(Number(hold.refunded_quota) || 0));
+  if (!(amount > 0) || !hold.refund_pending) return false;
+  const key = receiptKey(hold.leaseId, hold.claimed_log_ids?.[0] || null);
+  const prior = readReceipts().credits?.[key];
+  if (!prior) return false;
+  if (prior.status === "credited") return true;
+  if (prior.status !== "started" && prior.status !== "failed") return false;
+  const witness = await refundCreditLanded(hold, prior, deps);
+  return Boolean(witness.ok && witness.landed);
 }
 
 function usageFromLedger(leaseId) {
@@ -551,7 +564,9 @@ async function releaseTemporaryQuota(data, hold, deps, { refundPending }) {
   const gain = Math.max(0, current - last);
   const ownNow = own + gain;
   const temporaryLeft = Math.max(0, temporary - drop);
-  const remove = Math.min(temporaryLeft, Math.max(0, current - ownNow));
+  const landedUnacked = refundPending && (await refundAlreadyLanded(hold, deps));
+  const reserve = landedUnacked ? Math.max(0, Math.round(Number(hold.refunded_quota) || 0)) : 0;
+  const remove = Math.min(temporaryLeft, Math.max(0, current - ownNow - reserve));
   const debited = await debitQuota(hold, remove, deps, "pass-hold-release");
   if (!debited.ok) return debited;
   const left = Math.max(0, current - remove);
@@ -565,6 +580,7 @@ async function releaseTemporaryQuota(data, hold, deps, { refundPending }) {
     wave.released_balance = left;
     data.users[hold.apiId] = wave;
     hold.quota_released = true;
+    if (landedUnacked) hold.refund_kept_on_release = true;
     return { ok: true };
   }
   if (otherHoldUnsettled(data, hold.leaseId, hold.apiId)) {
@@ -590,11 +606,23 @@ async function clawBackRefund(data, hold, deps) {
   const outstanding = wave.outstanding_refund == null
     ? refunded
     : Math.max(0, Number(wave.outstanding_refund) || 0);
-  const remove = Math.min(refunded, outstanding, current);
+  let owed = Math.min(refunded, outstanding);
+  if (hold.quota_released) {
+    const kept = hold.refund_kept_on_release
+      ? refunded
+      : Math.max(0, Math.round((Number(wave.released_balance) || 0) - (Number(wave.own) || 0)));
+    const applied = hold.refund_applied_after_release ? refunded : 0;
+    owed = Math.min(owed, kept + applied);
+  }
+  const remove = Math.min(owed, current);
   const debited = await debitQuota(hold, remove, deps, "pass-refund-clawback");
   if (!debited.ok) return debited;
   const left = Math.max(0, current - remove);
-  wave.outstanding_refund = Math.max(0, outstanding - remove);
+  const cleared =
+    hold.quota_released && !hold.refund_applied_after_release && !hold.refund_kept_on_release && remove === 0
+      ? Math.min(outstanding, refunded)
+      : remove;
+  wave.outstanding_refund = Math.max(0, outstanding - cleared);
   hold.refund_clawed = true;
   hold.quota_released = false;
   if (otherHoldUnsettled(data, hold.leaseId, hold.apiId)) {
@@ -659,8 +687,24 @@ export async function settlePassWallet(leaseId, usage = {}, deps = {}) {
         data.holds[leaseId] = hold;
         writeHolds(data);
       }
+      const beforeCredit = await readQuota(hold.apiId, deps);
       const credited = await creditRefund(hold, leaseId, deps);
-      if (!credited.ok) return finishPassRequest(data, hold, leaseId, deps, credited);
+      if (!credited.ok) {
+        const afterCredit = await readQuota(hold.apiId, deps);
+        const amount = Math.max(0, Math.round(Number(hold.refunded_quota) || 0));
+        if (
+          amount > 0 &&
+          beforeCredit != null &&
+          afterCredit != null &&
+          afterCredit - beforeCredit >= amount
+        ) {
+          hold.refund_landed_unacked = true;
+        }
+        data.holds[leaseId] = hold;
+        writeHolds(data);
+        return finishPassRequest(data, hold, leaseId, deps, credited);
+      }
+      if (hold.quota_released && credited.applied) hold.refund_applied_after_release = true;
       const wave = data.users?.[hold.apiId];
       if (wave && (hold.refunded_quota || 0) > 0) {
         const after = await readQuota(hold.apiId, deps);

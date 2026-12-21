@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cd-pass-"));
 process.env.CD_PAY_DATA_DIR = tmp;
+process.env.CD_PASS_ENGINE_PATH = path.join(tmp, "pass-engine.json");
 process.env.opcpay_pass_api_key = "test-pass-placeholder";
 delete process.env.CD_PASS_USAGE_CAP_REQUESTS;
 delete process.env.CD_PASS_WINDOW_HOURS;

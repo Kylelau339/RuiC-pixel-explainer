@@ -77,6 +77,7 @@ function mockClient(state) {
     },
     async access() {
       this.calls.push("access");
+      if (state.accessHold) await state.accessHold;
       return { remaining: state.remaining, quota_unit: "COUNT", decision: state.remaining > 0 ? "ALLOW" : "PURCHASE_REQUIRED" };
     },
     async purchase(input) {
@@ -691,6 +692,165 @@ await test("unpaid intent stays bound to the first sku", async () => {
   assert.equal(redeemed.entitlement.usageCap, 3);
   assert.equal(Date.parse(redeemed.entitlement.validUntil) - nowMs, 24 * 60 * 60 * 1000);
   delete process.env.CD_PASS_SKU_CAPS;
+});
+
+await test("late confirmation keeps counts from a checkout started in the window", async () => {
+  const state = {
+    caps: caps(),
+    product: countProduct(),
+    remaining: 0,
+    txStatus: "PENDING",
+    consumeCount: 0,
+  };
+  let nowMs = Date.parse("2026-12-21T07:00:00Z");
+  const service = createPassService({ client: mockClient(state), now: () => nowMs });
+  await buyAndPay(service, state, "cd_uid_91", "passbuy_late_a");
+  await service.redeem({ userId: "cd_uid_91", idempotencyKey: "passrdm_late_a" });
+  state.txStatus = "PENDING";
+  await service.purchase({
+    userId: "cd_uid_91",
+    skuId: "sku_live_a",
+    idempotencyKey: "passbuy_late_b",
+    callbackURL: "https://cachedeep.com/console?tab=credits&pass=return",
+  });
+  nowMs += 24 * 60 * 60 * 1000 + 1;
+  state.txStatus = "PAID";
+  state.remaining = 1;
+  await service.queryTransaction({
+    userId: "cd_uid_91",
+    idempotencyKey: "passbuy_late_b",
+    force: true,
+  });
+  await service.gate({ userId: "cd_uid_91" });
+  const { getPassLedgerByPurchase } = await import("./pass-store.js");
+  assert.equal(getPassLedgerByPurchase("cd_uid_91", "passbuy_late_a").remainingAtExpiry.remaining, 1);
+});
+
+await test("recovery repairs a paid sale before newer unpaid checkouts", async () => {
+  const state = {
+    caps: caps(),
+    product: countProduct(),
+    remaining: 0,
+    txStatus: "PENDING",
+    txByKey: {},
+    consumeCount: 0,
+  };
+  const client = mockClient(state);
+  const service = createPassService({ client });
+  const { savePassIntent, savePassLedger, getPassLedgerByPurchase, listAllUnsettledPassIntents } =
+    await import("./pass-store.js");
+  for (const intent of listAllUnsettledPassIntents()) {
+    savePassIntent({
+      userId: intent.userId,
+      idempotencyKey: intent.idempotencyKey,
+      createdAt: "2020-01-01T00:00:00Z",
+    });
+  }
+  await buyAndPay(service, state, "cd_uid_92", "passbuy_repair_sale");
+  const ledger = getPassLedgerByPurchase("cd_uid_92", "passbuy_repair_sale");
+  savePassLedger({ id: ledger.id, userId: "cd_uid_92", paidAt: null, status: "intent" });
+  savePassIntent({
+    userId: "cd_uid_92",
+    idempotencyKey: "passbuy_repair_sale",
+    paid: true,
+    recoverCheckedAt: "2026-12-21T00:00:00Z",
+    createdAt: new Date(Date.now() - 60_000).toISOString(),
+  });
+  for (let i = 0; i < 8; i += 1) {
+    const key = `passbuy_repair_new_${i}`;
+    await service.purchase({
+      userId: "cd_uid_92",
+      skuId: "sku_live_a",
+      idempotencyKey: key,
+      callbackURL: "https://cachedeep.com/console?tab=credits&pass=return",
+    });
+    state.txByKey[key] = "PENDING";
+  }
+  state.txByKey.passbuy_repair_sale = "PAID";
+  state.txStatus = "PENDING";
+  const { runPassRecoverOnce } = await import("./pass-recover.js");
+  await runPassRecoverOnce({ client });
+  assert.equal(getPassLedgerByPurchase("cd_uid_92", "passbuy_repair_sale")?.paidAt != null, true);
+  await service.redeem({ userId: "cd_uid_92", idempotencyKey: "passrdm_repair_sale" });
+});
+
+await test("expiry reconstruction includes an in-window purchase after a stale observation", async () => {
+  const state = {
+    caps: caps(),
+    product: countProduct(),
+    remaining: 0,
+    txStatus: "PENDING",
+    consumeCount: 0,
+  };
+  let nowMs = Date.parse("2026-12-21T08:00:00Z");
+  const service = createPassService({ client: mockClient(state), now: () => nowMs });
+  await buyAndPay(service, state, "cd_uid_93", "passbuy_stale_a");
+  await service.redeem({ userId: "cd_uid_93", idempotencyKey: "passrdm_stale_a" });
+  await service.accessFor("cd_uid_93");
+  await buyAndPay(service, state, "cd_uid_93", "passbuy_stale_b");
+  nowMs += 24 * 60 * 60 * 1000 + 1;
+  await buyAndPay(service, state, "cd_uid_93", "passbuy_stale_c");
+  await service.gate({ userId: "cd_uid_93" });
+  const { getPassLedgerByPurchase } = await import("./pass-store.js");
+  assert.equal(getPassLedgerByPurchase("cd_uid_93", "passbuy_stale_a").remainingAtExpiry.remaining, 1);
+});
+
+await test("access observation waits out a concurrent redeem", async () => {
+  const state = {
+    caps: caps(),
+    product: countProduct(),
+    remaining: 0,
+    txStatus: "PENDING",
+    consumeCount: 0,
+  };
+  const service = createPassService({ client: mockClient(state) });
+  await buyAndPay(service, state, "cd_uid_94", "passbuy_race_access");
+  let release;
+  state.accessHold = new Promise((resolve) => {
+    release = resolve;
+  });
+  const accessPromise = service.accessFor("cd_uid_94");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const redeemPromise = service.redeem({
+    userId: "cd_uid_94",
+    idempotencyKey: "passrdm_race_access",
+  });
+  state.accessHold = null;
+  release();
+  await accessPromise;
+  await redeemPromise;
+  const { getPassLedgerByPurchase } = await import("./pass-store.js");
+  const row = getPassLedgerByPurchase("cd_uid_94", "passbuy_race_access");
+  assert.equal(row.remainingAtRedeem.remaining, 0);
+  if (row.remainingObserved) assert.equal(row.remainingObserved.remaining, 0);
+});
+
+await test("expiry snapshot does not absorb a purchase confirmed during the balance read", async () => {
+  const state = {
+    caps: caps(),
+    product: countProduct(),
+    remaining: 0,
+    txStatus: "PENDING",
+    consumeCount: 0,
+  };
+  let nowMs = Date.parse("2026-12-21T09:00:00Z");
+  const service = createPassService({ client: mockClient(state), now: () => nowMs });
+  await buyAndPay(service, state, "cd_uid_95", "passbuy_race_exp");
+  await service.redeem({ userId: "cd_uid_95", idempotencyKey: "passrdm_race_exp" });
+  nowMs += 24 * 60 * 60 * 1000 + 1;
+  let release;
+  state.accessHold = new Promise((resolve) => {
+    release = resolve;
+  });
+  const snapPromise = service.gate({ userId: "cd_uid_95" });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const buyPromise = buyAndPay(service, state, "cd_uid_95", "passbuy_race_later");
+  state.accessHold = null;
+  release();
+  await snapPromise;
+  await buyPromise;
+  const { getPassLedgerByPurchase } = await import("./pass-store.js");
+  assert.equal(getPassLedgerByPurchase("cd_uid_95", "passbuy_race_exp").remainingAtExpiry.remaining, 0);
 });
 
 await test("expiry snapshot is not replaced by a later live balance", async () => {

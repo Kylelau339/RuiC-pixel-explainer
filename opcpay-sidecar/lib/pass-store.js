@@ -88,10 +88,11 @@ export function listAllUnsettledPassIntents({ maxAgeMs } = {}) {
 }
 
 /** Intents marked paid whose sale row never landed. */
-export function listPaidPassIntentsMissingSale() {
+export function listPaidPassIntentsMissingSale(userId) {
   const data = readJson(intentsPath(), { intents: {} });
   return Object.values(data.intents || {}).filter((intent) => {
     if (!intent.paid || !intent.userId || !intent.idempotencyKey) return false;
+    if (userId && intent.userId !== userId) return false;
     const ledger = getPassLedgerByPurchase(intent.userId, intent.idempotencyKey);
     return !ledger?.paidAt;
   });

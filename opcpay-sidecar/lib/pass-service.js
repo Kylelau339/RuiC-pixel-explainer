@@ -20,6 +20,7 @@ import {
   getPassLedgerByPurchase,
   getPassRedeem,
   latestEntitlement,
+  listPaidPassIntentsMissingSale,
   listPassLedger,
   listPassOrders,
   listUnsettledPassIntents,
@@ -58,38 +59,36 @@ function passFinanceOrderId(userId, idempotencyKey) {
   return passHashedId("ord_pass", userId, idempotencyKey);
 }
 
+/** Checkout start, not sidecar confirmation. Late confirmation must not look like a later purchase. */
+function purchaseStartedAt(row) {
+  const created = row?.createdAt ? Date.parse(row.createdAt) : NaN;
+  if (Number.isFinite(created)) return created;
+  const paid = row?.paidAt ? Date.parse(row.paidAt) : NaN;
+  return paid;
+}
+
 function laterPassActivity(userId, validUntil) {
   const until = Date.parse(validUntil);
   if (!Number.isFinite(until)) return false;
   return listPassLedger().some((row) => {
     if (row.userId !== userId) return false;
-    const paidAt = row.paidAt ? Date.parse(row.paidAt) : NaN;
+    const started = purchaseStartedAt(row);
     const redeemedAt = row.redeemedAt ? Date.parse(row.redeemedAt) : NaN;
-    return (Number.isFinite(paidAt) && paidAt > until) || (Number.isFinite(redeemedAt) && redeemedAt > until);
+    return (Number.isFinite(started) && started > until) || (Number.isFinite(redeemedAt) && redeemedAt > until);
   });
 }
 
 function reconstructedExpiryRemaining(row) {
-  const observedAt = row.remainingObserved?.at ? Date.parse(row.remainingObserved.at) : NaN;
-  const until = Date.parse(row.validUntil);
-  if (
-    row.remainingObserved &&
-    row.remainingObserved.remaining != null &&
-    Number.isFinite(observedAt) &&
-    Number.isFinite(until) &&
-    observedAt <= until
-  ) {
-    return row.remainingObserved;
-  }
   const base = row.remainingAtRedeem?.remaining;
   if (base == null || !Number.isFinite(Number(base))) return null;
   const from = row.redeemedAt ? Date.parse(row.redeemedAt) : NaN;
+  const until = Date.parse(row.validUntil);
   let extra = 0;
   for (const other of listPassLedger()) {
     if (other.userId !== row.userId || other.id === row.id || !other.paidAt) continue;
-    const paidAt = Date.parse(other.paidAt);
-    if (!Number.isFinite(paidAt) || !Number.isFinite(from) || !Number.isFinite(until)) continue;
-    if (paidAt > from && paidAt <= until) extra += Number(other.quotaAmount || 0);
+    const started = purchaseStartedAt(other);
+    if (!Number.isFinite(started) || !Number.isFinite(from) || !Number.isFinite(until)) continue;
+    if (started >= from && started <= until) extra += Number(other.quotaAmount || 0);
   }
   return {
     at: row.remainingAtRedeem.at || row.validUntil,
@@ -107,17 +106,27 @@ function noteOpenWindowRemaining(userId, access, nowMs) {
       row.userId === userId &&
       row.redeemedAt &&
       row.validUntil &&
+      nowMs >= Date.parse(row.redeemedAt) &&
       nowMs < Date.parse(row.validUntil) &&
       !row.remainingAtExpiry
   );
   const snap = snapshotRemaining(access, new Date(nowMs).toISOString());
   for (const row of rows) {
+    // Ignore a balance read that started before this window opened.
+    const observedAt = row.remainingObserved?.at ? Date.parse(row.remainingObserved.at) : NaN;
+    if (Number.isFinite(observedAt) && observedAt >= Date.parse(row.redeemedAt) && observedAt > nowMs) {
+      continue;
+    }
     savePassLedger({
       id: row.id,
       userId,
       remainingObserved: snap,
     });
   }
+}
+
+function hasOpenPassCheckout(userId) {
+  return listUnsettledPassIntents(userId, { maxAgeMs: 24 * 60 * 60 * 1000 }).length > 0;
 }
 
 function snapshotRemaining(access, at) {
@@ -341,10 +350,14 @@ export function createPassService({
   }
 
   async function recoverUserUnlocked(userId) {
+    const missing = listPaidPassIntentsMissingSale(userId);
     const pending = listUnsettledPassIntents(userId, {
       maxAgeMs: 24 * 60 * 60 * 1000,
     });
-    for (const intent of pending) {
+    const seen = new Set();
+    for (const intent of [...missing, ...pending]) {
+      if (seen.has(intent.idempotencyKey)) continue;
+      seen.add(intent.idempotencyKey);
       try {
         await queryUnlocked({
           userId,
@@ -358,7 +371,6 @@ export function createPassService({
   }
 
   async function accessFor(userId) {
-    await withUserLock(userId, () => recoverUserUnlocked(userId));
     await meterUserPass(userId, { readUsage });
     const pay = await requireClient();
     const caps = await pay.capabilities();
@@ -372,24 +384,27 @@ export function createPassService({
       };
       throw err;
     }
-    const access = await pay.access(userId, 1);
-    noteOpenWindowRemaining(userId, access, now());
-    await snapshotExpiry(pay, userId);
-    return {
-      ok: true,
-      user_id: userId,
-      remaining: Number(access?.remaining || 0),
-      total: access?.total ?? null,
-      used: access?.used ?? null,
-      quota_unit: access?.quota_unit || null,
-      decision: access?.decision || null,
-      access_granted: access?.access_granted === true,
-      requires_consumption: access?.requires_consumption !== false,
-      purchase_required:
-        access?.decision === "PURCHASE_REQUIRED" || Number(access?.remaining || 0) < 1,
-      page_return_is_not_paid: true,
-      ...publicEntitlement(userId, now()),
-    };
+    return withUserLock(userId, async () => {
+      await recoverUserUnlocked(userId);
+      const access = await pay.access(userId, 1);
+      noteOpenWindowRemaining(userId, access, now());
+      await snapshotExpiry(pay, userId);
+      return {
+        ok: true,
+        user_id: userId,
+        remaining: Number(access?.remaining || 0),
+        total: access?.total ?? null,
+        used: access?.used ?? null,
+        quota_unit: access?.quota_unit || null,
+        decision: access?.decision || null,
+        access_granted: access?.access_granted === true,
+        requires_consumption: access?.requires_consumption !== false,
+        purchase_required:
+          access?.decision === "PURCHASE_REQUIRED" || Number(access?.remaining || 0) < 1,
+        page_return_is_not_paid: true,
+        ...publicEntitlement(userId, now()),
+      };
+    });
   }
 
   async function purchase({ userId, skuId, idempotencyKey, callbackURL }) {
@@ -751,12 +766,21 @@ export function createPassService({
         nowMs >= Date.parse(row.validUntil) &&
         !row.remainingAtExpiry
     );
+    // An unpaid checkout can already be paid at OPCPay. Do not freeze a remainder
+    // until those intents are confirmed or age out of recovery.
+    if (hasOpenPassCheckout(userId)) return;
     for (const row of rows) {
       try {
         let remainingAtExpiry = reconstructedExpiryRemaining(row);
         if (!laterPassActivity(userId, row.validUntil)) {
           const access = await pay.access(userId, 1);
-          remainingAtExpiry = snapshotRemaining(access, new Date(nowMs).toISOString());
+          // Re-check after the await. A purchase that landed meanwhile must not
+          // be stored as the expired window's leftover count.
+          if (laterPassActivity(userId, row.validUntil) || hasOpenPassCheckout(userId)) {
+            if (!remainingAtExpiry) continue;
+          } else {
+            remainingAtExpiry = snapshotRemaining(access, new Date(nowMs).toISOString());
+          }
         } else if (!remainingAtExpiry) {
           continue;
         }
@@ -1074,14 +1098,23 @@ export function createPassService({
         .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
     },
     snapshotExpired(userId) {
-      return requireClient().then((pay) => snapshotExpiry(pay, userId));
+      return withUserLock(userId, async () => {
+        const pay = await requireClient();
+        await recoverUserUnlocked(userId);
+        await snapshotExpiry(pay, userId);
+      });
     },
     orders(userId) {
       return listPassOrders(userId);
     },
     async entitlement(userId) {
       await meterUserPass(userId, { readUsage });
-      if (client) await snapshotExpiry(client, userId);
+      if (client) {
+        await withUserLock(userId, async () => {
+          await recoverUserUnlocked(userId);
+          await snapshotExpiry(client, userId);
+        });
+      }
       return publicEntitlement(userId, now());
     },
     recoverUser(userId) {

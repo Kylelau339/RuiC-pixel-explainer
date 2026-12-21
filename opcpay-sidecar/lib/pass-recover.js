@@ -48,25 +48,27 @@ export async function runPassRecoverOnce({ client, now = () => Date.now() } = {}
   try {
     const pay = client || createPassClient();
     const service = createPassService({ client: pay, now });
-    const unsettled = listAllUnsettledPassIntents({ maxAgeMs: RECOVER_MAX_AGE_MS });
+    // Paid intents missing a sale row are repaired every tick. They must not
+    // share the unpaid batch, or a later recoverCheckedAt stamp drops them
+    // behind newer checkouts and redeem reports payment_unconfirmed.
     const missing = listPaidPassIntentsMissingSale();
+    const unsettled = listAllUnsettledPassIntents({ maxAgeMs: RECOVER_MAX_AGE_MS })
+      .slice()
+      .sort((a, b) => {
+        const checkedA = Date.parse(a.recoverCheckedAt || "") || 0;
+        const checkedB = Date.parse(b.recoverCheckedAt || "") || 0;
+        if (checkedA !== checkedB) return checkedA - checkedB;
+        return String(a.createdAt || "").localeCompare(String(b.createdAt || ""));
+      })
+      .slice(0, MAX_PER_TICK);
     const seenKeys = new Set();
-    const candidates = [];
+    const batch = [];
     for (const intent of [...missing, ...unsettled]) {
       const key = `${intent.userId}::${intent.idempotencyKey}`;
       if (seenKeys.has(key)) continue;
       seenKeys.add(key);
-      candidates.push(intent);
+      batch.push(intent);
     }
-    // Least recently checked first, then oldest. Newer abandoned checkouts
-    // cannot occupy every tick and starve an older paid intent.
-    candidates.sort((a, b) => {
-      const checkedA = Date.parse(a.recoverCheckedAt || "") || 0;
-      const checkedB = Date.parse(b.recoverCheckedAt || "") || 0;
-      if (checkedA !== checkedB) return checkedA - checkedB;
-      return String(a.createdAt || "").localeCompare(String(b.createdAt || ""));
-    });
-    const batch = candidates.slice(0, MAX_PER_TICK);
     const seen = new Set();
     for (const intent of batch) {
       const key = `${intent.userId}::${intent.idempotencyKey}`;

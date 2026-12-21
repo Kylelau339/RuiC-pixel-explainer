@@ -90,8 +90,8 @@ export function passPublicConfig() {
     usage_cap_requests: cap.cap,
     usage_cap_source: cap.source,
     usage_cap_defaulted: cap.defaulted,
-    covers_api_request: false,
+    covers_api_request: true,
     group_ratio_override: null,
-    billing: "deep_wallet_unchanged",
+    billing: "pass_then_deep",
   };
 }

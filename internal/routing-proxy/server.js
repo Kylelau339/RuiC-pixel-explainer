@@ -39,6 +39,7 @@
  * retries New API so flaps and post-disable races can succeed on the next try.
  */
 
+import fs from "node:fs";
 import http from "node:http";
 import dns from "node:dns";
 import { createHash } from "node:crypto";
@@ -59,6 +60,9 @@ import {
   tokensFromStreamText,
   freeApiUsageStats,
 } from "./lib/free-api-usage.js";
+import { admitPass, settlePass, releasePass, usageFromSseText } from "./lib/pass-bridge.js";
+import { paceSseBlock, paceDelayMs } from "./lib/sse-pace.js";
+import { createInflightSplit } from "./lib/inflight-split.js";
 
 // Prefer IPv4 on Docker / dual-stack hosts (avoids AAAA stall quirks).
 try {
@@ -267,55 +271,41 @@ const INFLIGHT_QUEUE_MAX = (() => {
   return Math.min(200, Math.floor(n));
 })();
 
-let inflightCount = 0;
-/** @type {{ resolve: (v: {ok:boolean,queued?:boolean,reason?:string}) => void, timer: NodeJS.Timeout }[]} */
-const inflightWaiters = [];
+const PAYG_RESERVED_SLOTS = (() => {
+  const n = Number(process.env.CD_PAYG_RESERVED_SLOTS ?? 4);
+  if (!Number.isFinite(n) || n < 0) return 4;
+  return Math.min(Math.max(0, MAX_INFLIGHT - 1), Math.floor(n));
+})();
+
+const inflightSplit = createInflightSplit({
+  max: MAX_INFLIGHT,
+  reserved: PAYG_RESERVED_SLOTS,
+  waitMs: INFLIGHT_WAIT_MS,
+  queueMax: INFLIGHT_QUEUE_MAX,
+});
 
 function inflightSnapshot() {
   return {
-    max: MAX_INFLIGHT,
-    active: inflightCount,
-    waiting: inflightWaiters.length,
+    ...inflightSplit.snapshot(),
     wait_ms: INFLIGHT_WAIT_MS,
     queue_max: INFLIGHT_QUEUE_MAX,
   };
 }
 
-/**
- * @returns {Promise<{ ok: true, queued: boolean } | { ok: false, reason: string }>}
- */
-async function acquireInflightSlot() {
-  if (MAX_INFLIGHT <= 0) return { ok: true, queued: false };
-  if (inflightCount < MAX_INFLIGHT) {
-    inflightCount += 1;
-    return { ok: true, queued: false };
+function refreshPassLimits() {
+  const file =
+    process.env.CD_PASS_ENGINE_PATH || "/opt/cachedeep/config/pass-engine.json";
+  try {
+    const cfg = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (cfg?.payg?.reserved_slots != null) inflightSplit.setReserved(cfg.payg.reserved_slots);
+  } catch {
+    /* keep boot default */
   }
-  if (inflightWaiters.length >= INFLIGHT_QUEUE_MAX) {
-    return { ok: false, reason: "queue_full" };
-  }
-  return new Promise((resolve) => {
-    const entry = {
-      resolve,
-      timer: setTimeout(() => {
-        const i = inflightWaiters.indexOf(entry);
-        if (i >= 0) inflightWaiters.splice(i, 1);
-        resolve({ ok: false, reason: "queue_timeout" });
-      }, INFLIGHT_WAIT_MS),
-    };
-    inflightWaiters.push(entry);
-  });
 }
 
-function releaseInflightSlot() {
-  if (MAX_INFLIGHT <= 0) return;
-  if (inflightWaiters.length) {
-    const w = inflightWaiters.shift();
-    clearTimeout(w.timer);
-    // Transfer the active slot to the waiter (inflightCount unchanged).
-    w.resolve({ ok: true, queued: true });
-    return;
-  }
-  inflightCount = Math.max(0, inflightCount - 1);
+async function acquireInflightSlot(kind = "payg") {
+  refreshPassLimits();
+  return inflightSplit.acquire(kind);
 }
 
 const SOFT_MESSAGES = {
@@ -1344,32 +1334,6 @@ async function handleChat(req, res) {
     return;
   }
 
-  // API-192: soft admit before we open another OD-bound stream
-  const slot = await acquireInflightSlot();
-  if (!slot.ok) {
-    const soft = softUnavailableError({
-      status: 503,
-      detail: slot.reason === "queue_full" ? "busy_queue_full" : "busy_retry",
-      retryable: true,
-      locale: clientLocale,
-      retryAfter: 5,
-    });
-    soft.headers["x-cd-inflight"] = "shed";
-    res.writeHead(soft.status, soft.headers);
-    res.end(JSON.stringify(soft.body));
-    return;
-  }
-  const releaseOnce = (() => {
-    let done = false;
-    return () => {
-      if (done) return;
-      done = true;
-      releaseInflightSlot();
-    };
-  })();
-  res.on("close", releaseOnce);
-  res.on("finish", releaseOnce);
-
   const raw = await readBody(req);
   const publicModel = enforcePublicModelBody(raw);
   if (!publicModel.ok) {
@@ -1439,10 +1403,81 @@ async function handleChat(req, res) {
     return;
   }
 
+  const passDecision = await admitPass({
+    userId: identity.userId,
+    tokenKey: identity.tokenKey,
+    payload: next,
+  });
+  if (passDecision?.billing === "reject") {
+    res.writeHead(passDecision.http_status || 403, { "content-type": "application/json" });
+    res.end(
+      JSON.stringify({
+        error: {
+          message: passDecision.message || "通行證請求未能完成。",
+          type: "invalid_request_error",
+          code: passDecision.error || "pass_rejected",
+        },
+      })
+    );
+    return;
+  }
+  const passActive = passDecision?.billing === "pass";
+  if (passActive && passDecision.model) {
+    next.model = passDecision.model;
+  }
+  if (next.stream) {
+    next.stream_options = { ...(next.stream_options || {}), include_usage: true };
+  }
+
+  const slot = await acquireInflightSlot(passActive ? "pass" : "payg");
+  if (!slot.ok) {
+    if (passActive) await releasePass(passDecision.lease_id);
+    const soft = softUnavailableError({
+      status: 503,
+      detail: slot.reason === "queue_full" ? "busy_queue_full" : "busy_retry",
+      retryable: true,
+      locale: clientLocale,
+      retryAfter: 5,
+    });
+    soft.headers["x-cd-inflight"] = "shed";
+    res.writeHead(soft.status, soft.headers);
+    res.end(JSON.stringify(soft.body));
+    return;
+  }
+  let passSettled = false;
+  const finishPass = async (text, disconnected) => {
+    if (!passActive || passSettled) return;
+    passSettled = true;
+    const usage = usageFromSseText(text || "");
+    await settlePass({
+      lease_id: passDecision.lease_id,
+      user_id: identity.userId,
+      plan_id: passDecision.plan_id,
+      model: passDecision.model,
+      route: passDecision.route,
+      prompt_tokens: usage.prompt_tokens,
+      completion_tokens: usage.completion_tokens,
+      cache_tokens: usage.cache_tokens,
+      disconnected: Boolean(disconnected),
+      estimated: usage.estimated,
+    });
+  };
+  const releaseOnce = (() => {
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      slot.release?.();
+      if (passActive && !passSettled) void finishPass("", true);
+    };
+  })();
+  res.on("close", releaseOnce);
+  res.on("finish", releaseOnce);
+
   const routeMeta = {
     pool: decision.pool,
     reason: decision.reason,
-    upstream_model: upstreamModel,
+    upstream_model: passActive ? passDecision.model : upstreamModel,
     vision_reply_hint: decision.vision_reply_hint || null,
     max_tokens_clamped: maxTok.clamped,
     max_tokens_sanitized: maxTok.sanitized,
@@ -1461,6 +1496,13 @@ async function handleChat(req, res) {
   headers["content-length"] = String(rewriteBody.length);
   headers["x-cd-route-pool"] = decision.pool;
   headers["x-cd-route-reason"] = String(decision.reason || "").slice(0, 120);
+  if (identity.userId) {
+    headers["x-cd-sticky"] = createHash("sha256")
+      .update(String(identity.userId))
+      .digest("hex")
+      .slice(0, 16);
+  }
+  if (passActive && passDecision.prefer_plus) headers["x-cd-prefer-pool"] = "plus";
   if (debug.msgId) {
     headers["x-cd-msg-id"] = debug.msgId;
     headers["x-cd-msg-ts"] = debug.ts;
@@ -1670,7 +1712,7 @@ async function handleChat(req, res) {
       kaTimer = setTimeout(() => {
         try {
           if (!clientGone && !res.writableEnded && !res.destroyed) {
-            res.write(": cd-ka\n\n");
+            res.write(passActive ? ": ping\n\n" : ": cd-ka\n\n");
             armKa();
           }
         } catch {
@@ -1929,19 +1971,38 @@ async function handleChat(req, res) {
       const scrubber = createClientBodyScrubber(); // API-168 eco + API-172 OD
       let textBuf = "";
       let clientBytes = 0;
-      const writeScrubbed = (rawChunk) => {
+      const writeScrubbed = async (rawChunk) => {
         if (!rawChunk || clientGone) return;
         textBuf += rawChunk;
         if (textBuf.length > 2_000_000) {
           textBuf = textBuf.slice(-500_000);
         }
-        const scrubbed = scrubber.push(rawChunk);
-        if (scrubbed) {
+        let scrubbed = scrubber.push(rawChunk);
+        const pieces = [];
+        if (scrubbed && passActive && passDecision.tok_s) {
+          const blocks = String(scrubbed).split("\n\n");
+          for (const block of blocks) {
+            if (!block) continue;
+            pieces.push(...paceSseBlock(`${block}\n\n`, {
+              jsonObject: Boolean(passDecision.json_object),
+              maxChars: Math.max(8, Math.floor(Number(passDecision.tok_s) / 2)),
+            }));
+          }
+        } else if (scrubbed) {
+          pieces.push(scrubbed);
+        }
+        for (const piece of pieces) {
+          if (clientGone) return;
           try {
-            res.write(Buffer.from(scrubbed));
-            clientBytes += Buffer.byteLength(scrubbed);
+            res.write(Buffer.from(piece));
+            clientBytes += Buffer.byteLength(piece);
           } catch {
             markClientGone();
+            return;
+          }
+          if (passActive && passDecision.tok_s) {
+            const wait = paceDelayMs(Math.max(1, Math.ceil(piece.length / 4)), passDecision.tok_s);
+            if (wait > 0) await sleep(Math.min(wait, 250));
           }
         }
       };
@@ -1949,7 +2010,7 @@ async function handleChat(req, res) {
         // Process peeked first chunk
         if (firstChunk && !firstChunk.done && firstChunk.value) {
           armKa();
-          writeScrubbed(decoder.decode(firstChunk.value, { stream: true }));
+          await writeScrubbed(decoder.decode(firstChunk.value, { stream: true }));
         }
         if (!firstChunk || !firstChunk.done) {
           while (!clientGone) {
@@ -1957,13 +2018,14 @@ async function handleChat(req, res) {
             if (done) break;
             if (value && value.byteLength) {
               armKa();
-              writeScrubbed(decoder.decode(value, { stream: true }));
+              await writeScrubbed(decoder.decode(value, { stream: true }));
             }
           }
         }
         if (clientGone) {
           clearKa();
           cancelActiveReader();
+          await finishPass(textBuf, true);
           return;
         }
         textBuf += decoder.decode();
@@ -1979,6 +2041,7 @@ async function handleChat(req, res) {
           }
         }
         recordUsage(tokensFromStreamText(textBuf));
+        await finishPass(textBuf, false);
         // If upstream ended without [DONE] and no deltas, surface soft SSE (rare)
         if (
           clientBytes === 0 &&
@@ -2034,7 +2097,7 @@ async function handleChat(req, res) {
                       if (done) break;
                       if (value && value.byteLength) {
                         armKa();
-                        writeScrubbed(
+                        await writeScrubbed(
                           decoder.decode(value, { stream: true })
                         );
                       }
@@ -2048,6 +2111,7 @@ async function handleChat(req, res) {
                     const midTail = scrubber.flush();
                     if (midTail) res.write(Buffer.from(midTail));
                     recordUsage(tokensFromStreamText(textBuf));
+                    await finishPass(textBuf, false);
                     clearKa();
                     res.end();
                     return;
@@ -2115,6 +2179,28 @@ async function handleChat(req, res) {
     return;
   }
   recordUsage(tokensFromChatJson(outBuf));
+  if (passActive) {
+    let parsed = {};
+    try {
+      parsed = JSON.parse(outBuf.toString("utf8"));
+    } catch {
+      parsed = {};
+    }
+    const usage = parsed.usage || {};
+    await settlePass({
+      lease_id: passDecision.lease_id,
+      user_id: identity.userId,
+      plan_id: passDecision.plan_id,
+      model: passDecision.model,
+      route: passDecision.route,
+      prompt_tokens: Number(usage.prompt_tokens || 0),
+      completion_tokens: Number(usage.completion_tokens || 0),
+      cache_tokens: Number(usage.prompt_tokens_details?.cached_tokens || 0),
+      disconnected: false,
+      estimated: !usage.prompt_tokens,
+    });
+    passSettled = true;
+  }
   outBuf = scrubResponseModelJson(outBuf); // API-168 eco model field
   outBuf = scrubClientResponseBuffer(outBuf); // API-172 OD ids/strings
   outHeaders["content-length"] = String(outBuf.length);
@@ -2274,7 +2360,7 @@ const server = http.createServer(async (req, res) => {
     // API-192: soft admit on other heavy relay paths (e.g. /v1/responses)
     if (req.method === "POST" && isHeavyRelayPath(url.pathname)) {
       const locale = resolveClientLocale(req.headers["accept-language"]);
-      const slot = await acquireInflightSlot();
+      const slot = await acquireInflightSlot("payg");
       if (!slot.ok) {
         const soft = softUnavailableError({
           status: 503,
@@ -2293,7 +2379,7 @@ const server = http.createServer(async (req, res) => {
         return () => {
           if (done) return;
           done = true;
-          releaseInflightSlot();
+          slot.release?.();
         };
       })();
       res.on("close", releaseOnce);

@@ -8,9 +8,10 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { listConsumeLogs } from "./newapi.js";
 import { burnUsdFromLog } from "./route-mix.js";
+import { readPassEngineConfig } from "./pass-engine-config.js";
 
-/** Coding Plan credit burn multipliers (locked). */
-export const FLASH_MULTIPLIER = 0.5;
+/** Coding Plan credit burn multiplier defaults. Admin pass-engine config overrides these. */
+export const FLASH_MULTIPLIER = 0.42;
 export const ECO_MULTIPLIER = 0.27;
 
 /** New-account Go Plus monthly USD (rotate accounts monthly). */
@@ -34,9 +35,18 @@ const WINDOW_SOON_MS = 6 * 60 * 60 * 1000; // 6h
 const STALE_SNAPSHOT_MS = 36 * 60 * 60 * 1000; // 36h
 
 export function defaultCostModel() {
+  let flash = FLASH_MULTIPLIER;
+  let eco = ECO_MULTIPLIER;
+  try {
+    const live = readPassEngineConfig();
+    flash = live.multipliers.flash_1214;
+    eco = live.multipliers.eco;
+  } catch {
+    /* seed defaults */
+  }
   return {
-    flashMultiplier: FLASH_MULTIPLIER,
-    ecoMultiplier: ECO_MULTIPLIER,
+    flashMultiplier: flash,
+    ecoMultiplier: eco,
     planLabel: "Go Plus",
     newAccountMonthlyUsd: NEW_ACCOUNT_MONTHLY_USD,
     rotateMonthly: true,

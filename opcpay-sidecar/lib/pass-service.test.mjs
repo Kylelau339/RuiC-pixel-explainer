@@ -273,7 +273,7 @@ await test("redeem consumes 1, starts window, retry does not consume twice", asy
   });
   assert.equal(first.consumed, 1);
   assert.equal(first.gate.pass_access, true);
-  assert.equal(first.gate.covers_api_request, false);
+  assert.equal(first.gate.covers_api_request, true);
   assert.equal(first.gate.group_ratio_override, null);
   const until = Date.parse(first.entitlement.validUntil);
   assert.equal(until - nowMs, 24 * 60 * 60 * 1000);

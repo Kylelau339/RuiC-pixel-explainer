@@ -48,7 +48,7 @@
     <link rel="stylesheet" href="/volt/overlay.css?v=api104-03" />
     <link rel="stylesheet" href="/volt/admin.css?v=api248" />
     <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
-    <script type="module" src="/volt/admin.js?v=pass-01"></script>
+    <script type="module" src="/volt/admin.js?v=pass-04"></script>
   </head>
   <body class="volt-page cd-admin"><!-- Google Tag Manager (noscript) -->
 <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-M3LJ8TJK" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
@@ -763,6 +763,44 @@
         </table>
         <p class="cd-admin_note" id="passEmpty" hidden>尚無通行證紀錄。</p>
         <pre class="cd-admin_note" id="passDetail" hidden></pre>
+        <h3 style="margin:24px 0 8px;font-size:15px">方案與倍率</h3>
+        <p class="cd-admin_note" id="passEngineNote">倍率、價格與上限寫入設定檔，儲存後即時生效，不必重新部署。日卡草稿預設未上架。</p>
+        <div class="cd-admin_grid" id="passPoolKpis">
+          <article class="cd-admin_tile"><h2>1× 池剩餘</h2><div class="cd-admin_metric" id="passPoolRemain">—</div><p class="cd-admin_metric_sub" id="passPoolRemainSub">共用池</p></article>
+          <article class="cd-admin_tile"><h2>1214 面額剩餘</h2><div class="cd-admin_metric" id="passPool1214">—</div></article>
+          <article class="cd-admin_tile"><h2>Eco 面額剩餘</h2><div class="cd-admin_metric" id="passPoolEco">—</div></article>
+          <article class="cd-admin_tile"><h2>7 日重置</h2><div class="cd-admin_metric" id="passPoolReset">—</div><p class="cd-admin_metric_sub" id="passPilotSub">試運行毛利</p></article>
+        </div>
+        <label>1214 倍率 <input id="passMult1214" type="number" step="0.01" /></label>
+        <label>Eco 倍率 <input id="passMultEco" type="number" step="0.01" /></label>
+        <label>匯率 CNY/USD <input id="passFxCny" type="number" step="0.01" /></label>
+        <label>月費 USD <input id="passMonthlyFee" type="number" step="0.01" /></label>
+        <label>重置卡成本 USD <input id="passResetCost" type="number" step="0.01" /></label>
+        <label>7 日護欄 <input id="passShield7d" type="number" step="0.1" /></label>
+        <label>5 小時護欄 <input id="passShield5h" type="number" step="0.1" /></label>
+        <label>80% 警示 <input id="passAlertPct" type="number" step="1" /></label>
+        <label>PAYG 保留並行 <input id="passPaygSlots" type="number" step="1" /></label>
+        <label>濫用最少請求 <input id="passAbuseReq" type="number" step="1" /></label>
+        <div id="passPlanEditor"></div>
+        <div class="cd-admin_actions">
+          <button class="cd-admin_btn" type="button" id="passEngineSave">儲存設定</button>
+        </div>
+        <h3 style="margin:24px 0 8px;font-size:15px">人工調整</h3>
+        <label>用戶 <input id="passGrantUser" placeholder="cd_uid_1" /></label>
+        <label>方案 <input id="passGrantPlan" placeholder="day_lite" /></label>
+        <label>延長小時 <input id="passExtendHours" type="number" value="24" /></label>
+        <div class="cd-admin_actions">
+          <button class="cd-admin_btn" type="button" id="passGrantBtn">發放</button>
+          <button class="cd-admin_btn" type="button" id="passPauseBtn">暫停</button>
+          <button class="cd-admin_btn" type="button" id="passExtendBtn">延長</button>
+          <button class="cd-admin_btn" type="button" id="passRevokeBtn">撤銷</button>
+        </div>
+        <h3 style="margin:24px 0 8px;font-size:15px">重置卡登記</h3>
+        <label>擁有者 <input id="passResetOwner" /></label>
+        <label>備註 <input id="passResetNote" /></label>
+        <button class="cd-admin_btn" type="button" id="passResetBtn">登記重置卡</button>
+        <p class="cd-admin_note" id="passResetNoteLine">每位擁有者每個 UTC 月最多 6 張。</p>
+        <pre class="cd-admin_note" id="passAuditBox" hidden></pre>
       </section>
 
       <!-- FINANCE -->

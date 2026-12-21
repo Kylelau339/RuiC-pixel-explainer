@@ -31,6 +31,7 @@ import {
   savePassRedeem,
 } from "./pass-store.js";
 import { meterUserPass } from "./pass-meter.js";
+import { planForSku, readPassEngineConfig, windowMs as planWindowMs } from "./pass-engine-config.js";
 
 function passLedgerId(userId, idempotencyKey) {
   const raw = `pass_${userId}_${idempotencyKey}`;
@@ -267,7 +268,7 @@ export function evaluatePassGate(entitlement, nowMs = Date.now()) {
     usage_used: used,
     usage_remaining: capOk ? Math.max(0, cap - used) : 0,
     sku_id: entitlement.skuId || null,
-    covers_api_request: false,
+    covers_api_request: windowOpen && withinCap,
     group_ratio_override: null,
     billing: config.billing,
   };
@@ -819,10 +820,13 @@ export function createPassService({
     }
     const option = sale.chargingOption || redeem.chargingOption || null;
     const cap = resolveUsageCap(sale.skuId || null);
+    const mappedPlan = planForSku(readPassEngineConfig(), sale.skuId || null);
     const windowMs =
-      Number(sale.windowMs) > 0
-        ? Number(sale.windowMs)
-        : windowMsFromOption(option);
+      mappedPlan && planWindowMs(mappedPlan.window)
+        ? planWindowMs(mappedPlan.window)
+        : Number(sale.windowMs) > 0
+          ? Number(sale.windowMs)
+          : windowMsFromOption(option);
     const validFrom = new Date(now()).toISOString();
     const validUntil = new Date(now() + windowMs).toISOString();
     const entitlement = saveEntitlement({
@@ -831,6 +835,7 @@ export function createPassService({
       redeemKey: redeem.idempotencyKey,
       passId: sale?.id || null,
       skuId: sale?.skuId || redeem.skuId || null,
+      planId: mappedPlan?.id || null,
       displayName: sale?.displayName || redeem.displayName || null,
       validFrom,
       validUntil,

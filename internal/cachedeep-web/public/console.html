@@ -48,7 +48,7 @@
     <link rel="stylesheet" href="/volt/site-announce.css?v=api141-02" />
     <script type="module" src="/volt/site-announce.js?v=api141-02"></script>
     <script type="module" src="/volt/copy-blocks.js?v=api141-02"></script>
-    <script type="module" src="/volt/console-app.js?v=pass-03"></script>
+    <script type="module" src="/volt/console-app.js?v=pass-04"></script>
   </head>
   <body class="volt-page cd-console od-chrome"><!-- Google Tag Manager (noscript) -->
 <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-M3LJ8TJK" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
@@ -859,6 +859,16 @@ codebuddy --version</pre>
               <button class="volt-btn is-ghost" type="button" id="passRedeemBtn" disabled data-i18n="console.pass.redeem">兌換並開始時效</button>
             </div>
             <p class="volt-muted" id="passEntitlementLine" hidden></p>
+            <p class="volt-muted" id="passDashLine" hidden></p>
+            <label class="volt-muted" for="passBillingMode">金鑰計費
+              <select id="passBillingMode">
+                <option value="auto">自動：先用通行證</option>
+                <option value="pass_only">只用通行證</option>
+                <option value="payg_only">只用 Deep</option>
+              </select>
+            </label>
+            <input id="passBillingKey" type="password" autocomplete="off" placeholder="貼上要設定的 API 金鑰" />
+            <button class="volt-btn is-ghost" type="button" id="passBillingSave">儲存計費方式</button>
             <p class="volt-muted cd-paywall_status" id="passPayStatus" hidden></p>
           </div>
 

@@ -27,6 +27,8 @@ import {
   fetchPassStatus,
   fetchPassProduct,
   fetchPassAccess,
+  fetchPassDashboard,
+  savePassBillingMode,
   fetchPassPending,
   startPassPurchase,
   queryPassTransaction,
@@ -2357,6 +2359,19 @@ async function refreshPassPanel(user) {
     }
     const access = await fetchPassAccess();
     paintPassEntitlement(access);
+    try {
+      const dash = await fetchPassDashboard();
+      const line = document.getElementById("passDashLine");
+      if (line && dash?.active) {
+        const mins = Math.max(0, Math.ceil(Number(dash.remaining_ms || 0) / 60000));
+        line.hidden = false;
+        line.textContent = `${dash.channel || ""} · 剩餘 ${mins} 分鐘`;
+      } else if (line) {
+        line.hidden = true;
+      }
+    } catch {
+      /* dashboard is optional when pass checkout is off */
+    }
   } catch (err) {
     statusLine.textContent = t("console.pass.loadFail", {
       err: err.message || "error",
@@ -4011,6 +4026,17 @@ function bind() {
     }
   });
 
+  document.getElementById("passBillingSave")?.addEventListener("click", async () => {
+    const key = document.getElementById("passBillingKey")?.value || "";
+    const mode = document.getElementById("passBillingMode")?.value || "auto";
+    try {
+      await savePassBillingMode({ tokenKey: key, mode });
+      setPassStatus(t("console.pass.billingSaved"), true);
+    } catch (err) {
+      setPassStatus(err.body?.message || err.message || "error", true);
+    }
+  });
+
   document.getElementById("passRedeemBtn")?.addEventListener("click", async () => {
     const btn = document.getElementById("passRedeemBtn");
     if (btn) btn.disabled = true;
@@ -4018,6 +4044,11 @@ function bind() {
       const state = ensureSeed(load());
       const user = userRecord(state);
       if (!user) return;
+      const ok = window.confirm(t("console.pass.redeemConfirm"));
+      if (!ok) {
+        if (btn) btn.disabled = false;
+        return;
+      }
       await bindPaySession(user);
       let redeemKey = "";
       try {

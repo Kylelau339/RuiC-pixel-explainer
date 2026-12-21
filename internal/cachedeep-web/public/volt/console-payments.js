@@ -512,6 +512,17 @@ export async function fetchPassAccess() {
   return payFetch("/pass/access");
 }
 
+export async function fetchPassDashboard() {
+  return payFetch("/pass/dashboard");
+}
+
+export async function savePassBillingMode({ tokenKey, mode }) {
+  return payFetch("/pass/billing-mode", {
+    method: "POST",
+    body: JSON.stringify({ token_key: tokenKey, mode }),
+  });
+}
+
 export async function fetchPassPending() {
   return payFetch("/pass/pending");
 }

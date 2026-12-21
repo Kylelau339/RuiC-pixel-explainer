@@ -6,6 +6,11 @@ import { passConfigured } from "./pass-config.js";
 import { createPassClient } from "./pass-client.js";
 import { createPassService, disabledPassPayload } from "./pass-service.js";
 import { readPassWindowUsage } from "./pass-meter.js";
+import { publicPublishedPlans, readPassEngineConfig } from "./pass-engine-config.js";
+import { latestEntitlement } from "./pass-store.js";
+import { rollingUsage } from "./pass-usage-ledger.js";
+import { getBillingMode, listBillingModes, setBillingMode } from "./pass-billing-mode.js";
+import { planById, planForSku } from "./pass-engine-config.js";
 
 const DEFAULT_CALLBACK = "https://cachedeep.com/console?tab=credits&pass=return";
 
@@ -58,7 +63,12 @@ export async function handlePassHttp(req, res, url, pathname, helpers) {
       configured: passConfigured(),
       env: "opcpay_pass_api_key",
       point_checkout_unchanged: true,
+      plans: publicPublishedPlans(),
     });
+  }
+
+  if (req.method === "GET" && sub === "/plans") {
+    return send(req, res, 200, { ok: true, plans: publicPublishedPlans() });
   }
 
   if (!passConfigured()) {
@@ -95,6 +105,35 @@ export async function handlePassHttp(req, res, url, pathname, helpers) {
         user_id: session.userId,
         ...(await service.entitlement(session.userId)),
       });
+    }
+    if (req.method === "GET" && sub === "/dashboard") {
+      const ent = latestEntitlement(session.userId);
+      const config = readPassEngineConfig();
+      const plan = ent ? planById(config, ent.planId) || planForSku(config, ent.skuId) : null;
+      const until = ent?.validUntil ? Date.parse(ent.validUntil) : NaN;
+      const usage = plan ? rollingUsage(session.userId, plan.window) : null;
+      const fast = plan?.route === "fast_then_eco";
+      return send(req, res, 200, {
+        ok: true,
+        active: Boolean(ent && Number.isFinite(until) && Date.now() < until && !ent.paused),
+        valid_until: ent?.validUntil || null,
+        remaining_ms: Number.isFinite(until) ? Math.max(0, until - Date.now()) : 0,
+        channel: fast ? "高速通道" : plan ? "標準暢用通道" : null,
+        requests: usage?.requests || 0,
+        billing_modes: listBillingModes(session.userId),
+      });
+    }
+    if (req.method === "POST" && sub === "/billing-mode") {
+      const body = await readJson(req);
+      if (rejectClientUser(body, res, req, send)) return;
+      const tokenKey = String(body.token_key || "").trim();
+      if (!tokenKey) return send(req, res, 400, { error: "token_key_required" });
+      const saved = setBillingMode({
+        userId: session.userId,
+        tokenKey,
+        mode: body.mode,
+      });
+      return send(req, res, 200, saved);
     }
     if (req.method === "GET" && sub === "/pending") {
       await service.recoverUser(session.userId);

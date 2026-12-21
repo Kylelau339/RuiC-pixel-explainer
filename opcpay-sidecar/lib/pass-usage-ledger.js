@@ -1,0 +1,74 @@
+/**
+ * Settled pass usage. Append-only JSONL survives restart.
+ * Caps sum official_equivalent micro-USD inside rolling windows.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { dataDir } from "./env.js";
+import { windowMs } from "./pass-engine-config.js";
+
+export function usageLedgerPath() {
+  return path.join(dataDir(), "pass-usage.jsonl");
+}
+
+export function appendUsage(row) {
+  const file = usageLedgerPath();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const record = {
+    ...row,
+    at: row.at || new Date().toISOString(),
+    settled: true,
+  };
+  fs.appendFileSync(file, `${JSON.stringify(record)}\n`);
+  return record;
+}
+
+export function readUsageRows() {
+  const file = usageLedgerPath();
+  if (!fs.existsSync(file)) return [];
+  const out = [];
+  for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      out.push(JSON.parse(line));
+    } catch {
+      /* skip bad line */
+    }
+  }
+  return out;
+}
+
+export function sumOfficialMicro(rows, { userId, sinceMs, untilMs = Date.now() } = {}) {
+  let official = 0;
+  let upstream = 0;
+  let requests = 0;
+  let prompt = 0;
+  let hit = 0;
+  let eco = 0;
+  let fast = 0;
+  for (const row of rows || []) {
+    if (userId && row.userId !== userId) continue;
+    const at = Date.parse(row.at || "");
+    if (!Number.isFinite(at) || at < sinceMs || at > untilMs) continue;
+    official += Math.max(0, Math.floor(Number(row.official_micro_usd) || 0));
+    upstream += Math.max(0, Math.floor(Number(row.upstream_micro_usd) || 0));
+    requests += 1;
+    prompt += Math.max(0, Math.floor(Number(row.prompt_tokens) || 0));
+    hit += Math.max(0, Math.floor(Number(row.cache_tokens) || 0));
+    if (row.route === "eco") eco += 1;
+    else fast += 1;
+  }
+  return { official_micro_usd: official, upstream_micro_usd: upstream, requests, prompt_tokens: prompt, cache_tokens: hit, eco, fast };
+}
+
+export function rollingUsage(userId, windowId, nowMs = Date.now(), rows = readUsageRows()) {
+  const ms = windowMs(windowId);
+  if (!ms) return sumOfficialMicro([], {});
+  return sumOfficialMicro(rows, { userId, sinceMs: nowMs - ms, untilMs: nowMs });
+}
+
+export function poolBurn(windowId, nowMs = Date.now(), rows = readUsageRows()) {
+  const ms = windowMs(windowId);
+  if (!ms) return { upstream_micro_usd: 0, official_micro_usd: 0 };
+  return sumOfficialMicro(rows, { sinceMs: nowMs - ms, untilMs: nowMs });
+}

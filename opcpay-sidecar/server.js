@@ -216,6 +216,24 @@ import {
   consumeEmailChangeChallenge,
 } from "./lib/email-change.js";
 import { buildRouteMixReport } from "./lib/route-mix.js";
+import { handlePassInternal } from "./lib/pass-internal.js";
+import {
+  readPassEngineConfig,
+  writePassEngineConfig,
+  readPassAudit,
+  publicPublishedPlans,
+} from "./lib/pass-engine-config.js";
+import { sharedPoolState } from "./lib/pass-pool.js";
+import {
+  grantPass,
+  pausePass,
+  extendPass,
+  revokePass,
+  registerResetCard,
+  listResetCards,
+} from "./lib/pass-admin-ops.js";
+import { reconcilePassWalletHolds } from "./lib/pass-wallet.js";
+import { readUsageRows, sumOfficialMicro } from "./lib/pass-usage-ledger.js";
 import { buildAdminDetectors } from "./lib/admin-detectors.js";
 import { buildAdminUsageBoard } from "./lib/admin-usage-board.js";
 import { buildUserUsageReport } from "./lib/user-usage.js";
@@ -837,6 +855,10 @@ function annotateProduct(product) {
 async function handler(req, res) {
   const url = new URL(req.url || "/", `http://${req.headers.host}`);
   const rawPath = url.pathname;
+
+  if (rawPath.startsWith("/internal/pass")) {
+    return handlePassInternal(req, res, url, { send, readJson });
+  }
 
   if (req.method === "OPTIONS") return send(req, res, 204, null);
 
@@ -3124,6 +3146,79 @@ async function handler(req, res) {
         })
       );
     }
+    if (req.method === "GET" && pathname === "/admin/passes/engine") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const config = readPassEngineConfig();
+      const since = Date.now() - 24 * 3600 * 1000;
+      const day = sumOfficialMicro(readUsageRows(), { sinceMs: since });
+      const pool = sharedPoolState(config);
+      let resetCountdownMs = null;
+      try {
+        const accounts = readProviders()?.accounts || [];
+        const resets = accounts
+          .map((acc) => Date.parse(acc.windowResetsAt || ""))
+          .filter((ms) => Number.isFinite(ms) && ms > Date.now());
+        if (resets.length) resetCountdownMs = Math.min(...resets) - Date.now();
+      } catch {
+        resetCountdownMs = null;
+      }
+      pool.reset_countdown_ms = resetCountdownMs;
+      const hitPct =
+        day.prompt_tokens > 0 ? Math.round((day.cache_tokens / day.prompt_tokens) * 1000) / 10 : 0;
+      const downgrade = day.fast + day.eco > 0 ? Math.round((day.eco / (day.fast + day.eco)) * 1000) / 10 : 0;
+      return send(req, res, 200, {
+        ok: true,
+        config,
+        pool,
+        audit: readPassAudit(40),
+        reset_cards: listResetCards(),
+        published_plans: publicPublishedPlans(config),
+        pilot: {
+          official_micro_usd_24h: day.official_micro_usd,
+          cache_hit_pct: hitPct,
+          downgrade_pct: downgrade,
+          upstream_micro_usd_24h: day.upstream_micro_usd,
+        },
+      });
+    }
+    if (req.method === "PUT" && pathname === "/admin/passes/engine") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const body = await readJson(req);
+      const saved = writePassEngineConfig(body.config || body, me.username || String(me.id));
+      return send(req, res, 200, { ok: true, config: saved });
+    }
+    if (req.method === "POST" && pathname === "/admin/passes/grant") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const body = await readJson(req);
+      return send(req, res, 200, grantPass({ userId: body.user_id, planId: body.plan_id, actor: me.username }));
+    }
+    if (req.method === "POST" && pathname === "/admin/passes/pause") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const body = await readJson(req);
+      return send(req, res, 200, pausePass({ userId: body.user_id, paused: body.paused !== false, actor: me.username }));
+    }
+    if (req.method === "POST" && pathname === "/admin/passes/extend") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const body = await readJson(req);
+      return send(req, res, 200, extendPass({ userId: body.user_id, hours: body.hours, actor: me.username }));
+    }
+    if (req.method === "POST" && pathname === "/admin/passes/revoke") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const body = await readJson(req);
+      return send(req, res, 200, revokePass({ userId: body.user_id, actor: me.username }));
+    }
+    if (req.method === "POST" && pathname === "/admin/passes/reset-card") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const body = await readJson(req);
+      return send(req, res, 200, registerResetCard({ owner: body.owner, note: body.note, actor: me.username }));
+    }
     const passDetail = pathname.match(/^\/admin\/passes\/([^/]+)$/);
     if (req.method === "GET" && passDetail) {
       const me = await requireAdminOrSend(req, res);
@@ -4004,6 +4099,7 @@ server.listen(PORT, BIND, () => {
   startFreeCardBilling();
   startSettleRecover(pay);
   startPassRecover();
+  void reconcilePassWalletHolds();
   startStatusHistoryJob();
   startPricingWindowSync();
   // API-134: keep GroupRatio=0 inside free window; restore when it ends.

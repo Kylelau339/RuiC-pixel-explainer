@@ -1,0 +1,210 @@
+/**
+ * /v1 admission for an active pass. Soft caps change route or pace.
+ * They do not return 429. Hard cap, oversized input, abuse, and pool shield reject.
+ */
+import { randomUUID } from "node:crypto";
+import { latestEntitlement } from "./pass-store.js";
+import { readPassEngineConfig, planById, planForSku } from "./pass-engine-config.js";
+import { officialMicroUsd, usdToMicro, upstreamMicroUsd } from "./pass-cost.js";
+import { rollingUsage, readUsageRows } from "./pass-usage-ledger.js";
+import { acquirePassSlot, releasePassSlot } from "./pass-slots.js";
+import { sharedPoolState } from "./pass-pool.js";
+import { getBillingMode } from "./pass-billing-mode.js";
+import { preparePassWallet } from "./pass-wallet.js";
+
+export function estimateInputTokens(payload) {
+  const messages = Array.isArray(payload?.messages) ? payload.messages : [];
+  let chars = 0;
+  for (const msg of messages) {
+    if (typeof msg?.content === "string") chars += msg.content.length;
+    else if (Array.isArray(msg?.content)) {
+      for (const part of msg.content) {
+        if (typeof part?.text === "string") chars += part.text.length;
+      }
+    }
+  }
+  return Math.ceil(chars / 4);
+}
+
+function activeEntitlement(userId, nowMs) {
+  const ent = latestEntitlement(userId);
+  if (!ent || ent.paused) return null;
+  const until = Date.parse(ent.validUntil || "");
+  const from = Date.parse(ent.validFrom || "");
+  if (!Number.isFinite(until) || nowMs >= until) return null;
+  if (Number.isFinite(from) && nowMs < from) return null;
+  return ent;
+}
+
+function resolvePlan(ent, config) {
+  return planById(config, ent.planId) || planForSku(config, ent.skuId) || null;
+}
+
+function routeForPlan(plan, usedMicro, config) {
+  const soft = usdToMicro(plan.soft_usd);
+  const throttle = plan.throttle_usd == null ? null : usdToMicro(plan.throttle_usd);
+  let route = plan.route === "fast_then_eco" ? "fast" : "eco";
+  let tokS = plan.tok_s;
+  let concurrency = plan.concurrency;
+  if (plan.route === "fast_then_eco" && usedMicro >= soft) {
+    route = "eco";
+    tokS = plan.eco_tok_s || plan.soft_tok_s;
+    concurrency = plan.eco_concurrency || plan.concurrency;
+  } else if (plan.route !== "fast_then_eco" && usedMicro >= soft) {
+    tokS = plan.soft_tok_s;
+  }
+  if (throttle != null && usedMicro >= throttle) {
+    route = plan.route === "fast_then_eco" ? "eco" : route;
+    tokS = plan.soft_tok_s;
+  }
+  const model = route === "eco" ? config.models.eco : config.models.fast;
+  return { route, tok_s: tokS, concurrency, model };
+}
+
+function abuseHit(userId, plan, config, rows, nowMs) {
+  const usage = rollingUsage(userId, plan.window, nowMs, rows);
+  if (usage.requests < config.abuse.min_requests) return false;
+  if (usage.prompt_tokens < config.abuse.min_prompt_tokens) return false;
+  const pct = usage.prompt_tokens > 0 ? (usage.cache_tokens / usage.prompt_tokens) * 100 : 0;
+  return pct <= config.abuse.max_cache_hit_pct;
+}
+
+/**
+ * @returns {Promise<object>} decision. billing is pass | payg | reject
+ */
+export async function admitPassRequest(input, deps = {}) {
+  const nowMs = deps.nowMs || Date.now();
+  const config = deps.config || readPassEngineConfig();
+  const userId = input.userId;
+  const mode = input.billingMode || getBillingMode(input.tokenKey) || "auto";
+  const payg = {
+    ok: true,
+    billing: "payg",
+    http_status: 200,
+    reserved_slots: config.payg.reserved_slots,
+    max_inflight: config.payg.max_inflight,
+    mode,
+  };
+  if (!userId || mode === "payg_only") return payg;
+
+  const ent = activeEntitlement(userId, nowMs);
+  if (!ent) {
+    if (mode === "pass_only") {
+      return {
+        ok: false,
+        billing: "reject",
+        http_status: 403,
+        error: "pass_required",
+        message: "此金鑰只使用通行證。目前沒有有效通行證。",
+      };
+    }
+    return payg;
+  }
+
+  const plan = resolvePlan(ent, config);
+  if (!plan || !(plan.hard_usd > 0)) {
+    if (mode === "pass_only") {
+      return { ok: false, billing: "reject", http_status: 403, error: "pass_plan_missing", message: "通行證方案未設定上限。" };
+    }
+    return payg;
+  }
+
+  const inputTokens = estimateInputTokens(input.payload);
+  if (inputTokens > plan.max_input) {
+    return {
+      ok: false,
+      billing: "reject",
+      http_status: 400,
+      error: "input_too_large",
+      message: "本次輸入超過此通行證允許的長度。",
+    };
+  }
+
+  const rows = deps.rows || readUsageRows();
+  const used = rollingUsage(userId, plan.window, nowMs, rows);
+  if (used.official_micro_usd >= usdToMicro(plan.hard_usd)) {
+    return {
+      ok: false,
+      billing: "reject",
+      http_status: 403,
+      error: "pass_hard_cap",
+      message: "通行證用量已達上限。時效結束前不會改扣 Deep。",
+    };
+  }
+  if (abuseHit(userId, plan, config, rows, nowMs)) {
+    return {
+      ok: false,
+      billing: "reject",
+      http_status: 403,
+      error: "pass_abuse",
+      message: "通行證用量異常，本次請求已拒絕。",
+    };
+  }
+
+  const pool = sharedPoolState(config, nowMs, rows);
+  if (pool.pass_blocked) {
+    return {
+      ok: false,
+      billing: "reject",
+      http_status: 503,
+      error: "pass_capacity",
+      message: "通行證通道暫時繁忙，請稍後再試。",
+      spill_to_api_wallet: false,
+    };
+  }
+
+  const chosen = routeForPlan(plan, used.official_micro_usd, config);
+  const leaseId = input.leaseId || `lease_${randomUUID().replace(/-/g, "").slice(0, 20)}`;
+  const slot = acquirePassSlot({ leaseId, userId, limit: chosen.concurrency });
+  if (!slot.ok) {
+    return {
+      ok: false,
+      billing: "reject",
+      http_status: 429,
+      error: "pass_concurrency",
+      message: "通行證並行已滿，請稍後再試。",
+    };
+  }
+
+  const waive = deps.prepareWallet || preparePassWallet;
+  const wallet = await waive({
+    leaseId,
+    userId,
+    officialMicroUsd: usdToMicro(plan.hard_usd),
+  });
+  if (!wallet?.ok) {
+    releasePassSlot(leaseId);
+    return {
+      ok: false,
+      billing: "reject",
+      http_status: 503,
+      error: "pass_billing_unavailable",
+      message: "通行證暫時無法計入，請稍後再試。",
+    };
+  }
+
+  return {
+    ok: true,
+    billing: "pass",
+    http_status: 200,
+    lease_id: leaseId,
+    plan_id: plan.id,
+    route: chosen.route,
+    model: chosen.model,
+    tok_s: chosen.tok_s,
+    channel_label: chosen.route === "fast" ? "高速通道" : "標準暢用通道",
+    prefer_plus: plan.prefer_plus === true,
+    json_object: input.payload?.response_format?.type === "json_object",
+    used_official_micro_usd: used.official_micro_usd,
+    soft_crossed: used.official_micro_usd >= usdToMicro(plan.soft_usd),
+    reserved_slots: config.payg.reserved_slots,
+    max_inflight: config.payg.max_inflight,
+    mode,
+  };
+}
+
+export function quoteUsage(tokens, model, config) {
+  return upstreamMicroUsd(tokens, model, config);
+}
+
+export { officialMicroUsd };

@@ -1469,8 +1469,8 @@ const wrongReceipts = JSON.parse(fs.readFileSync(path.join(tmp, "pass-wallet-ref
 const wrongReceiptKey = Object.keys(wrongReceipts.credits).find((key) => key.startsWith("hold_wrong_log:"));
 wrongReceipts.credits[wrongReceiptKey].status = "credited";
 delete wrongReceipts.credits[wrongReceiptKey].adjust_log_id;
-delete wrongReceipts.credits[wrongReceiptKey].quota_before;
-delete wrongReceipts.credits[wrongReceiptKey].quota_after;
+wrongReceipts.credits[wrongReceiptKey].quota_before = 100;
+wrongReceipts.credits[wrongReceiptKey].quota_after = 100;
 wrongReceipts.credits[wrongReceiptKey].seen_log_ids = [];
 wrongHolds.holds.hold_wrong_log.settled = false;
 wrongHolds.holds.hold_wrong_log.refund_credited = false;
@@ -1878,6 +1878,71 @@ retryLandDeps.credit = async (_id, quota) => {
 assert.equal((await settlePassWallet("hold_retry_land", { prompt_tokens: 8, completion_tokens: 2 }, retryLandDeps)).ok, true);
 assert.equal(retryLandBalance, 100);
 retryLandDeps.credit = retryLandCredit;
+
+let unreadBalance = 140;
+const unreadDeps = {
+  hasAdmin: () => true,
+  getUser: async () => ({ id: 317, username: "unread-quota", quota: unreadBalance }),
+  credit: async (_id, quota) => {
+    unreadBalance += quota;
+    return { ok: true };
+  },
+  debit: async (_id, deep) => {
+    unreadBalance -= Math.round(deep * 50000);
+    return { ok: true };
+  },
+  listLogs: async () => ({
+    ok: true,
+    items: [{ id: 9318, model_name: "deepseek-v4.1-flash-eco", prompt_tokens: 8, completion_tokens: 2, quota: 40, created_at: Math.floor(Date.now() / 1000) }],
+  }),
+  listQuotaLogs: async () => ({
+    ok: true,
+    items: [{
+      id: 8318,
+      type: 3,
+      content: "管理员增加用户额度 40 quota points",
+      quota: 40,
+      created_at: Math.floor(Date.now() / 1000),
+    }],
+  }),
+};
+await preparePassWallet(
+  { leaseId: "hold_unread_quota", userId: "317", officialMicroUsd: 5_000_000, model: "deepseek-v4.1-flash-eco" },
+  unreadDeps
+);
+unreadBalance = 140;
+const unreadHolds = JSON.parse(fs.readFileSync(path.join(tmp, "pass-wallet-holds.json"), "utf8"));
+const unreadReceipts = JSON.parse(fs.readFileSync(path.join(tmp, "pass-wallet-refunds.json"), "utf8"));
+unreadHolds.holds.hold_unread_quota.refund_pending = true;
+unreadHolds.holds.hold_unread_quota.refunded_quota = 40;
+unreadHolds.holds.hold_unread_quota.claimed_log_ids = ["9318"];
+unreadHolds.holds.hold_unread_quota.quota_released = true;
+unreadHolds.holds.hold_unread_quota.quota_released_at = new Date().toISOString();
+unreadHolds.holds.hold_unread_quota.release_adjust_ids = [];
+unreadHolds.holds.hold_unread_quota.refund_counted = true;
+unreadHolds.holds.hold_unread_quota.request_done = true;
+unreadHolds.users["317"] = {
+  temporary: 0,
+  own: 140,
+  last_quota: 140,
+  awaiting_refund: true,
+  released_balance: 140,
+  outstanding_refund: 40,
+};
+unreadReceipts.credits["hold_unread_quota:9318"] = {
+  status: "failed",
+  apiId: "317",
+  quota: 40,
+  quota_before: null,
+  quota_after: null,
+  quota_checked_at: new Date(Date.now() - 1000).toISOString(),
+  at: new Date().toISOString(),
+  seen_log_ids: [],
+};
+fs.writeFileSync(path.join(tmp, "pass-wallet-holds.json"), JSON.stringify(unreadHolds));
+fs.writeFileSync(path.join(tmp, "pass-wallet-refunds.json"), JSON.stringify(unreadReceipts));
+assert.equal((await settlePassWallet("hold_unread_quota", { prompt_tokens: 8, completion_tokens: 2 }, unreadDeps)).ok, true);
+assert.equal(unreadBalance, 140);
 
 let releaseBalance = 20;
 let releaseFails = true;

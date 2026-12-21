@@ -655,21 +655,29 @@ async function recoveredCreditLandedAfterRelease(hold, credited, deps) {
   if (created && Math.floor(created / 1000) > releaseSecond) return true;
   if (created && Math.floor(created / 1000) < releaseSecond) return false;
   if (snapshot && id && snapshot.includes(id)) return false;
-  const before = Number(credited.quotaBefore);
-  const after = Number(credited.quotaAfter);
+  const before = observedQuota(credited.quotaBefore);
+  const after = observedQuota(credited.quotaAfter);
   const checkedAt = Date.parse(credited.quotaCheckedAt || "");
-  const rose = Number.isFinite(before) && Number.isFinite(after) && after - before >= amount;
+  const observed = before != null && after != null;
+  const rose = observed && after - before >= amount;
   // A rise recorded after release is the post-release refund, even in the same second.
   if (rose && Number.isFinite(checkedAt) && checkedAt >= releasedAt) return true;
   // A rise recorded before release was already in the balance when the hold was released.
   if (rose) return false;
   const wave = readHolds().users?.[hold.apiId];
-  const released = Number(wave?.released_balance);
-  const own = Number(wave?.own);
-  if (Number.isFinite(released) && Number.isFinite(own) && released - own >= amount) return false;
-  if (Number.isFinite(before) && Number.isFinite(after) && after - before < amount) return true;
-  if (Number.isFinite(released) && Number.isFinite(own) && released - own < amount) return true;
+  const released = observedQuota(wave?.released_balance);
+  const own = observedQuota(wave?.own);
+  if (released != null && own != null && released - own >= amount) return false;
+  // A failed quota read is stored as null. Do not treat that as a measured zero and claw.
+  if (!observed) return false;
+  if (after - before < amount) return true;
   return false;
+}
+
+function observedQuota(value) {
+  if (value == null || value === "") return null;
+  const quota = Number(value);
+  return Number.isFinite(quota) ? quota : null;
 }
 
 async function refundAlreadyLanded(hold, deps) {

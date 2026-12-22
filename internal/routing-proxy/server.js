@@ -2,8 +2,11 @@
  * Thin reverse proxy in front of New API /v1.
  *
  * - Public model id only: deepseek-v4.1-flash
- * - text_simple → deepseek-v4.1-flash-eco (internal)
- * - text_full / vision → deepseek-v4.1-flash
+ * - text_simple → deepseek-v4.1-flash-eco (New API ability; OD mapping separate)
+ * - text_full / vision → deepseek-v4.1-flash (New API ability)
+ * - API-266: New API model_mapping sends both abilities to
+ *   deepseek-v4.1-flash-1214; scrub that id and ids ending -1214 back to
+ *   the public flash name
  * - Strips *-eco from GET /v1/models
  * - API-168: scrub eco id from chat/stream response bodies → public flash
  * - API-170: ignore/strip client x-cd-force-pool (and x-cd-force-*); strip upstream CORS
@@ -45,6 +48,13 @@ import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { decidePool } from "./lib/score.js";
 import { applyPayloadLastUserDebugPrefix } from "./lib/debug-prefix.js";
+import {
+  PUBLIC_MODEL,
+  NEWAPI_ECO_MODEL as ECO_MODEL,
+  isEcoModelId,
+  isHiddenModelId,
+  scrubAliasedModelText,
+} from "./lib/model-ids.js";
 import { recordRoute, snapshot, aggregateJsonlSince } from "./lib/counters.js";
 import {
   checkFreeApiRpm,
@@ -67,8 +77,6 @@ try {
   /* older Node */
 }
 
-const PUBLIC_MODEL = "deepseek-v4.1-flash";
-const ECO_MODEL = "deepseek-v4.1-flash-eco";
 const UPSTREAM = (process.env.CD_NEWAPI_BASE || "http://127.0.0.1:3001").replace(
   /\/$/,
   ""
@@ -457,7 +465,7 @@ function enforcePublicModelBody(raw) {
     return { ok: true, payload: null, body: raw, changed: false };
   }
   const model = payload.model;
-  if (typeof model === "string" && (model === ECO_MODEL || model.endsWith("-eco"))) {
+  if (typeof model === "string" && isEcoModelId(model)) {
     return {
       ok: false,
       status: 400,
@@ -470,6 +478,7 @@ function enforcePublicModelBody(raw) {
     };
   }
   let changed = false;
+  // Old OpenDesign ids (e.g. deepseek-v4.1-flash-1214) rewrite to the public name.
   if (typeof model === "string" && model !== PUBLIC_MODEL) {
     payload.model = PUBLIC_MODEL;
     changed = true;
@@ -486,9 +495,18 @@ function filterModelsPayload(buf) {
   try {
     const json = JSON.parse(buf.toString("utf8"));
     if (Array.isArray(json?.data)) {
-      json.data = json.data.filter(
-        (m) => m?.id !== ECO_MODEL && !String(m?.id || "").endsWith("-eco")
-      );
+      const seen = new Set();
+      const next = [];
+      for (const m of json.data) {
+        if (!m || typeof m !== "object") continue;
+        const id = String(m.id || "");
+        if (isEcoModelId(id)) continue;
+        const pub = isHiddenModelId(id) ? PUBLIC_MODEL : id;
+        if (!pub || seen.has(pub)) continue;
+        seen.add(pub);
+        next.push(pub === id ? m : { ...m, id: pub });
+      }
+      json.data = next;
       return Buffer.from(JSON.stringify(json));
     }
   } catch {
@@ -502,7 +520,7 @@ function scrubResponseModelJson(buf) {
   try {
     const json = JSON.parse(buf.toString("utf8"));
     const id = json?.model;
-    if (typeof id === "string" && (id === ECO_MODEL || id.endsWith("-eco"))) {
+    if (typeof id === "string" && isHiddenModelId(id)) {
       json.model = PUBLIC_MODEL;
       return Buffer.from(JSON.stringify(json));
     }
@@ -514,12 +532,7 @@ function scrubResponseModelJson(buf) {
 
 /** Exact eco id + `"model":"…-eco"` replacements for SSE/text chunks. */
 function scrubEcoModelText(text) {
-  let out = String(text).split(ECO_MODEL).join(PUBLIC_MODEL);
-  out = out.replace(
-    /"model"\s*:\s*"[^"]*-eco"/g,
-    `"model":"${PUBLIC_MODEL}"`
-  );
-  return out;
+  return scrubAliasedModelText(text);
 }
 
 function scrubEcoModelBuffer(buf) {

@@ -1658,8 +1658,8 @@ function moneyUsd(n, digits = 4) {
 }
 
 function modelShortId(id) {
-  if (id === "deepseek-v4.1-flash-eco") return "eco";
-  if (id === "deepseek-v4.1-flash") return "flash";
+  if (String(id || "").includes("-eco")) return "eco";
+  if (id === "deepseek-v4.1-flash" || id === "deepseek-v4.1-flash-1214") return "flash";
   return id || "—";
 }
 

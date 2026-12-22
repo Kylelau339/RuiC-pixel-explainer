@@ -7,7 +7,9 @@
 set -euo pipefail
 
 DB="${CD_NEWAPI_DB:-/opt/cachedeep/new-api/data/one-api.db}"
-MODEL="${CD_REAPER_MODEL:-deepseek-v4.1-flash}"
+# OpenDesign channels are probed with the OD Flash id. Other providers keep the
+# public / New API ability name. Override with CD_REAPER_MODEL / CD_REAPER_MODEL_DEFAULT.
+MODEL="${CD_REAPER_MODEL:-deepseek-v4.1-flash-1214}"
 LOCK="${CD_REAPER_LOCK:-/tmp/od-channel-health-reaper.lock}"
 COMPOSE_DIR="${CD_NEWAPI_COMPOSE:-/opt/cachedeep/new-api}"
 
@@ -26,7 +28,8 @@ python3 - <<'PY'
 import json, os, sqlite3, time, urllib.request
 
 db = os.environ.get("CD_NEWAPI_DB", "/opt/cachedeep/new-api/data/one-api.db")
-model = os.environ.get("CD_REAPER_MODEL", "deepseek-v4.1-flash")
+od_model = os.environ.get("CD_REAPER_MODEL", "deepseek-v4.1-flash-1214")
+default_model = os.environ.get("CD_REAPER_MODEL_DEFAULT", "deepseek-v4.1-flash")
 con = sqlite3.connect(db)
 cur = con.cursor()
 rows = list(
@@ -35,14 +38,17 @@ rows = list(
     )
 )
 changed = []
-payload = json.dumps(
-    {
-        "model": model,
-        "messages": [{"role": "user", "content": "ping"}],
-        "max_tokens": 4,
-        "stream": False,
-    }
-).encode()
+
+def probe_model(base_url):
+    host = ""
+    try:
+        from urllib.parse import urlparse
+        host = (urlparse(base_url or "").hostname or "").lower()
+    except Exception:
+        host = ""
+    if "open-design" in host:
+        return od_model
+    return default_model
 
 for cid, name, status, base, key, other_info, priority, tag in rows:
     if status == 1:
@@ -71,6 +77,14 @@ for cid, name, status, base, key, other_info, priority, tag in rows:
         continue
 
     url = (base or "").rstrip("/") + "/v1/chat/completions"
+    payload = json.dumps(
+        {
+            "model": probe_model(base),
+            "messages": [{"role": "user", "content": "ping"}],
+            "max_tokens": 4,
+            "stream": False,
+        }
+    ).encode()
     req = urllib.request.Request(
         url,
         data=payload,

@@ -46,7 +46,7 @@ function parseOther(log) {
 
 function modelBucket(modelName) {
   const m = String(modelName || "");
-  if (m === ECO_MODEL || m.endsWith("-eco")) return "eco";
+  if (m === ECO_MODEL || m.includes("-eco")) return "eco";
   if (m === FLASH_MODEL || m.includes("flash")) return "flash";
   return "other";
 }

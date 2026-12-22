@@ -30,3 +30,34 @@ sudo /opt/cachedeep/scripts/od-channel-health-reaper.sh
 ```
 
 VPS copies under `/opt/cachedeep/scripts/` are authoritative for ops.
+
+## OpenDesign upstream ids (API-266)
+
+Public / New API ability names stay `deepseek-v4.1-flash` and internal
+`deepseek-v4.1-flash-eco`. Channel `model_mapping` sends:
+
+| New API request model | OpenDesign upstream |
+|-----------------------|---------------------|
+| `deepseek-v4.1-flash` | `deepseek-v4.1-flash-1214` |
+| `deepseek-v4.1-flash-eco` | `deepseek-v4.1-flash-1214` |
+
+Live OpenDesign channels 404 on `deepseek-v4.1-flash-eco` and
+`deepseek-v4.1-flash-eco-1214`. Do not map either ability back onto eco or
+onto plain `deepseek-v4.1-flash`. The apply script writes mapping only on
+channels whose `base_url` host contains `open-design`, and merges into any
+existing mapping keys. Dry-run first:
+
+```bash
+# print mapping only
+python3 internal/ops/od-channels/od-upstream-models.py --print-mapping
+
+# inspect live DB without writing
+sudo internal/ops/od-channels/apply-od-model-mapping.sh --dry-run
+
+# write mapping (still no key print). Restart New API separately unless
+# CD_OD_MAPPING_RESTART=1
+sudo internal/ops/od-channels/apply-od-model-mapping.sh --apply
+```
+
+Health reaper probes OpenDesign channels with `deepseek-v4.1-flash-1214`.
+Other channel hosts keep `deepseek-v4.1-flash`.

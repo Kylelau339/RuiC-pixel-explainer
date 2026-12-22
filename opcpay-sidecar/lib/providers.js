@@ -300,7 +300,7 @@ export function mergeProviders(partial, opts = {}) {
 export function codingBurnFromLog(log, costModel = defaultCostModel()) {
   const burn = burnUsdFromLog(log);
   const name = String(log?.model_name || "");
-  const isEco = name === "deepseek-v4.1-flash-eco" || name.endsWith("-eco");
+  const isEco = name === "deepseek-v4.1-flash-eco" || name.includes("-eco");
   const mult = isEco
     ? numOr(costModel.ecoMultiplier, ECO_MULTIPLIER)
     : numOr(costModel.flashMultiplier, FLASH_MULTIPLIER);

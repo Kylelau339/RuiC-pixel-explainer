@@ -22,18 +22,24 @@ def run(env):
 def main() -> int:
     default = run({})
     assert '"deepseek-v4.1-flash":"deepseek-v4.1-flash-1214"' in default, default
-    assert '"deepseek-v4.1-flash-eco":"deepseek-v4.1-flash-eco"' in default, default
+    assert '"deepseek-v4.1-flash-eco":"deepseek-v4.1-flash-1214"' in default, default
 
-    eco1214 = run({"CD_OD_ECO_UPSTREAM_MODEL": "deepseek-v4.1-flash-eco-1214"})
-    assert '"deepseek-v4.1-flash-eco":"deepseek-v4.1-flash-eco-1214"' in eco1214, eco1214
+    explicit = run({"CD_OD_ECO_UPSTREAM_MODEL": "deepseek-v4.1-flash-1214"})
+    assert explicit == default, explicit
 
-    bad = subprocess.run(
-        [sys.executable, str(SCRIPT), "--print-mapping"],
-        env={**os.environ, "CD_OD_ECO_UPSTREAM_MODEL": "not-a-model"},
-        text=True,
-        capture_output=True,
-    )
-    assert bad.returncode != 0
+    for blocked in (
+        "deepseek-v4.1-flash-eco",
+        "deepseek-v4.1-flash-eco-1214",
+        "deepseek-v4.1-flash",
+        "not-a-model",
+    ):
+        bad = subprocess.run(
+            [sys.executable, str(SCRIPT), "--print-mapping"],
+            env={**os.environ, "CD_OD_ECO_UPSTREAM_MODEL": blocked},
+            text=True,
+            capture_output=True,
+        )
+        assert bad.returncode != 0, blocked
     print("test-od-upstream-models.py ok")
     return 0
 

@@ -43,7 +43,7 @@ def main() -> int:
         od = json.loads(rows[1])
         assert od["keep-me"] == "yes", od
         assert od["deepseek-v4.1-flash"] == "deepseek-v4.1-flash-1214", od
-        assert od["deepseek-v4.1-flash-eco"] == "deepseek-v4.1-flash-eco", od
+        assert od["deepseek-v4.1-flash-eco"] == "deepseek-v4.1-flash-1214", od
         assert (rows[2] or "") == "", rows[2]
         print("test-apply-od-model-mapping.py ok")
         return 0

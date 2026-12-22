@@ -4,8 +4,9 @@
  * - Public model id only: deepseek-v4.1-flash
  * - text_simple → deepseek-v4.1-flash-eco (New API ability; OD mapping separate)
  * - text_full / vision → deepseek-v4.1-flash (New API ability)
- * - API-266: New API model_mapping sends Flash to deepseek-v4.1-flash-1214;
- *   eco OpenDesign id is configurable (legacy eco vs eco-1214)
+ * - API-266: New API model_mapping sends both abilities to
+ *   deepseek-v4.1-flash-1214; scrub that id and ids ending -1214 back to
+ *   the public flash name
  * - Strips *-eco from GET /v1/models
  * - API-168: scrub eco id from chat/stream response bodies → public flash
  * - API-170: ignore/strip client x-cd-force-pool (and x-cd-force-*); strip upstream CORS

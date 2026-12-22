@@ -4,7 +4,7 @@ Sits in front of New API `/v1` on `api.cachedeep.com`.
 
 | Client model | Pool | New API ability id | OpenDesign upstream id |
 |--------------|------|--------------------|------------------------|
-| `deepseek-v4.1-flash` (only public) | `text_simple` | `deepseek-v4.1-flash-eco` | `CD_OD_ECO_UPSTREAM_MODEL` (default `deepseek-v4.1-flash-eco`; set `deepseek-v4.1-flash-eco-1214` after live confirm) |
+| `deepseek-v4.1-flash` (only public) | `text_simple` | `deepseek-v4.1-flash-eco` | `deepseek-v4.1-flash-1214` |
 | same | `text_full` / `vision` | `deepseek-v4.1-flash` | `deepseek-v4.1-flash-1214` |
 
 New API `model_mapping` is the hop that sends OpenDesign ids. Routing-proxy still

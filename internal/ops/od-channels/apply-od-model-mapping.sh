@@ -13,8 +13,8 @@ for arg in "$@"; do
     --dry-run) APPLY=0 ;;
     -h|--help)
       echo "Usage: $0 [--dry-run|--apply]"
-      echo "Env: CD_NEWAPI_DB  CD_OD_ECO_UPSTREAM_MODEL=deepseek-v4.1-flash-eco|deepseek-v4.1-flash-eco-1214"
-      echo "Default eco target stays deepseek-v4.1-flash-eco until live channel id is confirmed."
+      echo "Env: CD_NEWAPI_DB  CD_OD_ECO_UPSTREAM_MODEL=deepseek-v4.1-flash-1214"
+      echo "Eco ability maps to deepseek-v4.1-flash-1214. Eco ids 404 upstream."
       exit 0
       ;;
     *)
@@ -31,7 +31,7 @@ ECO="$(python3 "$ROOT/od-upstream-models.py" --print-eco)"
 echo "flash_upstream=$FLASH"
 echo "eco_upstream=$ECO"
 echo "model_mapping=$MAPPING"
-echo "note: eco id is configurable; price table still lists both eco and eco-1214"
+echo "note: both abilities map to deepseek-v4.1-flash-1214; eco ids 404 upstream"
 
 if [[ ! -f "$DB" ]]; then
   echo "DB missing: $DB (dry-run mapping only)"

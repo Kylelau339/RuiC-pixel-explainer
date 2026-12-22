@@ -2,6 +2,9 @@
 """OpenDesign upstream model ids for New API channel model_mapping (API-266).
 
 Never reads or prints channel keys. Safe to run with --print-mapping only.
+
+Live mapping (2026-12-22): both New API abilities go to
+deepseek-v4.1-flash-1214. deepseek-v4.1-flash-eco still 404s upstream.
 """
 from __future__ import annotations
 
@@ -13,13 +16,15 @@ import sys
 PUBLIC_FLASH = "deepseek-v4.1-flash"
 NEWAPI_ECO = "deepseek-v4.1-flash-eco"
 OD_FLASH_1214 = "deepseek-v4.1-flash-1214"
-OD_ECO_LEGACY = "deepseek-v4.1-flash-eco"
-OD_ECO_1214 = "deepseek-v4.1-flash-eco-1214"
-ALLOWED_ECO = (OD_ECO_LEGACY, OD_ECO_1214)
+# Live OpenDesign channels 404 on both eco ids. Simple-text traffic still
+# uses the New API eco ability name, then channel mapping sends that ability
+# to the working 1214 Flash id. Do not map back onto eco or plain Flash.
+OD_ECO_FALLBACK = OD_FLASH_1214
+ALLOWED_ECO = (OD_ECO_FALLBACK,)
 
 
 def eco_upstream_id() -> str:
-    raw = (os.environ.get("CD_OD_ECO_UPSTREAM_MODEL") or OD_ECO_LEGACY).strip()
+    raw = (os.environ.get("CD_OD_ECO_UPSTREAM_MODEL") or OD_ECO_FALLBACK).strip()
     if raw not in ALLOWED_ECO:
         raise SystemExit(
             f"CD_OD_ECO_UPSTREAM_MODEL must be one of {ALLOWED_ECO}, got {raw!r}"

@@ -5,9 +5,10 @@
  * ability names (flash / eco). Channel model_mapping rewrites those to the
  * OpenDesign upstream ids before the hop leaves New API.
  *
- * Eco OpenDesign id is configurable: the 2026-12-21 price table still lists
- * both deepseek-v4.1-flash-eco and deepseek-v4.1-flash-eco-1214, and this
- * repo cannot see which id the live channel uses.
+ * Live OpenDesign mapping sends both New API abilities to
+ * deepseek-v4.1-flash-1214. Eco ids still 404 upstream, so client
+ * responses must scrub flash-1214 and any id ending in -1214 back to
+ * the public name.
  */
 
 export const PUBLIC_MODEL = "deepseek-v4.1-flash";
@@ -35,6 +36,7 @@ export function isHiddenModelId(id) {
   if (!s || s === PUBLIC_MODEL) return false;
   if (isEcoModelId(s)) return true;
   if (s === OD_FLASH_1214 || s.startsWith(`${PUBLIC_MODEL}-`)) return true;
+  if (s.endsWith("-1214")) return true;
   return false;
 }
 

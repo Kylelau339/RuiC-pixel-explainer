@@ -39,12 +39,13 @@ Public / New API ability names stay `deepseek-v4.1-flash` and internal
 | New API request model | OpenDesign upstream |
 |-----------------------|---------------------|
 | `deepseek-v4.1-flash` | `deepseek-v4.1-flash-1214` |
-| `deepseek-v4.1-flash-eco` | `CD_OD_ECO_UPSTREAM_MODEL` (default legacy `deepseek-v4.1-flash-eco`; optional `deepseek-v4.1-flash-eco-1214`) |
+| `deepseek-v4.1-flash-eco` | `deepseek-v4.1-flash-1214` |
 
-The 2026-12-21 OpenDesign price table still lists both eco ids. Do not switch
-eco until the live channel id is confirmed. The apply script writes mapping
-only on channels whose `base_url` host contains `open-design`, and merges into
-any existing mapping keys. Dry-run first:
+Live OpenDesign channels 404 on `deepseek-v4.1-flash-eco` and
+`deepseek-v4.1-flash-eco-1214`. Do not map either ability back onto eco or
+onto plain `deepseek-v4.1-flash`. The apply script writes mapping only on
+channels whose `base_url` host contains `open-design`, and merges into any
+existing mapping keys. Dry-run first:
 
 ```bash
 # print mapping only
@@ -55,8 +56,7 @@ sudo internal/ops/od-channels/apply-od-model-mapping.sh --dry-run
 
 # write mapping (still no key print). Restart New API separately unless
 # CD_OD_MAPPING_RESTART=1
-sudo CD_OD_ECO_UPSTREAM_MODEL=deepseek-v4.1-flash-eco \
-  internal/ops/od-channels/apply-od-model-mapping.sh --apply
+sudo internal/ops/od-channels/apply-od-model-mapping.sh --apply
 ```
 
 Health reaper probes OpenDesign channels with `deepseek-v4.1-flash-1214`.

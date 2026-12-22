@@ -25,6 +25,8 @@ test("1214 and eco aliases scrub to the public model", () => {
   assert.equal(isEcoModelId(OD_ECO_1214), true);
   assert.equal(isEcoModelId(NEWAPI_ECO_MODEL), true);
   assert.equal(isEcoModelId(OD_FLASH_1214), false);
+  assert.equal(isHiddenModelId("other-1214"), true);
+  assert.equal(toPublicModelName("other-1214"), PUBLIC_MODEL);
 });
 
 test("scrub replaces longest alias first", () => {

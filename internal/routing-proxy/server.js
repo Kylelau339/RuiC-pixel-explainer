@@ -516,9 +516,9 @@ function foldLimitKeys(payload) {
  * Copy a limit the endpoint ignores into the field it reads, when that field is absent.
  * Chat and messages read max_tokens. Responses reads max_output_tokens.
  */
-function adoptOutputLimit(payload, field, sources) {
+function adoptOutputLimit(payload, field, sources, present = [field]) {
   foldLimitKeys(payload);
-  if (Number(payload[field]) > 0) return;
+  if (present.some((k) => Number(payload[k]) > 0)) return;
   for (const k of sources) {
     if (Number(payload[k]) > 0) {
       payload[field] = payload[k];
@@ -1835,8 +1835,8 @@ async function handleChat(req, res) {
 
   // API-171: no artificial clamp by default; sanitize garbage; reject only >1e9
   if (isKimi) foldKimiKeys(next);
-  // Chat ignores max_output_tokens, so a lone value has to become max_tokens.
-  adoptOutputLimit(next, "max_tokens", ["max_output_tokens"]);
+  // Chat ignores max_output_tokens. Copy it only when neither chat limit is set.
+  adoptOutputLimit(next, "max_tokens", ["max_output_tokens"], ["max_tokens", "max_completion_tokens"]);
   if (Number(next.max_tokens) > 0 || Number(next.max_completion_tokens) > 0) delete next.max_output_tokens;
   const maxTok = sanitizeChatMaxTokens(next, extra?.maxTokens);
   if (!maxTok.ok) {

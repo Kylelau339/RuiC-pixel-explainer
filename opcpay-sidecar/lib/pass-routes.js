@@ -8,7 +8,7 @@ import { createPassService, disabledPassPayload } from "./pass-service.js";
 import { readPassWindowUsage } from "./pass-meter.js";
 import { publicPublishedPlans, readPassEngineConfig } from "./pass-engine-config.js";
 import { latestEntitlement } from "./pass-store.js";
-import { rollingUsage } from "./pass-usage-ledger.js";
+import { entitlementUsage } from "./pass-usage-ledger.js";
 import { getBillingMode, listBillingModes, setBillingMode } from "./pass-billing-mode.js";
 import { resolveUserIdFromToken } from "./pass-token-identity.js";
 import { planById, planForSku } from "./pass-engine-config.js";
@@ -108,15 +108,18 @@ export async function handlePassHttp(req, res, url, pathname, helpers) {
       });
     }
     if (req.method === "GET" && sub === "/dashboard") {
-      const ent = latestEntitlement(session.userId);
+      const nowMs = Date.now();
+      const ent = latestEntitlement(session.userId, nowMs);
       const config = readPassEngineConfig();
       const plan = ent ? planById(config, ent.planId) || planForSku(config, ent.skuId) : null;
       const until = ent?.validUntil ? Date.parse(ent.validUntil) : NaN;
-      const usage = plan ? rollingUsage(session.userId, plan.window) : null;
+      const from = ent?.validFrom ? Date.parse(ent.validFrom) : NaN;
+      const started = !Number.isFinite(from) || nowMs >= from;
+      const usage = plan ? entitlementUsage(ent, plan.window, nowMs) : null;
       const fast = plan?.route === "fast_then_eco";
       return send(req, res, 200, {
         ok: true,
-        active: Boolean(ent && Number.isFinite(until) && Date.now() < until && !ent.paused),
+        active: Boolean(ent && started && Number.isFinite(until) && nowMs < until && !ent.paused),
         valid_until: ent?.validUntil || null,
         remaining_ms: Number.isFinite(until) ? Math.max(0, until - Date.now()) : 0,
         channel: fast ? "高速通道" : plan ? "標準暢用通道" : null,
@@ -214,6 +217,19 @@ export async function handlePassHttp(req, res, url, pathname, helpers) {
         userId: session.userId,
         idempotencyKey: idem.value,
       });
+      return send(req, res, 200, result);
+    }
+
+    if (req.method === "GET" && sub === "/cards") {
+      return send(req, res, 200, await service.pocket(session.userId));
+    }
+
+    if (req.method === "POST" && sub === "/cards/activate") {
+      const body = await readJson(req);
+      if (rejectClientUser(body, res, req, send)) return;
+      const card = requireSafeToken(body?.card_id, "card_id");
+      if (!card.ok) return send(req, res, 400, { error: card.error, message: card.message });
+      const result = await service.activateCard({ userId: session.userId, cardId: card.value });
       return send(req, res, 200, result);
     }
 

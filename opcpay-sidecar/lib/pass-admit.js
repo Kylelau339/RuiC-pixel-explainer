@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { latestEntitlement } from "./pass-store.js";
 import { readPassEngineConfig, planById, planForSku } from "./pass-engine-config.js";
 import { officialMicroUsd, usdToMicro, upstreamMicroUsd } from "./pass-cost.js";
-import { rollingUsage, readUsageRows } from "./pass-usage-ledger.js";
+import { entitlementUsage, rollingUsage, readUsageRows } from "./pass-usage-ledger.js";
 import { acquirePassSlot, releasePassSlot } from "./pass-slots.js";
 import { sharedPoolState } from "./pass-pool.js";
 import { getBillingMode } from "./pass-billing-mode.js";
@@ -38,7 +38,7 @@ export function estimateInputTokens(payload) {
 }
 
 function activeEntitlement(userId, nowMs) {
-  const ent = latestEntitlement(userId);
+  const ent = latestEntitlement(userId, nowMs);
   if (!ent || ent.paused) return null;
   const until = Date.parse(ent.validUntil || "");
   const from = Date.parse(ent.validFrom || "");
@@ -156,7 +156,7 @@ export async function admitPassRequest(input, deps = {}) {
   }
 
   const rows = deps.rows || readUsageRows();
-  const used = rollingUsage(userId, plan.window, nowMs, rows);
+  const used = entitlementUsage(ent, plan.window, nowMs, rows);
   if (used.official_micro_usd >= usdToMicro(plan.hard_usd)) {
     return {
       ok: false,

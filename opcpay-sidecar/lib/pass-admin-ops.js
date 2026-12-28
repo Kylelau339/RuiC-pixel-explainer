@@ -8,6 +8,7 @@ import { dataDir } from "./env.js";
 import { latestEntitlement, saveEntitlement, appendPassEvent } from "./pass-store.js";
 import { readPassEngineConfig, planById, windowMs, appendPassAudit } from "./pass-engine-config.js";
 import { resolvePayUserId } from "./session.js";
+import { reflowQueuedCards } from "./pass-cards.js";
 
 function resetPath() {
   return path.join(dataDir(), "pass-reset-cards.json");
@@ -104,6 +105,7 @@ export function grantPass({ userId, planId, actor }) {
     source: "admin_grant",
     createdAt: new Date(now).toISOString(),
   });
+  reflowQueuedCards(id, now);
   appendPassEvent({ userId: id, kind: "admin_grant", planId: plan.id });
   appendPassAudit({ actor, action: "grant", userId: id, planId: plan.id });
   return { ok: true, entitlement: ent };
@@ -141,6 +143,7 @@ export function extendPass({ userId, hours, actor }) {
     ...ent,
     validUntil: new Date(Math.max(until, Date.now()) + add * 3600 * 1000).toISOString(),
   });
+  reflowQueuedCards(id);
   appendPassAudit({ actor, action: "extend", userId: id, hours: add });
   return { ok: true, entitlement: next };
 }
@@ -159,6 +162,7 @@ export function revokePass({ userId, actor }) {
     paused: true,
     revoked: true,
   });
+  reflowQueuedCards(id);
   appendPassAudit({ actor, action: "revoke", userId: id });
   return { ok: true, entitlement: next };
 }

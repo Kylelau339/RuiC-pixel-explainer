@@ -143,8 +143,16 @@ export function saveEntitlement(entitlement) {
   return idx >= 0 ? rows[idx] : entitlement;
 }
 
-export function latestEntitlement(userId) {
-  const rows = listEntitlements(userId).filter((row) => !row.revoked);
+/**
+ * The entitlement in force for a user. A queued card window stays out of
+ * view until its own validFrom, so the running window keeps serving /v1.
+ */
+export function latestEntitlement(userId, nowMs = Date.now()) {
+  const rows = listEntitlements(userId).filter((row) => {
+    if (row.revoked) return false;
+    if (row.queued && Date.parse(row.validFrom || "") > nowMs) return false;
+    return true;
+  });
   if (!rows.length) return null;
   return rows.reduce((best, row) => {
     if (!best) return row;
@@ -224,10 +232,51 @@ export function listPassEntitlementUsers() {
   return Object.keys(data.byUser || {});
 }
 
+function cardsPath() {
+  return path.join(dataDir(), "pass-cards.json");
+}
+
+export function listPassCards(userId) {
+  const data = readJson(cardsPath(), { cards: [] });
+  const cards = Array.isArray(data.cards) ? data.cards : [];
+  return userId ? cards.filter((card) => card.userId === userId) : cards;
+}
+
+export function getPassCard(id) {
+  return listPassCards().find((card) => card.id === id) || null;
+}
+
+/** Insert new cards only. An existing card id is never overwritten here. */
+export function insertPassCards(cards) {
+  if (!cards.length) return [];
+  const data = readJson(cardsPath(), { cards: [] });
+  const rows = Array.isArray(data.cards) ? data.cards : [];
+  const known = new Set(rows.map((card) => card.id));
+  const added = cards.filter((card) => !known.has(card.id));
+  if (!added.length) return [];
+  writeJson(cardsPath(), { cards: [...rows, ...added], updatedAt: new Date().toISOString() });
+  return added;
+}
+
+export function updatePassCard(id, patch) {
+  const data = readJson(cardsPath(), { cards: [] });
+  const rows = Array.isArray(data.cards) ? data.cards : [];
+  const idx = rows.findIndex((card) => card.id === id);
+  if (idx < 0) return null;
+  rows[idx] = { ...rows[idx], ...patch, id, userId: rows[idx].userId };
+  writeJson(cardsPath(), { cards: rows, updatedAt: new Date().toISOString() });
+  return rows[idx];
+}
+
 export function oldestPaidUnredeemed(userId) {
+  const cards = listPassCards(userId);
+  const blocked = (row) => {
+    const own = cards.filter((card) => card.passId === row.id);
+    return own.length > 0 && !own.some((card) => card.state === "unused");
+  };
   return (
     listPassLedger()
-      .filter((row) => row.userId === userId && row.paidAt && !row.redeemedAt)
+      .filter((row) => row.userId === userId && row.paidAt && !row.redeemedAt && !blocked(row))
       .sort((a, b) => String(a.paidAt).localeCompare(String(b.paidAt)))[0] || null
   );
 }

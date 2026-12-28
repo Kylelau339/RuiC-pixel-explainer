@@ -46,11 +46,14 @@ Node 18+ service wrapping [`opcpay`](https://www.npmjs.com/package/opcpay) and S
 | GET | `/api/pay/pass/product` | Live count packs from the pass project |
 | POST | `/api/pay/pass/purchase` | Session + live `sku_id` → Alipay URL. Return ≠ paid |
 | POST | `/api/pay/pass/transaction/query` | Poll ≥15s. `PAID` records the voucher only — does not credit Deep |
-| POST | `/api/pay/pass/redeem` | Consume 1 count and start the pass window |
+| GET | `/api/pay/pass/cards` | Session → 卡包: unused, active, queued, expired, refunded cards |
+| POST | `/api/pay/pass/cards/activate` | Session + `card_id` → start or queue that card's window. Idempotent per card |
+| POST | `/api/pay/pass/redeem` | Legacy: consume 1 count and start the oldest unused card |
 | GET | `/api/pay/pass/entitlement` | Window, expiry, and usage-cap gate |
 | GET | `/api/pay/admin/passes/summary` | Admin pass sales, active, expired, failures |
 | GET | `/api/pay/admin/passes` | Admin pass ledger list |
 | GET | `/api/pay/admin/passes/:id` | Admin pass detail |
+| POST | `/api/pay/admin/passes/refund-card` | Admin voids an unused card after refunding it. Activated cards are refused |
 | GET | `/api/ext/health` | Extension device trial readiness (+ `bind: true`) |
 | POST | `/api/ext/bind` | Login session → mint opaque `cdx_` bind token (server stores sk) |
 | GET/POST | `/api/ext/account` | Bind token → account Deep status |

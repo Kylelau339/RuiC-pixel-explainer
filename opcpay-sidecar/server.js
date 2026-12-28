@@ -16,6 +16,7 @@ import {
   buildPassSummary,
   listAdminPasses,
   getAdminPass,
+  refundAdminCard,
   userPassSummary,
 } from "./lib/pass-admin.js";
 import {
@@ -3212,6 +3213,27 @@ async function handler(req, res) {
       if (!me) return;
       const body = await readJson(req);
       return send(req, res, 200, revokePass({ userId: body.user_id, actor: me.username }));
+    }
+    if (req.method === "POST" && pathname === "/admin/passes/refund-card") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const body = await readJson(req);
+      try {
+        return send(
+          req,
+          res,
+          200,
+          await refundAdminCard({
+            userId: body.user_id,
+            cardId: body.card_id,
+            reason: body.reason,
+            actor: me.username || String(me.id),
+          })
+        );
+      } catch (e) {
+        if (e?.body && e?.status) return send(req, res, e.status, e.body);
+        throw e;
+      }
     }
     if (req.method === "POST" && pathname === "/admin/passes/reset-card") {
       const me = await requireAdminOrSend(req, res);

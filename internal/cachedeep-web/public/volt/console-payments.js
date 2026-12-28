@@ -512,8 +512,16 @@ export async function fetchPassAccess() {
   return payFetch("/pass/access");
 }
 
-export async function fetchPassDashboard() {
-  return payFetch("/pass/dashboard");
+export async function fetchPassCards() {
+  return payFetch("/pass/cards");
+}
+
+/** The server keys activation by card id, so a retry cannot open a second window. */
+export async function activatePassCard(cardId) {
+  return payFetch("/pass/cards/activate", {
+    method: "POST",
+    body: JSON.stringify({ card_id: cardId }),
+  });
 }
 
 export async function savePassBillingMode({ tokenKey, mode }) {
@@ -563,17 +571,6 @@ export async function queryPassTransaction(opts) {
   return payFetch("/pass/transaction/query", {
     method: "POST",
     body: JSON.stringify({ idempotency_key: opts.idempotencyKey }),
-  });
-}
-
-export async function redeemPassVoucher(opts = {}) {
-  const idempotencyKey =
-    opts.idempotencyKey ||
-    `passrdm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-  return payFetch("/pass/redeem", {
-    method: "POST",
-    headers: { "Idempotency-Key": idempotencyKey },
-    body: JSON.stringify({ idempotency_key: idempotencyKey }),
   });
 }
 

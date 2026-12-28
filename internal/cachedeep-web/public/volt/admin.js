@@ -3510,6 +3510,39 @@ function collectPassEngineConfig() {
   return cfg;
 }
 
+function paintPassCardRefunds(passId, pass) {
+  const box = $("#passCardRefunds");
+  if (!box) return;
+  box.innerHTML = "";
+  const cards = Array.isArray(pass?.cards) ? pass.cards : [];
+  box.hidden = cards.length === 0;
+  for (const card of cards) {
+    const line = document.createElement("p");
+    line.className = "cd-admin_note";
+    line.textContent = `${card.name || card.id} · ${card.status} `;
+    if (card.refundable) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "cd-admin_btn";
+      btn.textContent = "登記退款";
+      btn.addEventListener("click", async () => {
+        if (!window.confirm("登記此未使用卡片為已退款？款項須另行退回。")) return;
+        btn.disabled = true;
+        try {
+          await postPassAdmin("/admin/passes/refund-card", { user_id: pass.user_id, card_id: card.id });
+          await showPassDetail(passId);
+        } catch (e) {
+          line.textContent = e.message || "退款登記失敗";
+        }
+      });
+      line.appendChild(btn);
+    } else if (card.status !== "refunded") {
+      line.textContent += "不可退款";
+    }
+    box.appendChild(line);
+  }
+}
+
 async function showPassDetail(id) {
   const box = $("#passDetail");
   if (!box) return;
@@ -3517,6 +3550,7 @@ async function showPassDetail(id) {
     const data = await payAdminFetch(`/admin/passes/${encodeURIComponent(id)}`);
     box.hidden = false;
     box.textContent = JSON.stringify(data.pass || data, null, 2);
+    paintPassCardRefunds(id, data.pass);
   } catch (e) {
     box.hidden = false;
     box.textContent = e.message || "detail failed";

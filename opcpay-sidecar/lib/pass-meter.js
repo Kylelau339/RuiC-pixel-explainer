@@ -40,7 +40,7 @@ export async function readPassWindowUsage(userId, validFrom, validUntil) {
  * @param {{ readUsage?: Function, nowMs?: number }} [opts]
  */
 export async function meterUserPass(userId, opts = {}) {
-  const entitlement = latestEntitlement(userId);
+  const entitlement = latestEntitlement(userId, opts.nowMs || Date.now());
   if (!entitlement?.validFrom || !entitlement?.validUntil) {
     return { ok: false, metered: false, reason: "no_pass" };
   }
@@ -64,7 +64,7 @@ export async function meterOpenPasses(opts = {}) {
   const nowMs = opts.nowMs || Date.now();
   const results = [];
   for (const userId of listPassEntitlementUsers()) {
-    const entitlement = latestEntitlement(userId);
+    const entitlement = latestEntitlement(userId, nowMs);
     const until = Date.parse(entitlement?.validUntil || "");
     if (!entitlement || !Number.isFinite(until) || nowMs >= until) continue;
     results.push({ userId, ...(await meterUserPass(userId, opts)) });

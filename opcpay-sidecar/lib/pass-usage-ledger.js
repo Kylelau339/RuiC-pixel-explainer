@@ -108,6 +108,16 @@ export function rollingUsage(userId, windowId, nowMs = Date.now(), rows = readUs
   return sumOfficialMicro(rows, { userId, sinceMs: nowMs - ms, untilMs: nowMs });
 }
 
+/** Usage counted against one card window. Earlier cards do not carry over. */
+export function entitlementUsage(entitlement, windowId, nowMs = Date.now(), rows = readUsageRows()) {
+  const ms = windowMs(windowId);
+  if (!ms) return sumOfficialMicro([], {});
+  let sinceMs = nowMs - ms;
+  const from = Date.parse(entitlement?.validFrom || "");
+  if (entitlement?.cardId && Number.isFinite(from) && from > sinceMs) sinceMs = from;
+  return sumOfficialMicro(rows, { userId: entitlement.userId, sinceMs, untilMs: nowMs });
+}
+
 export function poolBurn(windowId, nowMs = Date.now(), rows = readUsageRows()) {
   const ms = windowMs(windowId);
   if (!ms) return { upstream_micro_usd: 0, official_micro_usd: 0 };

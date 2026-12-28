@@ -997,7 +997,8 @@ await test("redeem maps each paid sku to its plan", async () => {
     txStatus: "PENDING",
     consumeCount: 0,
   };
-  const service = createPassService({ client: mockClient(state), now: () => Date.parse("2026-12-21T05:00:00Z") });
+  const redeemAt = Date.now() - 1000;
+  const service = createPassService({ client: mockClient(state), now: () => redeemAt });
   await buyAndPay(service, state, "cd_uid_201", "passbuy_std", "sku_live_a");
   const std = await service.redeem({ userId: "cd_uid_201", idempotencyKey: "passrdm_std" });
   assert.equal(std.entitlement.skuId, "sku_live_a");

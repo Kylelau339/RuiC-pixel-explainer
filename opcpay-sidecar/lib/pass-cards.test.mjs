@@ -1,0 +1,414 @@
+/**
+ * 卡包 rules. Mock OPCPay client only.
+ */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import assert from "node:assert/strict";
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cd-pass-cards-"));
+process.env.CD_PAY_DATA_DIR = tmp;
+process.env.CD_PASS_ENGINE_PATH = path.join(tmp, "pass-engine.json");
+process.env.opcpay_pass_api_key = "test-pass-placeholder";
+delete process.env.CD_PASS_USAGE_CAP_REQUESTS;
+delete process.env.CD_PASS_WINDOW_HOURS;
+delete process.env.CD_PASS_SKU_CAPS;
+
+const { createPassService } = await import("./pass-service.js");
+const { defaultPassEngineConfig, writePassEngineConfig } = await import("./pass-engine-config.js");
+const store = await import("./pass-store.js");
+const { admitPassRequest } = await import("./pass-admit.js");
+const { releasePassSlot } = await import("./pass-slots.js");
+const { appendUsage } = await import("./pass-usage-ledger.js");
+const { extendPass, revokePass } = await import("./pass-admin-ops.js");
+const { refundAdminCard } = await import("./pass-admin.js");
+const { handlePassHttp } = await import("./pass-routes.js");
+const ui = await import("../../internal/cachedeep-web/public/volt/pass-cards.js");
+
+const DAY = 24 * 60 * 60 * 1000;
+const config = defaultPassEngineConfig();
+config.plans = config.plans.map((plan) => {
+  if (plan.id === "day_std") return { ...plan, sku_id: "sku_day", published: true };
+  if (plan.id === "month_std") return { ...plan, sku_id: "sku_month", published: true, price_cny: 99 };
+  return plan;
+});
+writePassEngineConfig(config, "test");
+
+const product = {
+  capability_status: "ENABLED",
+  product_name: "CacheDeep 通行證",
+  billing_mode: "QUANTITY",
+  quota_unit: "COUNT",
+  charging_options: [
+    { sku_id: "sku_day", display_name: "日卡標準", billing_mode: "QUANTITY", quota_unit: "COUNT", quota_amount: 1, price: "7.90" },
+    { sku_id: "sku_month", display_name: "月卡", billing_mode: "QUANTITY", quota_unit: "COUNT", quota_amount: 1, price: "99.00" },
+    { sku_id: "sku_pair", display_name: "雙卡", billing_mode: "QUANTITY", quota_unit: "COUNT", quota_amount: 2, price: "15.00" },
+  ],
+};
+
+function harness() {
+  const state = { remaining: 0, tx: {}, consumed: new Map(), consumeCalls: 0, mode: "ok", refundCalls: 0 };
+  const client = {
+    async capabilities() {
+      return {
+        capabilities: {
+          purchase_entry: true,
+          entitlement_query: true,
+          consumption: true,
+          transaction_query: true,
+          refund: false,
+          consumption_reversal: false,
+        },
+      };
+    },
+    async product() {
+      return product;
+    },
+    async access() {
+      return { remaining: state.remaining, quota_unit: "COUNT" };
+    },
+    async purchase(input) {
+      return { status: "READY", idempotency_key: input.idempotencyKey, purchase_url: "https://example.test/pay" };
+    },
+    async transactionQuery(input) {
+      return { status: state.tx[input.idempotency_key] || "PENDING" };
+    },
+    async consume(input) {
+      state.consumeCalls += 1;
+      await new Promise((r) => setTimeout(r, 5));
+      if (state.consumed.has(input.idempotencyKey)) return state.consumed.get(input.idempotencyKey);
+      if (state.mode === "fail") return { status: "FAILED", confirmed: false, reason_code: "x" };
+      if (state.mode === "unknown") return { status: "UNKNOWN", confirmed: false };
+      state.remaining -= 1;
+      const done = { status: "SUCCEEDED", confirmed: true, consumed: 1, quota_unit: "COUNT" };
+      state.consumed.set(input.idempotencyKey, done);
+      if (state.mode === "lost") throw new Error("timeout");
+      return done;
+    },
+    async consumption(_user, key) {
+      return state.consumed.get(key) || { status: "UNKNOWN", confirmed: false };
+    },
+    async refund() {
+      state.refundCalls += 1;
+      throw new Error("refund must not be called");
+    },
+  };
+  const clock = { ms: Date.parse("2026-12-28T00:00:00Z") };
+  const make = () => createPassService({ client, now: () => clock.ms, readUsage: async () => ({ ok: false }) });
+  return { state, client, clock, service: make(), make };
+}
+
+async function buy(h, userId, key, skuId = "sku_day") {
+  await h.service.purchase({ userId, skuId, idempotencyKey: key, callbackURL: "https://cachedeep.com/console" });
+  h.state.tx[key] = "PAID";
+  h.state.remaining += product.charging_options.find((o) => o.sku_id === skuId).quota_amount;
+  const paid = await h.service.queryTransaction({ userId, idempotencyKey: key, force: true });
+  assert.equal(paid.paid, true);
+  return store.listPassCards(userId).filter((card) => card.purchaseKey === key);
+}
+
+async function admit(userId, nowMs) {
+  const res = await admitPassRequest(
+    { userId, billingMode: "pass_only", payload: { messages: [{ role: "user", content: "hi" }] } },
+    { nowMs, prepareWallet: async () => ({ ok: true, waived: true }), pool: { pass_blocked: false } }
+  );
+  if (res.lease_id) releasePassSlot(res.lease_id);
+  return res;
+}
+
+let failed = 0;
+async function test(name, fn) {
+  try {
+    await fn();
+    console.log(`ok ${name}`);
+  } catch (err) {
+    failed += 1;
+    console.error(`fail ${name}`);
+    console.error(err);
+  }
+}
+
+await test("purchase saves an unused card only after payment", async () => {
+  const h = harness();
+  const userId = "cd_uid_101";
+  await h.service.purchase({ userId, skuId: "sku_day", idempotencyKey: "buy_1", callbackURL: "https://cachedeep.com/console" });
+  await h.service.queryTransaction({ userId, idempotencyKey: "buy_1", force: true });
+  assert.equal(store.listPassCards(userId).length, 0);
+
+  h.state.tx.buy_1 = "PAID";
+  h.state.remaining = 1;
+  await h.service.queryTransaction({ userId, idempotencyKey: "buy_1", force: true });
+  await h.service.queryTransaction({ userId, idempotencyKey: "buy_1", force: true });
+  const cards = store.listPassCards(userId);
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].state, "unused");
+  assert.equal(cards[0].kind, "day");
+  assert.equal(cards[0].planId, "day_std");
+  assert.equal(store.listEntitlements(userId).length, 0);
+  assert.equal(h.state.consumeCalls, 0);
+
+  const pair = await buy(h, userId, "buy_pair", "sku_pair");
+  assert.equal(pair.length, 2);
+  const shown = await h.service.readProduct();
+  assert.equal(shown.product.charging_options.find((o) => o.sku_id === "sku_month").kind, "month");
+});
+
+await test("pocket lists unused cards and their time never starts", async () => {
+  const h = harness();
+  const userId = "cd_uid_102";
+  const empty = await h.service.pocket(userId);
+  assert.deepEqual(empty.cards, []);
+  await buy(h, userId, "buy_d", "sku_day");
+  await buy(h, userId, "buy_m", "sku_month");
+  h.clock.ms += 90 * DAY;
+  const pocket = await h.service.pocket(userId);
+  assert.equal(pocket.counts.unused, 2);
+  assert.equal(pocket.counts.active, 0);
+  assert.equal(pocket.next_is_queued, false);
+  for (const card of pocket.cards) {
+    assert.equal(card.status, "unused");
+    assert.equal(card.valid_from, null);
+    assert.equal(card.valid_until, null);
+    assert.equal(card.refundable, true);
+  }
+  const month = pocket.cards.find((c) => c.kind === "month");
+  assert.equal(month.window_ms, 30 * DAY);
+  assert.equal((await admit(userId, h.clock.ms)).error, "pass_required");
+  assert.equal((await h.service.pocket("cd_uid_999")).cards.length, 0);
+});
+
+await test("pocket recovers a payment the browser never confirmed", async () => {
+  const h = harness();
+  h.clock.ms = Date.now();
+  const userId = "cd_uid_103";
+  await h.service.purchase({ userId, skuId: "sku_day", idempotencyKey: "buy_lost", callbackURL: "https://cachedeep.com/console" });
+  h.state.tx.buy_lost = "PAID";
+  h.state.remaining = 1;
+  const pocket = await h.service.pocket(userId);
+  assert.equal(pocket.counts.unused, 1);
+});
+
+await test("activation starts the chosen card's window and the server enforces it", async () => {
+  const h = harness();
+  const userId = "cd_uid_104";
+  const [day] = await buy(h, userId, "buy_d", "sku_day");
+  const [month] = await buy(h, userId, "buy_m", "sku_month");
+  h.clock.ms += 3 * DAY;
+  const res = await h.service.activateCard({ userId, cardId: month.id });
+  assert.equal(res.already, false);
+  assert.equal(res.card.status, "active");
+  assert.equal(Date.parse(res.card.valid_from), h.clock.ms);
+  assert.equal(Date.parse(res.card.valid_until), h.clock.ms + 30 * DAY);
+  assert.equal(res.card.refundable, false);
+  assert.equal(store.getPassCard(day.id).state, "unused");
+  const decision = await admit(userId, h.clock.ms);
+  assert.equal(decision.billing, "pass");
+  assert.equal(decision.plan_id, "month_std");
+  h.clock.ms += DAY;
+  const pocket = await h.service.pocket(userId);
+  assert.equal(pocket.cards[0].remaining_ms, 29 * DAY);
+  await assert.rejects(
+    () => h.service.activateCard({ userId: "cd_uid_105", cardId: day.id }),
+    (err) => err.body?.error === "card_not_found"
+  );
+});
+
+await test("expiry closes the window and marks the card expired", async () => {
+  const h = harness();
+  const userId = "cd_uid_106";
+  const [card] = await buy(h, userId, "buy_e");
+  await h.service.activateCard({ userId, cardId: card.id });
+  assert.equal((await admit(userId, h.clock.ms + DAY - 1)).billing, "pass");
+  h.clock.ms += DAY;
+  const pocket = await h.service.pocket(userId);
+  assert.equal(pocket.cards[0].status, "expired");
+  assert.equal(pocket.cards[0].remaining_ms, 0);
+  assert.equal(pocket.counts.expired, 1);
+  assert.equal((await admit(userId, h.clock.ms)).error, "pass_required");
+  assert.equal((await h.service.gate({ userId })).gate.reason, "expired");
+  const again = await h.service.activateCard({ userId, cardId: card.id });
+  assert.equal(again.already, true);
+  assert.equal(again.card.status, "expired");
+  assert.equal(store.listEntitlements(userId).length, 1);
+});
+
+await test("double activation opens one window", async () => {
+  const h = harness();
+  const userId = "cd_uid_107";
+  const [card] = await buy(h, userId, "buy_x");
+  await buy(h, userId, "buy_y");
+  const [a, b] = await Promise.all([
+    h.service.activateCard({ userId, cardId: card.id }),
+    h.make().activateCard({ userId, cardId: card.id }),
+  ]);
+  assert.deepEqual([a.already, b.already].sort(), [false, true]);
+  assert.equal(a.card.valid_until, b.card.valid_until);
+  h.clock.ms += 60_000;
+  const refreshed = await h.make().activateCard({ userId, cardId: card.id });
+  assert.equal(refreshed.already, true);
+  assert.equal(refreshed.card.valid_from, a.card.valid_from);
+  assert.equal(store.listEntitlements(userId).length, 1);
+  assert.equal(h.state.consumed.size, 1);
+  assert.equal(h.state.remaining, 1);
+});
+
+await test("a lost consume reply is finished once on retry or refresh", async () => {
+  const h = harness();
+  const userId = "cd_uid_108";
+  const [one] = await buy(h, userId, "buy_l1");
+  const [two] = await buy(h, userId, "buy_l2");
+  h.state.mode = "lost";
+  await assert.rejects(() => h.service.activateCard({ userId, cardId: one.id }), (e) => e.body?.error === "consume_unconfirmed");
+  assert.equal(store.listEntitlements(userId).length, 0);
+  await assert.rejects(() => h.service.refundCard({ userId, cardId: one.id }), (e) => e.body?.error === "card_activating");
+  h.state.mode = "ok";
+  const retried = await h.service.activateCard({ userId, cardId: one.id });
+  assert.equal(retried.card.status, "active");
+  assert.equal(h.state.consumed.size, 1);
+
+  h.state.mode = "lost";
+  await assert.rejects(() => h.service.activateCard({ userId, cardId: two.id }), (e) => e.body?.error === "consume_unconfirmed");
+  h.state.mode = "ok";
+  const pocket = await h.service.pocket(userId);
+  assert.equal(pocket.cards.find((c) => c.id === two.id).status, "queued");
+  assert.equal(store.listEntitlements(userId).length, 2);
+  assert.equal(h.state.consumed.size, 2);
+});
+
+await test("a failed consume leaves the card unused", async () => {
+  const h = harness();
+  const userId = "cd_uid_109";
+  const [card] = await buy(h, userId, "buy_f");
+  h.state.mode = "fail";
+  await assert.rejects(() => h.service.activateCard({ userId, cardId: card.id }), (e) => e.body?.error === "consume_failed");
+  assert.equal(store.getPassCard(card.id).state, "unused");
+  assert.equal(store.listEntitlements(userId).length, 0);
+  h.state.mode = "ok";
+  assert.equal((await h.service.activateCard({ userId, cardId: card.id })).card.status, "active");
+});
+
+await test("a second card queues behind the running window", async () => {
+  const h = harness();
+  const userId = "cd_uid_110";
+  const [first] = await buy(h, userId, "buy_q1", "sku_day");
+  const [second] = await buy(h, userId, "buy_q2", "sku_day");
+  const [third] = await buy(h, userId, "buy_q3", "sku_month");
+  const start = h.clock.ms;
+  await h.service.activateCard({ userId, cardId: first.id });
+  h.clock.ms += 60 * 60 * 1000;
+  appendUsage({ userId, at: new Date(h.clock.ms).toISOString(), official_micro_usd: 30_000_000, prompt_tokens: 10 });
+  assert.equal((await admit(userId, h.clock.ms)).error, "pass_hard_cap");
+
+  const queued = await h.service.activateCard({ userId, cardId: second.id });
+  assert.equal(queued.queued, true);
+  assert.equal(queued.card.status, "queued");
+  assert.equal(Date.parse(queued.card.valid_from), start + DAY);
+  assert.equal(Date.parse(queued.card.valid_until), start + 2 * DAY);
+  const later = await h.service.activateCard({ userId, cardId: third.id });
+  assert.equal(Date.parse(later.card.valid_from), start + 2 * DAY);
+  assert.equal(store.latestEntitlement(userId, h.clock.ms).cardId, first.id);
+  assert.equal((await admit(userId, h.clock.ms)).error, "pass_hard_cap");
+
+  h.clock.ms = start + DAY;
+  const pocket = await h.service.pocket(userId);
+  const byId = Object.fromEntries(pocket.cards.map((c) => [c.id, c.status]));
+  assert.equal(byId[first.id], "expired");
+  assert.equal(byId[second.id], "active");
+  assert.equal(byId[third.id], "queued");
+  assert.equal((await admit(userId, h.clock.ms)).plan_id, "day_std");
+  assert.equal((await admit(userId, start + 2 * DAY)).plan_id, "month_std");
+});
+
+await test("admin extend and revoke keep queued cards back to back", async () => {
+  const h = harness();
+  h.clock.ms = Date.now();
+  const userId = "cd_uid_111";
+  const [a] = await buy(h, userId, "buy_a1");
+  const [b] = await buy(h, userId, "buy_a2");
+  await h.service.activateCard({ userId, cardId: a.id });
+  await h.service.activateCard({ userId, cardId: b.id });
+  const extended = extendPass({ userId, hours: 2, actor: "t" }).entitlement;
+  const find = (id) => store.listEntitlements(userId).find((e) => e.cardId === id);
+  assert.equal(find(b.id).validFrom, extended.validUntil);
+  revokePass({ userId, actor: "t" });
+  assert.ok(Date.parse(find(b.id).validFrom) <= Date.now());
+  assert.equal(store.latestEntitlement(userId).cardId, b.id);
+});
+
+await test("unused cards can be refunded and activated cards cannot", async () => {
+  const h = harness();
+  const userId = "cd_uid_112";
+  const [unused] = await buy(h, userId, "buy_r1");
+  const [used] = await buy(h, userId, "buy_r2");
+  const [queued] = await buy(h, userId, "buy_r3");
+  await h.service.activateCard({ userId, cardId: used.id });
+  await h.service.activateCard({ userId, cardId: queued.id });
+
+  const refunded = await refundAdminCard({ userId: "112", cardId: unused.id, actor: "t" });
+  assert.equal(refunded.card.status, "refunded");
+  assert.equal((await refundAdminCard({ userId: "112", cardId: unused.id, actor: "t" })).already, true);
+  await assert.rejects(() => h.service.activateCard({ userId, cardId: unused.id }), (e) => e.body?.error === "card_refunded");
+  for (const card of [used, queued]) {
+    await assert.rejects(
+      () => refundAdminCard({ userId: "112", cardId: card.id, actor: "t" }),
+      (e) => e.body?.error === "card_not_refundable"
+    );
+  }
+
+  h.state.tx.buy_r2 = "REFUNDED";
+  await h.service.queryTransaction({ userId, idempotencyKey: "buy_r2", force: true });
+  const pocket = await h.service.pocket(userId);
+  assert.equal(pocket.cards.find((c) => c.id === used.id).status, "active");
+  assert.ok(store.listPassEvents({ userId }).some((e) => e.kind === "refund_after_activation"));
+
+  const [late] = await buy(h, userId, "buy_r4");
+  h.state.tx.buy_r4 = "REFUNDED";
+  await assert.rejects(() => h.service.activateCard({ userId, cardId: late.id }), (e) => e.body?.error === "card_refunded");
+  assert.equal(store.getPassCard(late.id).state, "refunded");
+  assert.equal(h.state.refundCalls, 0);
+});
+
+await test("legacy redeem uses up a card and cannot reuse card keys", async () => {
+  const h = harness();
+  const userId = "cd_uid_113";
+  const [card] = await buy(h, userId, "buy_old");
+  await h.service.redeem({ userId, idempotencyKey: "passrdm_old" });
+  assert.equal(store.getPassCard(card.id).state, "activated");
+  assert.equal((await h.service.activateCard({ userId, cardId: card.id })).already, true);
+  await assert.rejects(
+    () => h.service.redeem({ userId, idempotencyKey: "passact_forged" }),
+    (e) => e.body?.error === "idempotency_key_reserved"
+  );
+});
+
+await test("card routes use the session user only", async () => {
+  const call = async (method, pathname, body, session) => {
+    let out;
+    await handlePassHttp({ method, headers: {} }, {}, new URL(`http://x${pathname}`), pathname, {
+      send: (_req, _res, status, payload) => {
+        out = { status, payload };
+      },
+      requireSession: () => session,
+      readJson: async () => body,
+    });
+    return out;
+  };
+  assert.equal(await call("GET", "/pass/cards", {}, null), undefined);
+  const session = { userId: "cd_uid_114" };
+  assert.equal((await call("POST", "/pass/cards/activate", { card_id: "card_1", user_id: "cd_uid_1" }, session)).status, 400);
+  assert.equal((await call("POST", "/pass/cards/activate", { card_id: "../x" }, session)).status, 400);
+  assert.equal((await call("POST", "/pass/cards/activate", { card_id: "card_missing" }, session)).status, 404);
+});
+
+await test("console shows remaining time on the server clock", () => {
+  const t = (key, vars) => `${key}:${JSON.stringify(vars)}`;
+  assert.deepEqual(ui.durationParts(DAY + 2 * 3600_000), { days: 1, hours: 2, minutes: 0 });
+  assert.equal(ui.formatDuration(30_000, t), 'console.pass.dur.m:{"m":1}');
+  const offset = ui.clockOffset("2026-12-28T00:00:00Z", Date.parse("2026-12-28T01:00:00Z"));
+  const card = { status: "active", valid_until: "2026-12-28T02:00:00Z" };
+  assert.equal(ui.remainingMs(card, offset, Date.parse("2026-12-28T01:00:00Z")), 2 * 3600_000);
+  assert.equal(ui.pocketStale([card], offset, Date.parse("2026-12-28T03:00:00Z")), true);
+});
+
+if (failed) process.exit(1);
+console.log("pass-cards tests passed");

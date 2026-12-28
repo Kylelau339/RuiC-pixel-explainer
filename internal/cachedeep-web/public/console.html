@@ -43,12 +43,13 @@
     <link rel="stylesheet" href="/volt/overlay.css?v=api154-console-limited" />
     <link rel="stylesheet" href="/volt/console.css?v=api224" />
     <link rel="stylesheet" href="/volt/od-console.css?v=api224" />
-    <script type="module" src="/volt/overlay.js?v=api195-tip"></script>
+    <script type="module" src="/volt/overlay.js?v=cards-01"></script>
     <script type="module" src="/volt/inbox-badge.js?v=no-lna-01"></script>
     <link rel="stylesheet" href="/volt/site-announce.css?v=api141-02" />
     <script type="module" src="/volt/site-announce.js?v=api141-02"></script>
     <script type="module" src="/volt/copy-blocks.js?v=api141-02"></script>
-    <script type="module" src="/volt/console-app.js?v=pass-05"></script>
+    <link rel="stylesheet" href="/volt/pass-cards.css?v=cards-01" />
+    <script type="module" src="/volt/console-app.js?v=cards-01"></script>
   </head>
   <body class="volt-page cd-console od-chrome"><!-- Google Tag Manager (noscript) -->
 <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-M3LJ8TJK" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
@@ -851,25 +852,34 @@ codebuddy --version</pre>
 
           <div class="cd-paywall_hero" id="passPanel">
             <h3 data-i18n="console.pass.title">CacheDeep 通行證</h3>
-            <p class="volt-muted" data-i18n="console.pass.lead">次數包購買後不會自動開始時效。請於控制台兌換；每次兌換核銷 1 次，並由兌換時刻起計時效。回跳本頁不代表已付款。</p>
-            <p class="volt-muted" id="passStatusLine" data-i18n="console.pass.checking">正在查詢通行證狀態…</p>
-            <div class="cd-pack-grid" id="passPackages" role="listbox" aria-label="通行證次數包"></div>
+            <p class="volt-muted" data-i18n="console.pass.lead">購買後，卡片會以未使用狀態存入卡包。按下「啟用」後才開始計算時效。</p>
+            <p class="volt-muted" id="passStatusLine">正在查詢通行證狀態…</p>
+            <div class="cd-pack-grid" id="passPackages" role="listbox" aria-label="通行證套餐"></div>
             <div class="cd-paywall_cta">
               <button class="volt-btn" type="button" id="passBuyBtn" disabled data-i18n="console.pass.buy">購買通行證</button>
-              <button class="volt-btn is-ghost" type="button" id="passRedeemBtn" disabled data-i18n="console.pass.redeem">兌換並開始時效</button>
             </div>
+            <p class="volt-muted cd-paywall_status" id="passPayStatus" role="status" hidden></p>
+            <section class="cd-pass-pocket" id="passPocket" aria-labelledby="passPocketTitle" hidden>
+              <div class="cd-pass-pocket_head">
+                <h4 id="passPocketTitle" data-i18n="console.pass.pocket">卡包</h4>
+                <span class="cd-pass-pocket_counts" id="passPocketCounts"></span>
+              </div>
+              <p class="volt-muted" data-i18n="console.pass.pocketRule">未使用的卡片不會過期，並可申請退款。同一時間只會生效一張卡；若已有卡片生效，新啟用的卡片會排隊，於前一張結束時自動開始。卡片一經啟用，恕不退款。</p>
+              <p class="volt-muted" id="passPocketNote" hidden></p>
+              <ul class="cd-pass-pocket_list" id="passCards"></ul>
+            </section>
             <p class="volt-muted" id="passEntitlementLine" hidden></p>
-            <p class="volt-muted" id="passDashLine" hidden></p>
-            <label class="volt-muted" for="passBillingMode">金鑰計費
-              <select id="passBillingMode">
-                <option value="auto">自動：先用通行證</option>
-                <option value="pass_only">只用通行證</option>
-                <option value="payg_only">只用 Deep</option>
-              </select>
-            </label>
-            <input id="passBillingKey" type="password" autocomplete="off" placeholder="貼上要設定的 API 金鑰" />
-            <button class="volt-btn is-ghost" type="button" id="passBillingSave">儲存計費方式</button>
-            <p class="volt-muted cd-paywall_status" id="passPayStatus" hidden></p>
+            <div class="cd-pass-billing">
+              <label class="volt-muted" for="passBillingMode">金鑰計費
+                <select id="passBillingMode">
+                  <option value="auto">自動：先用通行證</option>
+                  <option value="pass_only">只用通行證</option>
+                  <option value="payg_only">只用 Deep</option>
+                </select>
+              </label>
+              <input id="passBillingKey" type="password" autocomplete="off" placeholder="貼上要設定的 API 金鑰" />
+              <button class="volt-btn is-ghost" type="button" id="passBillingSave">儲存計費方式</button>
+            </div>
           </div>
 
           <div class="cd-paywall_redeem">

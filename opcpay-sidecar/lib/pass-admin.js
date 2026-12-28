@@ -10,7 +10,10 @@ import {
   listPassLedger,
   savePassLedger,
 } from "./pass-store.js";
-import { evaluatePassGate } from "./pass-service.js";
+import { createPassService, evaluatePassGate } from "./pass-service.js";
+import { cardEntitlement, publicPassCard, syncPassCards } from "./pass-cards.js";
+import { appendPassAudit } from "./pass-engine-config.js";
+import { resolvePayUserId } from "./session.js";
 import { getUserById } from "./newapi.js";
 import { listAllUserConsumeLogs, mapUsageRow } from "./user-usage.js";
 
@@ -221,19 +224,43 @@ export async function getAdminPass(id) {
       usage = fresh;
     }
   }
+  const cards = row.paidAt
+    ? syncPassCards(row.userId)
+        .filter((card) => card.passId === row.id)
+        .map((card) => publicPassCard(card, cardEntitlement(card), nowMs))
+    : [];
   return {
     ok: true,
     pass: {
       ...publicPass(getPassLedger(id) || row, nowMs),
+      cards,
       live_remaining: liveRemaining,
       live_remaining_note: passConfigured()
         ? null
         : "opcpay_pass_api_key is unset; live remaining count query did not run.",
       usage,
       events: listPassEvents({ passId: row.id }),
-      refund: "not_available",
+      refund: cards.some((card) => card.refundable) ? "unused_cards_only" : "not_available",
     },
   };
+}
+
+/** Void one unused card after an operator refunds it. Never calls OPCPay refund. */
+export async function refundAdminCard({ userId, cardId, reason, actor }) {
+  const id = resolvePayUserId(userId);
+  if (!id) {
+    const err = new Error("user_id_invalid");
+    err.status = 400;
+    throw err;
+  }
+  const result = await createPassService({}).refundCard({
+    userId: id,
+    cardId: String(cardId || ""),
+    actor,
+    reason,
+  });
+  if (!result.already) appendPassAudit({ actor, action: "refund_card", userId: id, cardId });
+  return result;
 }
 
 export function userPassSummary(apiUserId) {

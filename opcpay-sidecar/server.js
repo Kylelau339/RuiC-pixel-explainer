@@ -110,6 +110,7 @@ import {
   getBillingStatus,
   runFreeCardBillingOnce,
 } from "./lib/free-card-billing.js";
+import { consoleAuthorized, isConsoleRoute } from "./lib/console-auth.js";
 import { normalizeConsoleModels, readConsoleModels, writeConsoleModels } from "./lib/console-models.js";
 import { createRefund, fullyRefunded, readRefunds, updateRefund } from "./lib/refunds.js";
 import { allHolidayRanges, allMakeupWorkdays, coveredHolidayYears, extraHolidayYears, writeHolidayYear } from "./lib/cn-holidays.js";
@@ -3910,6 +3911,7 @@ async function handler(req, res) {
       return send(req, res, 200, result);
     }
 
+    if (isConsoleRoute(pathname) && !consoleAuthorized(req.headers)) return send(req, res, 403, { ok: false, error: "console_only" });
     if (req.method === "GET" && pathname === "/admin/console-ops") {
       const me = await requireAdminOrSend(req, res);
       if (!me) return;

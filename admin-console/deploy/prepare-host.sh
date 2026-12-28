@@ -18,6 +18,7 @@ chmod g+rw "$DB"*
 # setgid keeps new files in the console's group.
 PAY="$ROOT/opcpay-sidecar/data"
 for dir in "$PAY" "$ROOT/config" "$ROOT/data/route-mix" "$ROOT/data/status-history"; do
+  mkdir -p "$dir"
   chgrp "$ID" "$dir"
   chmod g+rxs "$dir"
   find "$dir" -maxdepth 1 -type f \( -gid 0 -o -gid "$ID" \) ! -name ext-binds.json -exec chgrp "$ID" {} + -exec chmod g+r {} +

@@ -211,6 +211,8 @@ describe("console data and actions", () => {
     const manual = f.app.store.backup({ manual: true });
     assert.notEqual(manual, daily);
     assert.ok(fs.existsSync(manual) && fs.existsSync(daily));
+    fs.utimesSync(manual, new Date(0), new Date(0));
+    assert.equal(f.app.store.backups()[0], daily.split("/").at(-1));
   });
 
   test("only owners can edit administrator accounts", async () => {

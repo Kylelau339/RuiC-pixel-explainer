@@ -144,6 +144,10 @@ export function openStore(dataDir) {
     exportDocs() {
       return Object.fromEntries(db.prepare("SELECT name, value FROM docs").all().map((r) => [r.name, JSON.parse(r.value)]));
     },
+    backups() {
+      const dir = path.join(dataDir, "backups");
+      return fs.readdirSync(dir).filter((f) => f.endsWith(".db")).map((f) => [f, fs.statSync(path.join(dir, f)).mtimeMs]).sort((a, b) => b[1] - a[1]).map(([f]) => f);
+    },
     backup({ manual = false } = {}) {
       const dir = path.join(dataDir, "backups");
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });

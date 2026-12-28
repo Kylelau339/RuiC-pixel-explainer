@@ -57,6 +57,15 @@ try {
   assert.equal(options.CacheRatio.tiered, 0.1);
   assert.equal((await syncNewApiCacheRatio(false)).ok, true);
   assert.equal(options.CacheRatio.flat, 0.05);
+  const { consoleAuthorized, isConsoleRoute } = await import("./console-auth.js");
+  process.env.CD_CONSOLE_TOKEN_PATH = path.join(dir, "sidecar-token");
+  const secret = "a".repeat(64);
+  assert.ok(isConsoleRoute("/admin/refunds/o1") && isConsoleRoute("/admin/group-ratio") && !isConsoleRoute("/admin/promos"));
+  assert.equal(consoleAuthorized({ "x-cd-console-token": secret }), false);
+  fs.writeFileSync(process.env.CD_CONSOLE_TOKEN_PATH, secret);
+  assert.equal(consoleAuthorized({ "x-cd-console-token": secret }), true);
+  assert.equal(consoleAuthorized({ "x-cd-console-token": "b".repeat(64) }), false);
+  assert.equal(consoleAuthorized({ "x-cd-console-token": secret, "x-forwarded-for": "1.2.3.4" }), false);
   console.log("console-models ok");
 } finally {
   server.close();

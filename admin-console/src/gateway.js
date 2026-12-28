@@ -1,3 +1,6 @@
+import { randomBytes } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { HttpError, redact } from "./util.js";
 
 /** Server-side clients for the New API admin API and the pay sidecar's internal admin endpoints. */
@@ -38,7 +41,20 @@ export function createGateway(cfg) {
   }
 
   const newApi = (path, opts) => request(cfg.newApiBase, path, opts);
-  const sidecar = (path, opts) => request(cfg.sidecarBase, path, opts);
+  const tokenFile = path.join(path.dirname(cfg.routingRuntimePath), "sidecar-token");
+  function consoleToken() {
+    try { const t = fs.readFileSync(tokenFile, "utf8").trim(); if (t.length >= 32) return t; } catch {}
+    const t = randomBytes(32).toString("hex");
+    try {
+      fs.mkdirSync(path.dirname(tokenFile), { recursive: true });
+      fs.writeFileSync(tokenFile, t, { mode: 0o640 });
+    } catch { throw new HttpError(503, "console_token_readonly", "無法寫入付款服務的共用密鑰"); }
+    return t;
+  }
+  const sidecar = (p, opts = {}) => {
+    if (/^\/api\/pay\/admin\/(console-ops|refunds|group-ratio|console-models|holidays)(\/|$)/.test(p)) opts = { ...opts, extraHeaders: { ...opts.extraHeaders, "X-CD-Console-Token": consoleToken() } };
+    return request(cfg.sidecarBase, p, opts);
+  };
 
   async function probe(url, timeout = 4000) {
     const t = Date.now();

@@ -67,7 +67,7 @@ Merging this directory does not change the live site. `caddy/Caddyfile` still se
    cp -p /etc/cron.d/cachedeep-od-failover "$B/"
    ```
    Then copy only these files and keep the live `package.json`, `Dockerfile`, and `docker-compose.yml` of both services:
-   - `opcpay-sidecar/server.js` and `opcpay-sidecar/lib/{cn-holidays,console-models,invite-ladder-store,pricing,refunds,site-config,store}.js` to `/opt/cachedeep/opcpay-sidecar/`. Run `docker compose up -d --build` there.
+   - `opcpay-sidecar/server.js` and `opcpay-sidecar/lib/{cn-holidays,console-auth,console-models,invite-ladder-store,pricing,refunds,site-config,store}.js` to `/opt/cachedeep/opcpay-sidecar/`. Run `docker compose up -d --build` there. The new console routes on the sidecar accept only requests carrying the secret in `/opt/cachedeep/data/route-mix/runtime/sidecar-token`, which the console creates.
    - `internal/routing-proxy/server.js` and `internal/routing-proxy/lib/{kimi,newapi-identity,runtime}.js` to `/opt/cachedeep/routing-proxy/`. Run `docker compose up -d --build` there.
    - `internal/ops/host/self-heal.sh` to `/opt/cachedeep/bin/self-heal.sh`.
    - `internal/ops/od-channels/od-channel-health-reaper.sh` to `/opt/cachedeep/scripts/`.

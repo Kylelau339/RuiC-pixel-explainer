@@ -3,14 +3,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
-import { ECO_MODEL, LOCKED, PUBLIC_MODEL, QUOTA_PER_DEEP, isInternalModel, routeOf } from "./config.js";
+import { cloneSource, ECO_MODEL, LOCKED, PUBLIC_MODEL, QUOTA_PER_DEEP, isInternalModel, routeOf } from "./config.js";
 import { createRouteMix, createUsageIndex } from "./usage.js";
 import { HttpError, iso, num, parseJson, readJsonFile, redact, ttlCache, userIdOf } from "./util.js";
 
 const J = (p) => `json_extract(CASE WHEN json_valid(other) THEN other ELSE '{}' END, '$.${p}')`;
 
 /** Read-only view of the New API ledger and the pay sidecar's records. */
-export function openLedger(cfg) {
+export function openLedger(cfg, store = null) {
   let db = null;
   let inode = null;
   let frozen = false;
@@ -74,7 +74,7 @@ export function openLedger(cfg) {
     const abilities = new Map(
       all("SELECT channel_id, SUM(enabled) AS on_count, COUNT(*) AS total, MAX(priority) AS priority, MAX(weight) AS weight FROM abilities GROUP BY channel_id").map((r) => [r.channel_id, r]),
     );
-    return all(`SELECT id, type, status, name, weight, created_time, test_time, response_time, base_url, models, "group",
+    const rows = all(`SELECT id, type, status, name, weight, created_time, test_time, response_time, base_url, models, "group",
         used_quota, model_mapping, priority, auto_ban, other_info, tag, remark, test_model, setting, settings, param_override, header_override FROM channels ORDER BY priority DESC, id`)
       .map((c) => {
         const info = parseJson(c.other_info, {});
@@ -114,9 +114,35 @@ export function openLedger(cfg) {
           createdAt: iso(c.created_time || null),
           abilitiesOn: ab?.on_count || 0,
           abilitiesTotal: ab?.total || 0,
+          sourceId: cloneSource(c.tag) || null,
+          cloneId: null,
         };
       });
+    const byId = new Map(rows.map((c) => [c.id, c]));
+    for (const c of rows) {
+      const src = c.sourceId && byId.get(c.sourceId);
+      if (src && !src.sourceId) src.cloneId = c.id;
+    }
+    return rows;
   }
+
+  /** Clone channel id → source channel id. Remembered after deletion so old logs stay with their account. */
+  let clones = { at: 0, map: new Map() };
+  function cloneMap(force = false) {
+    if (!force && Date.now() - clones.at < 5000) return clones.map;
+    const saved = store ? store.doc("channel_clones", {}) : Object.fromEntries(clones.map);
+    const map = new Map(Object.entries(saved).map(([k, v]) => [Number(k), v]));
+    let dirty = false;
+    for (const c of all("SELECT id, tag FROM channels")) {
+      const src = cloneSource(c.tag);
+      if (src && map.get(c.id) !== src) { map.set(c.id, src); dirty = true; }
+      else if (!src && map.has(c.id)) { map.delete(c.id); dirty = true; }
+    }
+    if (dirty && store) store.putDoc("channel_clones", Object.fromEntries(map));
+    clones = { at: Date.now(), map };
+    return map;
+  }
+  const sourceOf = (cid) => cloneMap().get(Number(cid)) || cid;
 
   const channelKeyPrints = () => new Map(all("SELECT id, key FROM channels").map((c) => [c.id, createHash("sha256").update(String(c.key || "")).digest("hex").slice(0, 16)]));
   const tokenFingerprints = () => new Map(all("SELECT id, key FROM tokens WHERE deleted_at IS NULL").map((t) => [createHash("sha256").update(String(t.key || "")).digest("hex").slice(0, 24), t.id]));
@@ -232,7 +258,7 @@ export function openLedger(cfg) {
         ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, ...args, limit, offset).map((l) => {
       const o = parseJson(l.other, {});
       const requested = o.response_model?.requested_model || (l.model_name !== PUBLIC_MODEL && isInternalModel(l.model_name) ? l.model_name : "");
-      const pub = l.model_name ? api.usage.publicOf(l.model_name, o.response_model?.requested_model || "", o.upstream_model_name || "") : "";
+      const pub = l.model_name ? api.usage.publicOf(l.model_name, o.response_model?.requested_model || "", o.admin_info?.cd_upstream_model || o.upstream_model_name || "") : "";
       const cacheTok = Math.min(num(l.prompt_tokens), num(o.cache_tokens));
       return {
         id: l.id,
@@ -248,7 +274,7 @@ export function openLedger(cfg) {
         ip: l.ip || "",
         upstreamRequestId: l.upstream_request_id || "",
         cacheDeep: l.type === 2 ? (cacheTok * num(o.model_ratio) * num(o.cache_ratio) * num(o.group_ratio)) / QUOTA_PER_DEEP : 0,
-        upstreamModel: o.upstream_model_name || o.response_model?.upstream_model || "",
+        upstreamModel: o.admin_info?.cd_upstream_model || o.upstream_model_name || o.response_model?.upstream_model || "",
         channel: l.channel_id,
         group: l.group,
         deep: (l.quota || 0) / QUOTA_PER_DEEP,
@@ -328,10 +354,10 @@ export function openLedger(cfg) {
   }
 
   const api = {
-    channelKeyPrints, tokenFingerprints, all, one, hasTable, pay, conf, options, optionMap, channels, users, user, userIndex, tokens, redemptions,
+    channelKeyPrints, tokenFingerprints, all, one, hasTable, pay, conf, options, optionMap, channels, cloneMap, sourceOf, users, user, userIndex, tokens, redemptions,
     ecoShareByHour, logs, logStats, orders, intents, instance, perf, ratios, J,
     identity: () => (conn(), inode),
-    invalidate: () => { cache.clear(); api.usage.refresh(true); },
+    invalidate: () => { cache.clear(); cloneMap(true); api.usage.refresh(true); },
     close: () => { try { db?.close(); } catch {} db = null; },
   };
   api.mix = createRouteMix(cfg.routeMixDir);

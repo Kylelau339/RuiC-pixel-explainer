@@ -177,7 +177,7 @@ export function createFinance({ cfg, ledger, store, upstream, passes }) {
       pm.requests += 1; pm.tokens += r.prompt + r.out; pm.faceUsd += face; pm.credits += cr; pm.costUsd += c; pm.sellUsd += sell;
       cust.requests += 1; cust.tokens += r.prompt + r.out; cust.prompt += r.prompt; cust.cache += r.hit;
       cust.face += face; cust.credits += cr; cust.cost += c; cust.sell += sell;
-      if (r.cacheFree) cust.forgone += cacheFace * r.group;
+      if (r.cacheFree) cust.forgone += ledger.usage.forgone(r);
       d.customerCost += c; d.requests += 1; d.prompt += r.prompt; d.cache += r.hit;
       if (r.zero) { promo.zeroPrice += c; continue; }
       const s = fund.splits.get(r.id);
@@ -342,7 +342,7 @@ export function createFinance({ cfg, ledger, store, upstream, passes }) {
     const settled = new Set();
     const orders = ledger.orders();
     const related = new Map();
-    for (const o of orders) if (o.relatedOrderId) related.set(o.relatedOrderId, [...(related.get(o.relatedOrderId) || []), { id: o.id, label: o.packLabel || o.rail, deep: num(o.deep), userId: o.uid }]);
+    for (const o of orders) if (o.relatedOrderId) related.set(o.relatedOrderId, [...(related.get(o.relatedOrderId) || []), { id: o.id, label: o.packLabel || o.rail, deep: num(o.deep), userId: o.uid, username: users.get(o.uid)?.username || "", paid: o.status === "paid" }]);
     const rows = orders.map((o) => {
       if (o.idempotencyKey) settled.add(`${o.userId}::${o.idempotencyKey}`);
       const paid = isPaidRail(o.rail);

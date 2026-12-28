@@ -67,15 +67,23 @@ export function createGateway(cfg) {
   const locked = (fn) => { const run = queue.then(fn, fn); queue = run.catch(() => {}); return run; };
 
   let ops = { at: 0, features: [] };
+  /** Only a definite answer from the sidecar is cached; an unreachable sidecar is an error. */
   async function sidecarFeatures() {
     if (Date.now() - ops.at < 60000) return ops.features;
-    let features = [];
-    if (cfg.newApiToken) {
-      try { features = (await sidecar("/api/pay/admin/console-ops", { timeout: 4000 })).features || []; } catch {}
+    if (!cfg.newApiToken) return [];
+    let features;
+    try {
+      const r = await sidecar("/api/pay/admin/console-ops", { timeout: 4000 });
+      if (!Array.isArray(r.features)) throw new HttpError(502, "sidecar_unknown", "無法確認付款服務支援的功能");
+      features = r.features;
+    } catch (e) {
+      if (e.extra?.upstreamStatus !== 404) throw new HttpError(502, "sidecar_unavailable", `無法確認付款服務狀態：${e.message}`);
+      features = [];
     }
     ops = { at: Date.now(), features };
     return features;
   }
+  const knownFeatures = () => sidecarFeatures().catch(() => []);
 
   function patchOptionMap(key, patch) {
     return locked(async () => {
@@ -107,5 +115,5 @@ export function createGateway(cfg) {
 
   const setRequestPolicy = (options) => newApi("/api/option/request_policy", { method: "PATCH", body: { options } });
 
-  return { newApi, sidecar, probe, getOption, setOption, patchOptionMap, setModelPricing, setRequestPolicy, sidecarFeatures, configured: Boolean(cfg.newApiToken) };
+  return { newApi, sidecar, probe, getOption, setOption, patchOptionMap, setModelPricing, setRequestPolicy, sidecarFeatures, knownFeatures, configured: Boolean(cfg.newApiToken) };
 }

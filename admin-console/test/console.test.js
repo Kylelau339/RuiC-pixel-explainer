@@ -230,64 +230,210 @@ describe("console data and actions", () => {
 
 describe("Kimi as a second public model", () => {
   let f, c;
-  before(async () => { f = await fixture(); c = await f.operator(); });
+  const pw = { confirmPassword: "correct-horse-battery" };
+  const chan = (id) => f.db.prepare("SELECT * FROM channels WHERE id = ?").get(id);
+  const kimiLog = (at, channel, extra = {}) => f.db.prepare(`INSERT INTO logs (user_id, created_at, type, content, username, token_name, model_name, quota, prompt_tokens, completion_tokens, use_time, is_stream, channel_id, "group", request_id, other)
+    VALUES (2, ?, 2, '', 'alice', 'k', 'kimi-k3.2-flash', 75000, 1000000, 0, 5, 1, ?, 'default', 'req', ?)`).run(at, channel, JSON.stringify({ cache_tokens: 0, cache_ratio: 0, group_ratio: 0.5, model_ratio: 0.15, admin_info: { cd_upstream_model: "kimi-k3.2-flash-eco" }, ...extra }));
+  before(async () => { f = await fixture(); c = await f.operator(); f.fake.syncAbilities = true; });
   after(() => f.close());
 
-  test("is listed on its own with a flat price and 0.42x cost", async () => {
+  test("follows the DeepSeek peak price and the cache-hit-free promo", async () => {
     const m = (await c("GET", "/models")).json;
     const k = m.registry.find((x) => x.preset === "kimi");
     assert.equal(k.name, "kimi-k3.2-flash");
     assert.equal(k.upstreamModel, "kimi-k3.2-flash-eco");
-    assert.equal(k.status, "draft");
+    assert.equal(k.status, "pending");
+    assert.equal(k.managed, true);
+    assert.equal(k.cacheFree, true);
+    assert.equal(k.cacheFreeNow, false);
     assert.deepEqual(k.sellUsd.peak, { input: 0.15, cache: 0.003, output: 0.6 });
     assert.deepEqual(k.sellUsd.offPeak, k.sellUsd.peak);
     assert.equal(k.cost.plan, 0.42);
     assert.ok(!m.internal.some((x) => x.model.startsWith("kimi")));
-    assert.ok((await c("GET", "/pricing")).json.models.some((x) => x.name === k.name));
+    f.write("config/pricing.json", { ...f.pricing, standard: { ...f.pricing.standard, peak: { group_ratio: 0.4 } } });
+    const p = (await c("GET", "/pricing")).json.models.find((x) => x.name === k.name);
+    assert.equal(p.sellUsd.peak.input, 0.12);
+    f.write("config/pricing.json", f.pricing);
   });
 
-  test("publishes through the gateway and keeps its price off-peak", async () => {
-    const k = f.app.models.list()[0];
-    assert.equal((await c("POST", `/models/${k.id}/publish`, {})).json.error, "test_required");
-    assert.equal((await c("POST", `/models/${k.id}/test`, {})).json.test.ok, true);
-    assert.equal((await c("POST", `/models/${k.id}/publish`, {})).json.status, "published");
-    const ch = f.db.prepare("SELECT models, model_mapping FROM channels WHERE id = 1").get();
-    assert.ok(ch.models.includes("kimi-k3.2-flash"));
-    assert.equal(JSON.parse(ch.model_mapping)["kimi-k3.2-flash"], "kimi-k3.2-flash-eco");
-    assert.deepEqual((await c("GET", "/models")).json.gateway.models.map((x) => x.id), ["kimi-k3.2-flash"]);
-    const ratio = () => JSON.parse(f.db.prepare("SELECT value FROM options WHERE key='ModelRatio'").get().value)["kimi-k3.2-flash"];
-    assert.equal(ratio(), 0.15);
-    f.write("config/billing-override.json", { active_window: "off_peak" });
+  test("mirrors the clone rollout from any earlier state without managing it", async () => {
+    const [k] = f.app.models.list();
+    f.app.store.putDoc("models", [{ ...k, status: "retired", cacheFree: false, sell: { input: 1, cache: 0, output: 1 } }]);
+    assert.equal((await c("PUT", "/routing", { T_simple: 60 })).status, 200);
+    f.write("data/route-mix/runtime/config.json", { settings: {}, models: [], hidden_models: ["kimi-k3.2-flash"], denied_tokens: [] });
+    f.clone(1, 11); f.clone(2, 12);
+    const m = (await c("GET", "/models")).json;
+    const now = m.registry.find((x) => x.preset === "kimi");
+    assert.equal(now.id, k.id);
+    assert.equal(now.status, "external");
+    assert.equal(now.cacheFree, true);
+    assert.equal(now.cacheFreeNow, true);
+    assert.equal(now.sell, null);
+    assert.deepEqual(now.channelIds, [1, 2]);
+    assert.deepEqual(m.channels.map((x) => x.id).sort(), [1, 2]);
+    for (const [method, path] of [["PUT", ""], ["POST", "/test"], ["POST", "/publish"], ["DELETE", ""]]) {
+      assert.equal((await c(method, `/models/${k.id}${path}`, {})).json.error, "external_model", path);
+    }
     await f.app.models.reconcile();
-    assert.equal(ratio(), 0.3);
+    assert.equal(f.calls.filter((x) => x.path === "/api/option/model_pricing" && x.method === "PATCH").length, 0);
+    assert.ok(!chan(1).models.includes("kimi"));
+    assert.deepEqual(JSON.parse(fs.readFileSync(`${f.root}/data/route-mix/runtime/config.json`, "utf8")).hidden_models, []);
   });
 
-  test("reports revenue and cost separately from DeepSeek", async () => {
-    f.log(f.now - 20);
-    f.log(f.now - 10, { model: "kimi-k3.2-flash", upstream: "kimi-k3.2-flash-eco" });
+  test("counts clone usage and exhaustion on the source account", async () => {
+    f.log(f.now - 30);
+    kimiLog(f.now - 20, 12);
     f.app.ledger.invalidate();
-    const rows = (await c("GET", "/finance?range=24h")).json.publicModels;
-    const ds = rows.find((r) => r.model === "deepseek-v4.1-flash");
-    const k = rows.find((r) => r.model === "kimi-k3.2-flash");
+    const fin = (await c("GET", "/finance?range=24h")).json;
+    const ds = fin.publicModels.find((r) => r.model === "deepseek-v4.1-flash");
+    const k = fin.publicModels.find((r) => r.model === "kimi-k3.2-flash");
     assert.equal(ds.requests, 1);
     assert.equal(k.requests, 1);
     assert.equal(k.sellUsd, 0.15);
     assert.equal(k.credits, 0.126);
     assert.deepEqual(k.upstreams, ["kimi-k3.2-flash-eco"]);
+    assert.ok(fin.channels.some((x) => x.channel === 2) && !fin.channels.some((x) => x.channel === 12));
+    const up = (await c("GET", "/upstream")).json;
+    assert.equal(up.accounts.length, 2);
+    const two = up.accounts.find((a) => a.channelId === 2);
+    assert.equal(two.kimiChannel.id, 12);
+    assert.equal(two.estimate.week.requests, 1);
+    assert.equal(f.app.upstream.resolver()(12).acc.channelId, 2);
+    assert.ok(!(up.unlinkedChannels || []).includes(11));
+    assert.equal((await c("POST", "/accounts", { label: "x", channelId: 11 })).status, 400);
+    const reset = new Date((f.now + 2 * 86400) * 1000).toISOString();
+    f.db.prepare("INSERT INTO logs (user_id, created_at, type, content, channel_id, other) VALUES (2, ?, 5, ?, 12, ?)").run(f.now - 5, `quota resets at ${reset}`, JSON.stringify({ status_code: 402 }));
+    f.app.upstream.quota.scan(true);
+    assert.equal((await c("GET", "/upstream")).json.accounts.find((a) => a.channelId === 2).estimate.state, "exhausted");
   });
 
-  test("adopts a Kimi model deployed elsewhere", async () => {
+  test("values free off-peak Kimi cache hits from the billed model ratio", () => {
+    kimiLog(f.now - 4, 11, { cache_tokens: 1000000, group_ratio: 0.25, model_ratio: 0.3 });
+    const rows = f.app.ledger.usage.refresh(true);
+    assert.ok(Math.abs(f.app.ledger.usage.forgone(rows.at(-1)) - 0.003) < 1e-9);
+  });
+
+  test("channel operations act on the pair from the source", async () => {
+    assert.equal((await c("POST", "/channels/1/status", { enabled: false })).status, 200);
+    assert.equal(chan(11).status, 2);
+    assert.equal((await c("POST", "/channels/11/status", { enabled: true })).json.error, "source_disabled");
+    assert.equal((await c("POST", "/channels/1/status", { enabled: true })).status, 200);
+    assert.equal(chan(11).status, 1);
+    assert.equal((await c("POST", "/channels/11/status", { enabled: false })).status, 200);
+    assert.equal(chan(1).status, 1);
+    assert.equal((await c("POST", "/channels/11/status", { enabled: true })).status, 200);
+    assert.equal((await c("PUT", "/channels/1", { key: "rotated", groups: ["default", "vip"] })).status, 200);
+    assert.equal(chan(11).key, "rotated");
+    assert.equal(chan(11).group, "default,vip");
+    assert.equal(chan(11).models, "kimi-k3.2-flash");
+    assert.equal((await c("PUT", "/channels/11", { priority: 3 })).json.error, "clone_channel");
+    assert.equal((await c("POST", "/channels/11/copy", {})).json.error, "clone_channel");
+    assert.equal((await c("POST", "/channels/order", { tiers: [{ priority: 0, ids: [11] }] })).status, 400);
+    assert.equal((await c("POST", "/channels/order", { tiers: [{ priority: 0, ids: [1, 2] }] })).status, 200);
+    for (const id of [1, 2, 11, 12]) assert.equal(chan(id).priority, 0);
+    assert.equal((await c("POST", "/channels/batch", { ids: [2], action: "delete", force: true })).json.error, "step_up_required");
+    assert.equal((await c("POST", "/channels/batch", { ids: [2], action: "delete", force: true, ...pw })).status, 200);
+    assert.equal(chan(12), undefined);
+    assert.equal(f.app.ledger.sourceOf(12), 2);
+  });
+
+  test("migrates clone accounts seeded earlier", () => {
+    const s = f.app.store.doc("upstream");
+    f.app.store.putDoc("upstream", { ...s, version: 3, accounts: [...s.accounts, { ...s.accounts[0], id: "acc_ch11", channelId: 11 }] });
+    assert.ok(!f.app.upstream.state().accounts.some((a) => a.channelId === 11));
+  });
+});
+
+describe("additional models", () => {
+  let f, c;
+  const chan = (id) => f.db.prepare("SELECT * FROM channels WHERE id = ?").get(id);
+  before(async () => { f = await fixture(); c = await f.operator(); });
+  after(() => f.close());
+
+  test("publish through the gateway and keep a flat price off-peak", async () => {
+    const m = (await c("POST", "/models", { name: "next-model", upstreamModel: "next-up", channelIds: [1], sell: { input: 0.15, cache: 0.003, output: 0.6 } })).json;
+    assert.equal((await c("POST", `/models/${m.id}/publish`, {})).json.error, "test_required");
+    assert.equal((await c("POST", `/models/${m.id}/test`, {})).json.test.ok, true);
+    assert.ok(!chan(1).models.includes("next-model"));
+    assert.equal((await c("POST", `/models/${m.id}/publish`, {})).json.status, "published");
+    assert.equal(JSON.parse(chan(1).model_mapping)["next-model"], "next-up");
+    assert.deepEqual((await c("GET", "/models")).json.gateway.models.map((x) => x.id), ["next-model"]);
+    const ratio = () => JSON.parse(f.db.prepare("SELECT value FROM options WHERE key='ModelRatio'").get().value)["next-model"];
+    assert.equal(ratio(), 0.15);
+    f.write("config/billing-override.json", { active_window: "off_peak" });
+    await f.app.models.reconcile();
+    assert.equal(ratio(), 0.3);
+    assert.equal((await c("POST", `/models/${m.id}/unpublish`, {})).json.status, "retired");
+  });
+
+  test("refuse to take over a model attached outside the console", async () => {
+    f.db.exec("UPDATE channels SET models = models || ',outside' WHERE id = 2");
+    f.app.ledger.invalidate();
+    const m = (await c("POST", "/models", { name: "outside", channelIds: [2] })).json;
+    assert.equal((await c("POST", `/models/${m.id}/test`, {})).json.error, "model_attached");
+  });
+
+  test("a dedicated channel keeps its mapping when the model is withdrawn", async () => {
+    f.db.exec(`UPDATE channels SET models = 'solo', model_mapping = '{"solo":"solo-up"}' WHERE id = 2`);
+    f.app.store.putDoc("model_staged", { 2: "solo" });
+    f.app.ledger.invalidate();
+    const m = (await c("POST", "/models", { name: "solo", upstreamModel: "solo-up", channelIds: [2] })).json;
+    assert.equal((await c("POST", `/models/${m.id}/test`, {})).json.test.ok, true);
+    assert.equal(chan(2).status, 1);
+    assert.ok(JSON.parse(fs.readFileSync(`${f.root}/data/route-mix/runtime/config.json`, "utf8")).hidden_models.includes("solo"));
+    assert.equal((await c("POST", `/models/${m.id}/publish`, {})).json.status, "published");
+    assert.equal((await c("POST", `/models/${m.id}/unpublish`, {})).json.status, "retired");
+    assert.equal(chan(2).status, 2);
+    assert.equal(JSON.parse(chan(2).model_mapping).solo, "solo-up");
+    assert.equal((await c("POST", `/models/${m.id}/publish`, {})).json.status, "published");
+    assert.equal(chan(2).status, 1);
+    assert.equal((await c("POST", "/membership/enabled", { enabled: true })).status, 200);
+    assert.ok(chan(2).group.includes("tier_silver"));
+  });
+
+  test("hand flat pricing and cache alignment to the sidecar", async () => {
     const g = await fixture();
     try {
-      g.db.exec(`UPDATE channels SET models = models || ',kimi-flash', model_mapping = '{"kimi-flash":"kimi-k3.2-flash-eco"}' WHERE id = 2`);
-      g.app.ledger.invalidate();
-      const [k] = g.app.models.view();
-      assert.equal(k.status, "external");
-      assert.equal(k.name, "kimi-flash");
-      await g.app.models.reconcile();
       const o = await g.operator();
-      assert.deepEqual((await o("GET", "/models")).json.gateway.models.map((x) => x.id), ["kimi-flash"]);
+      g.fake.ops = () => ({ ok: true, features: ["model_pricing"] });
+      const sent = [];
+      g.fake.routes = { "/api/pay/admin/console-models": (b) => { sent.push(b.models); g.write("config/console-models.json", { models: b.models }); return { ok: true, models: b.models }; } };
+      const m = (await o("POST", "/models", { name: "flat-model", channelIds: [1], sell: { input: 0.2, cache: 0.004, output: 0.8 } })).json;
+      await o("POST", `/models/${m.id}/test`, {});
+      assert.equal((await o("POST", `/models/${m.id}/publish`, {})).json.status, "published");
+      assert.deepEqual(sent.at(-1), { "flat-model": { flat_input: 0.2, cache_ratio: 0.02, cache_free: true } });
+      await o("POST", `/models/${m.id}/unpublish`, {});
+      assert.deepEqual(sent.at(-1), {});
     } finally { g.close(); }
+  });
+});
+
+describe("safety checks", () => {
+  test("an edited scheduled campaign returns to draft", async () => {
+    const f = await fixture();
+    try {
+      const c = await f.operator();
+      const now = Date.now();
+      const camp = (await c("POST", "/campaigns", { name: "Sale", startsAt: new Date(now + 60000).toISOString(), endsAt: new Date(now + 120000).toISOString(), effects: { peakRatio: 0.4 } })).json;
+      assert.equal((await c("POST", `/campaigns/${camp.id}/schedule`, { on: true, confirmUnlocked: true })).json.status, "scheduled");
+      assert.equal((await c("PUT", `/campaigns/${camp.id}`, { effects: { peakRatio: 0.1 } })).json.status, "draft");
+      await f.app.campaigns.tick(now + 70000);
+      assert.equal(f.pricing.standard.peak.group_ratio, 0.5);
+    } finally { f.close(); }
+  });
+
+  test("refunds stop when the sidecar is unreachable or already holds one", async () => {
+    const f = await fixture();
+    try {
+      const c = await f.operator();
+      const body = { note: "x", confirmPassword: "correct-horse-battery" };
+      f.fake.ops = () => ({ ok: false, error: "down" });
+      assert.equal((await c("POST", "/orders/o2/refund", body)).json.error, "sidecar_unavailable");
+      assert.equal((await c("PUT", "/groups/vip", { ratio: 0.8 })).json.error, "sidecar_unavailable");
+      f.fake.ops = null;
+      f.write("opcpay-sidecar/data/refunds.json", { refunds: { o2: { orderId: "o2", status: "refunded" } } });
+      assert.equal((await c("POST", "/orders/o2/refund", body)).json.error, "refund_exists");
+    } finally { f.close(); }
   });
 });
 

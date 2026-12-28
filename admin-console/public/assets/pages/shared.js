@@ -1,4 +1,9 @@
-import { RANGES, ago, bar, chart, dec, dot, h, hm, int, pct, pill, qs, seg, signed, table, time, toneClass, uptimeTone, usd } from "../ui.js";
+import { RANGES, ago, api, bar, chart, dec, dot, h, hm, int, pct, pill, qs, seg, signed, table, time, toneClass, uptimeTone, usd } from "../ui.js";
+
+export async function lookupCustomer(id) {
+  const { customer: c } = await api(`/customers/${Number(id)}`);
+  return { ...c, label: `${c.username}（#${c.id}${c.email ? ` · ${c.email}` : ""}）` };
+}
 
 export const ROLE = { owner: "擁有者", operator: "營運人員", viewer: "檢視者" };
 export const LEVEL = { critical: ["嚴重", "bad"], warning: ["注意", "warn"], info: ["資訊", "info"], success: ["恢復", "ok"] };
@@ -50,7 +55,7 @@ export const channelPill = (s) => pill(...(CHANNEL[s] || [s, ""]));
 export const ROUTE = { flash: "完整路由", eco: "Eco 路由", model: "獨立模型" };
 export const routePill = (r) => (r ? pill(ROUTE[r] || r, r === "eco" ? "accent" : r === "model" ? "info" : "") : h("span", { class: "faint" }, "—"));
 
-export const MODEL_STATUS = { draft: ["草稿", ""], testing: ["測試通過", "info"], publishing: ["上線中", "warn"], published: ["已上線", "ok"], external: ["已上線（外部部署）", "ok"], retired: ["已下線", ""] };
+export const MODEL_STATUS = { draft: ["草稿", ""], testing: ["測試通過", "info"], publishing: ["上線中", "warn"], published: ["已上線", "ok"], external: ["已上線", "ok"], pending: ["尚未部署", ""], retired: ["已下線", ""] };
 export const modelPill = (s) => pill(...(MODEL_STATUS[s] || [s, ""]));
 
 export const CONF = { high: ["信心高", "ok"], medium: ["信心中", "info"], low: ["信心低", "warn"] };

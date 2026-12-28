@@ -61,6 +61,7 @@ export default async function (ctx) {
           h("div", { class: "row" },
             h("span", {}, "24 小時 ", uptimeText(st.day.uptime)), h("span", {}, "7 天 ", uptimeText(st.week.uptime)),
             st.latest ? [["閘道", st.latest.gateway_ok], ["狀態介面", st.latest.status_ok], ["真實模型請求", st.latest.completion_ok]].filter(([, v]) => v != null).map(([l, v]) => pill(`${l} ${v ? "正常" : "失敗"}`, v ? "ok" : "bad")) : null,
+            st.kimi ? pill(`Kimi ${st.kimi.state === "ok" ? "正常" : st.kimi.state === "stale" ? "探測逾時" : st.kimi.state === "degraded" ? "降級" : "失敗"}`, st.kimi.state === "ok" ? "ok" : st.kimi.state === "down" ? "bad" : "warn", `${time(st.kimi.at)}${st.kimi.error ? ` · ${st.kimi.error}` : ""}`) : null,
             h("span", { class: "faint sm-t" }, "降級以一半計算可用率")))),
       card("服務", serviceList(d.services)),
       h("div", { class: "grid g2" },

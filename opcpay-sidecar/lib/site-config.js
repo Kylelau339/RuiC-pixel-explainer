@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { consoleCacheRatios } from "./console-models.js";
 
 const MODEL = "deepseek-v4.1-flash";
 const ECO_MODEL = "deepseek-v4.1-flash-eco";
@@ -158,7 +159,7 @@ export function mergeSiteConfig(partial) {
  */
 export async function syncNewApiCacheRatio(cacheHitFree) {
   const ratio = cacheHitFree ? FREE_CACHE_RATIO : DEFAULT_CACHE_RATIO;
-  const desired = { [MODEL]: ratio, [ECO_MODEL]: ratio, [KIMI_MODEL]: ratio };
+  const desired = { ...consoleCacheRatios(cacheHitFree), [MODEL]: ratio, [ECO_MODEL]: ratio, [KIMI_MODEL]: ratio };
   const base =
     process.env.CD_NEWAPI_BASE || "http://127.0.0.1:3001";
   const token =

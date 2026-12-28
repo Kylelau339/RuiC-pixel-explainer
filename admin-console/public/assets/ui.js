@@ -539,7 +539,7 @@ export function formDialog(title, fields, submit, { ok = "儲存", intro, wide, 
       try { r = typeof review === "function" ? await review(v, changes) : {}; } catch (e) { err.textContent = e.message; return; }
       if (r === false) return;
       const rows = r?.rows || changes;
-      mount(reviewPane, h("b", {}, "請確認以下變更"), rows.length ? diffList(rows) : h("p", { class: "muted" }, "沒有欄位變更"), r?.note ? banner(r.tone || (danger ? "bad" : "warn"), r.note) : null, r?.extra);
+      mount(reviewPane, h("b", {}, r?.summary ? "請確認以下內容" : "請確認以下變更"), r?.summary ? kv(r.summary) : rows.length ? diffList(rows) : h("p", { class: "muted" }, "沒有欄位變更"), r?.note ? banner(r.tone || (danger ? "bad" : "warn"), r.note) : null, r?.extra);
       reviewing = true; editPane.hidden = true; reviewPane.hidden = false;
       cancel.textContent = "返回修改"; okBtn.textContent = ok; okBtn.className = `btn ${danger || r?.danger ? "danger solid" : "primary"}`;
       okBtn.focus();

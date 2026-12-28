@@ -1,9 +1,21 @@
 {
-  "name": "opcpay-sidecar",
+  "name": "cachedeep-opcpay-sidecar",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
+  "description": "CacheDeep pay sidecar — OPCPay Alipay + Stripe Checkout; never expose secret keys",
   "scripts": {
+    "start": "node server.js",
+    "product": "node scripts/discover-product.mjs",
+    "apply-pricing": "node scripts/apply-pricing.mjs",
     "assert:detectors": "bash scripts/assert-admin-detectors-route.sh .",
-    "test": "node lib/admin-detectors.test.mjs && node lib/admin-usage-board.test.mjs && node lib/ext-trial.test.mjs && node lib/kimi-model.test.mjs && node lib/kimi-status.test.mjs && npm run assert:detectors"
+    "test": "node lib/admin-detectors.test.mjs && node lib/admin-usage-board.test.mjs && node lib/ext-trial.test.mjs && node lib/kimi-model.test.mjs && node lib/kimi-status.test.mjs && node lib/console-models.test.mjs && npm run assert:detectors"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "opcpay": "^0.3.5",
+    "stripe": "^17.7.0"
   }
 }

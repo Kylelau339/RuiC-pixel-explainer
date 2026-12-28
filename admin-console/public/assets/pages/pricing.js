@@ -29,7 +29,7 @@ export default async function (ctx) {
   ], (v) => save("/pricing", "PUT", v, "售價已更新並同步"), {
     ok: "套用新售價", danger: true,
     preview: (v) => priceGrid([["尖峰", scale(F, v.peak || 0)], ["離峰", scale(F, v.offPeak || 0)], ["優惠群組", scale(F, v.promo || 0)]]),
-    review: (v) => ({ note: `這會立即改變客戶的計費。公開價格文案不會隨之修改。${d.models.some((m) => m.sellUsd.flat) ? "全天同價的模型會維持原有售價。" : ""}`, extra: priceGrid([["新尖峰", scale(F, v.peak)], ["新離峰", scale(F, v.offPeak)], ["新優惠群組", scale(F, v.promo)]]) }),
+    review: (v) => ({ note: `這會立即改變客戶的計費。公開價格文案不會隨之修改。${d.models.some((m) => m.sellUsd.followsPeak) ? "Kimi 的全天售價會跟隨新的尖峰價。" : ""}${d.models.some((m) => m.sellUsd.flat && !m.sellUsd.followsPeak) ? "其他全天同價的模型會維持原有售價。" : ""}`, extra: priceGrid([["新尖峰", scale(F, v.peak)], ["新離峰", scale(F, v.offPeak)], ["新優惠群組", scale(F, v.promo)]]) }),
   });
 
   const groupForm = (g = {}) => formDialog(g.name ? `調整 ${g.name} 倍率` : "新增群組", [
@@ -77,7 +77,7 @@ export default async function (ctx) {
     ], (v) => save(c.id ? `/campaigns/${c.id}` : "/campaigns", c.id ? "PUT" : "POST", {
       name: v.name, startsAt: v.startsAt, endsAt: v.endsAt, notes: v.notes,
       effects: { peakRatio: v.peakRatio ?? null, offPeakRatio: v.offPeakRatio ?? null, promoRatio: v.promoRatio ?? null, welcomeDeep: v.welcomeDeep ?? null, cacheHitFree: v.cacheHitFree ? v.cacheHitFree === "true" : null, showBadge: v.showBadge, badge: v.badge || "", announcementZh: v.announcementZh, announcementEn: v.announcementEn },
-    }, c.id ? "活動已儲存" : "已儲存為草稿"), { wide: true, ok: c.id ? "儲存" : "儲存草稿", intro: h("p", { class: "muted" }, "活動先儲存為草稿。排程後會在開始時自動套用，結束時恢復原有設定。") });
+    }, c.status === "scheduled" ? "已儲存為草稿，請重新排程" : "已儲存為草稿"), { wide: true, ok: "儲存草稿", intro: c.status === "scheduled" ? banner("warn", "儲存後活動會改回草稿，需要重新排程才會生效。") : h("p", { class: "muted" }, "活動先儲存為草稿。排程後會在開始時自動套用，結束時恢復原有設定。") });
   };
   const effects = (e) => [e.peakRatio != null && `尖峰 ×${e.peakRatio}`, e.offPeakRatio != null && `離峰 ×${e.offPeakRatio}`, e.promoRatio != null && `優惠群組 ×${e.promoRatio}`, e.welcomeDeep != null && `新客戶贈送 ${e.welcomeDeep} Deep`, e.cacheHitFree != null && `快取免費${e.cacheHitFree ? "開啟" : "關閉"}`, (e.announcementZh || e.announcementEn) && "公告", e.showBadge && "徽章"].filter(Boolean).join(" · ") || "沒有設定效果";
   const cmpSummary = (c, lead) => h("div", { class: "stack" }, h("p", {}, lead), kv([["期間", `${time(c.startsAt)} → ${time(c.endsAt)} HKT`], ["效果", effects(c.effects)]]));
@@ -161,7 +161,7 @@ export default async function (ctx) {
             ["官方牌價", asPrice(P.official_peak) || F], main && ["上游點數", scale(F, main.plan)],
           ]), { sub: P.model, actions: [btn("立即同步", run("同步價格至 New API", "將目前的定價設定重新寫入 New API。", "/pricing/sync", "POST", { danger: false, done: "已同步至 New API" }), { sm: true, role: "operator", live: true }), btn("調整倍率", priceForm, { sm: true, tone: "primary", role: "owner", live: true })] }),
           d.models.map((m) => card(m.label, h("div", { class: "stack" },
-            h("div", { class: "row" }, modelPill(m.status), m.sellUsd.flat ? pill("全天同價", "accent") : pill("跟隨尖峰與離峰倍率"), pill(`成本 ${m.cost.plan}×`)),
+            h("div", { class: "row" }, modelPill(m.status), m.sellUsd.followsPeak ? pill("全天同 DeepSeek 尖峰價", "accent") : m.sellUsd.flat ? pill("全天同價", "accent") : pill("跟隨尖峰與離峰倍率"), m.cacheFreeNow ? pill("快取免費中", "ok") : null, pill(`成本 ${m.cost.plan}×`)),
             priceGrid([["尖峰售價", m.sellUsd.peak], ["離峰售價", m.sellUsd.offPeak], ["官方牌價", m.faceUsd], ["上游點數", scale(m.faceUsd, m.cost.plan)]]),
             m.live ? h("span", { class: "faint sm-t" }, `線上倍率：模型 ${m.live.modelRatio ?? "—"} · 輸出 ${m.live.completionRatio ?? "—"} · 快取 ${m.live.cacheRatio ?? "—"}`) : null),
           { sub: m.name, actions: h("a", { class: "btn sm", href: "#/models" }, "前往模型") }))),
@@ -194,7 +194,7 @@ export default async function (ctx) {
               if (!(await confirmBox(v ? "開啟快取免費" : "關閉快取免費", v ? "開啟後所有客戶的快取命中都不再計費。" : "關閉後快取命中會恢復收費。", { ok: v ? "開啟" : "關閉", danger: !v }))) return;
               try { await save("/site", "PUT", { cacheHitFree: v }, "快取優惠已更新"); } catch (e) { if (e.code !== "cancelled") toast(e.message, "bad"); }
             }, { disabled: !state.session.writes || !owner, label: "快取命中免費" })),
-          kv([["優惠標籤", S.promo?.label || "—"], ["英文標籤", S.promo?.label_en || "—"], ["目前快取倍率", d.ratios[0]?.cacheRatio ?? "—"], ["上次同步", time(S.billing_hook?.last_sync)]])),
+          kv([["適用模型", ["DeepSeek V4.1 Flash", ...d.models.filter((m) => m.cacheFree && (m.sellUsd.followsPeak || m.status === "published")).map((m) => m.label)].join("、")], ["優惠標籤", S.promo?.label || "—"], ["英文標籤", S.promo?.label_en || "—"], ["目前快取倍率", d.ratios[0]?.cacheRatio ?? "—"], ["上次同步", time(S.billing_hook?.last_sync)]])),
         { actions: btn("編輯標籤", () => formDialog("優惠標籤", [{ k: "promoLabel", label: "中文標籤", value: S.promo?.label, span: 2 }, { k: "promoLabelEn", label: "英文標籤", value: S.promo?.label_en, span: 2 }], (v) => save("/site", "PUT", v, "標籤已更新"), { review: true }), { sm: true, role: "operator", live: true }) }),
         card("新客戶贈送", h("div", {}, h("div", { style: { fontSize: "24px", fontWeight: 650 } }, deep(S.welcome_deep)), h("div", { class: "muted" }, "新客戶註冊時贈送")),
           { actions: btn("修改", () => formDialog("修改新客戶贈送", [{ k: "welcomeDeep", label: "Deep", type: "number", min: 0.1, max: 100, value: S.welcome_deep, required: true, span: 2 }], (v) => save("/site", "PUT", v, "新客戶贈送已更新"), { ok: "套用", review: () => ({ note: "之後註冊的新客戶會獲得新的贈送金額。" }) }), { sm: true, role: "owner", live: true }) })),

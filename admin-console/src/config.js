@@ -40,7 +40,7 @@ export function routeOf(id) {
   if (!isInternalModel(s)) return "model";
   return s === ECO_MODEL || s.startsWith(`${ECO_MODEL}-`) ? "eco" : "flash";
 }
-/** Planned second public model. The public id is provisional until it ships. */
+/** Built-in second public model. The Kimi rollout owns its channels and the pay sidecar owns its ratios. */
 export const PLANNED_MODELS = Object.freeze([
   {
     key: "kimi",
@@ -48,15 +48,19 @@ export const PLANNED_MODELS = Object.freeze([
     label: "Kimi K3.2 Flash",
     upstreamModel: KIMI_ECO,
     face: LOCKED.face,
-    sell: { input: 0.15, cache: 0.003, output: 0.6 },
-    tiers: ["go", "plus"],
     maxTokens: 32000,
     costMultiplier: 0.42,
   },
 ]);
+/** Kimi-only clone channels carry this tag followed by their source channel id. */
+export const KIMI_TAG = "cd-kimi-";
+export const cloneSource = (tag) => {
+  const m = /^cd-kimi-(\d+)$/.exec(String(tag || ""));
+  return m ? Number(m[1]) : 0;
+};
 export const isReservedModel = (id) => {
   const s = String(id || "");
-  return s === PUBLIC_MODEL || s.startsWith(`${PUBLIC_MODEL}-`) || s.includes("-eco") || s.endsWith("-1214");
+  return s === PUBLIC_MODEL || s === KIMI_PUBLIC || s.startsWith(`${PUBLIC_MODEL}-`) || s.includes("-eco") || s.endsWith("-1214");
 };
 
 /** OpenDesign credit multipliers per upstream model: plan credits and wallet fallback. */

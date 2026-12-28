@@ -104,7 +104,15 @@ export async function fixture(env = {}) {
       if (u.pathname === "/api/option/request_policy") for (const [k, v] of Object.entries(body.options)) setOption(k, v);
       const one = /^\/api\/channel\/(\d+)$/.exec(u.pathname);
       if (one) out.data = db.prepare("SELECT * FROM channels WHERE id = ?").get(Number(one[1]));
-      if (u.pathname === "/api/channel/" && req.method === "PUT") db.prepare('UPDATE channels SET models = ?, "group" = ?, model_mapping = ?, priority = ? WHERE id = ?').run(body.models, body.group, body.model_mapping, body.priority, body.id);
+      if (u.pathname === "/api/channel/" && req.method === "PUT") {
+        db.prepare('UPDATE channels SET models = ?, "group" = ?, model_mapping = ?, priority = ? WHERE id = ?').run(body.models, body.group, body.model_mapping, body.priority, body.id);
+        if (body.key) db.prepare("UPDATE channels SET key = ? WHERE id = ?").run(body.key, body.id);
+        if (fake.syncAbilities) db.prepare("UPDATE abilities SET priority = ? WHERE channel_id = ?").run(body.priority, body.id);
+      }
+      const st = /^\/api\/channel\/(\d+)\/status$/.exec(u.pathname);
+      if (st) db.prepare("UPDATE channels SET status = ? WHERE id = ?").run(body.status, Number(st[1]));
+      if (u.pathname === "/api/channel/status/batch") for (const i of body.ids) db.prepare("UPDATE channels SET status = ? WHERE id = ?").run(body.status, i);
+      if (u.pathname === "/api/channel/batch") for (const i of body.ids) db.prepare("DELETE FROM channels WHERE id = ?").run(i);
       if (u.pathname === "/api/user/manage" && body.action === "add_quota") db.prepare("UPDATE users SET quota = quota + ? WHERE id = ?").run(body.mode === "subtract" ? -body.value : body.value, body.id);
       if (u.pathname === "/api/user/" && req.method === "PUT") db.prepare('UPDATE users SET "group" = ?, display_name = ?, remark = ? WHERE id = ?').run(body.group, body.display_name, body.remark, body.id);
       if (u.pathname === "/internal/runtime") {
@@ -113,6 +121,11 @@ export async function fixture(env = {}) {
         const defaults = { enable_heuristic: true, T_simple: 75, weights: {}, max_inflight: 16 };
         out = { ok: true, revision: doc.revision || "", defaults, settings: { ...defaults, ...doc.settings }, models: doc.models || [], hidden_models: doc.hidden_models || [], denied_tokens: doc.denied_tokens || [] };
       }
+      if (u.pathname === "/api/pay/admin/console-ops") {
+        if (fake.ops) out = fake.ops();
+        else { res.statusCode = 404; out = { error: "not_found" }; }
+      }
+      if (fake.routes?.[u.pathname]) out = fake.routes[u.pathname](body, req.method) ?? out;
       if (u.pathname === "/edge") { res.statusCode = 401; out = {}; }
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify(out));
@@ -151,8 +164,14 @@ export async function fixture(env = {}) {
     if (r.status !== 200) throw new Error("login failed");
     return c;
   };
+  const clone = (src, kid) => {
+    db.prepare(`INSERT INTO channels (id, type, status, name, weight, created_time, test_time, response_time, base_url, models, "group", used_quota, model_mapping, priority, auto_ban, other_info, tag, remark, key)
+      SELECT ?, type, status, ?, weight, created_time, 0, 0, base_url, 'kimi-k3.2-flash', "group", 0, '{"kimi-k3.2-flash":"kimi-k3.2-flash-eco"}', priority, 1, '{}', ?, '', key FROM channels WHERE id = ?`).run(kid, `Kimi #${src}`, `cd-kimi-${src}`, src);
+    db.prepare("INSERT INTO abilities (channel_id, enabled, priority, weight) SELECT ?, enabled, priority, weight FROM abilities WHERE channel_id = ?").run(kid, src);
+    app.ledger.invalidate();
+  };
   return {
-    app, cfg, db, base, root, write, calls, client, operator, log, now, pricing, site,
+    app, cfg, clone, db, fake, base, root, write, calls, client, operator, log, now, pricing, site,
     close() { app.close(); fake.close(); db.close(); fs.rmSync(root, { recursive: true, force: true }); },
   };
 }

@@ -1,5 +1,5 @@
 import { act, ago, banner, btn, card, changed, confirmBox, confirmRun, copy, dec, deep, dialog, formDialog, h, kv, listView, pill, search, select, table, time, toLocalInput, toast } from "../ui.js";
-import { customerLink, mono, sub, tokenPill } from "./shared.js";
+import { customerLink, lookupCustomer, mono, sub, tokenPill } from "./shared.js";
 
 export const MODE = { auto: "自動", pass: "通行證", wallet: "錢包", payg: "錢包" };
 
@@ -27,7 +27,13 @@ export function tokenForm(t, { userId, groups = [], models = [], after }) {
       setTimeout(() => showKey("金鑰已建立", r.key));
     }
     after?.();
-  }, { review: Boolean(t) });
+  }, t ? { review: true } : { ok: "建立金鑰", review: async (v) => {
+    const c = await lookupCustomer(v.userId);
+    return {
+      summary: [["客戶", c.label], ["名稱", v.name], ["額度上限", v.deep == null ? "不限" : deep(v.deep)], ["到期時間", v.expiresAt ? time(v.expiresAt) : "永久有效"], ["計費群組", v.group || `跟隨客戶群組（${c.group}）`], ["可用模型", v.models.length ? v.models.join("、") : "不限制"], ["允許的 IP", v.allowIps || "不限制"]],
+      note: `新金鑰會立即生效，用量從 ${c.username} 的帳戶扣除。`,
+    };
+  } });
 }
 
 export function tokenDrawer(t, opts) {

@@ -43,7 +43,7 @@ export function createRouteMix(dir) {
     agg.reasons[reason] = (agg.reasons[reason] || 0) + 1;
     const th = /T_simple\s+(\d+)/.exec(r.reason || "");
     if (th) agg.threshold = Number(th[1]);
-    if (Number.isFinite(t) && pool !== "model" && (up === "unknown" || isInternalModel(up))) {
+    if (Number.isFinite(t) && pool !== "model" && pool !== "kimi" && (up === "unknown" || isInternalModel(up))) {
       const h = Math.floor(t / 3600) * 3600;
       const a = hours.get(h) || { eco: 0, total: 0 };
       a.total += 1;
@@ -68,7 +68,8 @@ export function createUsageIndex(ledger, mix) {
   let inode = null;
   let checked = 0;
   let pricing = () => null;
-  let kimi = KIMI_PUBLIC;
+  const kimi = KIMI_PUBLIC;
+  let cloneKey = "";
 
   /** The public model a log row belongs to. The log scrubber rewrites -eco abilities to DeepSeek. */
   function publicOf(name, requested, upstream) {
@@ -85,6 +86,12 @@ export function createUsageIndex(ledger, mix) {
     const id = ledger.identity();
     if (id !== inode) { rows = []; cursor = 0; inode = id; }
     mix.refresh();
+    const clones = ledger.cloneMap(force);
+    const key = [...clones].join();
+    if (key !== cloneKey) {
+      cloneKey = key;
+      for (const r of rows) r.channel = clones.get(r.rawChannel) || r.rawChannel;
+    }
     for (;;) {
       const batch = ledger.all(`SELECT id, user_id, created_at, channel_id, token_name, model_name, quota, prompt_tokens, completion_tokens, use_time, other
         FROM logs WHERE id > ? AND type = 2 ORDER BY id LIMIT 20000`, cursor);
@@ -95,17 +102,18 @@ export function createUsageIndex(ledger, mix) {
         const hit = Math.min(prompt, num(o.cache_tokens));
         const out = num(l.completion_tokens);
         const requested = o.response_model?.requested_model || "";
-        const upstream = o.upstream_model_name || o.response_model?.upstream_model || "";
+        const upstream = o.admin_info?.cd_upstream_model || o.upstream_model_name || o.response_model?.upstream_model || "";
         const model = publicOf(l.model_name, requested, upstream);
         const ability = requested || (l.model_name && l.model_name !== PUBLIC_MODEL ? l.model_name : "");
         const route = model !== PUBLIC_MODEL ? "model" : ability ? routeOf(ability) : "";
         const group = num(o.group_ratio, 0);
         rows.push({
-          id: l.id, user: l.user_id, t: l.created_at, channel: l.channel_id || 0,
+          id: l.id, user: l.user_id, t: l.created_at, channel: clones.get(l.channel_id) || l.channel_id || 0, rawChannel: l.channel_id || 0,
           model, upstream, ability, route, prompt, hit, out,
           quota: num(l.quota), seconds: num(l.use_time),
           cacheFree: o.cache_ratio === 0 || o.cache_ratio === "0",
           group,
+          modelRatio: num(o.model_ratio, 0),
           zero: num(l.quota) === 0 || (o.group_ratio != null && group === 0),
           trial: String(l.token_name || "").startsWith("ext-trial"),
         });
@@ -151,10 +159,10 @@ export function createUsageIndex(ledger, mix) {
     if (r.upstream) return [[r.upstream, 1]];
     if (r.model !== PUBLIC_MODEL) {
       const ability = r.ability || r.model;
-      const up = mapped(r.channel, ability) || pricing(r.model)?.upstream || (ability === KIMI_PUBLIC ? KIMI_ECO : ability);
+      const up = mapped(r.rawChannel, ability) || pricing(r.model)?.upstream || (ability === KIMI_PUBLIC ? KIMI_ECO : ability);
       return [[up, 1]];
     }
-    if (r.ability && r.ability !== PUBLIC_MODEL && r.ability !== ECO_MODEL) return [[mapped(r.channel, r.ability) || r.ability, 1]];
+    if (r.ability && r.ability !== PUBLIC_MODEL && r.ability !== ECO_MODEL) return [[mapped(r.rawChannel, r.ability) || r.ability, 1]];
     if (r.route === "eco") return [[ECO_MODEL, 1]];
     if (r.route === "flash") return [[PUBLIC_MODEL, 1]];
     const s = ecoShare(Math.floor(r.t / 3600) * 3600);
@@ -165,6 +173,14 @@ export function createUsageIndex(ledger, mix) {
 
   const faceTable = (r) => (r.model === PUBLIC_MODEL ? null : pricing(r.model)?.face) || LOCKED.face;
   const face = (r) => faceOf(r.prompt - r.hit, r.hit, r.out, faceTable(r));
+  /** Sell value of a free cache hit, from the model ratio that was actually billed. */
+  function forgone(r) {
+    if (!r.cacheFree || !r.hit) return 0;
+    const f = faceTable(r);
+    const ratio = r.modelRatio > 0 ? r.modelRatio : f.input / 2;
+    const cacheRatio = pricing(r.model)?.cacheRatio ?? (f.input > 0 ? f.cache / f.input : 0);
+    return (r.hit * ratio * 2 * cacheRatio * r.group) / 1e6;
+  }
 
   function buckets(start, end, { userId, channel } = {}) {
     const map = new Map();
@@ -187,7 +203,7 @@ export function createUsageIndex(ledger, mix) {
         if (r.cacheFree && r.hit) {
           const cf = (r.hit * faceTable(r).cache) / 1e6 * share;
           b.freeCacheFace += cf;
-          b.forgoneUsd += cf * r.group;
+          b.forgoneUsd += forgone(r) * share;
         }
         if (!r.upstream && !r.route && r.model === PUBLIC_MODEL) b.estimated += share;
       }
@@ -195,11 +211,5 @@ export function createUsageIndex(ledger, mix) {
     return [...map.values()];
   }
 
-  function setKimi(name) {
-    if (!name || name === kimi) return;
-    kimi = name;
-    rows = []; cursor = 0; checked = 0;
-  }
-
-  return { refresh, range, buckets, parts, face, faceTable, publicOf, setKimi, kimi: () => kimi, setPricing: (fn) => { pricing = fn; }, modelPricing: (m) => pricing(m) };
+  return { refresh, range, buckets, parts, face, faceTable, publicOf, forgone, cloneKey: () => cloneKey, setPricing: (fn) => { pricing = fn; }, modelPricing: (m) => pricing(m) };
 }

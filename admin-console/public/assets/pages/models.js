@@ -1,8 +1,8 @@
 import { act, ago, api, banner, bar, btn, can, card, chart, confirmBox, confirmRun, dec, dialog, formDialog, h, int, kv, live, latencyClass, pct, pill, seg, tabView, table, toast, toggle, toneClass } from "../ui.js";
 import { routingUnsupported, splitCard } from "./routing.js";
-import { channelPill, modelPill, mono, priceGrid, sub } from "./shared.js";
+import { STATUS, channelPill, modelPill, mono, priceGrid, sub } from "./shared.js";
 
-const POOL = { text_simple: "簡單文字", text_full: "完整文字", vision: "圖片", model: "獨立模型", unknown: "未知" };
+const POOL = { text_simple: "簡單文字", text_full: "完整文字", vision: "圖片", model: "獨立模型", kimi: "Kimi", unknown: "未知" };
 const scale = (f, m) => ({ input: f.input * m, cache: f.cache * m, output: f.output * m });
 
 export default async function (ctx) {
@@ -15,7 +15,7 @@ export default async function (ctx) {
     const s = m?.sell || m?.sellUsd?.peak || d.base.sellUsd.peak;
     const isLive = m?.status === "published";
     formDialog(m ? `編輯模型 · ${m.label}` : "新增模型", [
-      { k: "name", label: "公開模型 ID", value: m?.name || "", required: true, disabled: isLive ? "已上線的模型不能更改 ID" : false, hint: m?.provisional ? "暫定 ID，可在上線前修改" : "客戶呼叫時使用的名稱", section: "基本資料" },
+      { k: "name", label: "公開模型 ID", value: m?.name || "", required: true, disabled: isLive ? "已上線的模型不能更改 ID" : false, hint: "客戶呼叫時使用的名稱", section: "基本資料" },
       { k: "label", label: "顯示名稱", value: m?.label || "", section: "基本資料" },
       { k: "upstreamModel", label: "上游模型 ID", value: m?.upstreamModel || "", placeholder: "留空則與公開 ID 相同", hint: "成本倍率依此模型計算", section: "基本資料" },
       { k: "maxTokens", label: "輸出 tokens 上限", type: "number", min: 0, step: 1, value: m?.maxTokens ?? "", placeholder: "不限", section: "基本資料" },
@@ -45,18 +45,20 @@ export default async function (ctx) {
     table([{ t: "渠道", f: (r) => r.name }, { t: "結果", f: (r) => (r.ok ? pill(`通過 · ${int(r.ms)} ms`, "ok") : h("span", { class: "neg wrap-any" }, r.error)) }], m.test.results, { dense: true })));
 
   function modelCard(m) {
-    const ext = m.status === "external";
+    const ext = Boolean(m.managed);
     const live = m.status === "published";
     const busy = m.status === "publishing";
     const chans = live || ext ? m.attached : m.targets;
     return card(m.label, h("div", { class: "stack" },
-      h("div", { class: "row" }, modelPill(m.status), m.provisional && m.status === "draft" ? pill("暫定 ID", "info") : null, m.sellUsd.flat ? pill("全天同價", "accent") : null),
+      h("div", { class: "row" }, modelPill(m.status), m.sellUsd.followsPeak ? pill("全天同 DeepSeek 尖峰價", "accent") : m.sellUsd.flat ? pill("全天同價", "accent") : null, m.cacheFreeNow ? pill("快取免費中", "ok") : null),
       m.publishError ? banner("bad", `上線未完成：${m.publishError}`) : null,
       m.detachPending ? banner("warn", "正在從渠道移除此模型。") : null,
       kv([
         ["公開 ID", mono(m.name)], ["上游模型", mono(m.upstreamModel)],
         ["成本倍率", `${m.cost.plan}×（錢包 ${m.cost.wallet}×）`],
-        ["渠道", chans.length ? h("span", { title: chans.map(chName).join("、") }, `${chans.length} 個`) : "未選擇"],
+        ext ? ["上游帳號", chans.length ? h("span", { title: chans.map(chName).join("、") }, `${chans.filter((id) => d.channels.find((c) => c.id === id)?.kimi === "active").length} / ${chans.length} 個啟用`) : "尚未建立 Kimi 渠道"]
+          : ["渠道", chans.length ? h("span", { title: chans.map(chName).join("、") }, `${chans.length} 個`) : "未選擇"],
+        ext && d.kimiProbe ? ["狀態探測", h("span", { class: "row", style: { justifyContent: "flex-end" }, title: d.kimiProbe.error || "" }, pill(...(STATUS[d.kimiProbe.state] || [d.kimiProbe.state, ""])), ago(d.kimiProbe.at))] : null,
         ["開放群組", m.groups.length ? m.groups.join("、") : "全部"],
         m.maxTokens ? ["輸出上限", `${int(m.maxTokens)} tokens`] : null,
         m.live && ["線上倍率", `模型 ${m.live.modelRatio ?? "—"} · 輸出 ${m.live.completionRatio ?? "—"} · 快取 ${m.live.cacheRatio ?? "—"}`],
@@ -64,7 +66,7 @@ export default async function (ctx) {
         m.notes && ["備註", m.notes],
       ]),
       priceGrid([["尖峰售價", m.sellUsd.peak], ["離峰售價", m.sellUsd.offPeak], ["官方牌價", m.faceUsd], ["上游點數", scale(m.faceUsd, m.cost.plan)]]),
-      ext ? h("p", { class: "faint sm-t" }, "此模型由外部部署管理，營運台只負責顯示與成本統計。") : h("div", { class: "row" },
+      ext ? h("div", { class: "stack" }, h("p", { class: "faint sm-t" }, "售價跟隨 DeepSeek 尖峰價，並適用快取免費活動。每個上游帳號有一個 Kimi 分身渠道，由部署流程建立。"), h("div", {}, h("a", { class: "btn sm", href: "#/pricing" }, "調整售價"))) : h("div", { class: "row" },
         !busy && btn("編輯", () => form(m), { sm: true, role: live ? "owner" : "operator", live }),
         !busy && btn("測試", async () => { if (!(await confirmBox(`測試 ${m.name}`, m.status === "published" ? "會向每個渠道送出一次測試請求。" : "會暫時寫入此模型的價格與渠道設定，並在測試後移除。測試期間客戶無法使用此模型。", { ok: "開始測試" }))) return; const r = await act(`/models/${m.id}/test`); ctx.reload(); showTest(r); }, { sm: true, role: "operator", live: true, busyLabel: "測試中" }),
         !live && btn(busy ? "繼續上線" : "上線", () => confirmRun("上線模型", `上線後客戶即可透過 API 呼叫 ${m.name}。`, () => act(`/models/${m.id}/publish`), { done: "模型已上線", after: ctx.reload }), { sm: true, tone: "primary", role: "owner", live: true, disabled: !busy && !m.tested, title: m.tested ? "" : "請先通過測試" }),
@@ -101,7 +103,7 @@ export default async function (ctx) {
         { t: "模型倍率", r: true, f: (x) => x.modelRatio ?? "—" }, { t: "輸出倍率", r: true, f: (x) => x.completionRatio ?? "—" }, { t: "快取倍率", r: true, f: (x) => x.cacheRatio ?? "—" },
       ], d.internal), { flush: true }),
       card("模型清單設定", h("div", { class: "row between" },
-        h("div", {}, h("b", {}, "只公開已上線的模型"), h("div", { class: "muted sm-t" }, "開啟後，/v1/models 只列出 DeepSeek 與在此上線的模型。")),
+        h("div", {}, h("b", {}, "只公開已上線的模型"), h("div", { class: "muted sm-t" }, "開啟後，/v1/models 只列出 DeepSeek、Kimi 與在此上線的模型。")),
         toggle(d.settings.catalogOnly, async (on, input) => {
           input.checked = !on;
           if (!(await confirmBox("模型清單設定", on ? "只公開已上線的模型？" : "恢復原本的模型清單？"))) return;

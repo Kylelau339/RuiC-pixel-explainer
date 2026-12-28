@@ -1,5 +1,5 @@
 import { isIP } from "node:net";
-import { ECO_MODEL, LOCKED, PUBLIC_MODEL, QUOTA_PER_DEEP } from "./config.js";
+import { KIMI_ECO, KIMI_PUBLIC, KIMI_TAG, ECO_MODEL, LOCKED, PUBLIC_MODEL, QUOTA_PER_DEEP } from "./config.js";
 import { newTokenKey } from "./ledger-writer.js";
 import { jsonObject, multiplierFor } from "./upstream.js";
 import { HttpError, bad, iso, num, parseJson, str } from "./util.js";
@@ -21,6 +21,36 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
     const c = ledger.channels().find((x) => x.id === Number(cid));
     if (!c) throw new HttpError(404, "not_found", "找不到渠道");
     return c;
+  }
+
+  const cloneOf = (c) => (c.cloneId ? ledger.channels().find((x) => x.id === c.cloneId) || null : null);
+  const cloneError = (c) => new HttpError(409, "clone_channel", `此渠道是 Kimi 分身，請改為操作來源渠道 #${c.sourceId}`);
+  const checkTag = (tag) => { if (String(tag || "").startsWith(KIMI_TAG)) throw bad("invalid_tag", `${KIMI_TAG} 開頭的標籤保留給 Kimi 分身渠道`); };
+  const checkModels = (models) => { if (models.some((m) => m === KIMI_PUBLIC || m === KIMI_ECO)) throw bad("invalid_model", `${KIMI_PUBLIC} 只由 Kimi 分身渠道提供`); };
+  const setStatus = (cid, enabled) => gateway.newApi(`/api/channel/${cid}/status`, { method: "POST", body: { status: enabled ? 1 : 2 } });
+
+  /** Copies the fields a Kimi clone shares with its source. */
+  async function syncClone(c, body) {
+    const k = cloneOf(c);
+    if (!k) return;
+    const cur = (await gateway.newApi(`/api/channel/${k.id}`)).data;
+    if (!cur) throw new HttpError(404, "not_found", "找不到 Kimi 分身渠道");
+    const next = { id: cur.id, name: cur.name, tag: cur.tag, remark: cur.remark, models: cur.models, model_mapping: cur.model_mapping };
+    for (const f of ["group", "priority", "weight", "auto_ban", "base_url", "setting", "settings", "param_override", "header_override", "key"]) {
+      if (body[f] !== undefined) next[f] = body[f];
+    }
+    await gateway.newApi("/api/channel/", { method: "PUT", body: next });
+  }
+
+  /** Creates the Kimi clone for a new account once Kimi is enabled on the same upstream. */
+  async function addClone(cid, channel) {
+    const chans = ledger.channels();
+    const models = list(channel.models);
+    if (!models.includes(PUBLIC_MODEL) || !chans.some((c) => c.sourceId && c.baseUrl === channel.base_url)) return null;
+    const clone = { ...channel, name: `Kimi #${cid}`, tag: `${KIMI_TAG}${cid}`, remark: `kimi-only channel for source ${cid}`, models: KIMI_PUBLIC, model_mapping: JSON.stringify({ [KIMI_PUBLIC]: KIMI_ECO }), test_model: KIMI_PUBLIC, status: 2 };
+    const r = await gateway.newApi("/api/channel/", { method: "POST", body: { mode: "single", channel: clone } });
+    ledger.invalidate();
+    return r.data?.ids?.[0] ?? ledger.channels().find((c) => c.sourceId === cid)?.id ?? null;
   }
 
   /** Groups that at least one active channel serves. */
@@ -54,13 +84,19 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
 
   async function channelStatus(cid, enabled, { force = false } = {}) {
     const c = channelRow(cid);
-    if (!enabled && !force) guardCoverage(new Map([[c.id, { state: "disabled" }]]));
-    await gateway.newApi(`/api/channel/${c.id}/status`, { method: "POST", body: { status: enabled ? 1 : 2 } });
-    return done({ id: c.id, enabled });
+    if (c.sourceId && enabled && ledger.channels().find((x) => x.id === c.sourceId)?.state === "disabled") throw new HttpError(409, "source_disabled", `請先啟用來源渠道 #${c.sourceId}`);
+    const k = cloneOf(c);
+    if (!enabled && !force) guardCoverage(new Map([c, k].filter(Boolean).map((x) => [x.id, { state: "disabled" }])));
+    if (k && !enabled) await setStatus(k.id, false);
+    await setStatus(c.id, enabled);
+    if (k && enabled && k.state === "disabled") await setStatus(k.id, true);
+    return done({ id: c.id, enabled, cloneId: k?.id ?? null });
   }
 
   async function updateChannel(cid, patch) {
     const live = channelRow(cid);
+    if (live.sourceId) throw cloneError(live);
+    if (patch.tag != null) checkTag(str(patch.tag, 60));
     const cur = (await gateway.newApi(`/api/channel/${live.id}`)).data;
     if (!cur) throw new HttpError(404, "not_found", "找不到渠道");
     const body = {
@@ -88,6 +124,7 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
     if (patch.models != null) {
       models = list(patch.models);
       if (!models.length || models.some((m) => !MODEL_ID.test(m))) throw bad("invalid_model", "渠道模型清單無效");
+      checkModels(models);
       body.models = models.join(",");
     }
     let mapping = Object.fromEntries(Object.entries(live.mapping).filter(([k]) => models.includes(k)));
@@ -115,14 +152,21 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
       body.header_override = jsonObject(patch.headerOverride, "標頭覆寫");
     }
     if (patch.key) body.key = String(patch.key).trim();
-    if ((patch.groups != null || patch.models != null) && !patch.force) guardCoverage(new Map([[live.id, { models, groups }]]));
+    if ((patch.groups != null || patch.models != null) && !patch.force) {
+      const changes = new Map([[live.id, { models, groups }]]);
+      if (live.cloneId) changes.set(live.cloneId, { groups });
+      guardCoverage(changes);
+    }
     await gateway.newApi("/api/channel/", { method: "PUT", body });
+    await syncClone(live, body);
     if (patch.key) upstream.quota.reset(live.id);
     return done({ id: cur.id, unmapped: unmapped(upstream.resolver()(live.id).pool, models, mapping) });
   }
 
   /** Edits a channel's model or group lists without disturbing its effective routing priority. */
   async function patchChannelLists(cid, edit) {
+    const live = ledger.channels().find((c) => c.id === Number(cid));
+    if (live?.sourceId) throw cloneError(live);
     const cur = (await gateway.newApi(`/api/channel/${Number(cid)}`)).data;
     if (!cur) throw new HttpError(404, "not_found", "找不到渠道");
     const models = String(cur.models || "").split(",").filter(Boolean);
@@ -130,7 +174,7 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
     const mapping = { ...parseJson(cur.model_mapping, {}) };
     const next = edit({ models: [...models], groups: [...groups], mapping: { ...mapping } });
     if (!next) return false;
-    const live = ledger.channels().find((c) => c.id === cur.id);
+    if (!next.models.length) throw bad("empty_models", "渠道至少需要一個模型");
     const body = {
       id: cur.id, name: cur.name, tag: cur.tag, remark: cur.remark, auto_ban: cur.auto_ban,
       priority: live ? live.routePriority : cur.priority, weight: live ? live.routeWeight : cur.weight,
@@ -139,6 +183,7 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
     };
     if (cur.test_model && !next.models.includes(cur.test_model)) body.test_model = next.models[0] || "";
     await gateway.newApi("/api/channel/", { method: "PUT", body });
+    if (live) await syncClone(live, body);
     ledger.invalidate();
     return true;
   }
@@ -151,7 +196,10 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
     const pools = upstream.state().pools;
     const pool = pools.find((p) => p.id === input.poolId) || pools[0];
     let p = pool.profile;
+    checkTag(str(input.tag, 60));
     if (input.templateId) {
+      const tpl = channelRow(input.templateId);
+      if (tpl.sourceId) throw cloneError(tpl);
       const t = (await gateway.newApi(`/api/channel/${Number(input.templateId)}`)).data;
       if (!t) throw new HttpError(404, "not_found", "找不到範本渠道");
       p = { type: t.type, baseUrl: t.base_url, models: list(t.models), groups: list(t.group), mapping: parseJson(t.model_mapping, {}), setting: t.setting, settings: t.settings, testModel: t.test_model };
@@ -161,6 +209,7 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
     const extra = input.models || input.templateId ? [] : (store?.doc("models", []) || []).filter((m) => m.status === "published" && m.poolId === pool.id && !m.channelIds?.length);
     const models = input.models ? list(input.models) : [...new Set([...p.models, ...extra.map((m) => m.name)])];
     if (!models.length || models.some((m) => !MODEL_ID.test(m))) throw bad("invalid_model", "渠道模型清單無效");
+    checkModels(models);
     const groups = input.groups ? list(input.groups) : p.groups;
     if (!groups.includes("default")) throw bad("default_group_required", "渠道必須保留 default 群組");
     const mapping = Object.fromEntries(Object.entries(input.mapping || { ...p.mapping, ...Object.fromEntries(extra.filter((m) => m.upstreamModel !== m.name).map((m) => [m.name, m.upstreamModel])) }).filter(([k, v]) => models.includes(k) && v));
@@ -184,8 +233,9 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
     for (const m of models) tests.push({ model: m, ...(await testChannel(cid, m)) });
     const passed = tests.every((t) => t.ok);
     const enabled = passed && input.enable !== false;
+    const cloneId = await addClone(cid, channel);
     if (enabled) await channelStatus(cid, true);
-    return done({ id: cid, accountId, enabled, tests, unmapped: unmapped(pool, models, mapping) });
+    return done({ id: cid, cloneId, accountId, enabled, tests, unmapped: unmapped(pool, models, mapping) });
   }
 
   async function testChannel(cid, model) {
@@ -203,6 +253,7 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
 
   async function copyChannel(cid) {
     const c = channelRow(cid);
+    if (c.sourceId) throw cloneError(c);
     const r = await gateway.newApi(`/api/channel/copy/${c.id}`, { method: "POST", query: { suffix: "-copy", reset_balance: "true" } });
     const nid = r.data?.id;
     if (nid && c.state === "active") await gateway.newApi(`/api/channel/${nid}/status`, { method: "POST", body: { status: 2 } });
@@ -210,8 +261,11 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
   }
 
   async function deleteChannels(ids, { force = false } = {}) {
-    const rows = [...new Set(ids.map(Number))].map(channelRow);
-    if (!rows.length) throw bad("invalid_ids", "請選擇渠道");
+    const picked = [...new Set(ids.map(Number))].map(channelRow);
+    if (!picked.length) throw bad("invalid_ids", "請選擇渠道");
+    const chans = ledger.channels();
+    for (const c of picked) if (c.sourceId && chans.some((x) => x.id === c.sourceId) && !picked.some((x) => x.id === c.sourceId)) throw cloneError(c);
+    const rows = [...new Map(picked.flatMap((c) => [c, cloneOf(c)]).filter(Boolean).map((c) => [c.id, c])).values()];
     if (!force) guardCoverage(new Map(rows.map((c) => [c.id, { state: "disabled" }])));
     await gateway.newApi("/api/channel/batch", { method: "POST", body: { ids: rows.map((c) => c.id) } });
     for (const c of rows) {
@@ -223,14 +277,21 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
   }
 
   async function batchChannelStatus(ids, enabled, { force = false } = {}) {
-    const rows = [...new Set(ids.map(Number))].map(channelRow);
-    if (!rows.length) throw bad("invalid_ids", "請選擇渠道");
+    const picked = [...new Set(ids.map(Number))].map(channelRow);
+    if (!picked.length) throw bad("invalid_ids", "請選擇渠道");
+    if (enabled) for (const c of picked) if (c.sourceId && !picked.some((x) => x.id === c.sourceId) && ledger.channels().find((x) => x.id === c.sourceId)?.state === "disabled") throw new HttpError(409, "source_disabled", `請先啟用來源渠道 #${c.sourceId}`);
+    const rows = [...new Map(picked.flatMap((c) => {
+      const k = cloneOf(c);
+      return [c, k && (!enabled || k.state === "disabled") ? k : null];
+    }).filter(Boolean).map((c) => [c.id, c])).values()];
     if (!enabled && !force) guardCoverage(new Map(rows.map((c) => [c.id, { state: "disabled" }])));
     await gateway.newApi("/api/channel/status/batch", { method: "POST", body: { ids: rows.map((c) => c.id), status: enabled ? 1 : 2 } });
     return done({ ids: rows.map((c) => c.id), enabled });
   }
 
   async function fixChannels() {
+    // Rebuilding abilities copies channels.priority, so align it with the effective routing priority first.
+    for (const c of ledger.channels()) if (!c.sourceId && (c.priority !== c.routePriority || c.weight !== c.routeWeight)) await updateChannel(c.id, {});
     const r = await gateway.newApi("/api/channel/fix", { method: "POST", body: {}, timeout: 60000 });
     return done({ fixed: r.data?.success ?? 0, failed: r.data?.fails ?? 0 });
   }
@@ -333,7 +394,7 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
     }
     let n = 0;
     for (const c of ledger.channels()) {
-      if (!c.groups.includes("default") || c.groups.includes(g)) continue;
+      if (c.sourceId || !c.groups.includes("default") || c.groups.includes(g)) continue;
       if (await patchChannelLists(c.id, (x) => ({ ...x, groups: [...x.groups, g] }))) n++;
     }
     return n;

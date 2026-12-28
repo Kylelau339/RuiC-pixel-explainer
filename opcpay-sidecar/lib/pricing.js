@@ -18,6 +18,7 @@ import {
   allMakeupWorkdays,
 } from "./cn-holidays.js";
 import { resolveFreeApiPromo, freeApiNow } from "./free-api-promo.js";
+import { consoleModelRatios } from "./console-models.js";
 
 const MODEL = "deepseek-v4.1-flash";
 /** Second public model: flat price equal to the DeepSeek peak sell price. */
@@ -685,7 +686,7 @@ async function syncGroupRatioNow(pricing, now) {
     free_api_active: free.active,
     free_api_reason: free.reason,
     desired,
-    model_ratio: { [KIMI_MODEL]: kimiModelRatio(p) },
+    model_ratio: { ...consoleModelRatios(numOr(p.standard?.group_ratio, 0)), [KIMI_MODEL]: kimiModelRatio(p) },
     attempted: Boolean(token),
     detail: null,
   };
@@ -798,13 +799,13 @@ async function syncGroupRatioNow(pricing, now) {
     };
     const syncModelRatio = async () => {
       if (!currentModelRatio) return "ModelRatio unavailable";
-      if (prevKimi === nextKimi) return null;
+      if (Object.entries(result.model_ratio).every(([m, v]) => Number(currentModelRatio[m]) === v)) return null;
       const put = await putOption("ModelRatio", { ...currentModelRatio, ...result.model_ratio });
       return accepted(put) ? null : `ModelRatio option_put_${put.status}: ${put.text.slice(0, 200)}`;
     };
 
     // Apply the decrease first so a failed second write never overcharges Kimi.
-    const modelFirst = prevKimi > nextKimi;
+    const modelFirst = prevKimi > nextKimi || Object.entries(result.model_ratio).some(([m, v]) => Number(currentModelRatio?.[m]) > v);
     let modelError = modelFirst ? await syncModelRatio() : null;
     const putRes = await putOption("GroupRatio", merged);
     putRes.ok = accepted(putRes);

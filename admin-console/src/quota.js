@@ -47,7 +47,7 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
   let sums = { n: -1, key: "", map: new Map() };
   function series(cid) {
     const rows = ledger.usage.refresh();
-    const key = JSON.stringify(state().pools.map((p) => p.multipliers));
+    const key = ledger.usage.cloneKey() + JSON.stringify(state().pools.map((p) => p.multipliers));
     if (sums.n !== rows.length || sums.key !== key) {
       const map = new Map();
       const s = state();
@@ -149,8 +149,12 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
     const q = load();
     if (!force && Date.now() - lastScan < 30000) return q;
     lastScan = Date.now();
+    const clones = ledger.cloneMap(true);
+    const src = (cid) => clones.get(Number(cid)) || cid;
+    for (const cid of clones.keys()) delete q.channels[cid];
     const prints = ledger.channelKeyPrints();
     for (const [cid, p] of prints) {
+      if (clones.has(cid)) continue;
       const c = chan(q, cid);
       if (c.keyPrint && c.keyPrint !== p) resetChannel(q, cid);
       chan(q, cid).keyPrint = p;
@@ -175,27 +179,29 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
         const o = parseJson(r.other, {});
         const seen = new Set();
         if (r.type === 5 && isExhaustion(o.status_code, o.error_code)) {
-          hit(r.channel_id, r.created_at, resetFrom(r.content), "log");
-          seen.add(r.channel_id);
+          hit(src(r.channel_id), r.created_at, resetFrom(r.content), "log");
+          seen.add(src(r.channel_id));
         }
         for (const p of o.admin_info?.request_policy || []) {
-          if (!p.channel_id || seen.has(p.channel_id) || !isExhaustion(p.status, p.error_code)) continue;
-          seen.add(p.channel_id);
-          hit(p.channel_id, r.created_at, 0, "retry");
+          const cid = src(p.channel_id);
+          if (!cid || seen.has(cid) || !isExhaustion(p.status, p.error_code)) continue;
+          seen.add(cid);
+          hit(cid, r.created_at, 0, "retry");
         }
       }
-      for (const s of successes) recover(q, s.channel_id, s.t);
+      for (const s of successes) recover(q, src(s.channel_id), s.t);
       q.cursor = to;
     }
     for (const ch of ledger.channels()) {
+      const cid = src(ch.id);
       if (ch.state !== "active" && /402|insufficient_balance/.test(ch.reason)) {
         const at = sec(ch.statusAt) || Math.floor(Date.now() / 1000);
-        const c = chan(q, ch.id);
-        if (!c.exhausted && lastUse(ch.id) <= at && c.events[0]?.at !== at) exhaust(q, ch.id, at, sec(ch.resetAt) || resetFrom(ch.reason), "channel");
+        const c = chan(q, cid);
+        if (!c.exhausted && lastUse(cid) <= at && c.events[0]?.at !== at) exhaust(q, cid, at, sec(ch.resetAt) || resetFrom(ch.reason), "channel");
       } else if (ch.resetAt) {
-        const c = chan(q, ch.id);
+        const c = chan(q, cid);
         const r = sec(ch.resetAt);
-        if (r > Date.now() / 1000 && c.reaperReset !== r) { c.reaperReset = r; observeAnchor(c, r, Math.floor(Date.now() / 1000), context(ch.id).len); }
+        if (r > Date.now() / 1000 && c.reaperReset !== r) { c.reaperReset = r; observeAnchor(c, r, Math.floor(Date.now() / 1000), context(cid).len); }
       }
     }
     const tail = tailLines(cfg.reaperLog, 256 * 1024);
@@ -207,8 +213,9 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
         const r = resetFrom(line);
         const at = m[1] ? sec(m[1]) : 0;
         if (!r || !at) continue;
-        const c = chan(q, Number(m[2]));
-        if (at > (c.reaperAt || 0)) { c.reaperAt = at; observeAnchor(c, r, at, context(Number(m[2])).len); }
+        const cid = src(Number(m[2]));
+        const c = chan(q, cid);
+        if (at > (c.reaperAt || 0)) { c.reaperAt = at; observeAnchor(c, r, at, context(cid).len); }
       }
     }
     const now = Math.floor(Date.now() / 1000);
@@ -238,7 +245,7 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
 
   function reset(cid) {
     const q = load();
-    resetChannel(q, Number(cid));
+    resetChannel(q, ledger.sourceOf(Number(cid)));
     save();
   }
 

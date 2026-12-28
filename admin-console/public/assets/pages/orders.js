@@ -77,12 +77,12 @@ export function orderDrawer(o, { remote, after } = {}) {
     o.related?.length ? card("相關贈送", table([{ t: "項目", f: (x) => x.label }, { t: "客戶", f: (x) => customerLink(x.userId, x.username) }, { t: "Deep", r: true, f: (x) => dec(x.deep) }, { t: "狀態", f: (x) => orderPill(x.reversed ? "reversed" : x.paid ? "granted" : "pending") }], o.related, { dense: true }), { flush: true }) : null,
     r ? card("退款", kv([
       ["狀態", refundPill(r)], r.amount != null && ["金額", cash(r.currency || o.currency, r.amount)],
-      ["扣回", r.debits?.length ? r.debits.map((x) => `${dec(x.deep)} Deep（${{ done: "已扣", pending: "待扣", failed: "失敗", unknown: "未確認", debiting: "處理中" }[x.state] || x.state}）`).join("、") : r.debited ? deep(r.debited) : "無"],
+      ["扣回", r.debits?.length ? r.debits.map((x) => `${dec(x.deep)} Deep（${{ done: "已扣", pending: "待扣", failed: "失敗", unknown: "未確認", debiting: "處理中", skipped: "未扣" }[x.state] || x.state}）`).join("、") : r.debited ? deep(r.debited) : "無"],
       ["時間", time(r.refundedAt || r.createdAt || r.at)], ["經手人", r.by || "—"], r.providerRefundId && ["退款編號", mono(r.providerRefundId)], r.note && ["說明", r.note], r.error && ["錯誤", r.error],
     ]), { actions: editable ? [
       r.status !== "refunded" && btn("標記已完成", () => formDialog("標記退款完成", [
-        { k: "debitApplied", label: "Deep 已成功扣回", type: "checkbox", value: false, span: 2 },
-        { k: "providerRefundId", label: "付款商退款編號", value: r.providerRefundId || "", span: 2 },
+        ...((r.debits || []).some((x) => ["debiting", "unknown"].includes(x.state)) ? [{ k: "debitApplied", label: "未確認的 Deep 扣回已成功", type: "checkbox", value: false, span: 2, hint: "尚未執行的扣回不會補扣" }] : []),
+        { k: "providerRefundId", label: "付款商退款編號", value: r.providerRefundId || "", span: 2, disabled: r.providerStatus ? "由 Stripe 提供" : false },
       ], async (v) => { await act(path, { method: "PUT", body: { action: "resolve", ...v } }); toast("已更新退款"); refresh(); }), { sm: true, role: "owner", live: true }),
       btn("修改備註", () => formDialog("修改退款備註", [{ k: "note", label: "說明", type: "textarea", value: r.note || "", span: 2 }, { k: "providerRefundId", label: "付款商退款編號", value: r.providerRefundId || "", span: 2 }],
         async (v) => { await act(path, { method: "PUT", body: { action: "note", ...v } }); toast("已更新"); refresh(); }), { sm: true, role: "owner", live: true }),

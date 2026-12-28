@@ -2,7 +2,7 @@
  * CacheDeep live announcement bar + loud cache-hit free promo band.
  * Reads GET /api/site-config (no reboot). Optional session dismiss.
  */
-import { t, getLang } from "./i18n.js?v=api155-01";
+import { t, getLang } from "./i18n.js?v=prelaunch-01";
 
 const CONFIG_URL = "/api/site-config";
 const DISMISS_PREFIX = "cd_announce_dismiss_v1:";
@@ -13,15 +13,32 @@ function lang() {
   return getLang();
 }
 
+const HANS_ANNOUNCE = {
+  "開幕優惠：快取命中輸入期間完全不計費；未命中與輸出照常。":
+    "开幕优惠：缓存命中输入期间完全不计费；未命中与输出照常。",
+  "命中完全不計費": "命中完全不计费",
+  "DeepSeek 模型已於 12 月 14 日更新，CacheDeep 已同步升級至 1214 版本。模型名稱 deepseek-v4.1-flash 不變，無需修改任何設定；價格與快取計費維持不變。如遇異常請聯絡客服。":
+    "DeepSeek 模型已于 12 月 14 日更新，CacheDeep 已同步升级至 1214 版本。模型名称 deepseek-v4.1-flash 不变，无需修改任何设定；价格与缓存计费维持不变。如遇异常请联络客服。",
+};
+
+function toHans(s) {
+  if (!s) return s;
+  return HANS_ANNOUNCE[s] || s;
+}
+
 function announceText(cfg) {
   const a = cfg?.announcement || {};
-  if (lang() === "en") return a.text_en || a.text_zh || "";
+  const loc = lang();
+  if (loc === "en") return a.text_en || a.text_zh || "";
+  if (loc === "zh-Hans") return a.text_zh_hans || toHans(a.text_zh) || a.text_en || "";
   return a.text_zh || a.text_en || "";
 }
 
 function promoLabel(cfg) {
   const p = cfg?.promo || {};
-  if (lang() === "en") return p.label_en || p.label || t("announce.promo.badge");
+  const loc = lang();
+  if (loc === "en") return p.label_en || p.label || t("announce.promo.badge");
+  if (loc === "zh-Hans") return p.label_hans || toHans(p.label) || p.label_en || t("announce.promo.badge");
   return p.label || p.label_en || t("announce.promo.badge");
 }
 
@@ -125,7 +142,8 @@ export function renderAnnouncement(cfg) {
   const copy = el.querySelector("[data-cd-announce-copy]");
   const promo = el.querySelector("[data-cd-announce-promo]");
   const text = announceText(cfg);
-  const link = (a.link || "").trim();
+  const rawLink = String(a.link || "").trim();
+  const link = /^(https:\/\/[^/\\]|\/(?![/\\]))/.test(rawLink) && !/[\s\\]/.test(rawLink) ? rawLink : "";
 
   if (copy) {
     if (link) {

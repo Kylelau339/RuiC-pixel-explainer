@@ -279,14 +279,63 @@ export function listUnsettledIntentsForUser(userId, opts = {}) {
   });
 }
 
+export function intentRail(intent) {
+  return intent?.rail === "stripe" ? "stripe" : "opcpay";
+}
+
+/** Whether an intent is an OPCPay purchase that transactionQuery may settle. */
+export function isOpcPayIntent(intent) {
+  return Boolean(intent) && intentRail(intent) === "opcpay" && intent.kind !== "consume";
+}
+
+const INTENT_FIXED = ["userId", "idempotencyKey", "skuId", "packId", "deep", "gross", "chargingOption", "kind", "createdAt"];
+
+/** The field on which a reused purchase key disagrees with the stored intent, or null. */
+export function intentMismatch(stored, next) {
+  if (!stored) return null;
+  if (intentRail(stored) !== intentRail(next)) return "rail";
+  for (const k of ["skuId", "packId", "kind"]) {
+    if ((stored[k] ?? null) !== (next[k] ?? null)) return k;
+  }
+  return null;
+}
+
+/** Whether another user already holds this purchase key. */
+export function intentKeyTaken(userId, idempotencyKey) {
+  const data = readJson(intentsPath(), { intents: {} });
+  const suffix = `::${idempotencyKey}`;
+  const own = `${userId}${suffix}`;
+  if (Object.keys(data.intents || {}).some((k) => k !== own && k.endsWith(suffix))) return true;
+  const aliases = userIdAliases(userId);
+  return listOrders().some((o) => o.idempotencyKey === idempotencyKey && !aliases.has(String(o.userId || "")));
+}
+
 /**
  * Persist purchase intent before calling OPCPay purchase().
+ * Once created, an intent keeps its rail, SKU, pack, and amounts.
  */
 export function saveIntent(intent) {
   const data = readJson(intentsPath(), { intents: {} });
   const key = `${intent.userId}::${intent.idempotencyKey}`;
+  const stored = data.intents[key];
+  let next = intent;
+  if (stored) {
+    const field = intentMismatch(stored, intent);
+    if (field) throw Object.assign(new Error("sku_mismatch"), { status: 409, code: "sku_mismatch", field });
+    next = { ...stored, ...intent, rail: stored.rail ?? intent.rail };
+    for (const k of INTENT_FIXED) {
+      if (k in stored) next[k] = stored[k];
+      else delete next[k];
+    }
+    if (next.rail === undefined) delete next.rail;
+    if (stored.settled) {
+      next.settled = true;
+      next.settledAt = stored.settledAt;
+      next.status = stored.status;
+    }
+  }
   data.intents[key] = {
-    ...intent,
+    ...next,
     updatedAt: new Date().toISOString(),
   };
   writeJson(intentsPath(), data);
@@ -406,9 +455,11 @@ export function cumulativeTopupUsd(userId) {
  * }} ctx
  */
 export async function settlePaid(ctx) {
-  const intent = ctx.intent || getIntent(ctx.userId, ctx.idempotencyKey);
-  const rail =
-    ctx.rail === "stripe" || intent?.rail === "stripe" ? "stripe" : "opcpay";
+  const intent = getIntent(ctx.userId, ctx.idempotencyKey) || ctx.intent;
+  const rail = ctx.rail ? (ctx.rail === "stripe" ? "stripe" : "opcpay") : intentRail(intent);
+  if (intent && (intentRail(intent) !== rail || intent.kind === "consume")) {
+    return { ok: false, error: "rail_mismatch", rail, settled: false };
+  }
   const option = intent?.chargingOption || {};
   const deep =
     ctx.deep ??
@@ -438,14 +489,18 @@ export async function settlePaid(ctx) {
 
   // Local ledger + New API under exclusive lock + reserved/ambiguous fence.
   // On lock timeout / ambiguous / New API failure: do NOT mark settled/PAID.
-  const creditTag =
-    rail === "stripe"
-      ? `stripe:${ctx.idempotencyKey}`
-      : `opcpay:${ctx.idempotencyKey}`;
+  const owner = toNewApiUserId(ctx.userId) || ctx.userId;
+  const other = rail === "stripe" ? "opcpay" : "stripe";
+  const creditTag = `${rail}:${owner}:${ctx.idempotencyKey}`;
+  const legacyCredit = readJson(creditsPath(), { creditedKeys: {} }).creditedKeys?.[ctx.idempotencyKey];
+  const legacyOwned = !legacyCredit || userIdAliases(ctx.userId).has(String(legacyCredit.userId || ""));
+  const priorTags = [`${other}:${owner}:${ctx.idempotencyKey}`];
+  if (legacyOwned) priorTags.push(`${rail}:${ctx.idempotencyKey}`, `${other}:${ctx.idempotencyKey}`);
   const fenced = await fencedPaidSkuNewApiCredit({
     userId: ctx.userId,
     deep,
     creditTag,
+    priorTags,
     applyLocalCredit: () => creditDeep(ctx.userId, deep, ctx.idempotencyKey),
   });
   const credit = fenced.credit;

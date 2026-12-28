@@ -154,6 +154,16 @@ export function createAuth(store, cfg) {
     db.prepare("DELETE FROM throttle WHERE first < ? AND until < ?").run(now - 15 * 60000, now);
   }
 
+  /** Gives back an attempt that was counted before the password check. */
+  function refund(k, limit) {
+    const f = db.prepare("SELECT * FROM throttle WHERE key = ?").get(k);
+    if (!f) return;
+    if (f.count <= 1) return clear(k);
+    db.prepare("UPDATE throttle SET count = ?, until = ? WHERE key = ?").run(f.count - 1, f.count - 1 < limit ? 0 : f.until, k);
+  }
+  let logins = 0;
+  const MAX_LOGINS = 4;
+
   function useTotp(op, code) {
     const k = `t:${op.id}`;
     throttle(k);
@@ -162,10 +172,44 @@ export function createAuth(store, cfg) {
       fail(k, 5);
       throw new HttpError(403, "invalid_totp", "兩步驗證碼不正確或已使用過");
     }
+    if (!db.prepare("UPDATE operators SET totp_last_step = ? WHERE id = ? AND COALESCE(totp_last_step, 0) < ?").run(step, op.id, step).changes) throw new HttpError(403, "invalid_totp", "兩步驗證碼不正確或已使用過");
     clear(k);
-    db.prepare("UPDATE operators SET totp_last_step = ? WHERE id = ?").run(step, op.id);
   }
   const needsTotp = (op) => Boolean(cfg.requireTotp && roleAtLeast(op.role, "operator") && !op.totp_secret);
+
+  async function finishLogin({ password, totp }, meta, name, ipKey, userKey) {
+    const op = byName(name);
+    dummyHash ??= hashPassword(randomBytes(16).toString("hex"));
+    const okPw = await verifyPassword(String(password || "").slice(0, 256), op ? op.password_hash : await dummyHash);
+    if (!op || !okPw || op.disabled) {
+      store.audit({ operator: name || "-", action: "auth.login", ok: false, ip: meta.ip });
+      throw new HttpError(401, "invalid_credentials", "帳號或密碼不正確");
+    }
+    if (op.totp_secret) {
+      if (!totp) {
+        refund(ipKey, 10);
+        refund(userKey, 5);
+        throw new HttpError(401, "totp_required", "請輸入兩步驗證碼");
+      }
+      const step = matchTotp(open(op.totp_secret), totp, byId(op.id).totp_last_step);
+      if (!step || !db.prepare("UPDATE operators SET totp_last_step = ? WHERE id = ? AND COALESCE(totp_last_step, 0) < ?").run(step, op.id, step).changes) {
+        store.audit({ operator: op.username, action: "auth.totp", ok: false, ip: meta.ip });
+        throw new HttpError(401, "invalid_totp", "兩步驗證碼不正確");
+      }
+    }
+    refund(ipKey, 10);
+    clear(userKey);
+    const token = randomBytes(32).toString("base64url");
+    const csrf = randomBytes(24).toString("base64url");
+    const now = Date.now();
+    db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(now);
+    db.prepare("INSERT INTO sessions(id, operator_id, csrf, ip, user_agent, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(
+      sha(token), op.id, csrf, meta.ip, str(meta.userAgent, 200), now, now, now + cfg.sessionHours * 3600000,
+    );
+    db.prepare("UPDATE operators SET last_login_at = ? WHERE id = ?").run(now, op.id);
+    store.audit({ operator: op.username, action: "auth.login", ip: meta.ip });
+    return { token, csrf, operator: publicOperator(byId(op.id)) };
+  }
 
   const auth = {
     hasOperators() {
@@ -204,43 +248,21 @@ export function createAuth(store, cfg) {
       if (disabled || patch.password || patch.resetTotp || role !== op.role) auth.revokeAll(op.id);
       return publicOperator(byId(op.id));
     },
-    async login({ username, password, totp }, meta) {
-      const name = str(username, 40).toLowerCase();
+    async login(input, meta) {
+      const name = str(input.username, 40).toLowerCase();
       const ipKey = `ip:${meta.ip}`;
-      const userKey = `u:${name}`;
+      const userKey = `u:${name}|${meta.ip}`;
       throttle(ipKey);
       throttle(userKey);
-      const op = byName(name);
-      dummyHash ??= await hashPassword(randomBytes(16).toString("hex"));
-      const okPw = await verifyPassword(String(password || "").slice(0, 256), op ? op.password_hash : dummyHash);
-      if (!op || !okPw || op.disabled) {
-        fail(ipKey, 10);
-        fail(userKey, 5);
-        store.audit({ operator: name || "-", action: "auth.login", ok: false, ip: meta.ip });
-        throw new HttpError(401, "invalid_credentials", "帳號或密碼不正確");
+      if (logins >= MAX_LOGINS) throw new HttpError(429, "too_many_attempts", "登入請求過多，請稍後再試", { retryAfterSec: 2 });
+      fail(ipKey, 10);
+      fail(userKey, 5);
+      logins += 1;
+      try {
+        return await finishLogin(input, meta, name, ipKey, userKey);
+      } finally {
+        logins -= 1;
       }
-      if (op.totp_secret) {
-        if (!totp) throw new HttpError(401, "totp_required", "請輸入兩步驗證碼");
-        const step = matchTotp(open(op.totp_secret), totp, op.totp_last_step);
-        if (!step) {
-          fail(ipKey, 10);
-          fail(userKey, 5);
-          store.audit({ operator: op.username, action: "auth.totp", ok: false, ip: meta.ip });
-          throw new HttpError(401, "invalid_totp", "兩步驗證碼不正確");
-        }
-        db.prepare("UPDATE operators SET totp_last_step = ? WHERE id = ?").run(step, op.id);
-      }
-      clear(userKey);
-      const token = randomBytes(32).toString("base64url");
-      const csrf = randomBytes(24).toString("base64url");
-      const now = Date.now();
-      db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(now);
-      db.prepare("INSERT INTO sessions(id, operator_id, csrf, ip, user_agent, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(
-        sha(token), op.id, csrf, meta.ip, str(meta.userAgent, 200), now, now, now + cfg.sessionHours * 3600000,
-      );
-      db.prepare("UPDATE operators SET last_login_at = ? WHERE id = ?").run(now, op.id);
-      store.audit({ operator: op.username, action: "auth.login", ip: meta.ip });
-      return { token, csrf, operator: publicOperator(byId(op.id)) };
     },
     session(token, { background = false } = {}) {
       if (!token || token.length > 100) return null;
@@ -272,9 +294,9 @@ export function createAuth(store, cfg) {
     async confirmPassword(opId, password) {
       const key = `c:${opId}`;
       throttle(key);
+      fail(key, 5);
       const op = byId(opId);
-      if (!op || !(await verifyPassword(String(password || ""), op.password_hash))) {
-        fail(key, 5);
+      if (!op || !(await verifyPassword(String(password || "").slice(0, 256), op.password_hash))) {
         throw new HttpError(403, "confirm_failed", "管理密碼不正確");
       }
       clear(key);

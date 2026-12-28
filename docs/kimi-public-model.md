@@ -23,15 +23,15 @@ Checked against `kimi-k3.2-flash-eco` with small requests:
 
 The routing proxy handles Kimi requests in `internal/routing-proxy/lib/kimi.js`:
 
-- `max_tokens` and `max_completion_tokens` above 32,000 are lowered to 32,000.
+- `max_tokens`, `max_completion_tokens`, and `max_output_tokens` above 32,000 are lowered to 32,000. A request without a usable limit gets `max_tokens: 32000`. Case variants of these keys are folded first.
 - `n` other than 1, `logprobs`, `top_logprobs`, `thinking`, and `enable_thinking` are dropped and listed in `x-cd-ignored-params`.
 - `response_format: json_schema` is refused with `unsupported_parameter`, because upstream does not enforce the schema.
 - Upstream context and parameter rejections become `context_length_exceeded` and `unsupported_parameter`.
-- `/v1/responses` and `/v1/completions` return `unsupported_endpoint` for Kimi. Unknown model ids on those paths pass through as they do live, and internal ids are rejected.
+- Every relay path other than `/v1/chat/completions` returns `unsupported_endpoint` for Kimi. Unknown model ids on those paths pass through as they do live, and internal ids are rejected.
 
 ## Status probes
 
-`status-history.js` sends a separate 64-token Kimi completion every 15 minutes (`CD_STATUS_KIMI_PROBE_INTERVAL_MS`). A failing probe is rechecked after a minute, and a visitor's check refreshes Kimi at most every 5 minutes. Results go to `probes-kimi.jsonl` and alerts to `alert-state-kimi.json`, so a Kimi outage alerts on its own and leaves DeepSeek status unchanged. The probe is skipped when the proxy's `/health` answers without listing Kimi.
+`status-history.js` sends a separate 64-token Kimi completion every 15 minutes (`CD_STATUS_KIMI_PROBE_INTERVAL_MS`). A failing probe is rechecked after a minute and alerts only after two failed probes in a row, and a visitor's check refreshes Kimi at most every 5 minutes. Results go to `probes-kimi.jsonl` and alerts to `alert-state-kimi.json`, so a Kimi outage alerts on its own and leaves DeepSeek status unchanged. The probe is skipped when the proxy's `/health` answers without listing Kimi.
 
 ## Deploy on the VPS
 
@@ -45,12 +45,12 @@ Back up every live file before replacing it. When deploying together with the ad
 6. Overlay onto `/opt/cachedeep/frontend-live/`:
    - `index.html`, `llms.txt`, `ai.txt`, `docs/index.html`, `pricing/index.html`, and `status/index.html`
    - `console.html` → `console/index.html`
-   - `volt/{dictionaries,i18n,overlay,pricing-boot,pricing-feed,console-api,console-app,admin,status-page,od-landing-dict,od-landing-i18n}.js` and `volt/cd-trust-price.css`
+   - `volt/{dictionaries,i18n,overlay,pricing-boot,pricing-feed,console-api,console-app,admin,status-page,od-landing-dict,od-landing-i18n,console-auth,site-announce}.js` and `volt/cd-trust-price.css`
    - Bump the `admin.js` query string in `admin/index.html`.
 7. Send one `kimi-k3.2-flash` completion and check that the response, `/v1/models`, and `/api/log/self` show only the public id. Confirm the Kimi row on `/status/` turns healthy.
 
 A Kimi-only 403 disables just the Kimi clone, and the reaper restores it once a Kimi probe succeeds.
 
-Once Kimi is enabled, `od-channel-add.sh` and `od-channel-add-from-key.sh` create the clone for a new account before restarting `new-api`. The reaper also runs `enable-kimi-model.py --sync` on every pass, so an account added another way on the same upstream host gets a clone too, and existing clones follow their source's key, groups, and priority.
+Once Kimi is enabled, `od-channel-add.sh` and `od-channel-add-from-key.sh` create the clone for a new account before restarting `new-api`. The reaper also runs `enable-kimi-model.py --sync` on every pass, so an account added another way on the same upstream host gets a clone too, and existing clones follow their source's key, groups, and priority. A clone whose source is disabled or deleted is disabled too, and comes back when its source is enabled again.
 
 Each request is logged and charged once, on the channel that served it. Clones start with zero usage and balance. The channel snapshot counts each account once and reports the pair's combined usage as `account_used_quota` on the source row.

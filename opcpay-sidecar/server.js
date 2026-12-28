@@ -21,6 +21,9 @@ import {
 import {
   saveIntent,
   getIntent,
+  intentMismatch,
+  intentKeyTaken,
+  isOpcPayIntent,
   settlePaid,
   listOrders,
   getCreditBalance,
@@ -31,7 +34,7 @@ import {
   listUnsettledIntentsForUser,
   CONFIRM_UI_TTL_MS,
 } from "./lib/store.js";
-import { deepFromChargingOption, DEEP_PACKS } from "./lib/finance.js";
+import { deepFromChargingOption, DEEP_PACKS, stripeChargeHkd } from "./lib/finance.js";
 import {
   stripeStatus,
   publicStripeStatus,
@@ -510,23 +513,14 @@ function ordersForUser(userId) {
   return listOrders().filter((o) => aliases.has(String(o.userId || "")));
 }
 
-/**
- * Normalize client captcha_kind. Accepts turnstile | puzzle | slide.
- * @returns {'turnstile'|'puzzle'|''}
- */
-function normalizeCaptchaKind(raw) {
-  const v = String(raw || "")
-    .trim()
-    .toLowerCase();
-  if (v === "puzzle" || v === "slide") return "puzzle";
-  if (v === "turnstile") return "turnstile";
-  return "";
+/** Captcha kinds this caller may use. The slide puzzle is offered only where Turnstile is unreliable. */
+function captchaKindsForRequest(req) {
+  return captchaModeForRequest(req) === "slide" ? ["puzzle", "turnstile"] : ["turnstile"];
 }
 
 /**
- * Verify captcha for auth actions.
- * Honors body.captcha_kind (turnstile|puzzle) + matching token/ticket.
- * Geo default only when kind/tokens omitted — never force IP-only widget.
+ * Verify captcha for auth actions. The server decides which kinds are allowed;
+ * body.captcha_kind only picks among those.
  */
 async function verifyCaptchaForAuth(req, body = {}) {
   const ip = clientIp(req);
@@ -535,14 +529,10 @@ async function verifyCaptchaForAuth(req, body = {}) {
   const turnstileToken =
     body.turnstileToken || body["cf-turnstile-response"] || "";
 
-  let kind = normalizeCaptchaKind(
-    body.captcha_kind || body.captchaKind || body.captchaMode
-  );
-  if (!kind) {
-    if (slideTicket && !turnstileToken) kind = "puzzle";
-    else if (turnstileToken && !slideTicket) kind = "turnstile";
-    else kind = captchaModeForRequest(req) === "slide" ? "puzzle" : "turnstile";
-  }
+  const allowed = captchaKindsForRequest(req);
+  const asked = String(body.captcha_kind || body.captchaKind || body.captchaMode || "").trim().toLowerCase();
+  let kind = allowed[0];
+  if (kind === "puzzle" && (asked === "turnstile" || (turnstileToken && !slideTicket))) kind = "turnstile";
 
   if (kind === "puzzle") {
     const ticket = slideTicket || String(body.token || "").trim();
@@ -616,29 +606,44 @@ function send(req, res, status, body, extraHeaders = {}) {
   res.end(payload);
 }
 
-function readJson(req) {
+const JSON_BODY_LIMIT = 64 << 10;
+const WEBHOOK_BODY_LIMIT = 1 << 20;
+const EXT_CHAT_BODY_LIMIT = 16 << 20;
+const SCREENSHOT_BODY_LIMIT = 6 << 20;
+
+function readRawBody(req, limit = WEBHOOK_BODY_LIMIT) {
   return new Promise((resolve, reject) => {
+    const tooLarge = () => Object.assign(new Error("request_too_large"), { status: 413 });
+    if (Number(req.headers["content-length"]) > limit) {
+      req.resume();
+      return reject(tooLarge());
+    }
     const chunks = [];
-    req.on("data", (c) => chunks.push(c));
-    req.on("end", () => {
-      if (!chunks.length) return resolve({});
-      try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
-      } catch {
-        reject(Object.assign(new Error("invalid JSON"), { status: 400 }));
+    let size = 0;
+    const onData = (c) => {
+      size += c.length;
+      if (size > limit) {
+        chunks.length = 0;
+        req.off("data", onData);
+        req.resume();
+        return reject(tooLarge());
       }
-    });
+      chunks.push(c);
+    };
+    req.on("data", onData);
+    req.on("end", () => resolve(Buffer.concat(chunks)));
     req.on("error", reject);
   });
 }
 
-function readRawBody(req) {
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    req.on("data", (c) => chunks.push(c));
-    req.on("end", () => resolve(Buffer.concat(chunks)));
-    req.on("error", reject);
-  });
+async function readJson(req, limit = JSON_BODY_LIMIT) {
+  const raw = await readRawBody(req, limit);
+  if (!raw.length) return {};
+  try {
+    return JSON.parse(raw.toString("utf8"));
+  } catch {
+    throw Object.assign(new Error("invalid JSON"), { status: 400 });
+  }
 }
 
 /** Normalize path: /api/pay/foo and /pay/foo → /foo */
@@ -684,7 +689,7 @@ async function handleStripeWebhook(req, res) {
     });
   }
 
-  if (event.type === "checkout.session.completed") {
+  if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
     const session = event.data?.object || {};
     const meta = session.metadata || {};
     const userId = String(meta.userId || session.client_reference_id || "").trim();
@@ -728,11 +733,13 @@ async function handleStripeWebhook(req, res) {
       createdAt: new Date().toISOString(),
       status: "STRIPE_CHECKOUT",
     };
+    if (intentMismatch(intent, { rail: "stripe", packId: intent.packId == null ? null : packId })) {
+      console.error(JSON.stringify({ level: "error", msg: "stripe_webhook_intent_mismatch", sessionId: session.id || null }));
+      return send(req, res, 200, { received: true, settled: false, error: "intent_mismatch" });
+    }
     if (!intent.settled) {
       saveIntent({
         ...intent,
-        deep,
-        packId,
         rail: "stripe",
         checkoutSessionId: session.id,
         status: "STRIPE_PAID_WEBHOOK",
@@ -752,7 +759,7 @@ async function handleStripeWebhook(req, res) {
           : undefined,
       tradeNo: session.payment_intent || session.id,
       checkoutSessionId: session.id,
-      note: "Stripe Checkout checkout.session.completed",
+      note: `Stripe Checkout ${event.type}`,
     });
     return send(req, res, 200, {
       received: true,
@@ -766,6 +773,65 @@ async function handleStripeWebhook(req, res) {
   // Acknowledge other events without action
   return send(req, res, 200, { received: true, type: event.type });
 }
+
+function rejectReusedKey(req, res, existing, next) {
+  if (existing ? intentMismatch(existing, next) : intentKeyTaken(next.userId, next.idempotencyKey)) {
+    send(req, res, 409, {
+      error: existing ? "sku_mismatch" : "idempotency_key_conflict",
+      message: "This purchase key is already in use. Start a new purchase.",
+    });
+    return true;
+  }
+  return false;
+}
+
+const DEFAULT_PAY_CALLBACK = "https://cachedeep.com/console?tab=credits&pay=return";
+function payCallbackUrl(raw) {
+  if (raw == null || raw === "") return DEFAULT_PAY_CALLBACK;
+  let u;
+  try { u = new URL(String(raw)); } catch { return null; }
+  const allowed = new Set(["https://cachedeep.com", "https://www.cachedeep.com", ...String(process.env.CD_PAY_CORS || "").split(",").map((s) => s.trim()).filter((s) => s.startsWith("https://"))]);
+  if (!allowed.has(u.origin) || u.username || u.password) return null;
+  return u.href;
+}
+
+/** At most one OPCPay lookup per purchase in each POLL_MIN_MS window. */
+const transactionPolls = new Map();
+function throttledTransactionQuery(userId, idempotencyKey) {
+  const key = `${userId}::${idempotencyKey}`;
+  const now = Date.now();
+  const hit = transactionPolls.get(key);
+  // A small grace keeps a client polling on the same interval from skipping a beat.
+  if (hit && now - hit.at < POLL_MIN_MS - 1000) return hit.promise;
+  if (transactionPolls.size >= 2000) {
+    for (const [k, v] of transactionPolls) if (now - v.at >= POLL_MIN_MS) transactionPolls.delete(k);
+    if (transactionPolls.size >= 2000) transactionPolls.delete(transactionPolls.keys().next().value);
+  }
+  const promise = Promise.resolve(pay.transactionQuery({ user_id: userId, idempotency_key: idempotencyKey }));
+  transactionPolls.set(key, { at: now, promise });
+  promise.catch(() => { if (transactionPolls.get(key)?.promise === promise) transactionPolls.delete(key); });
+  return promise;
+}
+
+function limitPublicRead(req, res, bucket) {
+  const rl = checkAuthRateLimit(bucket, clientIp(req), AUTH_RATE.publicReadIp);
+  if (rl.ok) return false;
+  send(req, res, 429, { ok: false, error: "rate_limited", retryAfterSec: rl.retryAfterSec }, { "Retry-After": String(rl.retryAfterSec) });
+  return true;
+}
+
+function cachedCall(fn, ttlMs = 60_000) {
+  let hit = null;
+  return () => {
+    if (hit && Date.now() - hit.at < ttlMs) return hit.promise;
+    const entry = { at: Date.now(), promise: Promise.resolve().then(fn) };
+    hit = entry;
+    entry.promise.catch(() => { if (hit === entry) hit = null; });
+    return entry.promise;
+  };
+}
+const cachedProduct = cachedCall(async () => annotateProduct(await pay.product()));
+const cachedCapabilities = cachedCall(() => pay.capabilities());
 
 function requireSession(req, res) {
   const session = sessionFromRequest(req);
@@ -1079,7 +1145,7 @@ async function handler(req, res) {
         retryAfterSec: OTP_COOLDOWN_SEC,
       });
     } catch (e) {
-      return send(req, res, 500, {
+      return send(req, res, e.status === 413 ? 413 : 500, {
         ok: false,
         success: false,
         error: e.message || "mail_proxy_error",
@@ -1103,12 +1169,12 @@ async function handler(req, res) {
           mainlandChina: isMainlandChina(country),
           captchaMode: mode,
           defaultCaptchaKind: mode === "slide" ? "puzzle" : "turnstile",
-          captchaSelectable: true,
-          captchaKinds: ["turnstile", "puzzle"],
+          captchaSelectable: mode === "slide",
+          captchaKinds: captchaKindsForRequest(req),
           turnstileSitekey: turnstileLive ? sitekey : null,
           turnstileLive,
-          slideAvailable: true,
-          puzzleAvailable: true,
+          slideAvailable: mode === "slide",
+          puzzleAvailable: mode === "slide",
           otpCooldownSec: OTP_COOLDOWN_SEC,
           resendLive: Boolean(process.env.RESEND_API_KEY),
           mock: !turnstileLive || !process.env.TURNSTILE_SECRET_KEY,
@@ -1127,6 +1193,9 @@ async function handler(req, res) {
       }
 
       if (req.method === "POST" && aPath === "/slide/challenge") {
+        if (!captchaKindsForRequest(req).includes("puzzle")) {
+          return send(req, res, 403, { ok: false, error: "captcha_kind_unavailable" });
+        }
         const ip = clientIp(req);
         const rl = checkAuthRateLimit("slide_challenge", ip, AUTH_RATE.slideChallengeIp);
         if (!rl.ok) {
@@ -1709,7 +1778,7 @@ async function handler(req, res) {
                 accessToken,
                 userId: hdrUid,
               });
-              userId = self?.id || hdrUid;
+              userId = self?.id || null;
             } catch {
               return send(req, res, 401, { ok: false, error: "unauthorized" });
             }
@@ -1761,6 +1830,7 @@ async function handler(req, res) {
   if (shPath != null) {
     try {
       if (req.method === "GET" && (shPath === "/" || shPath === "/public")) {
+        if (limitPublicRead(req, res, "status_history")) return;
         const days = url.searchParams.get("days");
         return send(req, res, 200, buildHistory({ days }));
       }
@@ -1794,6 +1864,7 @@ async function handler(req, res) {
         });
       }
       if (req.method === "GET" && shPath === "/job") {
+        if (!(await requireAdminOrSend(req, res))) return;
         return send(req, res, 200, {
           ok: true,
           ...getStatusHistoryJobStatus(),
@@ -1850,7 +1921,7 @@ async function handler(req, res) {
         return send(req, res, 200, { ok: true, helper, costModel: cfg.costModel });
       }
       if (req.method === "POST" && provPath === "/parse-screenshot") {
-        const body = await readJson(req);
+        const body = await readJson(req, SCREENSHOT_BODY_LIMIT);
         const result = await parseOdScreenshot({
           imageBase64: body?.imageBase64 || body?.image || body?.dataUrl,
           mimeType: body?.mimeType || body?.mime,
@@ -2126,7 +2197,7 @@ async function handler(req, res) {
       }
 
       if (req.method === "POST" && ePath === "/chat") {
-        const body = await readJson(req);
+        const body = await readJson(req, EXT_CHAT_BODY_LIMIT);
         const token = extractBindToken(req, body);
         const wantStream = Boolean(body.stream);
         const result = await bindChat({
@@ -2219,7 +2290,8 @@ async function handler(req, res) {
         const status = result.ok
           ? 200
           : result.error === "ip_claim_rate_limited" ||
-              result.error === "fp_claim_rate_limited"
+              result.error === "fp_claim_rate_limited" ||
+              result.error === "global_claim_rate_limited"
             ? 429
             : 400;
         return send(req, res, status, result);
@@ -2249,7 +2321,7 @@ async function handler(req, res) {
       }
 
       if (req.method === "POST" && ePath === "/trial/chat") {
-        const body = await readJson(req);
+        const body = await readJson(req, EXT_CHAT_BODY_LIMIT);
         const deviceId =
           body.device_id ||
           body.deviceId ||
@@ -2556,6 +2628,8 @@ async function handler(req, res) {
       }
 
       const existing = getIntent(session.userId, idempotencyKey);
+      const stripeIntent = { userId: session.userId, idempotencyKey, packId: pack.id, rail: "stripe" };
+      if (rejectReusedKey(req, res, existing, stripeIntent)) return;
       if (existing?.settled) {
         return send(req, res, 200, {
           status: "ALREADY_PAID",
@@ -2564,6 +2638,15 @@ async function handler(req, res) {
         });
       }
 
+      const intent = existing || saveIntent({
+        ...stripeIntent,
+        deep: pack.deep,
+        gross: stripeChargeHkd(pack.deep),
+        currency: "HKD",
+        createdAt: new Date().toISOString(),
+        status: "STRIPE_INTENT",
+      });
+
       const created = await createCheckoutSession({
         userId: session.userId,
         pack,
@@ -2571,18 +2654,10 @@ async function handler(req, res) {
         customerEmail: body.email || body.customer_email || undefined,
       });
 
-      saveIntent({
-        userId: session.userId,
-        idempotencyKey,
-        packId: pack.id,
-        deep: pack.deep,
-        gross: created.chargeHkd ?? created.hkd,
-        rail: "stripe",
-        currency: "HKD",
-        checkoutSessionId: created.session.id,
-        createdAt: existing?.createdAt || new Date().toISOString(),
-        status: "STRIPE_CHECKOUT",
-      });
+      const latest = getIntent(session.userId, idempotencyKey) || intent;
+      if (!latest.settled && latest.status !== "STRIPE_PAID_WEBHOOK") {
+        saveIntent({ ...latest, checkoutSessionId: created.session.id, status: "STRIPE_CHECKOUT" });
+      }
 
       return send(req, res, 200, {
         ok: true,
@@ -2728,13 +2803,13 @@ async function handler(req, res) {
 
     // --- Public-ish product (session optional but preferred) ---
     if (req.method === "GET" && pathname === "/product") {
-      const product = await pay.product();
-      return send(req, res, 200, annotateProduct(product));
+      if (limitPublicRead(req, res, "pay_product")) return;
+      return send(req, res, 200, await cachedProduct());
     }
 
     if (req.method === "GET" && pathname === "/capabilities") {
-      const caps = await pay.capabilities();
-      return send(req, res, 200, caps);
+      if (limitPublicRead(req, res, "pay_capabilities")) return;
+      return send(req, res, 200, await cachedCapabilities());
     }
 
     // --- Session-required OPCPay wrappers ---
@@ -2801,6 +2876,8 @@ async function handler(req, res) {
       const gross = option.price != null ? Number(option.price) : null;
 
       const existing = getIntent(session.userId, idempotencyKey);
+      const opcIntent = { userId: session.userId, idempotencyKey, skuId, rail: "opcpay" };
+      if (rejectReusedKey(req, res, existing, opcIntent)) return;
       if (existing?.settled) {
         return send(req, res, 200, {
           status: "ALREADY_PAID",
@@ -2810,20 +2887,18 @@ async function handler(req, res) {
         });
       }
 
-      const callbackURL =
-        body.callback_url ||
-        body.callbackURL ||
-        "https://cachedeep.com/console?tab=credits&pay=return";
+      const callbackURL = payCallbackUrl(body.callback_url || body.callbackURL);
+      if (!callbackURL) {
+        return send(req, res, 400, { error: "invalid_callback_url" });
+      }
 
-      saveIntent({
-        userId: session.userId,
-        idempotencyKey,
-        skuId,
+      const intent = existing || saveIntent({
+        ...opcIntent,
         deep,
         gross,
         chargingOption: option,
         callbackURL,
-        createdAt: existing?.createdAt || new Date().toISOString(),
+        createdAt: new Date().toISOString(),
         status: "INTENT",
       });
 
@@ -2835,17 +2910,11 @@ async function handler(req, res) {
       });
 
       saveIntent({
-        userId: session.userId,
-        idempotencyKey,
-        skuId,
-        deep,
-        gross,
-        chargingOption: option,
+        ...intent,
         callbackURL,
         purchaseStatus: purchase.status,
         purchaseUrl: purchase.purchase_url || null,
         purchaseQrCode: purchase.purchase_qr_code || null,
-        createdAt: existing?.createdAt || new Date().toISOString(),
         status: purchase.status || "READY",
       });
 
@@ -2857,8 +2926,8 @@ async function handler(req, res) {
         user_id: session.userId,
         sku_id: skuId,
         cachedeep: {
-          deep,
-          gross_cny: gross,
+          deep: intent.deep,
+          gross_cny: intent.gross,
           poll_min_ms: POLL_MIN_MS,
           page_return_is_not_paid: true,
           guidance:
@@ -2925,10 +2994,12 @@ async function handler(req, res) {
       const idempotencyKey = idCheck.value;
 
       const intent = getIntent(session.userId, idempotencyKey);
-      const transaction = await pay.transactionQuery({
-        user_id: session.userId,
-        idempotency_key: idempotencyKey,
-      });
+      if (!isOpcPayIntent(intent)) {
+        return send(req, res, intent ? 409 : 404, {
+          error: intent ? "rail_mismatch" : "purchase_not_found",
+        });
+      }
+      const transaction = await throttledTransactionQuery(session.userId, idempotencyKey);
 
       let settlement = null;
       if (transaction.status === "PAID") {
@@ -2937,6 +3008,7 @@ async function handler(req, res) {
           idempotencyKey,
           intent,
           transaction,
+          rail: "opcpay",
         });
       }
 
@@ -2956,64 +3028,6 @@ async function handler(req, res) {
                 settled: Boolean(intent.settled),
               }
             : null,
-        },
-      });
-    }
-
-    if (req.method === "POST" && pathname === "/consume") {
-      const session = requireSession(req, res);
-      if (!session) return;
-      const body = await readJson(req);
-      if (body.user_id || body.userId) {
-        return send(req, res, 400, {
-          error: "user_id_not_allowed",
-          message: "user_id comes from server session only",
-        });
-      }
-      const headerKey = req.headers["idempotency-key"];
-      const idCheck = requireSafeToken(
-        (typeof headerKey === "string" && headerKey.trim()) ||
-          body.idempotency_key ||
-          body.idempotencyKey,
-        "idempotency_key"
-      );
-      if (!idCheck.ok) {
-        return send(req, res, 400, {
-          error:
-            idCheck.error === "idempotency_key_invalid"
-              ? "idempotency_key_required"
-              : idCheck.error,
-          message: idCheck.message,
-        });
-      }
-      const idempotencyKey = idCheck.value;
-      const amount = Number(body.amount ?? 1);
-      const reason = String(body.reason || "").trim();
-      if (!reason) return send(req, res, 400, { error: "reason_required" });
-
-      // Persist intent key before write
-      saveIntent({
-        userId: session.userId,
-        idempotencyKey,
-        kind: "consume",
-        amount,
-        reason,
-        createdAt: new Date().toISOString(),
-        status: "CONSUME_INTENT",
-      });
-
-      const consumption = await pay.consume({
-        userId: session.userId,
-        idempotencyKey,
-        amount,
-        reason,
-      });
-
-      return send(req, res, 200, {
-        ...consumption,
-        user_id: session.userId,
-        cachedeep: {
-          note: "Only SUCCEEDED + confirmed=true is a successful consume. Retry same idempotency_key on timeout — never mint a new key.",
         },
       });
     }
@@ -4023,6 +4037,7 @@ async function handler(req, res) {
 
 const server = http.createServer((req, res) => {
   handler(req, res).catch((e) => {
+    if (e?.status === 413 && !res.headersSent) return send(req, res, 413, { error: "request_too_large" });
     console.error(JSON.stringify({ level: "error", msg: e.message }));
     send(req, res, 500, { error: "internal_error" });
   });

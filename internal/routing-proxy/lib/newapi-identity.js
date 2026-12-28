@@ -14,6 +14,18 @@ let _db = { db: null, mtimeMs: -1, at: 0 };
 /** tokenKey → { userId, username, at } */
 const _tokCache = new Map();
 const TOK_TTL_MS = 30_000;
+const CACHE_MAX = 8000;
+
+function remember(cache, key, value) {
+  if (key.length > 256) return;
+  cache.delete(key);
+  if (cache.size >= CACHE_MAX) {
+    const cutoff = Date.now() - TOK_TTL_MS;
+    for (const [k, v] of cache) if (v.at < cutoff) cache.delete(k);
+    while (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value);
+  }
+  cache.set(key, value);
+}
 
 function openDb() {
   const now = Date.now();
@@ -29,6 +41,7 @@ function openDb() {
         /* ignore */
       }
     }
+    _db = { db: null, mtimeMs: -1, at: 0 };
     const db = new DatabaseSync(DB_PATH, { readOnly: true });
     _db = { db, mtimeMs: st.mtimeMs, at: now };
     return db;
@@ -83,13 +96,7 @@ export function resolveNewApiIdentity(authHeader) {
         ? Math.floor(Number(row.user_id))
         : null;
     const username = row?.username != null ? String(row.username) : null;
-    _tokCache.set(tokenKey, { userId, username, at: Date.now() });
-    if (_tokCache.size > 8000) {
-      const cutoff = Date.now() - TOK_TTL_MS;
-      for (const [k, v] of _tokCache) {
-        if (v.at < cutoff) _tokCache.delete(k);
-      }
-    }
+    remember(_tokCache, tokenKey, { userId, username, at: Date.now() });
     return { userId, username, tokenKey };
   } catch {
     return { userId: null, username: null, tokenKey };
@@ -126,23 +133,25 @@ export function resolveNewApiGroup(authHeader) {
 }
 
 const _idCache = new Map();
-/** Token id of a Bearer key, used only while a deny list is configured. */
-export function resolveNewApiTokenId(authHeader) {
-  const tokenKey = extractApiKey(authHeader);
-  if (!tokenKey) return null;
+/**
+ * Looks up a tokens.key. `available` is false when the database cannot be read.
+ * @returns {{ available: boolean, id: number|null }}
+ */
+export function lookupNewApiToken(tokenKey) {
+  if (!tokenKey) return { available: true, id: null };
   const hit = _idCache.get(tokenKey);
-  if (hit && Date.now() - hit.at < TOK_TTL_MS) return hit.id;
+  if (hit && Date.now() - hit.at < (hit.id == null ? 2_000 : TOK_TTL_MS)) return { available: true, id: hit.id };
   const db = openDb();
-  if (!db) return null;
+  if (!db) return { available: false, id: null };
   try {
-    const stmt = db.prepare("SELECT id FROM tokens WHERE key = ? LIMIT 1");
-    const row = stmt.get(tokenKey) || (tokenKey.includes("-") ? stmt.get(tokenKey.split("-")[0]) : null);
+    const row = db
+      .prepare("SELECT id FROM tokens WHERE key = ? AND (deleted_at IS NULL OR deleted_at = '') LIMIT 1")
+      .get(tokenKey);
     const id = row ? Number(row.id) : null;
-    if (_idCache.size > 8000) _idCache.clear();
-    _idCache.set(tokenKey, { id, at: Date.now() });
-    return id;
+    remember(_idCache, tokenKey, { id, at: Date.now() });
+    return { available: true, id };
   } catch {
-    return null;
+    return { available: false, id: null };
   }
 }
 

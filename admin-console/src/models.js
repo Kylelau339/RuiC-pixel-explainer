@@ -270,6 +270,17 @@ export function createModels({ store, ledger, gateway, actions, routing, upstrea
         m.costHistory = [...(prev.costHistory || []), { until: Math.floor(Date.now() / 1000), values: before }];
       }
     }
+    if (m.name !== prev.name) {
+      const old = archived().find((x) => x.name === m.name);
+      if (old) {
+        const before = costOf(old);
+        m.costHistory = [...(old.costHistory || [])];
+        if (JSON.stringify(before) !== JSON.stringify(costOf(m))) {
+          if (!canPublish) throw new HttpError(403, "forbidden", "此模型 ID 已有用量紀錄，沿用並修改成本需要擁有者權限");
+          m.costHistory.push({ until: Math.floor(Date.now() / 1000), values: before });
+        }
+      } else delete m.costHistory;
+    }
     if (prev.status === "published") {
       if (!canPublish) throw new HttpError(403, "forbidden", "修改已上線模型需要擁有者權限");
       await routing.requireSupport();
@@ -430,11 +441,11 @@ export function createModels({ store, ledger, gateway, actions, routing, upstrea
     }
     const xs = list();
     if (xs.some((m) => m.status === "publishing" || m.detachPending)) { if (failure) throw failure; return; }
-    const sig = (ms) => ms.map((m) => `${m.id}>${m.upstream || ""}`).sort().join();
+    const sig = (ms) => ms.map((m) => JSON.stringify([m.id, m.upstream || "", m.groups || [], m.max_tokens || null])).sort().join();
     const want = sig(served(xs));
     const doc = routing.read();
     const have = sig(doc.models || []);
-    const stale = (doc.hidden_models || []).includes(KIMI_PUBLIC);
+    const stale = (doc.hidden_models || []).includes(KIMI_PUBLIC) || Boolean(doc.catalog_only) !== Boolean(settings().catalogOnly);
     if ((want !== have || stale) && (await routing.live())) await syncRouting(xs);
     if (failure) throw failure;
   }

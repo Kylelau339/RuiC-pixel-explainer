@@ -94,3 +94,41 @@ BEGIN
       COALESCE(json_extract(NEW.other, '$.upstream_model_name'), json_extract(NEW.other, '$.response_model.upstream_model'), NEW.model_name))
   WHERE id = NEW.id;
 END;
+
+-- DeepSeek: hide the mapped upstream id and the internal ability the same way.
+-- admin_info.cd_requested_model keeps the eco/flash route for the console.
+DROP TRIGGER IF EXISTS cd_scrub_deepseek_log_insert;
+CREATE TRIGGER cd_scrub_deepseek_log_insert
+AFTER INSERT ON logs
+FOR EACH ROW
+WHEN COALESCE(NEW.model_name, '') LIKE 'deepseek-v4.1-flash%'
+  AND CASE WHEN json_valid(NEW.other) AND json_type(NEW.other) = 'object' THEN
+    json_type(NEW.other, '$.upstream_model_name') IS NOT NULL
+    OR json_type(NEW.other, '$.response_model') IS NOT NULL
+  ELSE 0 END
+BEGIN
+  UPDATE logs SET
+    content = CASE WHEN NEW.content IS NULL THEN NULL
+      ELSE replace(replace(NEW.content, 'deepseek-v4.1-flash-eco', 'deepseek-v4.1-flash'), 'deepseek-v4.1-flash-1214', 'deepseek-v4.1-flash') END,
+    other = json_set(
+      json_remove(NEW.other, '$.is_model_mapped', '$.upstream_model_name', '$.response_model'),
+      '$.admin_info.cd_upstream_model',
+      COALESCE(json_extract(NEW.other, '$.upstream_model_name'), json_extract(NEW.other, '$.response_model.upstream_model'), NEW.model_name),
+      '$.admin_info.cd_requested_model',
+      COALESCE(json_extract(NEW.other, '$.response_model.requested_model'), NEW.model_name))
+  WHERE id = NEW.id;
+END;
+
+-- Backfill logs written before the trigger existed.
+UPDATE logs SET
+  other = json_set(
+    json_remove(other, '$.is_model_mapped', '$.upstream_model_name', '$.response_model'),
+    '$.admin_info.cd_upstream_model',
+    COALESCE(json_extract(other, '$.upstream_model_name'), json_extract(other, '$.response_model.upstream_model'), model_name),
+    '$.admin_info.cd_requested_model',
+    COALESCE(json_extract(other, '$.response_model.requested_model'), model_name))
+WHERE model_name LIKE 'deepseek-v4.1-flash%'
+  AND (instr(other, '"upstream_model_name"') > 0 OR instr(other, '"response_model"') > 0)
+  AND CASE WHEN json_valid(other) AND json_type(other) = 'object' THEN
+    json_type(other, '$.upstream_model_name') IS NOT NULL OR json_type(other, '$.response_model') IS NOT NULL
+  ELSE 0 END;

@@ -995,35 +995,23 @@ export function mapLogToUsageRow(log) {
 
 /**
  * Fetch current user's usage logs.
- * Session JWT: /api/log/self (own rows). Admin PAT: /api/log/self may 403 (needs usage:read) → /api/log/.
+ * Session JWT: /api/log/self (own rows).
  * @param {{ page?: number, pageSize?: number }} [opts]
  */
 export async function fetchSelfUsageLogs({ page = 1, pageSize = 100 } = {}) {
-  const tryPaths = [
-    { path: "/api/log/self", query: { p: String(page), page_size: String(pageSize), type: "2" } },
-    { path: "/api/log/", query: { p: String(page), page_size: String(pageSize), type: "2" } },
-  ];
-  let lastErr = null;
-  for (const spec of tryPaths) {
-    try {
-      const data = await apiFetch(spec.path, { query: spec.query });
-      const raw = data?.data;
-      const items = Array.isArray(raw?.items)
-        ? raw.items
-        : Array.isArray(raw)
-          ? raw
-          : [];
-      return {
-        items: items.map(mapLogToUsageRow).filter(Boolean),
-        total: Number(raw?.total ?? items.length),
-        source: spec.path,
-      };
-    } catch (e) {
-      lastErr = e;
-      // 403/401 on one path → try the other; network errors also fall through.
-    }
-  }
-  throw lastErr || new Error("usage_logs_unavailable");
+  const path = "/api/log/self";
+  const data = await apiFetch(path, { query: { p: String(page), page_size: String(pageSize), type: "2" } });
+  const raw = data?.data;
+  const items = Array.isArray(raw?.items)
+    ? raw.items
+    : Array.isArray(raw)
+      ? raw
+      : [];
+  return {
+    items: items.map(mapLogToUsageRow).filter(Boolean),
+    total: Number(raw?.total ?? items.length),
+    source: path,
+  };
 }
 
 /**

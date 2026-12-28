@@ -14,6 +14,7 @@ const ERRORS = {
   refund_cannot_be_cancelled: "已移動資金的退款不能取消",
   refund_not_found: "找不到退款紀錄",
   refund_already_done: "退款已完成",
+  refunds_unreadable: "退款紀錄檔無法讀取，已停止寫入",
 };
 
 export function createRefunds({ store, ledger, gateway, actions, passes }) {
@@ -108,7 +109,7 @@ export function createRefunds({ store, ledger, gateway, actions, passes }) {
       }
       if (action === "resolve") {
         if (rec.status === "refunded") throw new HttpError(409, "refund_already_done", ERRORS.refund_already_done);
-        return saveLocal({ ...rec, orderId, status: "refunded", refundedAt: new Date().toISOString(), resolvedBy: by, debits: debits.map((d) => (["debiting", "unknown"].includes(d.state) ? { ...d, state: payload.debitApplied ? "done" : "failed" } : d)) });
+        return saveLocal({ ...rec, orderId, status: "refunded", refundedAt: new Date().toISOString(), resolvedBy: by, providerRefundId: payload.providerRefundId || rec.providerRefundId, debits: debits.map((d) => (["debiting", "unknown"].includes(d.state) ? { ...d, state: payload.debitApplied ? "done" : "failed" } : d.state === "pending" ? { ...d, state: "skipped" } : d)) });
       }
       return saveLocal({ ...rec, orderId, note: payload.note ?? rec.note, providerRefundId: payload.providerRefundId ?? rec.providerRefundId });
     });

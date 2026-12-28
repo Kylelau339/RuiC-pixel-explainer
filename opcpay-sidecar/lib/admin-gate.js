@@ -25,15 +25,27 @@ export async function fetchSelfAsUser(opts) {
     throw err;
   }
   const url = `${newApiBase()}/api/user/self`;
-  const res = await fetch(url, {
-    method: "GET",
-    headers: {
-      Accept: "application/json",
-      Authorization: `Bearer ${token}`,
-      "New-Api-User": userId,
-    },
-  });
-  const data = await res.json().catch(() => ({}));
+  const signal = AbortSignal.timeout(10_000);
+  let res;
+  let data;
+  try {
+    res = await fetch(url, {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+        "New-Api-User": userId,
+      },
+      signal,
+    });
+    data = await res.json().catch((e) => {
+      if (signal.aborted) throw e;
+      return {};
+    });
+  } catch (e) {
+    if (!signal.aborted) throw e;
+    throw Object.assign(new Error("session_check_timeout"), { status: 503, code: "session_check_timeout" });
+  }
   if (!res.ok || data?.success === false) {
     const err = new Error(data?.message || "unauthorized");
     err.status = res.status === 401 || res.status === 403 ? res.status : 401;

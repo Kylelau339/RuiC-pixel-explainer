@@ -59,7 +59,10 @@ fi
 
 # The console cannot report its own outage, so mail it from here at most every 6 hours.
 alert_admin_down() {
-  local stamp=/opt/cachedeep/data/admin-console/.down-alerted
+  # Kept in a root-only directory so the console user cannot redirect this write.
+  local dir=/var/lib/cachedeep-self-heal
+  install -d -o root -g root -m 700 "$dir" || return 0
+  local stamp="$dir/admin-down-alerted"
   [ -n "$(find "$stamp" -mmin -360 2>/dev/null)" ] && return 0
   local key from to
   key=$(sed -n 's/^RESEND_API_KEY=//p' /opt/cachedeep/secrets/resend.env 2>/dev/null | tr -d '"\r' | head -1)

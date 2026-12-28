@@ -47,7 +47,7 @@ An owner connects an account from the 上游 page with 連接 OpenDesign. Starti
 - Each live reading becomes the baseline of the estimate and sets its reset time. When the reading drops by at least 10 points within one window, the estimate's calibration factor is updated. The estimated bonus balance uses the same readings and factor. Snapshot history and cost accounting are not changed.
 - Each workspace is read every 30 minutes plus up to 3 minutes of jitter. The plan window is 7 days, so this is 48 reads a day per workspace. Only one read runs at a time and reads are at least 60 seconds apart. Manual reads wait 10 minutes, each workspace is capped at 60 reads a day, and the schedule is stored so restarts do not add reads.
 - Failures back off to 1, 2, 4, and then 6 hours. A 429 pauses all reads for 2 hours, and three consecutive failures pause them for 1 hour. A rejected credential stops until an owner signs in again, and raises an alert. The console never signs in by itself.
-- Credentials are encrypted with AES-256-GCM, using a key derived from `CD_ADMIN_SECRET_KEY`, in the `cachedeep-od-quota` Docker volume as `<profile>/credential.enc`, apart from the console data. A decrypted copy exists only in `/tmp` while Vela runs. CLI output is reduced to an error code and is never logged. Disconnecting deletes the credential.
+- Credentials are encrypted with AES-256-GCM, using a key derived from `CD_ADMIN_SECRET_KEY`, in the `cachedeep-od-quota` Docker volume as `<profile>/credential.enc`, apart from the console data. A decrypted copy exists only in `/tmp` while Vela runs. CLI output is reduced to an error code and is never logged. Only the control key and profile metadata are kept; the unused runtime key is dropped. Disconnecting deletes the credential and attempts a Vela logout. Revoke the session in OpenDesign as well to be sure it is gone.
 - Logins, connections, disconnections, manual reads, and rejected credentials are recorded in the audit log.
 
 As a fallback, `docker exec -it cachedeep-admin node --disable-warning=ExperimentalWarning bin/od-quota.js login <profile>` stores a credential from the server shell. It then appears under 使用伺服器上已保存的憑證 in the connect dialog. `list`, `check`, `workspace`, and `remove` manage those profiles.
@@ -61,6 +61,8 @@ As a fallback, `docker exec -it cachedeep-admin node --disable-warning=Experimen
 Other models can be drafted, tested, published, and withdrawn. The console refuses to take over a model ID that channels already serve outside it. A channel that serves only a withdrawn model is disabled and keeps its upstream mapping. Flat prices and cache-hit-free alignment for published models are handed to the pay sidecar (`/opt/cachedeep/config/console-models.json`), so they stay correct while the console is stopped. To launch a new model on its own channel, save the draft first and then choose it as the only model when creating the channel. That channel is enabled when the model is published.
 
 Membership tier discounts are stored in `/opt/cachedeep/config/console-tiers.json`, and the sidecar updates tier ratios in the same `GroupRatio` write as the standard price.
+
+Channel upstream URLs must use `https` and a host listed in `CD_ADMIN_UPSTREAM_HOSTS` (default `amr-link.open-design.ai`). Changing an existing channel's URL requires the owner's two-factor code.
 
 ## Development
 
@@ -81,28 +83,35 @@ This branch includes the Kimi rollout from PR #49. The steps below deploy both t
 1. Back up the live services before changing anything:
    ```sh
    B=/opt/cachedeep/backups/before-admin-console-$(date +%Y%m%dT%H%M%S)
-   mkdir -p "$B"
-   tar -C /opt/cachedeep -czf "$B/services.tgz" opcpay-sidecar/server.js opcpay-sidecar/lib routing-proxy/server.js routing-proxy/lib bin/self-heal.sh scripts caddy/Caddyfile
+   install -d -m 700 "$B"
+   tar -C /opt/cachedeep -czf "$B/services.tgz" opcpay-sidecar/server.js opcpay-sidecar/lib opcpay-sidecar/package.json opcpay-sidecar/Dockerfile routing-proxy/server.js routing-proxy/lib bin/self-heal.sh scripts caddy/Caddyfile
+   tar -C /opt/cachedeep -czf "$B/config.tgz" config
+   tar -C /opt/cachedeep -czf "$B/sidecar-data.tgz" opcpay-sidecar/data
+   tar -C /opt/cachedeep/frontend-live/ -czf "$B/frontend.tgz" index.html llms.txt ai.txt docs/index.html pricing/index.html status/index.html console/index.html admin/index.html volt
    cp -p /etc/cron.d/cachedeep-od-failover "$B/"
    python3 -c "import sqlite3,sys; s=sqlite3.connect('/opt/cachedeep/new-api/data/one-api.db'); d=sqlite3.connect(sys.argv[1]); s.backup(d); d.close()" "$B/one-api.db"
+   docker tag "$(docker inspect -f '{{.Image}}' cachedeep-opcpay)" cachedeep-opcpay:before-admin-console
+   docker tag "$(docker inspect -f '{{.Image}}' cachedeep-routing)" cachedeep-routing:before-admin-console
+   chmod -R go-rwx "$B"
    ```
 2. Copy this directory to `/opt/cachedeep/admin-console` and run `deploy/prepare-host.sh` as root. The container runs as uid 8795. The script also installs weekly rotation for `/var/log/cachedeep`.
 3. Create `/opt/cachedeep/secrets/admin-console.env` from `deploy/admin-console.env.example` with `CD_ADMIN_WRITES=0`. Use a dedicated New API access token owned by a root New API user (role 100), and set `CD_ADMIN_NEWAPI_USER_ID` to that user's id. `/api/option` requires root. The token needs these scopes: `profile:read`, `user:read`, `user:write`, `option:read`, `option:write`, `channel:read`, `channel:write`, `channel:operate`, `channel:sensitive_write`, `redemption:write`. The settings page lists any missing scope.
 4. Run `docker compose up -d --build` in `/opt/cachedeep/admin-console`, then `docker exec -it cachedeep-admin node --disable-warning=ExperimentalWarning bin/operator.js create <username> owner`.
-5. Check the console against live data over an SSH tunnel to `127.0.0.1:8795`. The console answers only for `admin.cachedeep.com`, so map that name to `127.0.0.1` in the local hosts file and open `http://admin.cachedeep.com:8795/admin/`.
-6. After approval, deploy the shared services in this order. Copy only the listed files and keep the live `package.json`, `Dockerfile`, and `docker-compose.yml` of both services. Confirm each service is healthy before moving on.
+5. Check the console against live data over an SSH tunnel to `127.0.0.1:8795`. For this check, temporarily set `CD_ADMIN_HOST=` in `/opt/cachedeep/secrets/admin-console.env` and run `docker compose up -d --force-recreate`. Then open `http://localhost:8795/admin/` through the tunnel. Browsers accept the Secure session cookie on `localhost`, while `http://admin.cachedeep.com` is blocked by HSTS. Restore `CD_ADMIN_HOST=admin.cachedeep.com` and recreate the container before step 7.
+6. After approval, deploy the shared services in this order. Pause `cachedeep-self-heal.timer` and the reaper first, because self-heal restarts stopped services. Copy only the listed files and keep the live `docker-compose.yml` of both services, and the routing proxy's live `package.json` and `Dockerfile`. Confirm each service is healthy before moving on.
    1. Copy `internal/ops/od-channels/enable-kimi-model.py`, `ensure-eco-log-scrub-trigger.sql`, `od-channels-status.py`, `od-channel-health-reaper.sh`, `od-channel-add.sh`, and `od-channel-add-from-key.sh` to `/opt/cachedeep/scripts/`.
-   2. Copy `opcpay-sidecar/server.js` and `opcpay-sidecar/lib/{cn-holidays,console-auth,console-models,invite-ladder-store,pricing,promo,refunds,site-config,store,providers,route-mix,user-usage,admin-usage-board}.js` to `/opt/cachedeep/opcpay-sidecar/`. Run `docker compose up -d --build` there and check `curl -sf http://127.0.0.1:8790/health`. The console routes on the sidecar accept only requests carrying the secret in `/opt/cachedeep/data/route-mix/runtime/sidecar-token`, which the console creates.
+   2. Copy `opcpay-sidecar/{server.js,package.json,package-lock.json,Dockerfile}` and `opcpay-sidecar/lib/{admin-gate,auth-rate-limit,cn-holidays,console-auth,console-models,ext-trial,geo,invite-ladder-store,invite-qualify,pricing,promo,refunds,session,settle-recover,site-config,store,providers,route-mix,user-usage,admin-usage-board}.js` to `/opt/cachedeep/opcpay-sidecar/`. The new Dockerfile uses Node 22 and installs the locked dependencies. Run `docker compose up -d --build` there and check `curl -sf http://127.0.0.1:8790/health`. The console routes on the sidecar accept only requests carrying the secret in `/opt/cachedeep/data/route-mix/runtime/sidecar-token`, which the console creates.
    3. If Kimi is not live yet, run `python3 /opt/cachedeep/scripts/enable-kimi-model.py` to review, rerun with `--apply`, and restart `new-api`. If Kimi is already live, install the updated log triggers directly:
       ```sh
       python3 -c "import sqlite3; c=sqlite3.connect('/opt/cachedeep/new-api/data/one-api.db', timeout=30); c.executescript(open('/opt/cachedeep/scripts/ensure-eco-log-scrub-trigger.sql').read()); c.close()"
       ```
    4. Copy `internal/routing-proxy/server.js` and `internal/routing-proxy/lib/{kimi,newapi-identity,runtime}.js` to `/opt/cachedeep/routing-proxy/`. Run `docker compose up -d --build` there and check `curl -sf http://127.0.0.1:8788/health`.
    5. Copy `opcpay-sidecar/lib/status-history.js` to `/opt/cachedeep/opcpay-sidecar/lib/`, rebuild the sidecar, and check its health again. Doing this after the proxy avoids a false Kimi outage alert.
-   6. If Kimi was newly enabled, apply the frontend overlay and the checks in steps 6 and 7 of `docs/kimi-public-model.md`.
-   7. Copy `internal/ops/host/self-heal.sh` to `/opt/cachedeep/bin/self-heal.sh`. It emails the alert address when the console stays down.
-   8. In `/etc/cron.d/cachedeep-od-failover`, change the reaper's output to `/var/log/cachedeep/od-channel-reaper.log`. Install `deploy/cachedeep-od-reaper-log.conf` as `/etc/systemd/system/cachedeep-od-reaper.service.d/log.conf` and run `systemctl daemon-reload`, so the systemd timer writes to the same log.
-7. Point `admin.cachedeep.com` at the VPS. Apply `deploy/caddy-cutover.caddyfile` and append `deploy/caddy-admin-host.caddyfile` to a copy of the Caddyfile. Validate the copy, write it in place so the bind-mounted inode stays the same, and reload:
+   6. Apply the frontend overlay and the checks in steps 6 and 7 of `docs/kimi-public-model.md`. The overlay also carries `volt/console-auth.js` and `volt/site-announce.js` and one shared cache-bust version. If Kimi is already live, still apply the overlay so the new captcha and usage-log behavior reaches customers.
+   7. Install the edge limits from `caddy/Caddyfile`: the `timeouts` block, the `cd_body` snippet and its imports, `import cd_upstream_client_ip` in `/v1*`, and the tighter CSP. If the live Caddyfile still matches the version before this release, `caddy/Caddyfile` can replace it directly. Otherwise carry those changes into the live file. Validate, write in place, and reload with the command in step 7.
+   8. Copy `internal/ops/host/self-heal.sh` to `/opt/cachedeep/bin/self-heal.sh`. It emails the alert address when the console stays down.
+   9. In `/etc/cron.d/cachedeep-od-failover`, change the reaper's output to `/var/log/cachedeep/od-channel-reaper.log`. Install `deploy/cachedeep-od-reaper-log.conf` as `/etc/systemd/system/cachedeep-od-reaper.service.d/log.conf` and run `systemctl daemon-reload`, so the systemd timer writes to the same log. Then resume self-heal and the reaper.
+7. Point `admin.cachedeep.com` at the VPS. Apply `deploy/caddy-cutover.caddyfile` and append `deploy/caddy-admin-host.caddyfile` to a copy of the Caddyfile that includes the edge limits from step 6.7. Validate the copy, write it in place so the bind-mounted inode stays the same, and reload:
    ```sh
    docker exec -i cachedeep-caddy caddy validate --config /dev/stdin --adapter caddyfile < new-Caddyfile && cat new-Caddyfile > /opt/cachedeep/caddy/Caddyfile && docker exec cachedeep-caddy caddy reload --config /etc/caddy/Caddyfile
    ```
@@ -126,6 +135,8 @@ rm "$D/disabled"
 ```
 
 ## Rollback
+
+Pause `cachedeep-self-heal.timer` and the reaper before starting, and resume them when the rollback is done.
 
 1. End active campaigns and cancel scheduled ones in the console. Withdraw every additional published model and turn off membership tiers, so customers return to their original groups. Before stopping the console, confirm that the membership page shows no sync errors. If the console cannot start, restore members by hand:
    ```sh
@@ -168,16 +179,52 @@ rm "$D/disabled"
    PY
    ```
    If additional models are still published, leave them in `models` and keep the updated sidecar and routing proxy. Removing `models` while those models remain on their channels would serve their chat requests with DeepSeek.
-6. To restore the shared services themselves, extract `services.tgz` to a temporary directory and copy the files back:
+6. To restore the shared services themselves, first check whether the backup predates the runtime config. The old proxy ignores `denied_tokens` and `hidden_models`, so disable those tokens in New API and detach hidden models from their channels before restoring it.
    ```sh
    T=$(mktemp -d) && tar -C "$T" -xzf "$B/services.tgz"
    cp -a "$T/opcpay-sidecar/." /opt/cachedeep/opcpay-sidecar/
    cp -a "$T/routing-proxy/." /opt/cachedeep/routing-proxy/
    cp -a "$T/bin/self-heal.sh" /opt/cachedeep/bin/self-heal.sh
    cp -a "$T/scripts/." /opt/cachedeep/scripts/
+   # Remove files this release added that the backup does not contain.
+   for f in scripts/enable-kimi-model.py routing-proxy/lib/kimi.js routing-proxy/lib/runtime.js \
+     opcpay-sidecar/package-lock.json opcpay-sidecar/lib/console-auth.js opcpay-sidecar/lib/console-models.js opcpay-sidecar/lib/refunds.js; do
+     [ -e "$T/$f" ] || rm -f "/opt/cachedeep/$f"
+   done
    cp -p "$B/cachedeep-od-failover" /etc/cron.d/cachedeep-od-failover
    rm -f /etc/systemd/system/cachedeep-od-reaper.service.d/log.conf && systemctl daemon-reload
-   (cd /opt/cachedeep/opcpay-sidecar && docker compose up -d --build)
-   (cd /opt/cachedeep/routing-proxy && docker compose up -d --build)
+   # Reuse the images tagged during the backup, or rebuild with docker compose up -d --build.
+   docker tag cachedeep-opcpay:before-admin-console opcpay-sidecar-opcpay-sidecar
+   docker tag cachedeep-routing:before-admin-console routing-proxy-routing-proxy
+   (cd /opt/cachedeep/opcpay-sidecar && docker compose up -d --no-build --force-recreate)
+   (cd /opt/cachedeep/routing-proxy && docker compose up -d --no-build --force-recreate)
    ```
-   The old sidecar does not read `refunds.json`, so customers would no longer see recorded refunds. Keep the updated sidecar if refunds have been recorded. If the backup predates Kimi, restoring the old proxy and sidecar also stops serving Kimi.
+   The old sidecar does not read `refunds.json`, so customers would no longer see recorded refunds. Keep the updated sidecar if refunds have been recorded, and keep `refunds.json` either way. The old sidecar also uses the earlier credit tag format, so check that no payment intent is left half-settled before switching back.
+7. If the backup predates Kimi, turn off the Kimi clones and restore the previous log triggers. Do not restore the whole database unless it is corrupt, because that would discard customer payments and usage.
+   ```sh
+   python3 - "$B/one-api.db" <<'PY'
+   import sqlite3, sys
+   old = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
+   db = sqlite3.connect("/opt/cachedeep/new-api/data/one-api.db", timeout=30)
+   q = "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'logs'"
+   with db:
+       db.execute("UPDATE abilities SET enabled = 0 WHERE channel_id IN (SELECT id FROM channels WHERE tag LIKE 'cd-kimi-%')")
+       db.execute("UPDATE channels SET status = 2, other_info = '{}' WHERE tag LIKE 'cd-kimi-%'")
+       for name, _ in db.execute(q).fetchall():
+           db.execute(f'DROP TRIGGER "{name}"')
+       for _, sql in old.execute(q):
+           db.execute(sql)
+   db.close()
+   PY
+   docker restart new-api
+   ```
+8. Restore the frontend files and remove any `volt` files the overlay added:
+   ```sh
+   F=$(mktemp -d) && tar -C "$F" -xzf "$B/frontend.tgz"
+   cp -a "$F/." /opt/cachedeep/frontend-live/
+   for f in /opt/cachedeep/frontend-live/volt/*; do
+     [ -e "$F/volt/$(basename "$f")" ] || rm -rf "$f"
+   done
+   ```
+   If `config/` needs reverting, extract `config.tgz` to a temporary directory and copy back only the files that changed. `sidecar-data.tgz` is for disaster recovery only; restoring it would lose payments recorded since the backup.
+9. Verify a DeepSeek completion, customer login, and payment status.

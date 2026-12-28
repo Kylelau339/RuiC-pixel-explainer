@@ -101,7 +101,7 @@ export function createUsageIndex(ledger, mix) {
         const prompt = num(l.prompt_tokens);
         const hit = Math.min(prompt, num(o.cache_tokens));
         const out = num(l.completion_tokens);
-        const requested = o.response_model?.requested_model || "";
+        const requested = o.admin_info?.cd_requested_model || o.response_model?.requested_model || "";
         const upstream = o.admin_info?.cd_upstream_model || o.upstream_model_name || o.response_model?.upstream_model || "";
         const model = publicOf(l.model_name, requested, upstream);
         const ability = requested || (l.model_name && l.model_name !== PUBLIC_MODEL ? l.model_name : "");

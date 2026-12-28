@@ -133,6 +133,7 @@ export default async function (ctx) {
   ], async (v, idempotencyKey) => {
     const r = await act("/redemptions", { body: { ...v, idempotencyKey } });
     ctx.reload();
+    if (r.replayed) { dialog("兌換碼已產生", h("p", {}, "這批兌換碼先前已產生，請在兌換碼列表查看。")); return; }
     const text = r.codes.join("\n");
     dialog("已產生兌換碼", h("pre", { class: "logbox" }, text), { footer: [btn("下載", () => saveText(`redeem-${v.name}.txt`, text)), btn("複製全部", () => copy(text), { tone: "primary" })] });
   }, {

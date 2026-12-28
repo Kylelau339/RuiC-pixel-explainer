@@ -27,6 +27,11 @@
 			2c0f:f248::/32
 		client_ip_headers CF-Connecting-IP X-Forwarded-For
 		trusted_proxies_strict
+		timeouts {
+			read_header 10s
+			read_body 90s
+			idle 2m
+		}
 	}
 }
 
@@ -39,6 +44,13 @@
 	header_up CF-Connecting-IP {client_ip}
 }
 
+# Caps the request body of a route. Stock Caddy has no rate limiter; the routing proxy and sidecar limit per client IP.
+(cd_body) {
+	request_body {
+		max_size {args[0]}
+	}
+}
+
 cachedeep.com, www.cachedeep.com {
 	@static not path /api/*
 	encode @static gzip zstd
@@ -49,70 +61,83 @@ cachedeep.com, www.cachedeep.com {
 		X-Frame-Options SAMEORIGIN
 		X-Content-Type-Options nosniff
 		Referrer-Policy "strict-origin-when-cross-origin"
-		Content-Security-Policy "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://challenges.cloudflare.com https://www.googletagmanager.com https://www.google-analytics.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https://api.cachedeep.com https://challenges.cloudflare.com https://www.google-analytics.com https://www.googletagmanager.com; frame-src 'self' https://challenges.cloudflare.com https://www.googletagmanager.com; worker-src 'self' blob:"
+		Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; frame-ancestors 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com https://www.googletagmanager.com https://www.google-analytics.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https://api.cachedeep.com https://challenges.cloudflare.com https://www.google-analytics.com https://www.googletagmanager.com; frame-src 'self' https://challenges.cloudflare.com https://www.googletagmanager.com; worker-src 'self' blob:"
 	}
 
 	handle /api/pay* {
+		import cd_body 256KiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
 	handle /api/stripe* {
+		import cd_body 2MiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
 	handle /api/site-config* {
+		import cd_body 256KiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
 	handle /api/public* {
+		import cd_body 256KiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
 	handle /api/pricing* {
+		import cd_body 256KiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
 	handle /api/providers* {
+		import cd_body 8MiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
 	handle /api/status-history* {
+		import cd_body 256KiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
 	handle /api/auth* {
+		import cd_body 256KiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
 	handle /api/admin-gate* {
+		import cd_body 256KiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
 	handle /api/admin* {
+		import cd_body 256KiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
 	handle /api/ext* {
+		import cd_body 16MiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
 	handle /api/verification* {
+		import cd_body 256KiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
 	handle /api/reset_password* {
+		import cd_body 256KiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
@@ -120,6 +145,7 @@ cachedeep.com, www.cachedeep.com {
 
 	# API-220: login-gate group ratios via sidecar (before broad /api/user*)
 	handle /api/user/groups* {
+		import cd_body 256KiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
@@ -127,6 +153,7 @@ cachedeep.com, www.cachedeep.com {
 
 	# API-188: stock New API register must hit sidecar denylist (not :3001)
 	handle /api/user/register* {
+		import cd_body 256KiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
@@ -134,6 +161,7 @@ cachedeep.com, www.cachedeep.com {
 
 	@newapi path /api/user* /api/token* /api/verify* /api/status /api/log/* /api/data/*
 	handle @newapi {
+		import cd_body 2MiB
 		# API-220: strip version / request-id headers externally
 		reverse_proxy 127.0.0.1:3001 {
 			import cd_upstream_client_ip
@@ -188,18 +216,22 @@ api.cachedeep.com {
 	}
 
 	handle /pay* {
+		import cd_body 256KiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
 	handle /ext* {
+		import cd_body 16MiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
 
 	handle /v1* {
+		import cd_body 32MiB
 		reverse_proxy 127.0.0.1:8788 {
+			import cd_upstream_client_ip
 			flush_interval -1
 			header_down -Access-Control-Allow-Origin
 			header_down -Access-Control-Allow-Credentials
@@ -239,12 +271,14 @@ api.cachedeep.com {
 	}
 
 	handle /api/user/groups* {
+		import cd_body 256KiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
 
 	handle /api* {
+		import cd_body 8MiB
 		reverse_proxy 127.0.0.1:3001 {
 			import cd_upstream_client_ip
 			header_down -Access-Control-Allow-Origin

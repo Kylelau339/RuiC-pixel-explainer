@@ -3,7 +3,6 @@
  * Absent file = built-in defaults and the built-in public models.
  */
 import fs from "node:fs";
-import zlib from "node:zlib";
 import path from "node:path";
 import { createHash, timingSafeEqual } from "node:crypto";
 
@@ -122,16 +121,6 @@ export function jsonModels(text, payload) {
     } catch { /* not a valid key */ }
   }
   return out;
-}
-
-export function decodeBody(buf, encoding) {
-  const opts = { maxOutputLength: 128 << 20 };
-  try {
-    if (encoding === "gzip") return zlib.gunzipSync(buf, opts);
-    if (encoding === "br") return zlib.brotliDecompressSync(buf, opts);
-    if (encoding === "zstd") return zlib.zstdDecompressSync ? zlib.zstdDecompressSync(buf, opts) : null;
-  } catch { return null; }
-  return buf;
 }
 
 /** Model ids New API may read from a request body of any supported encoding. */

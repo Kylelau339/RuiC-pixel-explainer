@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 import { applyPayloadLastUserDebugPrefix } from "../lib/debug-prefix.js";
+import { tokenDb } from "./token-db.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MARKERS = ["[cd-debug]", "cdmsg_"];
@@ -101,6 +102,7 @@ before(async () => {
       CD_ROUTE_BIND: "127.0.0.1",
       CD_NEWAPI_BASE: `http://127.0.0.1:${upstreamPort}`,
       CD_ROUTE_MIX_DIR: "",
+      CD_NEWAPI_DB_PATH: tokenDb(),
       CD_ROUTING_RUNTIME_PATH: "/nonexistent/runtime.json",
     },
     stdio: ["ignore", "pipe", "inherit"],

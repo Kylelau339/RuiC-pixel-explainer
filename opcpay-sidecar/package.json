@@ -9,10 +9,10 @@
     "product": "node scripts/discover-product.mjs",
     "apply-pricing": "node scripts/apply-pricing.mjs",
     "assert:detectors": "bash scripts/assert-admin-detectors-route.sh .",
-    "test": "node lib/admin-detectors.test.mjs && node lib/admin-usage-board.test.mjs && node lib/ext-trial.test.mjs && node lib/kimi-model.test.mjs && node lib/kimi-status.test.mjs && node lib/console-models.test.mjs && npm run assert:detectors"
+    "test": "node lib/admin-detectors.test.mjs && node lib/admin-usage-board.test.mjs && node lib/ext-trial.test.mjs && node lib/kimi-model.test.mjs && node lib/kimi-status.test.mjs && node lib/console-models.test.mjs && node --test test/prelaunch.test.mjs && npm run assert:detectors"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22.13"
   },
   "dependencies": {
     "opcpay": "^0.3.5",

@@ -13,6 +13,7 @@ function prune(now) {
   for (const [k, row] of store) {
     if (!row?.resetsAt || row.resetsAt <= now) store.delete(k);
   }
+  while (store.size > 8000) store.delete(store.keys().next().value);
 }
 
 /**
@@ -117,6 +118,11 @@ export const AUTH_RATE = {
   slideVerifyIp: {
     max: Number(process.env.CD_AUTH_SLIDE_VERIFY_IP_MAX || 60),
     windowSec: Number(process.env.CD_AUTH_SLIDE_VERIFY_IP_WINDOW_SEC || 600),
+  },
+  /** Cached public reads such as status history and the payment catalog. */
+  publicReadIp: {
+    max: Number(process.env.CD_PUBLIC_READ_IP_MAX || 120),
+    windowSec: Number(process.env.CD_PUBLIC_READ_IP_WINDOW_SEC || 60),
   },
   /** Public status-page live probe (expensive upstream check). */
   statusProbeIp: {

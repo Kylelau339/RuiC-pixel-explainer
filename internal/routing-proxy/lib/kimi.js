@@ -7,12 +7,26 @@ export const KIMI_CONTEXT_BUDGET = 232_000;
 export const KIMI_MAX_OUTPUT = 32_000;
 
 const IGNORED_PARAMS = ["logprobs", "top_logprobs", "thinking", "enable_thinking"];
+const LIMIT_PARAMS = ["max_tokens", "max_completion_tokens", "max_output_tokens"];
+const FOLDED_PARAMS = new Set([...LIMIT_PARAMS, ...IGNORED_PARAMS, "n", "response_format"]);
+
+/** New API matches JSON keys case-insensitively, so fold the keys this module controls. */
+export function foldKimiKeys(payload) {
+  for (const k of Object.keys(payload)) {
+    const low = k.toUpperCase().toLowerCase();
+    if (k === low || !FOLDED_PARAMS.has(low)) continue;
+    if (payload[low] == null) payload[low] = payload[k];
+    delete payload[k];
+  }
+  return payload;
+}
 
 /**
  * Structured output cannot be enforced upstream, so refuse it up front.
  * @returns {{ status: number, body: object } | null}
  */
 export function kimiUnsupportedRequest(payload) {
+  foldKimiKeys(payload);
   if (payload.response_format?.type !== "json_schema") return null;
   return {
     status: 400,
@@ -31,16 +45,31 @@ export function kimiUnsupportedRequest(payload) {
  * Mutates payload in place.
  * @returns {{ ignored: string[], clamped: boolean }}
  */
-export function normalizeKimiRequest(payload) {
+export function normalizeKimiRequest(payload, limit = KIMI_MAX_OUTPUT) {
   const ignored = [];
   let clamped = false;
+  const cap = Math.min(KIMI_MAX_OUTPUT, limit > 0 ? limit : KIMI_MAX_OUTPUT);
+  foldKimiKeys(payload);
 
-  for (const key of ["max_tokens", "max_completion_tokens"]) {
-    if (Number(payload[key]) > KIMI_MAX_OUTPUT) {
-      payload[key] = KIMI_MAX_OUTPUT;
-      clamped = true;
-    }
+  if ("max_output_tokens" in payload) {
+    if (payload.max_tokens == null && payload.max_completion_tokens == null) payload.max_tokens = payload.max_output_tokens;
+    delete payload.max_output_tokens;
   }
+  let limited = false;
+  for (const key of LIMIT_PARAMS) {
+    if (!(key in payload)) continue;
+    const n = Math.floor(Number(payload[key]));
+    if (!Number.isFinite(n) || n <= 0) {
+      delete payload[key];
+      continue;
+    }
+    limited = true;
+    if (n > cap) {
+      payload[key] = cap;
+      clamped = true;
+    } else payload[key] = n;
+  }
+  if (!limited) payload.max_tokens = cap;
 
   if (payload.n != null && Number(payload.n) !== 1) {
     delete payload.n;

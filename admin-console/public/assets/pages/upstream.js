@@ -58,7 +58,7 @@ export default async function (ctx) {
       !l.connected && !a.archived ? btn("連接 OpenDesign", () => connectForm(a), { sm: true, tone: "primary", role: "owner" }) : null,
       l.connected && od.enabled && !a.archived ? btn("立即讀取", () => refreshLive(a), { sm: true, role: "operator", busyLabel: "讀取中", disabled: l.paused || cooling || l.error?.code === "channel_changed", title: cooling ? `${time(l.refreshAt)} 後可再次讀取` : l.paused ? "請先重新登入 OpenDesign" : "" }) : null,
       l.connected && od.enabled && !a.archived ? btn("重新登入", () => connectForm(a), { sm: true, tone: l.paused ? "primary" : "", role: "owner" }) : null,
-      l.connected ? btn("中斷連接", () => confirmRun("中斷連接", `停止讀取「${a.label}」的 OpenDesign 額度，並改用估算？伺服器上保存的登入憑證會一併刪除。`, () => act(`/accounts/${a.id}/od-quota`, { method: "DELETE" }), { danger: true, done: "已中斷連接", after: () => { document.querySelectorAll("dialog.drawer").forEach((x) => x.close()); ctx.reload(); } }), { sm: true, tone: "danger", role: "owner" }) : null);
+      l.connected ? btn("中斷連接", () => confirmRun("中斷連接", `停止讀取「${a.label}」的 OpenDesign 額度，並改用估算？伺服器上保存的登入憑證會一併刪除。如要確保登入完全失效，請再到 OpenDesign 撤銷此登入工作階段。`, () => act(`/accounts/${a.id}/od-quota`, { method: "DELETE" }), { danger: true, done: "已中斷連接", after: () => { document.querySelectorAll("dialog.drawer").forEach((x) => x.close()); ctx.reload(); } }), { sm: true, tone: "danger", role: "owner" }) : null);
     if (!l.connected) {
       return card("OpenDesign 即時額度", h("div", { class: "stack" },
         h("p", { class: "muted sm-t" }, od.enabled ? "尚未連接。連接後會定期讀取 OpenDesign 的實際剩餘百分比。" : "伺服器尚未啟用即時額度讀取，目前使用下方的估算。"),

@@ -4,6 +4,7 @@ import http from "node:http";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { tokenDb } from "./token-db.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const FLASH = "deepseek-v4.1-flash";
@@ -73,6 +74,7 @@ before(async () => {
       CD_ROUTE_BIND: "127.0.0.1",
       CD_NEWAPI_BASE: `http://127.0.0.1:${upPort}`,
       CD_ROUTE_MIX_JSONL: "0",
+      CD_NEWAPI_DB_PATH: tokenDb(),
       CD_ROUTING_RUNTIME_PATH: "/nonexistent/runtime.json",
       CD_UPSTREAM_RETRIES: "0",
     },
@@ -123,7 +125,7 @@ test("Kimi completion returns the public id", async () => {
   assert.equal(res.status, 200);
   assert.equal(seen[0].model, KIMI);
   assert.equal(JSON.parse(text).model, KIMI);
-  assert.equal(res.headers.get("x-cd-upstream-model"), KIMI);
+  assert.equal(res.headers.get("x-cd-upstream-model"), null);
   assertNoLeak(res, text);
 });
 
@@ -148,16 +150,12 @@ test("Kimi errors hide the upstream id", async () => {
 });
 
 test("Kimi on completions and responses points to chat completions", async () => {
-  for (const p of ["/v1/completions", "/v1/responses"]) {
+  for (const p of ["/v1/completions", "/v1/responses", "/v1/messages", `/v1beta/models/${KIMI}:generateContent`]) {
     const { res, text } = await call(KIMI, {}, p);
     assert.equal(res.status, 400);
     assert.equal(JSON.parse(text).error.code, "unsupported_endpoint");
     assert.equal(seen.length, 0);
   }
-  const { res, text } = await call(KIMI, {}, "/v1/messages");
-  assert.equal(seen[0].model, KIMI);
-  assert.equal(JSON.parse(text).model, KIMI);
-  assertNoLeak(res, text);
 });
 
 test("completions and responses pass unknown ids through and block internal ids", async () => {
@@ -274,7 +272,8 @@ test("DeepSeek requests keep their routing and public id", async () => {
   const simple = await call(FLASH);
   assert.equal(seen[0].model, "deepseek-v4.1-flash-eco");
   assert.equal(JSON.parse(simple.text).model, FLASH);
-  assert.equal(simple.res.headers.get("x-cd-route-pool"), "text_simple");
+  assert.equal(simple.res.headers.get("x-cd-route-pool"), null);
+  assert.equal(simple.res.headers.get("x-cd-upstream-model"), null);
 
   const vision = await call(FLASH, {
     messages: [{ role: "user", content: [{ type: "image_url", image_url: { url: "data:image/png;base64,xx" } }] }],
@@ -284,4 +283,15 @@ test("DeepSeek requests keep their routing and public id", async () => {
 
   const stream = await call(FLASH, { stream: true });
   assert.ok(stream.text.includes(`"model":"${FLASH}"`), stream.text);
+});
+
+test("Kimi output defaults to its limit and folds case-variant keys", async () => {
+  await call(KIMI);
+  assert.equal(seen[0].max_tokens, 32000);
+  await call(KIMI, { Max_Tokens: 90000, N: 3 });
+  assert.equal(seen[0].max_tokens, 32000);
+  assert.equal(seen[0].Max_Tokens, undefined);
+  assert.equal(seen[0].N, undefined);
+  await call(KIMI, { max_tokens: 0 });
+  assert.equal(seen[0].max_tokens, 32000);
 });

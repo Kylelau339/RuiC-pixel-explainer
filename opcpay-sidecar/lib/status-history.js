@@ -53,7 +53,8 @@ function routingBase() {
  * Classify a single probe sample.
  * @returns {'ok'|'degraded'|'down'}
  */
-export function classifySample({ gatewayOk, statusOk, ms }) {
+export function classifySample({ gatewayOk, statusOk, completionOk, ms }) {
+  if (completionOk === false) return "down";
   if (!gatewayOk && !statusOk) return "down";
   if (!gatewayOk || !statusOk) return "degraded";
   if (typeof ms === "number" && ms >= DEGRADED_MS) return "degraded";
@@ -68,8 +69,10 @@ export async function probeModelGateway() {
   const started = Date.now();
   let gatewayOk = false;
   let statusOk = false;
+  let completionOk = false;
   let gatewayMs = null;
   let statusMs = null;
+  let completionMs = null;
   let error = null;
 
   const gwStarted = Date.now();
@@ -109,8 +112,52 @@ export async function probeModelGateway() {
     error = error || String(e.message || e);
   }
 
-  const ms = Math.max(gatewayMs || 0, statusMs || 0) || Date.now() - started;
-  const state = classifySample({ gatewayOk, statusOk, ms });
+  const probeKey = String(process.env.CD_STATUS_PROBE_KEY || "").trim();
+  const cpStarted = Date.now();
+  if (!probeKey) {
+    completionOk = false;
+    error = error || "probe_key_missing";
+  } else {
+    try {
+      const res = await fetch(`${routingBase()}/v1/chat/completions`, {
+        method: "POST",
+        cache: "no-store",
+        headers: {
+          Authorization: "Bearer " + probeKey,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: PUBLIC_MODEL,
+          messages: [{ role: "user", content: "Reply with exactly: pong" }],
+          max_tokens: 64,
+          stream: false,
+        }),
+        signal: AbortSignal.timeout(20000),
+      });
+      completionMs = Date.now() - cpStarted;
+      const json = await res.json().catch(() => null);
+      const msg = json?.choices?.[0]?.message || {};
+      const content = String(msg.content || msg.reasoning_content || "").trim();
+      const model = json?.model || "";
+      completionOk = Boolean(
+        res.ok &&
+          Array.isArray(json?.choices) &&
+          json.choices.length > 0 &&
+          content &&
+          (!model || model === PUBLIC_MODEL)
+      );
+      if (!completionOk) {
+        error = error || ("completion_http_" + res.status);
+      }
+    } catch (e) {
+      completionMs = Date.now() - cpStarted;
+      completionOk = false;
+      error = error || String(e.message || e);
+    }
+  }
+
+  const ms = completionMs || Math.max(gatewayMs || 0, statusMs || 0) || Date.now() - started;
+  const state = classifySample({ gatewayOk, statusOk, completionOk, ms });
   const sample = {
     at: new Date().toISOString(),
     day: dayKey(),
@@ -119,8 +166,9 @@ export async function probeModelGateway() {
     ms,
     gateway_ok: gatewayOk,
     status_ok: statusOk,
+    completion_ok: completionOk,
     source: "sidecar",
-    ...(error ? { error: error.slice(0, 120) } : {}),
+    ...(error ? { error: String(error).slice(0, 120) } : {}),
   };
   return sample;
 }
@@ -261,6 +309,51 @@ export function buildHistory(opts = {}) {
   };
 }
 
+
+function alertStatePath() {
+  return path.join(historyDir(), "alert-state.json");
+}
+
+async function maybeAlert(sample) {
+  const to = String(process.env.CD_STATUS_ALERT_TO || "").trim();
+  const key = String(process.env.RESEND_API_KEY || "").trim();
+  if (!to || !sample) return;
+  let prev = "ok";
+  try {
+    prev = JSON.parse(fs.readFileSync(alertStatePath(), "utf8")).state || "ok";
+  } catch {}
+  const next = sample.state === "ok" ? "ok" : "down";
+  if (prev === next) return;
+  fs.writeFileSync(alertStatePath(), JSON.stringify({ state: next, at: sample.at }));
+  if (!key) return;
+  const down = next === "down";
+  const subject = down
+    ? "CacheDeep 中斷：deepseek-v4.1-flash 探測失敗"
+    : "CacheDeep 恢復：deepseek-v4.1-flash 探測恢復";
+  const body = [
+    down ? "公開模型即時探測失敗。" : "公開模型即時探測已恢復。",
+    "時間：" + sample.at,
+    "狀態：" + sample.state,
+    "耗時：" + sample.ms + "ms",
+    sample.error ? "原因：" + sample.error : "",
+    "狀態頁：https://cachedeep.com/status/",
+  ].filter(Boolean).join("\n");
+  const from = process.env.RESEND_FROM || "CacheDeep <noreply@cachedeep.com>";
+  try {
+    await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + key,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ from, to: [to], subject, text: body }),
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch (e) {
+    console.error(JSON.stringify({ level: "error", msg: "status_alert_failed", error: String(e.message || e).slice(0, 120) }));
+  }
+}
+
 export async function runAndRecordProbe(source = "sidecar") {
   if (probing) {
     return { busy: true, sample: lastProbe, history: buildHistory() };
@@ -270,6 +363,7 @@ export async function runAndRecordProbe(source = "sidecar") {
     const sample = await probeModelGateway();
     sample.source = source;
     appendProbe(sample);
+    await maybeAlert(sample);
     return { busy: false, sample, history: buildHistory() };
   } finally {
     probing = false;

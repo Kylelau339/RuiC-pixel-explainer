@@ -1,0 +1,29 @@
+# CacheDeep
+
+> CacheDeep 是 DeepSeek Flash API 中轉服務：OpenAI 相容 `/v1`、公開模型僅 `deepseek-v4.1-flash`、快取命中輸入分開計價。
+
+## Entity facts
+
+- Brand: CacheDeep
+- Site: https://cachedeep.com/
+- Base URL: https://api.cachedeep.com/v1
+- Public model: `deepseek-v4.1-flash`（視覺與純文字共用同一名稱；後端自動路由）
+- Pricing claim: 官方一半價。快取命中價格再低。（高峰與離峰皆約官方一半；完整美元表見文件）
+- Credits: Deep（顯示單位；控制台支付寶 OPCPay 或 Stripe Checkout 儲值）
+- Contact: CacheDeep@outlook.com
+
+## Key pages
+
+- [首頁](https://cachedeep.com/): 產品說明與定價卡
+- [定價](https://cachedeep.com/pricing/): 定價主張與實體事實（爬蟲／AI 友善）
+- [快速開始](https://cachedeep.com/docs/): Base URL、金鑰、範例、快取與儲值、完整價目
+- [控制台](https://cachedeep.com/console/): 註冊、金鑰、用量、儲值
+- [服務狀態](https://cachedeep.com/status/): 健康檢查與近 90 日可用性
+- [隱私權政策](https://cachedeep.com/privacy/): 資料處理說明
+- [llms.txt](https://cachedeep.com/llms.txt): 本檔
+- [ai.txt](https://cachedeep.com/ai.txt): AI 引擎摘要
+
+## Optional
+
+- GTM: GTM-M3LJ8TJK（已上線）
+- Security: https://cachedeep.com/.well-known/security.txt

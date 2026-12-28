@@ -38,10 +38,8 @@ export function createFunding({ ledger, store, money, refunds, passes }) {
         const m = money(o);
         const r = rf[o.id];
         const back = r && r.status !== "cancelled" && r.status !== "requested" && m.gross > 0 ? Math.min(1, num(r.amount, m.gross) / m.gross) : 0;
-        const debited = back > 0 ? (r.debits || []).filter((d) => d.orderId === o.id && ["done", "debiting", "unknown"].includes(d.state)).reduce((t, d) => t + num(d.deep) * QUOTA_PER_DEEP, 0) || num(r.debited) * QUOTA_PER_DEEP : 0;
-        const kept = Math.max(0, quota - debited);
-        const net = kept > 0 ? ((m.grossUsd - m.feeUsd) * (1 - back)) / (kept / LOCKED.quotaPerUsd) : 0;
-        push(o.uid, sec(o.createdAt), quota, "paid", { net, orderId: o.id });
+        const value = (m.grossUsd - m.feeUsd) * (1 - back);
+        push(o.uid, sec(o.createdAt), quota, "paid", { net: value / (quota / LOCKED.quotaPerUsd), orderId: o.id, ...(back > 0 ? { value } : {}) });
       } else {
         push(o.uid, sec(o.createdAt), quota, o.rail === "redeem" ? "redeem" : o.rail === "first_topup_bonus" ? "first_topup" : /invite/.test(o.rail) ? "invite" : "manual", { orderId: o.id });
       }
@@ -152,6 +150,7 @@ export function createFunding({ ledger, store, money, refunds, passes }) {
     const waived = passes.waivedLogIds();
     const wallets = new Map();
     const splits = new Map();
+    const refunded = [];
     const wallet = (uid) => {
       let w = wallets.get(uid);
       if (!w) { w = { ev: events.get(uid) || [], i: 0, lots: [], debt: [] }; wallets.set(uid, w); }
@@ -171,7 +170,11 @@ export function createFunding({ ledger, store, money, refunds, passes }) {
     };
     const credit = (s, lot, x, quota) => {
       const share = x / quota;
-      if (lot.source === "paid") { s.paid += share; s.revenue += (x / LOCKED.quotaPerUsd) * lot.net; }
+      if (lot.source === "paid") {
+        s.paid += share;
+        if (lot.uses) lot.uses.push({ s, x });
+        else s.revenue += (x / LOCKED.quotaPerUsd) * lot.net;
+      }
       else s.free[lot.source] = (s.free[lot.source] || 0) + share;
     };
     const advance = (w, t) => {
@@ -183,12 +186,14 @@ export function createFunding({ ledger, store, money, refunds, passes }) {
           if (own) {
             const x = Math.min(left, own.left);
             own.left -= x; left -= x;
+            own.removed += x;
             if (own.left <= 1e-9) w.lots.splice(w.lots.indexOf(own), 1);
           }
           if (left > 0) take(w, left);
           continue;
         }
-        const lot = { ...e, left: e.quota };
+        const lot = { ...e, left: e.quota, removed: 0 };
+        if (e.value != null) { lot.uses = []; refunded.push(lot); }
         // A later lot pays off earlier overdraft usage.
         while (w.debt.length && lot.left > 0) {
           const d = w.debt[0];
@@ -217,6 +222,12 @@ export function createFunding({ ledger, store, money, refunds, passes }) {
       const w = wallet(uid);
       advance(w, Infinity);
       balances.set(uid, w.lots.reduce((t, l) => t + (l.source === "paid" ? l.left : 0), 0) / LOCKED.quotaPerUsd);
+    }
+    // Spread the cash kept after a refund over the quota that debit did not remove from this lot.
+    for (const lot of refunded) {
+      const kept = lot.quota - lot.removed;
+      if (kept <= 1e-9) continue;
+      for (const { s, x } of lot.uses) s.revenue += (lot.value * x) / kept;
     }
     const value = { events, splits, paidBalance: balances };
     cache = { key, value };

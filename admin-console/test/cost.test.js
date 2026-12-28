@@ -100,3 +100,31 @@ describe("cost history and access", () => {
     assert.equal((await o("POST", "/pools", { name: "x" })).status, 403);
   });
 });
+
+describe("refunded funding lots", () => {
+  const D = 50000;
+  async function scenario(used, debited) {
+    const f = await fixture();
+    try {
+      const c = await f.operator();
+      const rec = async () => { f.app.ledger.invalidate(); return (await c("GET", "/finance?range=24h")).json.customer.recognizedUsd; };
+      f.log(f.now - 40, { upstream: UP, quota: used * D });
+      const full = await rec();
+      f.app.store.putDoc("refunds", { o1: { orderId: "o1", status: "refunded", amount: 33.5, createdAt: new Date((f.now - 20) * 1000).toISOString(), debits: [{ orderId: "o1", userId: 2, deep: 50, state: debited ? "done" : "unknown" }] } });
+      if (debited) f.db.prepare("INSERT INTO logs (user_id, created_at, type, content, other) VALUES (2, ?, 1, '', ?)").run(f.now - 20, JSON.stringify({ op: { action: "user.quota_subtract", params: { target_user_id: 2, quota: 50 * D } } }));
+      return { full, after: await rec() };
+    } finally { f.close(); }
+  }
+
+  test("a debit from the order's own lot keeps that lot's value", async () => {
+    const r = await scenario(40, true);
+    assert.ok(Math.abs(r.after - r.full) < 1e-3);
+  });
+
+  test("recognized revenue never exceeds the cash kept", async () => {
+    for (const debited of [true, false]) {
+      const r = await scenario(100, debited);
+      assert.ok(Math.abs(r.after - r.full / 2) < 1e-3);
+    }
+  });
+});

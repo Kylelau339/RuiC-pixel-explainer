@@ -234,11 +234,15 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
     liveMs.removeAttribute("data-i18n");
     checkNote.textContent = t("status.probing");
     liveMs.textContent = t("status.live.checking");
+    // Longer than the server's worst-case probe (about 46s).
+    const controller = new AbortController();
+    const deadline = setTimeout(() => controller.abort(), 60000);
     try {
       const res = await fetch("/api/status-history/probe", {
         method: "POST",
         cache: "no-store",
         credentials: "same-origin",
+        signal: controller.signal,
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json) throw new Error("HTTP " + res.status);
@@ -272,6 +276,7 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
       lastProbeNoteKey = "status.probe.fail";
       checkNote.textContent = t(lastProbeNoteKey);
     } finally {
+      clearTimeout(deadline);
       probing = false;
       checkBtn.disabled = false;
     }

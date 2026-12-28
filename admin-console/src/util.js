@@ -95,6 +95,8 @@ export function redact(text) {
   return String(text ?? "")
     .replace(/sk-[A-Za-z0-9_-]{8,}/g, "sk-***")
     .replace(/\bnap_[A-Za-z0-9_-]{8,}/g, "nap_***")
+    .replace(/\bvela_ctrl_[A-Za-z0-9_-]{8,}/g, "vela_ctrl_***")
+    .replace(/((?:control|runtime)Key["'=:\s]+)[^\s"',}]+/gi, "$1***")
     .replace(/\bre_[A-Za-z0-9_]{8,}/g, "re_***")
     .replace(/\b(?:sk|rk|whsec)_(?:live_|test_)?[A-Za-z0-9]{8,}/g, "***")
     .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, "$1***")

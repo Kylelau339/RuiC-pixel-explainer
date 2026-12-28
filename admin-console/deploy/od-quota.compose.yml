@@ -1,0 +1,19 @@
+# Opt-in override that turns on OpenDesign quota reads.
+#   cp deploy/od-quota.compose.yml docker-compose.override.yml && docker compose up -d --build
+services:
+  admin-console:
+    build:
+      context: .
+      dockerfile: Dockerfile.od-quota
+    image: cachedeep-admin-od-quota
+    environment:
+      CD_OD_QUOTA: "1"
+      CD_OD_QUOTA_DIR: /run/od-quota
+      CD_OD_QUOTA_BIN: /opt/vela/vela
+    volumes:
+      - type: bind
+        source: /opt/cachedeep/secrets/od-quota
+        target: /run/od-quota
+        read_only: true
+        bind:
+          create_host_path: false

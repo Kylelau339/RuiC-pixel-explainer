@@ -1,4 +1,5 @@
 import { act, ago, api, banner, btn, can, card, changed, confirmBox, confirmRun, dec, diffList, dialog, empty, errorText, formDialog, h, int, kpi, kv, mini, mount, pill, state, tabView, table, time, toLocalInput, toast, toneClass, until, usd } from "../ui.js";
+import { FUNDING, pctText, quotaSummary, tierText, windowText } from "../quota-display.js";
 import { channelPill, confPill, jsonField, meter, mono, pctTone, pretty, rowEditor, sub } from "./shared.js";
 
 const ANCHOR = { "402": "上游耗盡回應", "5h": "5 小時視窗", snapshot: "快照", manual: "手動設定" };
@@ -21,11 +22,77 @@ export default async function (ctx) {
   const done = (msg) => { toast(msg); document.querySelectorAll("dialog.drawer").forEach((x) => x.close()); ctx.reload(); };
   const tierOpts = (p) => Object.entries(p.tiers).map(([k, t]) => [k, `${t.label}（每週 ${t.weekly} 點 · ${usd(feeOf(p, k), 0)}/月）`]);
   const accOf = (c) => d.accounts.find((a) => a.channelId === c.id);
+  const od = d.odQuota || { enabled: false, profiles: [] };
   const quotaText = (c) => {
-    const e = accOf(c)?.estimate;
-    if (!e || e.remainingPct == null) return "—";
-    return h("span", { class: `num ${toneClass(pctTone(e.remainingPct))}` }, `${Math.round(e.remainingPct)}%${e.limiting === "short" ? "（5h）" : ""}`);
+    const a = accOf(c);
+    if (!a) return "—";
+    const q = quotaSummary(a);
+    if (q.value == null) return "—";
+    const short = q.live ? a.quota.durationSeconds < 86400 : a.estimate.limiting === "short";
+    return h("span", {}, h("span", { class: `num ${toneClass(pctTone(q.value))}` }, `${q.text}${short ? "（5h）" : ""}`), " ", h("span", { class: "faint sm-t" }, q.label));
   };
+  const sourcePill = (q) => pill(q.label, q.tone, q.live ? "直接讀自 OpenDesign 的剩餘百分比" : "依我們的請求日誌推算的剩餘百分比");
+
+  function connectForm(a) {
+    const free = (od.profiles || []).filter((p) => p.ok && (!p.accountId || p.accountId === a.id));
+    const broken = (od.profiles || []).filter((p) => !p.ok);
+    if (!od.enabled || !free.length) {
+      dialog(`連接 OpenDesign · ${a.label}`, h("div", { class: "stack" },
+        banner("info", !od.enabled ? "伺服器尚未啟用 OpenDesign 即時額度讀取，目前只顯示估算。" : "伺服器上沒有可用的 OpenDesign 登入憑證。"),
+        h("p", { class: "muted sm-t" }, "登入憑證只存放在伺服器的機密目錄，不會經過此頁面。請先在伺服器執行 deploy/od-quota.sh login 建立憑證，再回到這裡連接。"),
+        broken.map((p) => banner("warn", `${p.name}：${p.error}`))));
+      return;
+    }
+    formDialog(`連接 OpenDesign · ${a.label}`, [
+      { k: "profile", label: "伺服器上的登入憑證", type: "select", value: a.liveQuota?.profile || free[0].name, options: free.map((p) => [p.name, p.name]), required: true, span: 2 },
+    ], async (v) => {
+      const r = await act(`/accounts/${a.id}/od-quota`, { body: { profile: v.profile } });
+      done(r.state === "live" ? `已連接，即時剩餘 ${pctText(r.remainingPct)}` : r.state === "error" ? `已連接，但讀取失敗：${r.error.text}` : "已連接，稍後會自動讀取");
+    }, {
+      ok: "連接並讀取",
+      intro: h("p", { class: "muted sm-t" }, `請確認所選憑證屬於這個上游帳號。連接後每 ${od.intervalMinutes} 分鐘讀取一次剩餘額度。`),
+      extra: broken.length ? () => h("div", { class: "stack" }, broken.map((p) => banner("warn", `${p.name}：${p.error}`))) : null,
+    });
+  }
+
+  async function refreshLive(a) {
+    const r = await act(`/accounts/${a.id}/od-quota/refresh`);
+    document.querySelectorAll("dialog.drawer").forEach((x) => x.close());
+    toast(r.state === "live" ? `已更新，即時剩餘 ${pctText(r.remainingPct)}` : r.error?.text || "尚未取得即時讀數", r.state === "live" ? "ok" : "bad");
+    ctx.reload();
+  }
+
+  function liveCard(a) {
+    const l = a.liveQuota || { connected: false, state: "disconnected" };
+    const q = quotaSummary(a);
+    const tiers = pool(a.poolId).tiers;
+    const cooling = l.refreshAt && Date.parse(l.refreshAt) > Date.now();
+    const actions = h("div", { class: "row" },
+      !l.connected && !a.archived ? btn("連接 OpenDesign", () => connectForm(a), { sm: true, tone: "primary", role: "owner" }) : null,
+      l.connected && od.enabled && !a.archived ? btn("立即讀取", () => refreshLive(a), { sm: true, role: "operator", busyLabel: "讀取中", disabled: l.paused || cooling || l.error?.code === "channel_changed", title: cooling ? `${time(l.refreshAt)} 後可再次讀取` : l.paused ? "請先在伺服器重新登入" : "" }) : null,
+      l.connected && od.enabled && !a.archived ? btn("更換憑證", () => connectForm(a), { sm: true, role: "owner" }) : null,
+      l.connected ? btn("中斷連接", () => confirmRun("中斷連接", `停止讀取「${a.label}」的 OpenDesign 額度，並改用估算？伺服器上的憑證會保留。`, () => act(`/accounts/${a.id}/od-quota`, { method: "DELETE" }), { danger: true, done: "已中斷連接", after: () => { document.querySelectorAll("dialog.drawer").forEach((x) => x.close()); ctx.reload(); } }), { sm: true, tone: "danger", role: "owner" }) : null);
+    if (!l.connected) {
+      return card("OpenDesign 即時額度", h("div", { class: "stack" },
+        h("p", { class: "muted sm-t" }, od.enabled ? "尚未連接。連接後會定期讀取 OpenDesign 的實際剩餘百分比。" : "伺服器尚未啟用即時額度讀取，目前使用下方的估算。"),
+        actions), { actions: pill(q.stateLabel, q.stateTone) });
+    }
+    const has = l.remainingPct != null;
+    return card("OpenDesign 即時額度", h("div", { class: "stack" },
+      q.problem ? banner(l.state === "error" ? "bad" : "warn", `${q.problem}。目前改用估算 ${pctText(a.estimate.remainingPct)}。`) : null,
+      kv([
+        [q.live ? "即時剩餘" : "上次即時讀數", has ? `${pctText(l.remainingPct)}${q.live ? "" : "（已失效）"}` : "—"],
+        ["方案", has ? tierText(l.tier, tiers) : "—"],
+        ["重置時間", !has ? "—" : l.resetsAt ? `${time(l.resetsAt)}（${until(l.resetsAt)}）` : "尚未開始計時"],
+        ...(l.windows?.length > 1 ? l.windows.map((w) => [`${windowText(w.durationSeconds)}額度`, `${pctText(w.remainingPct)}${w.resetsAt ? ` · ${time(w.resetsAt)} 重置` : ""}`]) : []),
+        has && l.funding !== "coding_plan" ? ["扣款來源", FUNDING[l.funding] || l.funding] : null,
+        ["最後成功讀取", l.lastSuccessAt ? `${time(l.lastSuccessAt)}（${ago(l.lastSuccessAt)}）` : "從未"],
+        l.error?.at ? ["最後失敗", time(l.error.at)] : null,
+        ["下次讀取", l.paused ? "已暫停，等待重新登入" : l.nextAt ? time(l.nextAt) : "—"],
+        ["憑證", l.profile],
+      ]),
+      actions), { actions: pill(q.stateLabel, q.stateTone) });
+  }
   const toggleChannel = (c, after) => confirmRun(c.state === "active" ? "停用渠道" : "啟用渠道", `${c.state === "active" ? "停用" : "啟用"}「${c.name}」${c.cloneId ? "及其 Kimi 分身渠道" : ""}？`, async () => {
     const r = await act(`/channels/${c.id}/status`, { body: { enabled: c.state !== "active" } });
     if (r.cloneHeld) toast(`Kimi 分身保持停用：${r.cloneHeld}`, "bad");
@@ -113,7 +180,7 @@ export default async function (ctx) {
     const c = a.channelId ? chan(a.channelId) : null;
     const closeAll = () => { document.querySelectorAll("dialog.drawer").forEach((x) => x.close()); ctx.reload(); };
     dialog(a.label, h("div", { class: "stack" },
-      e.alerts.map((x) => banner(x.level === "critical" ? "bad" : "warn", x.text)),
+      e.alerts.filter((x) => x.code !== "od_quota").map((x) => banner(x.level === "critical" ? "bad" : "warn", x.text)),
       h("div", { class: "row" },
         btn("記錄快照", () => snapshotForm(a), { tone: "primary", role: "operator" }),
         btn("編輯", () => accountForm(a), { role: "operator" }),
@@ -129,8 +196,9 @@ export default async function (ctx) {
           btn(c.state === "active" ? "停用渠道" : "啟用渠道", () => toggleChannel(c, closeAll), { sm: true, tone: c.state === "active" ? "danger" : "", role: "operator", live: true }),
           btn("渠道詳情", () => { document.querySelector("dialog.drawer")?.close(); channelDrawer(c); }, { sm: true }),
           h("a", { class: "btn sm", href: `#/logs?channel=${c.id}` }, "查看日誌")))) : null,
+      liveCard(a),
       card("額度估算", kv([
-        ["每週剩餘", e.remainingPct == null ? "—" : `${e.weeklyPct ?? e.remainingPct}%（${dec(e.remainingCredits)} / ${dec(e.budget)} 點）`],
+        ["估算每週剩餘", e.remainingPct == null ? "—" : `${pctText(e.weeklyPct ?? e.remainingPct)}（${dec(e.remainingCredits)} / ${dec(e.budget)} 點）`],
         e.bonusCredits ? ["贈送點數剩餘", `${dec(e.bonusCredits)} 點`] : null,
         ["本週期已用", e.usedCredits == null ? "—" : `${dec(e.usedCredits)} 點`],
         e.baseline && ["估算基準", `${time(e.baseline.at)} 的快照記錄剩餘 ${e.baseline.pct}%，之後依用量扣減`],
@@ -142,7 +210,7 @@ export default async function (ctx) {
         ["重置時間來源", ANCHOR[e.anchorSource] || "—"],
         ["校準係數", e.k == null ? "—" : `${e.k}×`],
         ["可信度", confPill(e.confidence)],
-      ])),
+      ]), { sub: quotaSummary(a).live ? "依請求日誌推算，作為即時讀數失效時的備援" : "依請求日誌推算，目前採用此數值" }),
       card("方案與費用", kv([
         ["帳號池", a.poolName], ["方案", a.tierLabel], ["月費", usd(a.monthlyUsd)], ["每點成本", usd(a.unitUsd, 3)],
         ["開始計費", time(a.billingStart)], ["到期", time(a.expiresAt)], ["自動續訂", a.autoRenew ? "是" : "否"],
@@ -164,18 +232,25 @@ export default async function (ctx) {
     const e = a.estimate;
     const sev = e.alerts.some((x) => x.level === "critical") ? "bad" : e.alerts.length ? "warn" : "ok";
     const short = e.limiting === "short" && e.short;
-    const reset = short ? e.short.resetsAt : e.resetsAt;
+    const q = quotaSummary(a);
+    const l = a.liveQuota || {};
+    const reset = q.resetsAt;
     return h("section", { class: `card acct sev-${sev}` },
       h("div", { class: "row between" }, h("div", {}, h("h4", {}, h("button", { type: "button", class: "rowlink", onclick: () => accountDrawer(a) }, a.label)), h("div", { class: "faint sm-t" }, `${a.poolName} · ${a.tierLabel} · ${usd(a.monthlyUsd)}/月`)), channelPill(a.channel?.state || "none")),
       h("div", { class: "meter-row" },
-        h("div", { class: "row between" }, h("span", { class: `big ${toneClass(pctTone(e.remainingPct))}` }, e.remainingPct == null ? "—" : `${Math.round(e.remainingPct)}%`), h("span", { class: "muted sm-t" }, e.remainingCredits == null ? "無法估算" : short ? `5 小時額度剩 ${dec(e.short.remaining, 1)} / ${dec(e.short.budget, 1)} 點` : `每週額度剩 ${dec(e.remainingCredits, 1)} / ${dec(e.budget, 1)} 點`)),
-        meter(e.remainingPct),
-        h("div", { class: "row between sm-t" }, h("span", { class: "muted" }, reset ? `${until(reset)}重置 · ${time(reset)}` : short ? "5 小時滾動計算" : "重置時間未知"), confPill(e.confidence)),
-        e.runsOutAt && (!e.resetsAt || e.runsOutAt < e.resetsAt) ? h("span", { class: "sm-t warnc" }, `依目前用量預計 ${until(e.runsOutAt)}用完`) : null),
+        h("div", { class: "row between" }, h("span", { class: "row" }, h("span", { class: `big ${toneClass(pctTone(q.value))}` }, q.text), sourcePill(q)), h("span", { class: "muted sm-t" }, q.live ? `${windowText(l.durationSeconds)}額度剩餘` : e.remainingCredits == null ? "無法估算" : short ? `5 小時額度剩 ${dec(e.short.remaining, 1)} / ${dec(e.short.budget, 1)} 點` : `每週額度剩 ${dec(e.remainingCredits, 1)} / ${dec(e.budget, 1)} 點`)),
+        meter(q.value),
+        h("div", { class: "row between sm-t" }, h("span", { class: "muted" }, reset ? `${until(reset)}重置 · ${time(reset)}` : q.live ? "尚未開始計時" : short ? "5 小時滾動計算" : "重置時間未知"), q.live ? null : confPill(e.confidence)),
+        l.connected ? h("div", { class: "row between sm-t" },
+          h("span", { class: "muted" }, l.lastSuccessAt ? `OpenDesign ${tierText(l.tier, pool(a.poolId).tiers)} · 最後成功讀取 ${time(l.lastSuccessAt)}` : "OpenDesign 尚未成功讀取"),
+          pill(q.stateLabel, q.stateTone, q.problem || undefined)) : null,
+        q.secondary ? h("span", { class: "faint sm-t" }, `${q.secondary.label} ${q.secondary.text}${q.secondary.source === "stale" ? "（已失效）" : ""}`) : null,
+        !q.live && e.runsOutAt && (!e.resetsAt || e.runsOutAt < e.resetsAt) ? h("span", { class: "sm-t warnc" }, `依目前用量預計 ${until(e.runsOutAt)}用完`) : null),
       e.alerts.length ? h("div", { class: "chips" }, e.alerts.map((x) => pill(x.text, x.level === "critical" ? "bad" : "warn"))) : null,
       !a.confirmed ? h("div", {}, pill("方案與月費待確認", "info")) : null,
       mini([["7 天點數", dec(e.week.credits, 1)], ["7 天成本", usd(e.week.costUsd)], ["7 天請求", int(e.week.requests)]]),
-      h("div", { class: "row" }, btn("記錄快照", () => snapshotForm(a), { sm: true, role: "operator" }), btn("編輯", () => accountForm(a), { sm: true, role: "operator" }), btn("詳情", () => accountDrawer(a), { sm: true, tone: "ghost" })));
+      h("div", { class: "row" }, btn("記錄快照", () => snapshotForm(a), { sm: true, role: "operator" }),
+        od.enabled && !l.connected ? btn("連接 OpenDesign", () => connectForm(a), { sm: true, role: "owner" }) : null, btn("編輯", () => accountForm(a), { sm: true, role: "operator" }), btn("詳情", () => accountDrawer(a), { sm: true, tone: "ghost" })));
   }
 
   function accountsTab() {
@@ -189,7 +264,9 @@ export default async function (ctx) {
         kpi("估算剩餘點數", dec(rem, 1), `總容量 ${dec(cap, 0)} 點`),
         kpi("每月訂閱費", usd(live.reduce((t, a) => t + a.monthlyUsd, 0)), d.unconfirmed ? `${d.unconfirmed} 個待確認` : "全部已確認"),
         kpi("需要處理", int(d.alerts), `低於 ${d.rules.lowPct}% 會發出警示`, d.alerts ? "neg" : "")),
-      banner("info", h("b", {}, "估算說明："), "這是依我們的請求日誌推算的即時估算，不是 OpenDesign 官方餘額。若帳號在其他地方也被使用，估算的剩餘額度會偏高。"),
+      od.enabled
+        ? banner("info", h("b", {}, "額度說明："), `標示「即時讀數」的百分比直接讀自 OpenDesign，每 ${od.intervalMinutes} 分鐘更新一次。未連接、讀取失敗或讀數超過 ${od.staleMinutes} 分鐘時，改用標示「估算」的數值，該數值依我們的請求日誌推算。`)
+        : banner("info", h("b", {}, "估算說明："), "這是依我們的請求日誌推算的即時估算，不是 OpenDesign 官方餘額。若帳號在其他地方也被使用，估算的剩餘額度會偏高。"),
       h("div", { class: "row between" }, h("span", { class: "muted sm-t" }, "記錄快照可校準估算。"), h("div", { class: "row" },
         d.unlinkedChannels.length ? btn("綁定現有渠道", () => accountForm(), { role: "owner" }) : null,
         btn("新增帳號", newChannel, { tone: "primary", role: "owner", live: true }))),
@@ -367,7 +444,7 @@ export default async function (ctx) {
       save.disabled = !dirty;
       mount(box, tiers.map((t, i) => h("div", {},
         h("div", { class: "muted sm-t", style: { marginBottom: "4px" } }, `第 ${i + 1} 層 · 優先級 ${dirty ? n.get(t[0].id) : t[0].routePriority}${t.length > 1 ? " · 同層分流" : ""}`),
-        h("div", { class: "list card" }, t.map((c) => h("div", { style: { flexWrap: "wrap" } }, h("span", { class: "grow", style: { minWidth: "120px" } }, c.name), h("span", { class: "sm-t", title: "估算剩餘額度" }, quotaText(c)), channelPill(c.state),
+        h("div", { class: "list card" }, t.map((c) => h("div", { style: { flexWrap: "wrap" } }, h("span", { class: "grow", style: { minWidth: "120px" } }, c.name), h("span", { class: "sm-t", title: "剩餘額度" }, quotaText(c)), channelPill(c.state),
           i > 0 || t.length > 1 ? btn("置頂", () => move(c, i, "top"), { sm: true, aria: `${c.name} 移到最上層` }) : null,
           btn("上一層", () => move(c, i, i - 1), { sm: true, disabled: i === 0, aria: `${c.name} 移到上一層` }),
           btn("下一層", () => move(c, i, i + 1), { sm: true, disabled: i === tiers.length - 1, aria: `${c.name} 移到下一層` }),
@@ -419,7 +496,7 @@ export default async function (ctx) {
       { t: "渠道", f: (c) => [c.name, sub(`#${c.id} · ${c.host}`)] },
       owner && { t: "選取", f: (c) => h("input", { type: "checkbox", checked: picked.has(c.id), "aria-label": `選取 ${c.name}`, onchange: (e) => { e.target.checked ? picked.add(c.id) : picked.delete(c.id); drawBulk(); } }) },
       { t: "狀態", f: (c) => [channelPill(c.state), c.state === "auto_disabled" && c.reason ? h("span", { class: "sub ellipsis", title: c.reason }, c.reason) : null] },
-      { t: "剩餘額度", r: true, sort: (c) => accOf(c)?.estimate.remainingPct ?? 101, f: quotaText },
+      { t: "剩餘額度", r: true, sort: (c) => accOf(c)?.quota?.remainingPct ?? 101, f: quotaText },
       { t: "優先級", r: true, sort: (c) => c.routePriority, f: (c) => c.routePriority },
       { t: "權重", r: true, hide: true, f: (c) => c.routeWeight },
       { t: "模型", f: (c) => h("div", { class: "chips" }, c.models.map((m) => pill(m, "", c.mapping[m] ? `上游：${c.mapping[m]}` : "")), cloneOf(c) ? pill(cloneOf(c).state === "active" ? "Kimi" : "Kimi 停用", cloneOf(c).state === "active" ? "accent" : "warn", `Kimi 分身渠道 #${c.cloneId}`) : null) },

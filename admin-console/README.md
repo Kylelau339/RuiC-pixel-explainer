@@ -9,7 +9,7 @@ The console reads the New API ledger (`one-api.db`) and the pay sidecar's record
 | Page | Covers |
 |---|---|
 | 總覽 | Service status, items needing attention, revenue, cost, profit, per-model results |
-| 上游 | Upstream accounts, tiers and fees, quota estimates, pools, cost multipliers, channels and failover order |
+| 上游 | Upstream accounts, tiers and fees, live OpenDesign quota and quota estimates, pools, cost multipliers, channels and failover order |
 | 成本與營收 | Revenue, fees, cost, profit, per-model results, customer and internal usage |
 | 客戶與會員 | Customers, balances, account actions, membership tiers |
 | 訂單 | Payments, grants, refunds, CSV export |
@@ -28,11 +28,34 @@ The console reads the New API ledger (`one-api.db`) and the pay sidecar's record
 - Each `cd-kimi-<id>` clone channel belongs to its source channel's account. Its usage, cost, and exhaustion count toward that account, and disabling, deleting, rekeying, regrouping, or reordering the source channel applies to the clone too.
 - Cash cost comes from each account's subscription fee. Credit usage is reported separately. Default monthly fees are Go $7, Plus $14, Pro $70, and Max $140.
 - Fee and multiplier changes apply from the time they take effect, so earlier costs stay as reported. Deleting an account, channel, or model keeps the data needed to cost its history.
-- Remaining quota is estimated from the account's weekly budget and usage, and calibrated by recorded snapshots. Nothing is fetched from OpenDesign.
+- Remaining quota is estimated from the account's weekly budget and usage, and calibrated by recorded snapshots. When OpenDesign quota reads are enabled and an account has a fresh reading, the console shows that reading instead and keeps the estimate as the fallback.
 - Internal accounts are excluded from customer revenue and reported separately.
 - Payment fees = 1% of OPCPay gross and 3.4% of Stripe HKD gross.
 - Profit = revenue − payment fees − cost.
 - Days follow Hong Kong time. 1 Deep = 0.1 USD.
+
+## OpenDesign quota reads
+
+Off by default. When enabled, the console reads each connected account's Coding Plan with OpenDesign's Vela CLI (`vela billing funding-check --workspace-id <id> --format json`), the same read behind `od workspace billing preflight --json`.
+
+- Only `remainingCredits / limitCredits` is stored, as a percentage with one decimal. Raw credit units are discarded and no unit conversion is applied. With several windows, the lowest one is shown.
+- Readings live in their own `od_quota` record. They do not enter the snapshot history, change calibration, or affect routing and cost accounting.
+- A reading is live for up to 75 minutes. It becomes stale after that, once a window resets, or when the logs report exhaustion. A failed read keeps the previous reading but marks it invalid. In every one of these cases the console shows the estimate, labelled 估算.
+- Each account is read every 30 minutes plus up to 3 minutes of jitter. The plan window is 7 days, so this is 48 reads a day per account. Only one read runs at a time and reads are at least 60 seconds apart. Manual reads wait 10 minutes, each credential is capped at 60 reads a day, and the schedule is stored so restarts do not add reads.
+- Failures back off to 1, 2, 4, and then 6 hours. A 429 pauses all reads for 2 hours, and three consecutive failures pause them for 1 hour. A rejected credential stops until it is replaced. The console never signs in by itself.
+- Credentials are stored only in `/opt/cachedeep/secrets/od-quota/<profile>/config.json` (mode 600, directory 700, owner 8795). The console mounts that directory read-only and never opens the credential file. The browser only picks a profile name. CLI output is reduced to an error code and is never logged.
+- Changing an account's channel or upstream key stops its reads until the owner reconnects it.
+
+To enable it after approval:
+
+```sh
+cd /opt/cachedeep/admin-console
+deploy/od-quota.sh login plus-1
+cp deploy/od-quota.compose.yml docker-compose.override.yml
+docker compose up -d --build
+```
+
+Then open the account on the 上游 page and choose 連接 OpenDesign. To turn reads off, remove `docker-compose.override.yml` and run `docker compose up -d --build` again. `deploy/od-quota.sh list`, `check <profile>`, `workspace <profile> <id>`, and `remove <profile>` manage the stored profiles.
 
 ## Models
 

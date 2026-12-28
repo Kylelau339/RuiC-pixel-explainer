@@ -2,3 +2,4 @@ data
 test
 deploy
 *.md
+docker-compose.override.yml

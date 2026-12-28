@@ -4,3 +4,4 @@ __pycache__/
 node_modules/
 work/
 admin-console/data/
+admin-console/docker-compose.override.yml

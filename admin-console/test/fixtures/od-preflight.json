@@ -1,0 +1,31 @@
+{
+  "preflight": {
+    "schemaVersion": 1,
+    "workspaceId": "ws_fixture",
+    "workspaceMemberId": "member_fixture",
+    "modelId": null,
+    "generatedAt": "2026-12-28T10:45:00Z",
+    "balanceUsd": "0.00",
+    "modelCovered": null,
+    "funding": "coding_plan",
+    "fundingCheck": "available",
+    "codingPlan": {
+      "workspaceId": "ws_fixture",
+      "generatedAt": "2026-12-28T10:45:00Z",
+      "eligible": true,
+      "tier": "plus",
+      "windows": [
+        {
+          "policyId": "policy_7d",
+          "durationSeconds": 604800,
+          "resetMode": "anchored_recurring",
+          "usedCredits": "21813",
+          "limitCredits": "200000",
+          "remainingCredits": "178187",
+          "windowStart": "2026-12-24T00:22:05Z",
+          "resetsAt": "2026-12-31T00:22:05Z"
+        }
+      ]
+    }
+  }
+}

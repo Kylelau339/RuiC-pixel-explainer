@@ -145,5 +145,8 @@ export function loadConfig(env = process.env) {
     allowedHost: String(env.CD_ADMIN_HOST || "").toLowerCase(),
     edgeExpected: String(env.CD_EDGE_EXPECTED_STATUS || "401").split(",").map(Number),
     intentTtlHours: Number(env.CD_ADMIN_INTENT_TTL_HOURS || 24),
+    odQuota: flag(env.CD_OD_QUOTA, false),
+    odQuotaDir: env.CD_OD_QUOTA_DIR || path.join(root, "secrets/od-quota"),
+    odQuotaBin: env.CD_OD_QUOTA_BIN || "/opt/vela/vela",
   };
 }

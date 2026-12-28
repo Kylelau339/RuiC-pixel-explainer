@@ -4279,7 +4279,10 @@ function bind() {
 bind();
 render();
 onLangChange(() => {
+  const resend = document.getElementById("emailChangeResendBtn");
+  if (resend && !resend.dataset.cdCountdown) resend.textContent = t("rt.flash.email.resend");
   try {
+    syncPayMethodStep();
     render();
   } catch {
     /* ignore */

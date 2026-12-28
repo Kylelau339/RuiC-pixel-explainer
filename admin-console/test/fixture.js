@@ -118,7 +118,7 @@ export async function fixture(env = {}) {
       if (u.pathname === "/internal/runtime") {
         const file = path.join(root, "data/route-mix/runtime/config.json");
         const doc = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
-        const defaults = { enable_heuristic: true, T_simple: 75, weights: {}, max_inflight: 16 };
+        const defaults = { enable_heuristic: true, T_simple: 75, weights: { input_tokens: 25, output_demand: 15, structure: 20, multi_turn: 15, cognitive_verbs: 15, trivial: -20, tools: 10 }, max_inflight: 16 };
         out = { ok: true, revision: doc.revision || "", defaults, settings: { ...defaults, ...doc.settings }, models: doc.models || [], hidden_models: doc.hidden_models || [], denied_tokens: doc.denied_tokens || [] };
       }
       if (u.pathname === "/api/pay/admin/console-ops") {

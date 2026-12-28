@@ -149,6 +149,9 @@ describe("console data and actions", () => {
   });
 
   test("routing settings persist only changes", async () => {
+    const before = (await c("GET", "/network?range=24h")).json.routing;
+    assert.equal(before.settings.weights.input_tokens, 25);
+    assert.equal(before.settings.weights.trivial, -20);
     const r = (await c("PUT", "/routing", { T_simple: 60, max_inflight: 16 })).json;
     assert.deepEqual(r.overrides, { T_simple: 60 });
     assert.equal((await c("PUT", "/routing", { max_inflight: 500 })).status, 400);

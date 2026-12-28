@@ -121,6 +121,51 @@ const log = (id, extra = {}) => ({ id, model_name: "deepseek-v4.1-flash", prompt
   assert.equal(w.quota, 0);
 }
 
+// A failed hold credit is not confirmed by another credit, and a landed one is.
+{
+  const addLog = (id, quota) => ({ id, type: 3, created_at: now(), other: { op: { action: "user.quota_add", params: { quota } } } });
+  const need = 500_000;
+  const cases = [
+    { name: "older same-amount credit", prior: true, move: () => {}, landed: false },
+    { name: "unrelated top-up during the credit", move: (w) => { w.quota += need * 2; w.adjust.push(addLog("topup", need * 2)); }, own: need * 2, landed: false },
+    { name: "landed with its log", prior: true, move: (w) => { w.quota += need; w.adjust.push(addLog("mine", need)); }, landed: true },
+    { name: "landed before its log", prior: true, move: (w) => { w.quota += need; }, landed: true },
+  ];
+  for (const [i, c] of cases.entries()) {
+    const w = fakeWallet(220 + i, 0);
+    if (c.prior) w.adjust.push(addLog("old", need));
+    w.deps.credit = async () => {
+      c.move(w);
+      return { ok: false, error: "timeout" };
+    };
+    const leaseId = `fix_credit_${i}`;
+    const r = await wallet.preparePassWallet({ leaseId, userId: String(220 + i), officialMicroUsd: 1_000_000, model: "deepseek-v4.1-flash" }, w.deps);
+    assert.equal(r.ok, c.landed, c.name);
+    await wallet.settlePassWallet(leaseId, { released: true }, w.deps);
+    assert.equal(readHolds().holds[leaseId].settled, true, c.name);
+    assert.equal(w.quota, c.own || 0, c.name);
+    assert.equal(w.debits.length, c.landed ? 1 : 0, c.name);
+  }
+
+  // An unreadable balance keeps the hold open until the outcome is known.
+  const w = fakeWallet(230, 0);
+  const getUser = w.deps.getUser;
+  let down = false;
+  w.deps.getUser = async (...a) => (down ? null : getUser(...a));
+  w.deps.credit = async () => {
+    w.quota += need;
+    down = true;
+    return { ok: false, error: "timeout" };
+  };
+  const r = await wallet.preparePassWallet({ leaseId: "fix_credit_unknown", userId: "230", officialMicroUsd: 1_000_000 }, w.deps);
+  assert.equal(r.ok, false);
+  assert.equal(readHolds().holds.fix_credit_unknown.settled, false);
+  down = false;
+  await wallet.settlePassWallet("fix_credit_unknown", { released: true }, w.deps);
+  assert.equal(readHolds().holds.fix_credit_unknown.settled, true);
+  assert.equal(w.quota, 0);
+}
+
 // Per-user locks: one slow user does not block another user's PAYG admission.
 {
   const w = fakeWallet(205);

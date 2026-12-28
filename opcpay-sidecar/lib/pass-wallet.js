@@ -411,6 +411,7 @@ async function preparePassWalletOnce({ leaseId, userId, officialMicroUsd, model,
     if (added > 0) {
       hold.credit_pending = true;
       hold.credit_before = before;
+      hold.credit_seen_log_ids = await snapshotAddLogIds(hold, deps);
     }
     // The hold is durable before any quota moves, so a crash leaves a record to settle.
     commitUser(data, apiId);
@@ -456,19 +457,24 @@ async function preparePassWalletOnce({ leaseId, userId, officialMicroUsd, model,
 async function holdCreditLanded(hold, deps) {
   const amount = Math.max(0, Math.round(Number(hold.added) || 0));
   if (!(amount > 0)) return true;
-  const listed = await listAdjustLogs(hold, Date.parse(hold.at || "") || Date.now(), deps);
-  if (listed.ok) {
-    const since = Date.parse(hold.at || "") || 0;
-    const hit = (listed.items || []).some((log) => {
-      if (!isQuotaAddLog(log) || quotaAddAmount(log) !== amount) return false;
-      const created = logCreatedMs(log);
-      return !created || created + 1000 >= since;
-    });
-    if (hit) return true;
+  let otherAdds = 0;
+  // Without the pre-credit snapshot, an older credit of the same amount looks identical.
+  if (Array.isArray(hold.credit_seen_log_ids)) {
+    const listed = await listAdjustLogs(hold, Date.parse(hold.at || "") || Date.now(), deps);
+    if (!listed.ok) return null;
+    const seen = new Set(hold.credit_seen_log_ids.map(String));
+    const claimed = claimedAdjustIds(viewReceipts());
+    for (const log of listed.items) {
+      const id = logIdOf(log);
+      if (!id || seen.has(id) || !isQuotaAddLog(log)) continue;
+      const added = quotaAddAmount(log);
+      if (added === amount && !claimed.has(id)) return true;
+      otherAdds += added || 0;
+    }
   }
   const current = await readQuota(hold.apiId, deps);
-  if (current == null) return listed.ok ? false : null;
-  return current - Number(hold.credit_before || 0) >= amount;
+  if (current == null) return null;
+  return current - Number(hold.credit_before || 0) - otherAdds >= amount;
 }
 
 function logCacheTokens(log) {
@@ -918,7 +924,7 @@ async function creditRefund(hold, leaseId, deps) {
   return { ok: true, applied: true, logId: logId || null };
 }
 
-async function snapshotReleaseAdjustIds(hold, deps) {
+async function snapshotAddLogIds(hold, deps) {
   const started = Date.parse(hold.at || "") || Date.now();
   const listed = await listAdjustLogs(hold, started, deps);
   if (!listed.ok) return null;
@@ -1110,7 +1116,7 @@ async function releaseTemporaryQuota(data, hold, deps, { refundPending }) {
   const landedUnacked = refundPending && (await refundAlreadyLanded(hold, deps));
   const reserve = landedUnacked ? Math.max(0, Math.round(Number(hold.refunded_quota) || 0)) : 0;
   const remove = prior ? prior.amount : Math.min(temporaryLeft, Math.max(0, current - ownNow - reserve));
-  const releaseSnapshot = refundPending ? await snapshotReleaseAdjustIds(hold, deps) : null;
+  const releaseSnapshot = refundPending ? await snapshotAddLogIds(hold, deps) : null;
   if (!prior) {
     const debited = await debitQuota(hold, remove, deps, "pass-hold-release", { stage, before: current });
     if (!debited.ok) return debited;

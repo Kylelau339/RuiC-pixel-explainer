@@ -21,7 +21,7 @@ const { admitPassRequest } = await import("./pass-admit.js");
 const { releasePassSlot } = await import("./pass-slots.js");
 const { appendUsage } = await import("./pass-usage-ledger.js");
 const { extendPass, revokePass } = await import("./pass-admin-ops.js");
-const { listAdminPasses, refundAdminCard } = await import("./pass-admin.js");
+const { buildPassSummary, listAdminPasses, refundAdminCard, userPassSummary } = await import("./pass-admin.js");
 const { handlePassHttp } = await import("./pass-routes.js");
 const ui = await import("../../internal/cachedeep-web/public/volt/pass-cards.js");
 
@@ -385,6 +385,66 @@ await test("admin ledger lists every card state", async () => {
   const cards = listAdminPasses({ user: userId }).passes.flatMap((row) => row.cards);
   assert.deepEqual(cards.map((c) => c.status).sort(), ["active", "expired", "queued", "refunded", "unused"]);
   assert.equal(cards.filter((c) => c.refundable).length, 1);
+});
+
+await test("a refund during a pending activation cannot start a new consume", async () => {
+  const h = harness();
+  const userId = "cd_uid_116";
+  const [card] = await buy(h, userId, "buy_p1");
+  await buy(h, userId, "buy_p2");
+  h.state.mode = "unknown";
+  await assert.rejects(() => h.service.activateCard({ userId, cardId: card.id }), (e) => e.body?.error === "consume_unconfirmed");
+  h.state.mode = "ok";
+  h.state.tx.buy_p1 = "REFUNDED";
+  const calls = h.state.consumeCalls;
+  await assert.rejects(() => h.service.activateCard({ userId, cardId: card.id }), (e) => e.body?.error === "card_refunded");
+  assert.equal(h.state.consumeCalls, calls);
+  assert.equal(store.getPassCard(card.id).state, "refunded");
+  assert.equal(store.listEntitlements(userId).length, 0);
+
+  const [seen] = await buy(h, userId, "buy_p3");
+  h.state.mode = "unknown";
+  await assert.rejects(() => h.service.activateCard({ userId, cardId: seen.id }));
+  h.state.mode = "ok";
+  h.state.tx.buy_p3 = "REFUNDED";
+  await h.service.queryTransaction({ userId, idempotencyKey: "buy_p3", force: true });
+  await h.service.pocket(userId);
+  assert.equal(store.getPassCard(seen.id).state, "refunded");
+
+  const [spent] = await buy(h, userId, "buy_p4");
+  h.state.mode = "lost";
+  await assert.rejects(() => h.service.activateCard({ userId, cardId: spent.id }));
+  h.state.mode = "ok";
+  h.state.tx.buy_p4 = "REFUNDED";
+  const done = await h.service.activateCard({ userId, cardId: spent.id });
+  assert.equal(done.card.status, "active");
+  assert.ok(store.listPassEvents({ userId }).some((e) => e.kind === "refund_after_activation" && e.cardId === spent.id));
+});
+
+await test("admin sale status follows queued, later, and refunded cards", async () => {
+  const h = harness();
+  const userId = "cd_uid_117";
+  const status = (key) => listAdminPasses({ user: userId }).passes.find((row) => row.purchase_key === key).status;
+  h.clock.ms = Date.now() - 3 * DAY;
+  const [first, second] = await buy(h, userId, "buy_s1", "sku_pair");
+  await h.service.activateCard({ userId, cardId: first.id });
+  assert.equal(status("buy_s1"), "paid_unredeemed");
+  h.clock.ms = Date.now() - 1000;
+  await h.service.activateCard({ userId, cardId: second.id });
+  assert.equal(status("buy_s1"), "active");
+  assert.equal(userPassSummary(117).status, "active");
+  assert.equal(userPassSummary(117).gate.pass_access, true);
+
+  const [queued] = await buy(h, userId, "buy_s2");
+  await h.service.activateCard({ userId, cardId: queued.id });
+  assert.equal(status("buy_s2"), "queued");
+
+  const before = buildPassSummary().paid_unredeemed;
+  const [voided] = await buy(h, userId, "buy_s3");
+  assert.equal(buildPassSummary().paid_unredeemed, before + 1);
+  await refundAdminCard({ userId, cardId: voided.id, actor: "t" });
+  assert.equal(status("buy_s3"), "refunded");
+  assert.equal(buildPassSummary().paid_unredeemed, before);
 });
 
 await test("legacy redeem uses up a card and cannot reuse card keys", async () => {

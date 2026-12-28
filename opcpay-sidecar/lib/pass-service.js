@@ -46,6 +46,7 @@ import {
   kindForWindow,
   markCardRefunded,
   nextCardStart,
+  noteRefundAfterActivation,
   ownedPassCard,
   passPocket,
   publicPassCard,
@@ -1218,7 +1219,49 @@ export function createPassService({
       entitlementId: entitlement.id,
       status: "DELIVERED",
     });
+    const latest = ownedPassCard(userId, card.id);
+    if (latest?.refundSeenAt) noteRefundAfterActivation(latest, activatedAt);
     return entitlement;
+  }
+
+  async function saleRefunded(pay, caps, userId, sale) {
+    if (!capabilityOn(caps, "transaction_query") || !sale.purchaseKey) return false;
+    let transaction;
+    try {
+      transaction = await pay.transactionQuery({
+        user_id: userId,
+        idempotency_key: sale.purchaseKey,
+      });
+    } catch {
+      throw passError(503, "payment_check_failed", "暫時無法確認付款狀態，請稍後再試。");
+    }
+    if (transaction?.status !== "REFUNDED") return false;
+    applySaleRefund(sale, new Date(now()).toISOString());
+    return true;
+  }
+
+  /** Settle a pending activation whose purchase was refunded. Never consumes again. */
+  async function settleRefundedPending(pay, card) {
+    let consumption = null;
+    try {
+      consumption = await pay.consumption(card.userId, card.consumeKey);
+    } catch (e) {
+      if (Number(e?.status) === 404) consumption = { status: "FAILED", confirmed: false };
+    }
+    if (consumeConfirmed(consumption)) {
+      return { entitlement: deliverCard(card.userId, card, card.consumeKey, null) };
+    }
+    const notConsumed =
+      consumption?.status === "FAILED" ||
+      (consumption?.status === "UNKNOWN" && !consumption.consume_order_id);
+    if (!notConsumed) return { pending: true };
+    markCardRefunded(card, {
+      at: new Date(now()).toISOString(),
+      actor: "opcpay",
+      reason: "transaction_refunded",
+    });
+    savePassRedeem({ userId: card.userId, idempotencyKey: card.consumeKey, status: "REFUNDED" });
+    return { refunded: true };
   }
 
   function cardResult(userId, cardId, entitlement, already) {
@@ -1239,6 +1282,10 @@ export function createPassService({
     for (const card of listPassCards(userId)) {
       if (card.state !== "activating" || !card.consumeKey) continue;
       try {
+        if (card.refundSeenAt) {
+          await settleRefundedPending(pay, card);
+          continue;
+        }
         const consumption = await pay.consumption(userId, card.consumeKey);
         if (consumeConfirmed(consumption)) deliverCard(userId, card, card.consumeKey, null);
       } catch {
@@ -1279,21 +1326,15 @@ export function createPassService({
       }
 
       const retry = card.state === "activating" && Boolean(card.consumeKey);
+      if (retry && (card.refundSeenAt || (await saleRefunded(pay, caps, userId, sale)))) {
+        const settled = await settleRefundedPending(pay, ownedPassCard(userId, card.id));
+        if (settled.entitlement) return cardResult(userId, card.id, settled.entitlement, false);
+        if (settled.refunded) throw passError(409, "card_refunded", "此卡已退款，不能啟用。");
+        throw passError(409, "consume_unconfirmed", "啟用尚未確認，請稍後再按一次啟用。");
+      }
       if (!retry) {
-        if (capabilityOn(caps, "transaction_query") && sale.purchaseKey) {
-          let transaction;
-          try {
-            transaction = await pay.transactionQuery({
-              user_id: userId,
-              idempotency_key: sale.purchaseKey,
-            });
-          } catch {
-            throw passError(503, "payment_check_failed", "暫時無法確認付款狀態，請稍後再試。");
-          }
-          if (transaction?.status === "REFUNDED") {
-            applySaleRefund(sale, new Date(now()).toISOString());
-            throw passError(409, "card_refunded", "此卡已退款，不能啟用。");
-          }
+        if (await saleRefunded(pay, caps, userId, sale)) {
+          throw passError(409, "card_refunded", "此卡已退款，不能啟用。");
         }
         const access = await pay.access(userId, 1);
         if (Number(access?.remaining || 0) < 1) {

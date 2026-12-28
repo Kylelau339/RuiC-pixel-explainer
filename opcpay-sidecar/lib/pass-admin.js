@@ -33,18 +33,37 @@ function inRange(iso, start) {
   return Number.isFinite(t) && t >= start.getTime();
 }
 
-export function passStatus(row, nowMs = Date.now()) {
+/** The card that best describes a sale: running, then queued, then waiting. */
+function leadCard(cards) {
+  for (const status of ["active", "queued", "unused", "expired", "refunded"]) {
+    const matches = cards.filter((card) => card.status === status);
+    if (!matches.length) continue;
+    if (status === "queued") return matches.sort((a, b) => String(a.valid_from).localeCompare(String(b.valid_from)))[0];
+    if (status === "expired") return matches.sort((a, b) => String(b.valid_until).localeCompare(String(a.valid_until)))[0];
+    return matches[0];
+  }
+  return null;
+}
+
+export function passStatus(row, nowMs = Date.now(), cards = null) {
   if (!row) return "intent";
   if (row.status === "failed") return "failed";
   if (!row.paidAt) return row.status === "failed" ? "failed" : "intent";
+  if (row.refundedAt && !row.redeemedAt) return "refunded";
+  const lead = Array.isArray(cards) && cards.length ? leadCard(cards) : null;
+  if (lead) return lead.status === "unused" ? "paid_unredeemed" : lead.status;
   if (!row.redeemedAt) return "paid_unredeemed";
   const until = Date.parse(row.validUntil || "");
   if (Number.isFinite(until) && nowMs >= until) return "expired";
+  const from = Date.parse(row.validFrom || "");
+  if (Number.isFinite(from) && nowMs < from) return "queued";
   return "active";
 }
 
-function publicPass(row, nowMs = Date.now()) {
-  const status = passStatus(row, nowMs);
+function publicPass(row, nowMs = Date.now(), cards = []) {
+  const status = passStatus(row, nowMs, cards);
+  const lead = cards.length ? leadCard(cards) : null;
+  const window = lead?.valid_until ? lead : null;
   return {
     id: row.id,
     user_id: row.userId,
@@ -58,8 +77,8 @@ function publicPass(row, nowMs = Date.now()) {
     trade_no: row.tradeNo || null,
     paid_at: row.paidAt || null,
     redeemed_at: row.redeemedAt || null,
-    valid_from: row.validFrom || null,
-    valid_until: row.validUntil || null,
+    valid_from: window?.valid_from || row.validFrom || null,
+    valid_until: window?.valid_until || row.validUntil || null,
     consume_id: row.consumeId || null,
     consume_status: row.consumeStatus || null,
     remaining_at_pay: row.remainingAtPay || null,
@@ -123,16 +142,22 @@ export function buildPassSummary(now = new Date()) {
       failures[event.kind] = (failures[event.kind] || 0) + 1;
     }
   }
-  const expired = rows.filter((row) => passStatus(row, nowMs) === "expired");
+  const cards = cardsBySale(rows, nowMs);
+  const statusOf = (row) => passStatus(row, nowMs, cards.get(row.id));
+  const expired = rows.filter((row) => statusOf(row) === "expired");
   return {
     ok: true,
     configured: passConfigured(),
     env: "opcpay_pass_api_key",
     today: salesBucket(rows, today),
     month: salesBucket(rows, month),
-    paid_unredeemed: rows.filter((row) => passStatus(row, nowMs) === "paid_unredeemed").length,
-    active: rows.filter((row) => passStatus(row, nowMs) === "active").length,
-    expired_today: expired.filter((row) => inRange(row.validUntil, today)).length,
+    paid_unredeemed: rows.filter((row) => statusOf(row) === "paid_unredeemed").length,
+    active: rows.filter((row) => statusOf(row) === "active").length,
+    queued: rows.filter((row) => statusOf(row) === "queued").length,
+    refunded: rows.filter((row) => statusOf(row) === "refunded").length,
+    expired_today: expired.filter((row) =>
+      inRange(leadCard(cards.get(row.id) || [])?.valid_until || row.validUntil, today)
+    ).length,
     leftover_counts_on_expired: expired.reduce((sum, row) => {
       const remaining = Number(
         row.remainingAtExpiry?.remaining ?? row.remainingAtRedeem?.remaining ?? 0
@@ -170,7 +195,10 @@ export function listAdminPasses(query = {}) {
   const ledger = listPassLedger();
   const cards = cardsBySale(ledger, nowMs);
   const rows = ledger
-    .map((row) => ({ ...publicPass(row, nowMs), cards: cards.get(row.id) || [] }))
+    .map((row) => {
+      const own = cards.get(row.id) || [];
+      return { ...publicPass(row, nowMs, own), cards: own };
+    })
     .filter((row) => (status ? row.status === status : true))
     .filter((row) => (sku ? row.sku_id === sku : true))
     .filter((row) =>
@@ -252,7 +280,7 @@ export async function getAdminPass(id) {
   return {
     ok: true,
     pass: {
-      ...publicPass(getPassLedger(id) || row, nowMs),
+      ...publicPass(getPassLedger(id) || row, nowMs, cards),
       cards,
       live_remaining: liveRemaining,
       live_remaining_note: passConfigured()
@@ -287,30 +315,35 @@ export function userPassSummary(apiUserId) {
   const payUserId = `cd_uid_${String(apiUserId).replace(/^cd_uid_/, "")}`;
   const rows = listPassLedger().filter((row) => row.userId === payUserId);
   const nowMs = Date.now();
-  const active = rows.find((row) => passStatus(row, nowMs) === "active") || null;
+  const cards = cardsBySale(rows, nowMs);
+  const statusOf = (row) => passStatus(row, nowMs, cards.get(row.id));
+  const active = rows.find((row) => statusOf(row) === "active") || null;
   const latest = rows[0] || null;
-  const gate = active
+  const lead = active ? leadCard(cards.get(active.id) || []) : null;
+  const ent = lead ? listEntitlements(payUserId).find((row) => row.cardId === lead.id) : null;
+  const window = ent || active;
+  const gate = window
     ? evaluatePassGate(
         {
-          validUntil: active.validUntil,
-          usageCap: active.usageCap,
-          usageUsed: active.usageUsed,
-          validFrom: active.validFrom,
-          skuId: active.skuId,
+          validUntil: window.validUntil,
+          usageCap: window.usageCap,
+          usageUsed: window.usageUsed,
+          validFrom: window.validFrom,
+          skuId: window.skuId,
         },
         nowMs
       )
     : null;
   return {
     pay_user_id: payUserId,
-    status: active ? "active" : latest ? passStatus(latest, nowMs) : "none",
-    valid_until: active?.validUntil || latest?.validUntil || null,
+    status: active ? "active" : latest ? statusOf(latest) : "none",
+    valid_until: window?.validUntil || latest?.validUntil || null,
     remaining_counts:
       active?.remainingAtRedeem?.remaining ??
       latest?.remainingAtPay?.remaining ??
       null,
-    usage_used: active?.usageUsed ?? 0,
-    usage_cap: active?.usageCap ?? null,
+    usage_used: window?.usageUsed ?? 0,
+    usage_cap: window?.usageCap ?? null,
     pass_id: active?.id || latest?.id || null,
     gate,
   };

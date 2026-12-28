@@ -288,7 +288,23 @@ export function markCardRefunded(card, { at, actor, reason }) {
     actor: actor || null,
     reason: reason || null,
   });
+  const sale = getPassLedger(card.passId);
+  const own = listPassCards(card.userId).filter((row) => row.passId === card.passId);
+  if (sale && !sale.redeemedAt && own.every((row) => row.state === "refunded")) {
+    savePassLedger({ id: sale.id, userId: card.userId, status: "refunded", refundedAt: at });
+  }
   return saved;
+}
+
+export function noteRefundAfterActivation(card, at) {
+  if (card.refundLoggedAt) return;
+  updatePassCard(card.id, { refundSeenAt: card.refundSeenAt || at, refundLoggedAt: at });
+  appendPassEvent({
+    passId: card.passId,
+    userId: card.userId,
+    kind: "refund_after_activation",
+    cardId: card.id,
+  });
 }
 
 /** OPCPay reported the purchase refunded: void unused cards, keep activated ones. */
@@ -299,14 +315,11 @@ export function applySaleRefund(sale, at) {
     if (card.passId !== sale.id) continue;
     if (card.state === "unused") {
       markCardRefunded(card, { at, actor: "opcpay", reason: "transaction_refunded" });
-    } else if (card.state !== "refunded" && !card.refundSeenAt) {
+    } else if (card.state === "activating" && !card.refundSeenAt) {
+      // The outcome of the pending consume decides whether this card is voided.
       updatePassCard(card.id, { refundSeenAt: at });
-      appendPassEvent({
-        passId: sale.id,
-        userId: sale.userId,
-        kind: "refund_after_activation",
-        cardId: card.id,
-      });
+    } else if (card.state === "activated") {
+      noteRefundAfterActivation(card, at);
     }
   }
 }

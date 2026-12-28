@@ -2651,11 +2651,20 @@ function siteAdminHeaders() {
 
 function fillPricingForm(pricing) {
   if (!pricing?.standard) return;
+  const tier = pricing.standard.off_peak || pricing.standard;
+  const relabel = (el, text) => {
+    const label = el?.closest("label")?.firstChild;
+    if (label?.nodeType === 3) label.textContent = ` ${text} `;
+  };
   if ($("#priceEditRatio")) {
-    $("#priceEditRatio").value = String(pricing.standard.group_ratio ?? "");
+    relabel($("#priceEditRatio"), "off_peak group_ratio");
+    $("#priceEditRatio").value = String(tier.group_ratio ?? "");
+    $("#priceEditRatio").dataset.was = String(tier.group_ratio ?? "");
   }
   if ($("#priceEditMiss")) {
-    $("#priceEditMiss").value = String(pricing.standard.input_miss ?? "");
+    relabel($("#priceEditMiss"), "off_peak input miss ($/1M)");
+    $("#priceEditMiss").value = String(tier.input_miss ?? "");
+    $("#priceEditMiss").dataset.was = String(tier.input_miss ?? "");
   }
   if ($("#priceEditPromoRatio")) {
     $("#priceEditPromoRatio").value = String(pricing.promo?.group_ratio ?? "");
@@ -2855,7 +2864,7 @@ function wireForms() {
       if ($("#siteConfigResult")) {
         $("#siteConfigResult").textContent = `公告已儲存 · ${res.updated_at || "ok"}`;
       }
-      document.dispatchEvent(new CustomEvent("cd:site-config", { detail: res }));
+      document.dispatchEvent(new CustomEvent("cd:site-config", { detail: res, bubbles: true }));
     } catch (err) {
       if ($("#siteConfigResult")) {
         $("#siteConfigResult").textContent = `儲存失敗：${err.message}`;
@@ -2887,7 +2896,7 @@ function wireForms() {
       if ($("#siteConfigResult")) {
         $("#siteConfigResult").textContent = `優惠已儲存 · hitFree=${res.promo?.cacheHitFree}${syncNote}`;
       }
-      document.dispatchEvent(new CustomEvent("cd:site-config", { detail: res }));
+      document.dispatchEvent(new CustomEvent("cd:site-config", { detail: res, bubbles: true }));
       void refreshAdminSurface();
     } catch (err) {
       if ($("#siteConfigResult")) {
@@ -2911,7 +2920,7 @@ function wireForms() {
       if (resultEl) {
         resultEl.textContent = `Welcome Deep 已儲存 · ${res.welcome_deep} Deep · 僅新註冊生效 · ${res.updated_at || "ok"}`;
       }
-      document.dispatchEvent(new CustomEvent("cd:site-config", { detail: res }));
+      document.dispatchEvent(new CustomEvent("cd:site-config", { detail: res, bubbles: true }));
     } catch (err) {
       if (resultEl) resultEl.textContent = `儲存失敗：${err.message}`;
     }
@@ -2928,10 +2937,12 @@ function wireForms() {
       promo: {},
       force_billing_sync: true,
     };
-    if (Number.isFinite(standardRatio) && standardRatio > 0) {
-      partial.standard.group_ratio = standardRatio;
+    const ratioSame = standardRatio === Number($("#priceEditRatio")?.dataset.was);
+    const missMoved = Number.isFinite(standardMiss) && standardMiss > 0 && standardMiss !== Number($("#priceEditMiss")?.dataset.was);
+    if (Number.isFinite(standardRatio) && standardRatio > 0 && !(ratioSame && missMoved)) {
+      partial.standard.off_peak = { group_ratio: standardRatio };
     } else if (Number.isFinite(standardMiss) && standardMiss > 0) {
-      partial.standard.input_miss = standardMiss;
+      partial.standard.off_peak = { input_miss: standardMiss };
     }
     if (Number.isFinite(promoRatio) && promoRatio > 0) {
       partial.promo.group_ratio = promoRatio;
@@ -2947,7 +2958,7 @@ function wireForms() {
           : ` · GroupRatio: ${res.billing_sync.detail || "failed"}`
         : "";
       if ($("#pricingSaveResult")) {
-        $("#pricingSaveResult").textContent = `已儲存 · miss $${p.standard?.input_miss}${syncNote}`;
+        $("#pricingSaveResult").textContent = `已儲存 · off_peak miss $${(p.standard?.off_peak || p.standard)?.input_miss}${syncNote}`;
       }
       renderOps(p, "network");
       document.dispatchEvent(new CustomEvent("cd:pricing", { detail: { pricing: p, source: "network" } }));

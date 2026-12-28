@@ -23,7 +23,7 @@ const TRANSLATE_ONE_RE =
   /^(請)?(幫我)?(翻譯|翻译|translate)\s*[:：]?\s*[\w\u4e00-\u9fff]{1,12}\s*$/i;
 
 const VISION_ASK_RE =
-  /能看圖|能看图|可以看到圖|可以看到图|看圖片|看图片|see (this |the )?image|vision|看得到圖|看得到图|上傳圖|上传图|upload (an? )?image|can you (see|view|read) (images?|pictures?|photos?)/i;
+  /能看圖|能看图|可以看到圖|可以看到图|看圖片|看图片|see (this |the )?image|\bvision\b|看得到圖|看得到图|上傳圖|上传图|upload (an? )?image|can you (see|view|read) (images?|pictures?|photos?)/i;
 
 /**
  * @param {unknown} content

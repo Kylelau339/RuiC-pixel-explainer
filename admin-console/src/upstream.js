@@ -8,6 +8,16 @@ const VERSION = 5;
 const EMPTY = { pools: [], accounts: [], seeded: false };
 const SEED_TIERS = { 1: "plus", 2: "plus", 4: "go", 5: "go", 6: "go" };
 
+/** Accepts only https upstream URLs on an allowlisted host. */
+export function upstreamUrl(cfg, v) {
+  const raw = str(v, 300);
+  let u;
+  try { u = new URL(raw); } catch { throw bad("invalid_url", "上游網址無效"); }
+  if (u.protocol !== "https:" || u.username || u.password || u.search || u.hash) throw bad("invalid_url", "上游網址需為 https:// 網址");
+  if (!cfg.upstreamHosts.includes(u.host.toLowerCase())) throw bad("upstream_host_not_allowed", `上游主機 ${u.host} 不在允許清單（CD_ADMIN_UPSTREAM_HOSTS）內`);
+  return raw;
+}
+
 export function parseCountdown(text, now = Date.now()) {
   const raw = String(text || "");
   const d = /(\d+)\s*(?:d|天|日)/i.exec(raw);
@@ -338,6 +348,7 @@ export function createUpstream({ cfg, ledger, store }) {
         return {
           ...p,
           accountCount: members.length,
+          inUse: poolInUse(s, p.id),
           activeCount: members.filter((a) => a.channel?.state === "active").length,
           monthlyUsdTotal: round(members.reduce((t, a) => t + a.monthlyUsd, 0), 2),
           remainingCredits: known.length ? round(known.reduce((t, a) => t + a.estimate.remainingCredits, 0)) : null,
@@ -384,8 +395,7 @@ export function createUpstream({ cfg, ledger, store }) {
 
   function parseProfile(input, prev) {
     if (input == null) return prev;
-    const baseUrl = str(input.baseUrl ?? prev.baseUrl, 300);
-    if (!/^https?:\/\//.test(baseUrl)) throw bad("invalid_url", "上游網址需以 http(s):// 開頭");
+    const baseUrl = upstreamUrl(cfg, input.baseUrl ?? prev.baseUrl);
     const models = input.models == null ? prev.models : list(input.models);
     if (!models.length || models.some((m) => !/^[\w.:/-]+$/.test(m))) throw bad("invalid_model", "渠道模型清單無效");
     const groups = input.groups == null ? prev.groups : list(input.groups);
@@ -416,6 +426,8 @@ export function createUpstream({ cfg, ledger, store }) {
     const name = str(input.name ?? prev?.name, 80);
     if (!name) throw bad("name_required", "請填寫帳號池名稱");
     const tiers = parseTiers(input.tiers, prev?.tiers || clone(DEFAULT_TIERS));
+    const kept = prev && s.accounts.find((a) => a.poolId === prev.id && !a.deleted && prev.tiers[a.tier] && !tiers[a.tier]);
+    if (kept) throw bad("tier_in_use", `「${kept.label}」仍使用 ${prev.tiers[kept.tier].label || kept.tier} 方案，請先更改該帳號的方案`);
     const defaultTier = str(input.defaultTier ?? prev?.defaultTier ?? "plus", 20);
     const pool = {
       id: prev?.id || id("pool"),
@@ -437,9 +449,13 @@ export function createUpstream({ cfg, ledger, store }) {
     return pool;
   }
 
+  function poolInUse(s, poolId) {
+    return s.accounts.some((a) => a.poolId === poolId || (a.costHistory || []).some((h) => h.values.poolId === poolId));
+  }
+
   function deletePool(poolId) {
     const s = state();
-    if (s.accounts.some((a) => a.poolId === poolId || (a.costHistory || []).some((h) => h.values.poolId === poolId))) throw bad("pool_in_use", "請先移走此池內的帳號");
+    if (poolInUse(s, poolId)) throw bad("pool_in_use", "此帳號池仍有帳號或歷史成本紀錄，不能刪除");
     if (s.pools.length <= 1) throw bad("last_pool", "至少保留一個帳號池");
     s.pools = s.pools.filter((p) => p.id !== poolId);
     store.putDoc(DOC, s);

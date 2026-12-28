@@ -963,6 +963,7 @@ export async function fencedPaidSkuNewApiCredit({
   userId,
   deep,
   creditTag,
+  priorTags = [],
   applyLocalCredit,
 }) {
   const ownerToken = newOwnerToken();
@@ -975,6 +976,7 @@ export async function fencedPaidSkuNewApiCredit({
     return await mutateInviteLadderLockedAsync(
       async (store, { flush }) => {
         const credited = ensureCreditedKeys(store);
+        if (!credited[creditTag]) creditTag = priorTags.find((t) => credited[t]) || creditTag;
         const cur = credited[creditTag];
         // Fence done = New API already applied — safe to ensure local ledger
         if (cur?.status === "done") {

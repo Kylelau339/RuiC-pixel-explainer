@@ -8,7 +8,8 @@ import path from "node:path";
 import { dataDir } from "./env.js";
 import { creditDeep, getCreditBalance } from "./store.js";
 import { toNewApiUserId } from "./free-cards.js";
-import { creditNewApiDeep, getUserById, searchUsers } from "./newapi.js";
+import { creditNewApiDeep, getUserById, isPreflightCreditError, searchUsers } from "./newapi.js";
+import { claimPromoIdempotencyKey as claimCredit, releasePromoIdempotencyKey as releaseCredit } from "./promo.js";
 import { readSiteConfig } from "./site-config.js";
 
 /** Locked product default — prefs / plan. */
@@ -133,8 +134,11 @@ export async function grantWelcomeDeep(userId, opts = {}) {
     };
   }
 
+  const claim = claimCredit(key, { userId: `cd_uid_${apiId}`, deep, usd: deep * 0.1 });
+  if (!claim.ok) return grantWelcomeDeep(userId, opts);
   const newApiCredit = await creditNewApiDeep(apiId, deep, note);
   if (!newApiCredit?.ok) {
+    if (isPreflightCreditError(newApiCredit)) releaseCredit(key);
     return {
       ok: false,
       error: newApiCredit?.error || "newapi_credit_failed",
@@ -146,7 +150,7 @@ export async function grantWelcomeDeep(userId, opts = {}) {
     };
   }
 
-  // Persist AFTER New API success so a failed credit can safely retry.
+  releaseCredit(key);
   const credit = creditDeep(`cd_uid_${apiId}`, deep, key);
   return {
     ok: true,

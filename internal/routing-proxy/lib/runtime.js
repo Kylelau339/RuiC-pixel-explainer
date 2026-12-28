@@ -3,7 +3,6 @@
  * Absent file = built-in defaults and the built-in public models.
  */
 import fs from "node:fs";
-import zlib from "node:zlib";
 import path from "node:path";
 import { createHash, timingSafeEqual } from "node:crypto";
 
@@ -108,51 +107,6 @@ export function runtimeAuthorized(header) {
 }
 
 export const isModelKey = (k) => k.length === 5 && k.toLowerCase() === "model";
-
-/** Every value a JSON body could give New API as its model, including case variants and duplicates. */
-export function jsonModels(text, payload) {
-  const out = [];
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return out;
-  for (const [k, v] of Object.entries(payload)) if (isModelKey(k) && typeof v === "string") out.push(v);
-  const re = /"((?:[^"\\]|\\.){1,32})"\s*:\s*"((?:[^"\\]|\\.)*)"/g;
-  for (let m; (m = re.exec(text));) {
-    if (m[1].length !== 5 && !m[1].includes("\\")) continue;
-    try {
-      if (isModelKey(JSON.parse(`"${m[1]}"`))) out.push(JSON.parse(`"${m[2]}"`));
-    } catch { /* not a valid key */ }
-  }
-  return out;
-}
-
-export function decodeBody(buf, encoding) {
-  const opts = { maxOutputLength: 128 << 20 };
-  try {
-    if (encoding === "gzip") return zlib.gunzipSync(buf, opts);
-    if (encoding === "br") return zlib.brotliDecompressSync(buf, opts);
-    if (encoding === "zstd") return zlib.zstdDecompressSync ? zlib.zstdDecompressSync(buf, opts) : null;
-  } catch { return null; }
-  return buf;
-}
-
-/** Model ids New API may read from a request body of any supported encoding. */
-export function bodyModels(buf, contentType = "") {
-  if (!buf?.length) return [];
-  const type = String(contentType).toLowerCase();
-  if (type.includes("multipart/")) {
-    const out = [];
-    const text = buf.toString("latin1");
-    const re = /content-disposition:[^\r\n]*name\s*=\s*"?model"?(?=[;\s]|$)[^\r\n]*(?:\r?\n[^\r\n]+)*\r?\n\r?\n([\s\S]*?)\r?\n--/gi;
-    for (let m; (m = re.exec(text));) out.push(Buffer.from(m[1], "latin1").toString("utf8"));
-    return out;
-  }
-  const text = buf.toString("utf8");
-  let payload = null;
-  try { payload = JSON.parse(text); } catch { /* form or other */ }
-  if (payload) return jsonModels(text, payload);
-  const out = [];
-  for (const [k, v] of new URLSearchParams(text)) if (isModelKey(k)) out.push(v);
-  return out;
-}
 
 /** Model ids named in the request path or query. */
 export function urlModels(url) {

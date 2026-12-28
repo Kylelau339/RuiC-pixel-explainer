@@ -18,6 +18,7 @@ function ensureParent(file) {
 }
 
 function load() {
+  if (_mem.dirty && _mem.data) return _mem.data;
   const now = Date.now();
   try {
     const st = fs.statSync(LEDGER_PATH);

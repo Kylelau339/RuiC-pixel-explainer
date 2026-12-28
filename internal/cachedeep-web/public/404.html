@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>404 · CacheDeep</title>
+  <link rel="icon" href="/favicon.svg" />
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #f6f7f4; color: #16181a; font: 16px/1.5 system-ui, sans-serif; }
+    main { width: min(420px, calc(100vw - 32px)); box-sizing: border-box; padding: 28px; background: #fff; border: 1px solid #e2e4df; border-radius: 14px; }
+    h1 { margin: 0 0 12px; font-size: 22px; }
+    p { margin: 0 0 16px; }
+    a { display: inline-block; padding: 10px 18px; border-radius: 8px; background: #16181a; color: #fff; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1 id="title">找不到頁面</h1>
+    <p id="msg">這個網址不存在或已移除。</p>
+    <a id="home" href="/">回到首頁</a>
+  </main>
+  <script>
+    (function () {
+      var copy = {
+        en: ["Page not found", "This address does not exist or has been removed.", "Back to home"],
+        "zh-Hans": ["找不到页面", "这个网址不存在或已移除。", "回到首页"]
+      };
+      var l = "";
+      try { l = localStorage.getItem("cachedeep-lang") || ""; } catch (e) {}
+      if (!l) {
+        var nav = navigator.language || "";
+        l = nav.indexOf("en") === 0 ? "en" : nav.indexOf("zh") === 0 && !/tw|hk|mo|hant/i.test(nav) ? "zh-Hans" : "zh-Hant";
+      }
+      var c = copy[l];
+      if (!c) return;
+      document.documentElement.lang = l;
+      document.getElementById("title").textContent = c[0];
+      document.getElementById("msg").textContent = c[1];
+      document.getElementById("home").textContent = c[2];
+    })();
+  </script>
+</body>
+</html>

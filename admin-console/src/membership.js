@@ -2,7 +2,7 @@ import { amount } from "./actions.js";
 import { HttpError, bad, id, iso, num, parseJson, round, str } from "./util.js";
 
 const DOC = "membership";
-const RESERVED = new Set(["default", "standard", "promo", "auto"]);
+const RESERVED = new Set(["default", "standard", "promo", "pentest", "auto"]);
 
 const DEFAULTS = {
   enabled: false,
@@ -63,7 +63,7 @@ export function createMembership({ cfg, store, ledger, gateway, actions, finance
       return {
         tierId: t.id, name: t.name, rank: t.rank, group: t.group, earnedId: earned.id,
         source: manual ? "manual" : "auto", expiresAt: manual?.expiresAt || null, note: manual?.note || "",
-        eligible, applied: u.group === t.group,
+        eligible, applied: u.group === (!manual && t.group === "default" && s.origin[u.id] ? s.origin[u.id] : t.group),
       };
     };
   }
@@ -81,8 +81,8 @@ export function createMembership({ cfg, store, ledger, gateway, actions, finance
     let pending = 0, excluded = 0;
     for (const u of ledger.users()) {
       const r = resolve(u);
-      counts[r.tierId] = (counts[r.tierId] || 0) + 1;
       if (!r.eligible || (u.status !== "active" && !s.managed[u.id])) { excluded += 1; continue; }
+      counts[r.tierId] = (counts[r.tierId] || 0) + 1;
       if (r.applied) applied[r.tierId] = (applied[r.tierId] || 0) + 1; else pending += 1;
     }
     const base = num(ratios.default, 0);
@@ -212,6 +212,7 @@ export function createMembership({ cfg, store, ledger, gateway, actions, finance
     for (const t of tiers) {
       const want = t.rpmSuccess != null ? [t.rpmTotal, t.rpmSuccess] : limits.default;
       if (want) nextLimits[t.group] = want;
+      else delete nextLimits[t.group];
     }
     if (JSON.stringify(nextLimits) !== JSON.stringify(limits)) await gateway.setOption("ModelRequestRateLimitGroup", nextLimits);
 
@@ -236,7 +237,10 @@ export function createMembership({ cfg, store, ledger, gateway, actions, finance
     const resolve = resolver(s, paidByUser(), now);
     let moved = 0;
     const errors = [];
-    for (const u of ledger.users()) {
+    const users = ledger.users();
+    const present = new Set(users.map((u) => String(u.id)));
+    for (const m of [s.managed, s.origin, s.assignments]) for (const uid of Object.keys(m)) if (!present.has(uid)) delete m[uid];
+    for (const u of users) {
       if (only && u.id !== only) continue;
       const managed = s.managed[u.id];
       if (managed && u.group !== managed) { delete s.managed[u.id]; delete s.origin[u.id]; continue; }

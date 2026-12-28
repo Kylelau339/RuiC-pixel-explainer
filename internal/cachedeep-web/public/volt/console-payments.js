@@ -4,11 +4,11 @@
  */
 
 import { deepToUsd, formatDeep } from "./currency.js?v=deep-01";
-import { t } from "./i18n.js?v=api155-01";
+import { t } from "./i18n.js?v=prelaunch-01";
 import {
   ensureAccessToken,
   loadApiSession,
-} from "./console-api.js?v=api166";
+} from "./console-api.js?v=prelaunch-01";
 
 /** @typedef {'pending'|'paid'|'failed'|'refunded'|'expired'|'stub'} OrderStatus */
 /** @typedef {'redeem'|'admin_credit'|'stripe'|'opcpay'} PayMethod */
@@ -310,7 +310,7 @@ export function promoRedeemErrorMessage(errCode, fallback) {
     already_redeemed: t("pay.redeem.used"),
     exhausted: t("pay.redeem.exhausted"),
     revoked: t("pay.redeem.revoked"),
-    invalid_code: t("pay.redeem.empty"),
+    invalid_code: t("pay.redeem.invalid"),
     // Pay cookie missing ≠ console logout — avoid false「請先登入」.
     login_required: t("pay.session.invalid"),
     no_session: t("pay.session.invalid"),
@@ -487,7 +487,7 @@ export function opcStatusLabel(status) {
  * @param {string} status
  */
 export function orderStatusLabel(status, method) {
-  if (method === "redeem" && (status === "paid" || !status)) return t("pay.status.credited");
+  if (["redeem", "admin_credit", "first_topup_bonus", "invitee_first_topup", "invite_reward"].includes(method) && (status === "paid" || !status)) return t("pay.status.credited");
   const map = {
     pending: t("pay.status.confirming"),
     paid: t("pay.status.paid"),

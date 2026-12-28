@@ -48,6 +48,7 @@ export async function resolveRedeemFaceValue(code) {
           ? Number(red.quota)
           : Math.round(deep * QUOTA_PER_DEEP),
       source: "newapi_redemption",
+      usedBy: red.used_by || null,
     };
   }
   return null;

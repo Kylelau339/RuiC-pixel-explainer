@@ -5,6 +5,9 @@ admin.cachedeep.com {
 	header Strict-Transport-Security "max-age=15552000"
 	redir / /admin/ 308
 	handle /admin* {
+		request_body {
+			max_size 8MiB
+		}
 		reverse_proxy 127.0.0.1:8795 {
 			import cd_upstream_client_ip
 		}

@@ -63,7 +63,7 @@ export function consoleCacheRatios(cacheHitFree) {
 }
 
 const tierFile = () => path.join(path.dirname(file()), "console-tiers.json");
-const RESERVED_GROUPS = new Set(["default", "standard", "promo", "auto"]);
+const RESERVED_GROUPS = new Set(["default", "standard", "promo", "pentest", "auto"]);
 
 /** Membership tier discounts, keyed by New API group. */
 export function readConsoleTiers() {

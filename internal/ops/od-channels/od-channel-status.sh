@@ -34,7 +34,7 @@ echo "--- secret slots (names only) ---"
 ls -la /opt/cachedeep/secrets/od-inference-*.env 2>/dev/null || echo "(no od-inference-*.env yet)"
 ls -la /opt/cachedeep/secrets/od-inference-*.env.template 2>/dev/null || true
 
-n=$(sqlite3 "$DB" "SELECT COUNT(*) FROM channels WHERE status=1;")
+n=$(sqlite3 "$DB" "SELECT COUNT(*) FROM channels WHERE status=1 AND COALESCE(tag, '') NOT LIKE 'cd-kimi-%';")
 if [[ "$n" -lt 2 ]]; then
   echo
   echo "STATUS: blocked on 2nd+ OD inference key (enabled_channels=$n)."

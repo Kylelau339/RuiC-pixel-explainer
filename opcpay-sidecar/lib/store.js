@@ -165,7 +165,9 @@ export function toConsoleOrder(o) {
             ? "first_topup_bonus"
             : rail === "invitee_first_topup"
               ? "invitee_first_topup"
-              : "opcpay";
+              : rail.startsWith("invite")
+                ? "invite_reward"
+                : "opcpay";
   const statusRaw = String(o.status || "paid").toLowerCase();
   const status =
     statusRaw === "paid" || statusRaw === "success"
@@ -279,18 +281,91 @@ export function listUnsettledIntentsForUser(userId, opts = {}) {
   });
 }
 
+export function intentRail(intent) {
+  return intent?.rail === "stripe" ? "stripe" : "opcpay";
+}
+
+/** Whether an intent is an OPCPay purchase that transactionQuery may settle. */
+export function isOpcPayIntent(intent) {
+  return Boolean(intent) && intentRail(intent) === "opcpay" && intent.kind !== "consume";
+}
+
+const INTENT_FIXED = ["userId", "idempotencyKey", "skuId", "packId", "deep", "gross", "chargingOption", "kind", "createdAt"];
+
+/** The field on which a reused purchase key disagrees with the stored intent, or null. */
+export function intentMismatch(stored, next) {
+  if (!stored) return null;
+  if (intentRail(stored) !== intentRail(next)) return "rail";
+  for (const k of ["skuId", "packId", "kind"]) {
+    if ((stored[k] ?? null) !== (next[k] ?? null)) return k;
+  }
+  return null;
+}
+
+/** Whether another user already holds this purchase key. */
+export function intentKeyTaken(userId, idempotencyKey) {
+  const data = readJson(intentsPath(), { intents: {} });
+  const suffix = `::${idempotencyKey}`;
+  const own = `${userId}${suffix}`;
+  if (Object.keys(data.intents || {}).some((k) => k !== own && k.endsWith(suffix))) return true;
+  const aliases = userIdAliases(userId);
+  return listOrders().some((o) => o.idempotencyKey === idempotencyKey && !aliases.has(String(o.userId || "")));
+}
+
 /**
  * Persist purchase intent before calling OPCPay purchase().
+ * Once created, an intent keeps its rail, SKU, pack, and amounts.
  */
 export function saveIntent(intent) {
   const data = readJson(intentsPath(), { intents: {} });
   const key = `${intent.userId}::${intent.idempotencyKey}`;
+  const stored = data.intents[key];
+  let next = intent;
+  if (stored) {
+    const field = intentMismatch(stored, intent);
+    if (field) throw Object.assign(new Error("sku_mismatch"), { status: 409, code: "sku_mismatch", field });
+    next = { ...stored, ...intent, rail: stored.rail ?? intent.rail };
+    for (const k of INTENT_FIXED) {
+      if (k in stored) next[k] = stored[k];
+      else delete next[k];
+    }
+    if (next.rail === undefined) delete next.rail;
+    if (stored.settled) {
+      next.settled = true;
+      next.settledAt = stored.settledAt;
+      next.status = stored.status;
+    }
+  }
   data.intents[key] = {
-    ...intent,
+    ...next,
     updatedAt: new Date().toISOString(),
   };
   writeJson(intentsPath(), data);
   return data.intents[key];
+}
+
+function clearPendingBonus(userId, idempotencyKey) {
+  const cur = getIntent(userId, idempotencyKey);
+  if (cur?.pendingFirstTopupBonus) saveIntent({ ...cur, pendingFirstTopupBonus: null });
+}
+
+/** Retries first top-up bonuses that hit a transient failure after settlement. */
+export async function retryPendingFirstTopupBonuses({ limit = 8, now = Date.now() } = {}) {
+  const data = readJson(intentsPath(), { intents: {} });
+  const due = Object.values(data.intents || {})
+    .filter((i) => i?.settled && i.pendingFirstTopupBonus && now - (Date.parse(i.settledAt) || 0) <= SETTLE_RECOVER_MAX_AGE_MS)
+    .slice(0, limit);
+  let granted = 0;
+  for (const i of due) {
+    try {
+      const r = await grantFirstTopupBonus(i.pendingFirstTopupBonus);
+      if (r?.ok) granted += 1;
+      if (!r?.retryable) clearPendingBonus(i.userId, i.idempotencyKey);
+    } catch {
+      // Try again on the next run.
+    }
+  }
+  return { checked: due.length, granted };
 }
 
 /**
@@ -406,9 +481,11 @@ export function cumulativeTopupUsd(userId) {
  * }} ctx
  */
 export async function settlePaid(ctx) {
-  const intent = ctx.intent || getIntent(ctx.userId, ctx.idempotencyKey);
-  const rail =
-    ctx.rail === "stripe" || intent?.rail === "stripe" ? "stripe" : "opcpay";
+  const intent = getIntent(ctx.userId, ctx.idempotencyKey) || ctx.intent;
+  const rail = ctx.rail ? (ctx.rail === "stripe" ? "stripe" : "opcpay") : intentRail(intent);
+  if (intent && (intentRail(intent) !== rail || intent.kind === "consume")) {
+    return { ok: false, error: "rail_mismatch", rail, settled: false };
+  }
   const option = intent?.chargingOption || {};
   const deep =
     ctx.deep ??
@@ -438,14 +515,18 @@ export async function settlePaid(ctx) {
 
   // Local ledger + New API under exclusive lock + reserved/ambiguous fence.
   // On lock timeout / ambiguous / New API failure: do NOT mark settled/PAID.
-  const creditTag =
-    rail === "stripe"
-      ? `stripe:${ctx.idempotencyKey}`
-      : `opcpay:${ctx.idempotencyKey}`;
+  const owner = toNewApiUserId(ctx.userId) || ctx.userId;
+  const other = rail === "stripe" ? "opcpay" : "stripe";
+  const creditTag = `${rail}:${owner}:${ctx.idempotencyKey}`;
+  const legacyCredit = readJson(creditsPath(), { creditedKeys: {} }).creditedKeys?.[ctx.idempotencyKey];
+  const legacyOwned = !legacyCredit || userIdAliases(ctx.userId).has(String(legacyCredit.userId || ""));
+  const priorTags = [`${other}:${owner}:${ctx.idempotencyKey}`];
+  if (legacyOwned) priorTags.push(`${rail}:${ctx.idempotencyKey}`, `${other}:${ctx.idempotencyKey}`);
   const fenced = await fencedPaidSkuNewApiCredit({
     userId: ctx.userId,
     deep,
     creditTag,
+    priorTags,
     applyLocalCredit: () => creditDeep(ctx.userId, deep, ctx.idempotencyKey),
   });
   const credit = fenced.credit;
@@ -607,6 +688,19 @@ export async function settlePaid(ctx) {
     throw e;
   }
 
+  const bonusOpts = apiUserId && program.organicFirstTopupBonusEnabled !== false ? {
+    userId: apiUserId,
+    paidBeforeDeep,
+    paidAfterDeep,
+    minDeep: Number(program.organicFirstTopupMinDeep) || 50,
+    deep:
+      Number(program.organicFirstTopupDeep) ||
+      Number(program.firstTopupBonusDeep) ||
+      10,
+    relatedOrderId: order?.id || orderIdPreview || null,
+  } : null;
+  const bonusDue = Boolean(bonusOpts && crossesPaidThreshold({ paidBeforeDeep, paidAfterDeep, minDeep: bonusOpts.minDeep }));
+
   // Payment settled when wallet + order OK — invite is best-effort / outbox.
   if (intent) {
     saveIntent({
@@ -615,6 +709,7 @@ export async function settlePaid(ctx) {
       settledAt: new Date().toISOString(),
       status: "PAID",
       rail,
+      pendingFirstTopupBonus: bonusDue ? bonusOpts : null,
       inviteCrossingSnapshot: {
         paidBeforeDeep,
         paidAfterDeep,
@@ -626,18 +721,9 @@ export async function settlePaid(ctx) {
   // Organic ≥50 independent of invite retryable (uses SNAPSHOT only)
   let firstTopupBonus = null;
   if (apiUserId) {
-    if (program.organicFirstTopupBonusEnabled !== false) {
-      firstTopupBonus = await grantFirstTopupBonus({
-        userId: apiUserId,
-        paidBeforeDeep,
-        paidAfterDeep,
-        minDeep: Number(program.organicFirstTopupMinDeep) || 50,
-        deep:
-          Number(program.organicFirstTopupDeep) ||
-          Number(program.firstTopupBonusDeep) ||
-          10,
-        relatedOrderId: order?.id || orderIdPreview || null,
-      });
+    if (bonusOpts) {
+      firstTopupBonus = await grantFirstTopupBonus(bonusOpts);
+      if (intent && bonusDue && !firstTopupBonus?.retryable) clearPendingBonus(ctx.userId, ctx.idempotencyKey);
     } else {
       firstTopupBonus = { ok: false, error: "organic_disabled" };
     }

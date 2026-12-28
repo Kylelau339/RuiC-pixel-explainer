@@ -53,6 +53,17 @@ export function openLedger(cfg, store = null) {
   const hasTable = (t) => Boolean(one("SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name=?", t));
 
   const pay = (name, fallback = {}) => readJsonFile(path.join(cfg.payDataDir, name), fallback);
+  /** Refunds move money, so an unreadable file is an error rather than an empty list. */
+  function payRefunds() {
+    const file = path.join(cfg.payDataDir, "refunds.json");
+    const raw = readJsonFile(file, null);
+    if (raw === null) {
+      try { fs.statSync(file); } catch (e) { if (e.code === "ENOENT") return {}; }
+      throw new HttpError(409, "refunds_unreadable", "退款紀錄檔無法讀取");
+    }
+    return raw.refunds || {};
+  }
+  const payStamp = (names) => names.map((n) => { try { const s = fs.statSync(path.join(cfg.payDataDir, n)); return `${s.mtimeMs}:${s.size}:${s.ino}`; } catch { return "-"; } }).join("|");
   const conf = (name, fallback = null) => readJsonFile(path.join(cfg.configDir, name), fallback);
 
   function options() {
@@ -231,7 +242,7 @@ export function openLedger(cfg, store = null) {
         code: r.key,
         name: r.name,
         deep: (r.quota || 0) / QUOTA_PER_DEEP,
-        status: r.status === 3 || r.used_user_id ? "used" : r.status === 2 ? "revoked" : "unused",
+        status: r.status === 3 || r.used_user_id ? "used" : r.status === 2 ? "revoked" : r.expired_time > 0 && r.expired_time <= Date.now() / 1000 ? "expired" : "unused",
         createdAt: iso(r.created_time || null),
         usedAt: iso(r.redeemed_time || null),
         usedBy: r.used_user_id || null,
@@ -293,8 +304,9 @@ export function openLedger(cfg, store = null) {
         completion_tokens, use_time, is_stream, channel_id, "group", request_id, other, ip, token_id, upstream_request_id FROM logs WHERE ${w}
         ORDER BY ${order} LIMIT ? OFFSET ?`, ...args, limit, offset).map((l) => {
       const o = parseJson(l.other, {});
-      const requested = o.response_model?.requested_model || (l.model_name !== PUBLIC_MODEL && isInternalModel(l.model_name) ? l.model_name : "");
-      const pub = l.model_name ? api.usage.publicOf(l.model_name, o.response_model?.requested_model || "", o.admin_info?.cd_upstream_model || o.upstream_model_name || "") : "";
+      const asked = o.admin_info?.cd_requested_model || o.response_model?.requested_model || "";
+      const requested = asked || (l.model_name !== PUBLIC_MODEL && isInternalModel(l.model_name) ? l.model_name : "");
+      const pub = l.model_name ? api.usage.publicOf(l.model_name, asked, o.admin_info?.cd_upstream_model || o.upstream_model_name || "") : "";
       const cacheTok = Math.min(num(l.prompt_tokens), num(o.cache_tokens));
       return {
         id: l.id,
@@ -401,7 +413,7 @@ export function openLedger(cfg, store = null) {
   }
 
   const api = {
-    channelKeyPrints, tokenFingerprints, all, one, hasTable, pay, conf, options, optionMap, channels, cloneMap, sourceOf, users, deletedUsers, usableGroups, user, userIndex, tokens, redemptions,
+    channelKeyPrints, tokenFingerprints, all, one, hasTable, pay, payRefunds, payStamp, conf, options, optionMap, channels, cloneMap, sourceOf, users, deletedUsers, usableGroups, user, userIndex, tokens, redemptions,
     ecoShareByHour, logs, logStats, orders, intents, instance, perf, ratios, J,
     identity: () => (conn(), inode),
     invalidate: () => { cache.clear(); cloneMap(true); api.usage.refresh(true); },

@@ -21,6 +21,10 @@ const HEAL = [
   [/^admin recovered$/, () => "營運台已恢復"],
   [/^admin still down$/, () => "營運台仍無法連線"],
   [/^admin down alert sent$/, () => "已寄出營運台中斷通知"],
+  [/^(new-api|routing|caddy|opcpay|admin) (start attempted|restart attempted|recovered|still down|down alert sent)$/, (m) => {
+    const who = { "new-api": "New API", routing: "路由閘道", caddy: "Caddy", opcpay: "付款服務", admin: "營運台" }[m[1]];
+    return { "start attempted": `嘗試啟動 ${who}`, "restart attempted": `嘗試重新啟動 ${who}`, recovered: `${who} 已恢復`, "still down": `${who} 仍無法連線`, "down alert sent": `已寄出 ${who} 中斷通知` }[m[2]];
+  }],
 ];
 const healText = (t) => { for (const [re, f] of HEAL) { const m = re.exec(t); if (m) return f(m); } return t; };
 

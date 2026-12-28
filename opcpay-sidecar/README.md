@@ -40,7 +40,6 @@ Node 18+ service wrapping [`opcpay`](https://www.npmjs.com/package/opcpay) and S
 | GET | `/api/pay/stripe/status` | Stripe readiness (no secrets) |
 | POST | `/api/pay/stripe/checkout` | Hosted Checkout Session → `{ url }` |
 | POST | `/api/stripe/webhook` | Raw body; `checkout.session.completed` → settle |
-| POST | `/api/pay/consume` | Idempotent consume |
 | GET | `/api/ext/health` | Extension device trial readiness (+ `bind: true`) |
 | POST | `/api/ext/bind` | Login session → mint opaque `cdx_` bind token (server stores sk) |
 | GET/POST | `/api/ext/account` | Bind token → account Deep status |
@@ -109,3 +108,5 @@ docker compose exec opcpay-sidecar node scripts/discover-product.mjs
 node scripts/apply-pricing.mjs --standard-ratio 0.25 --promo-ratio 0.225 --sync
 # See docs/pricing-change-architecture.md
 ```
+
+**Status probe:** `CD_STATUS_PROBE_KEY` should be a capped token on a dedicated non-admin New API user, limited to the public models. An outage email goes out after two failed probes in a row and is retried on the next probe if Resend rejects it. `CD_STATUS_HEARTBEAT_URL` optionally pings an external HTTPS monitor after each scheduled probe. Data files are written with mode 0640.

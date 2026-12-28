@@ -149,6 +149,9 @@ describe("console data and actions", () => {
   });
 
   test("routing settings persist only changes", async () => {
+    const before = (await c("GET", "/network?range=24h")).json.routing;
+    assert.equal(before.settings.weights.input_tokens, 25);
+    assert.equal(before.settings.weights.trivial, -20);
     const r = (await c("PUT", "/routing", { T_simple: 60, max_inflight: 16 })).json;
     assert.deepEqual(r.overrides, { T_simple: 60 });
     assert.equal((await c("PUT", "/routing", { max_inflight: 500 })).status, 400);
@@ -508,5 +511,77 @@ describe("read-only default", () => {
       assert.equal((await c("POST", "/notifications/test", {})).json.delivery, "held_readonly");
       assert.equal(f.calls.filter((x) => x.method !== "GET").length, 0);
     } finally { f.close(); }
+  });
+});
+
+describe("prelaunch hardening", () => {
+  let f, c, o;
+  const pw = { confirmPassword: "correct-horse-battery" };
+  before(async () => { f = await fixture(); c = await f.operator(); o = await f.operator("helper", "operator"); });
+  after(() => f.close());
+
+  test("changing an upstream URL needs step-up and an allowlisted https host", async () => {
+    assert.equal((await c("PUT", "/channels/1", { baseUrl: "https://up.example/v2" })).json.error, "step_up_required");
+    assert.equal((await c("PUT", "/channels/1", { baseUrl: "http://up.example", ...pw })).json.error, "invalid_url");
+    assert.equal((await c("PUT", "/channels/1", { baseUrl: "https://other.example", ...pw })).json.error, "upstream_host_not_allowed");
+    assert.equal((await c("PUT", "/channels/1", { baseUrl: "https://up.example/v2", ...pw })).status, 200);
+    assert.equal((await c("POST", "/channels", { name: "x", key: "k", baseUrl: "https://other.example" })).json.error, "upstream_host_not_allowed");
+  });
+
+  test("only owners change the service account's tokens", async () => {
+    f.db.prepare(`INSERT INTO tokens (id, user_id, name, status, created_time, accessed_time, expired_time, remain_quota, unlimited_quota, used_quota, "group", key, deleted_at) VALUES (50, 1, 'svc', 1, 0, 0, -1, 0, 1, 0, '', 'servicekeyservicekey', NULL)`).run();
+    assert.equal((await o("PUT", "/tokens/50", { name: "renamed" })).status, 403);
+    assert.equal((await o("POST", "/tokens/50/status", { enabled: false })).status, 403);
+    assert.equal((await o("POST", "/tokens/50/deny", { denied: true })).status, 403);
+    assert.equal((await o("POST", "/tokens/1/status", { enabled: true })).status, 200);
+    assert.equal((await c("POST", "/tokens/50/status", { enabled: false })).status, 200);
+  });
+
+  test("redemption codes are not kept in idempotency results", async () => {
+    f.fake.routes = { "/api/redemption/": () => ({ success: true, data: ["fresh-code-value"] }) };
+    const body = { name: "r", deep: 1, count: 1, idempotencyKey: "once" };
+    assert.deepEqual((await c("POST", "/redemptions", body)).json.codes, ["fresh-code-value"]);
+    const again = (await c("POST", "/redemptions", body)).json;
+    assert.deepEqual(again, { codes: [], count: 1, replayed: true });
+    assert.ok(!JSON.stringify(f.app.store.db.prepare("SELECT result FROM idempotency").all()).includes("fresh-code-value"));
+    f.fake.routes = null;
+  });
+
+  test("viewers never see promo or redeem codes on orders and customers", async () => {
+    const v = await f.operator("looker", "viewer");
+    const at = new Date().toISOString();
+    f.write("opcpay-sidecar/data/orders.json", { orders: [
+      { id: "o1", rail: "opcpay", status: "paid", currency: "CNY", gross: 67, deep: 100, userId: "cd_uid_2", createdAt: at },
+      { id: "o3", rail: "redeem", status: "paid", deep: 10, userId: "cd_uid_2", createdAt: at, redeemCode: "SECRETCODE", note: "兌換碼 SECRETCODE", idempotencyKey: "redeem:cd_uid_2:SECRETCODE" },
+    ] });
+    f.write("opcpay-sidecar/data/credits.json", { creditedKeys: { "promo:PROMOCODE:2": { userId: "cd_uid_2", deep: 5, at }, "redeem:cd_uid_2:OTHERCODE": { userId: "cd_uid_2", deep: 5, at } } });
+    f.app.ledger.invalidate();
+    const seen = JSON.stringify([(await v("GET", "/customers/2")).json, (await v("GET", "/orders?status=all")).json]);
+    for (const code of ["SECRETCODE", "PROMOCODE", "OTHERCODE"]) assert.ok(!seen.includes(code), code);
+    assert.equal((await v("GET", "/orders?status=all&q=secretcode")).json.total, 0);
+    assert.ok(JSON.stringify((await c("GET", "/customers/2")).json).includes("PROMOCODE"));
+  });
+
+  test("owner-only operations and refund step-up", async () => {
+    for (const body of [{ priority: 5 }, { weight: 2 }, { groups: ["default"] }]) assert.equal((await o("PUT", "/channels/1", body)).status, 403);
+    assert.equal((await o("DELETE", "/signup-invites/ABC")).status, 403);
+    const m = (await o("POST", "/models", { name: "draft-model", upstreamModel: "draft-up", channelIds: [1], sell: { input: 0.15, cache: 0.003, output: 0.6 } })).json;
+    assert.equal((await o("POST", `/models/${m.id}/test`, {})).status, 403);
+    assert.equal((await c("PUT", "/orders/o1/refund", { action: "note", note: "x" })).json.error, "step_up_required");
+    fs.writeFileSync(`${f.cfg.payDataDir}/refunds.json`, "{broken");
+    f.app.ledger.invalidate();
+    assert.equal((await c("POST", "/orders/o1/refund", { note: "x", ...pw })).json.error, "refunds_unreadable");
+    fs.rmSync(`${f.cfg.payDataDir}/refunds.json`);
+  });
+
+  test("login attempts are counted up front and throttled per username and address", async () => {
+    const d = f.client();
+    const from = (ip) => ({ "x-cd-client-ip": ip });
+    const burst = await Promise.all(Array.from({ length: 8 }, () => d("POST", "/login", { username: "owner", password: "wrong" }, from("8.8.4.4"))));
+    assert.ok(burst.filter((r) => r.status === 401).length <= 4);
+    assert.ok(burst.some((r) => r.status === 429));
+    for (let i = 0; i < 5; i++) await d("POST", "/login", { username: "owner", password: "wrong" }, from("8.8.4.4"));
+    assert.equal((await d("POST", "/login", { username: "owner", password: "correct-horse-battery" }, from("8.8.4.4"))).status, 429);
+    assert.equal((await d("POST", "/login", { username: "owner", password: "correct-horse-battery" }, from("8.8.8.8"))).status, 200);
   });
 });

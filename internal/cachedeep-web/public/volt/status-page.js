@@ -1,7 +1,7 @@
 /**
  * CacheDeep /status/ — history + probe UI with 简/繁/EN via shared i18n.
  */
-import { t, getLang, onLangChange } from "./i18n.js?v=kimi-02";
+import { t, getLang, onLangChange } from "./i18n.js?v=prelaunch-01";
 
 const KIMI_MODEL = "kimi-k3.2-flash";
 
@@ -227,6 +227,7 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
   async function runProbe() {
     if (probing) return;
     probing = true;
+    const before = overallBanner.dataset.overall;
     cancelKimiFollowUp();
     const seq = probeSeq;
     checkBtn.disabled = true;
@@ -271,8 +272,15 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
       followKimiProbe(json.history, seq);
     } catch {
       historyLeadMode = "default";
-      setOverall("down");
+      try {
+        const history = await fetchHistory();
+        applyHistory(history);
+        if (history?.latest) lastSample = history.latest;
+      } catch {
+        setOverall(before || "none");
+      }
       liveMs.textContent = t("status.live.fail");
+      if (lastSample) paintLiveSample();
       lastProbeNoteKey = "status.probe.fail";
       checkNote.textContent = t(lastProbeNoteKey);
     } finally {
@@ -290,7 +298,7 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
   }
 
   checkBtn.addEventListener("click", () => runProbe());
-  setInterval(() => runProbe(), 30000);
+  setInterval(() => { if (!document.hidden) runProbe(); }, 60000);
   onLangChange(() => repaint());
 
   // Initial paint for current lang (overlay may applyDict in parallel)

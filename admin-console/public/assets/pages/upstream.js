@@ -58,7 +58,7 @@ export default async function (ctx) {
       !l.connected && !a.archived ? btn("連接 OpenDesign", () => connectForm(a), { sm: true, tone: "primary", role: "owner" }) : null,
       l.connected && od.enabled && !a.archived ? btn("立即讀取", () => refreshLive(a), { sm: true, role: "operator", busyLabel: "讀取中", disabled: l.paused || cooling || l.error?.code === "channel_changed", title: cooling ? `${time(l.refreshAt)} 後可再次讀取` : l.paused ? "請先重新登入 OpenDesign" : "" }) : null,
       l.connected && od.enabled && !a.archived ? btn("重新登入", () => connectForm(a), { sm: true, tone: l.paused ? "primary" : "", role: "owner" }) : null,
-      l.connected ? btn("中斷連接", () => confirmRun("中斷連接", `停止讀取「${a.label}」的 OpenDesign 額度，並改用估算？伺服器上保存的登入憑證會一併刪除。`, () => act(`/accounts/${a.id}/od-quota`, { method: "DELETE" }), { danger: true, done: "已中斷連接", after: () => { document.querySelectorAll("dialog.drawer").forEach((x) => x.close()); ctx.reload(); } }), { sm: true, tone: "danger", role: "owner" }) : null);
+      l.connected ? btn("中斷連接", () => confirmRun("中斷連接", `停止讀取「${a.label}」的 OpenDesign 額度，並改用估算？伺服器上保存的登入憑證會一併刪除。如要確保登入完全失效，請再到 OpenDesign 撤銷此登入工作階段。`, () => act(`/accounts/${a.id}/od-quota`, { method: "DELETE" }), { danger: true, done: "已中斷連接", after: () => { document.querySelectorAll("dialog.drawer").forEach((x) => x.close()); ctx.reload(); } }), { sm: true, tone: "danger", role: "owner" }) : null);
     if (!l.connected) {
       return card("OpenDesign 即時額度", h("div", { class: "stack" },
         h("p", { class: "muted sm-t" }, od.enabled ? "尚未連接。連接後會定期讀取 OpenDesign 的實際剩餘百分比。" : "伺服器尚未啟用即時額度讀取，目前使用下方的估算。"),
@@ -124,7 +124,7 @@ export default async function (ctx) {
       { k: "countdown", label: "重置倒數", placeholder: "例如 6d 1h" },
       { k: "windowResetsAt", label: "或指定重置時間", type: "datetime-local" },
       { k: "expiresAt", label: "方案到期", type: "datetime-local", value: toLocalInput(a.expiresAt), disabled: can("owner") ? false : "需要擁有者權限" },
-      { k: "paygUsd", label: "錢包餘額（USD）", type: "number", min: 0, value: a.snapshot?.paygUsd ?? 0 },
+      { k: "paygUsd", label: "錢包餘額（USD）", type: "number", min: 0, value: Math.round(((a.snapshot?.paygUsd ?? 0) + (a.payments || []).filter((x) => x.kind === "wallet" && (!a.snapshot || Date.parse(x.at) > Date.parse(a.snapshot.at))).reduce((t, x) => t + (Number(x.usd) || 0), 0)) * 100) / 100, hint: "已加上上次快照後記錄的錢包儲值，請依上游後台的實際餘額修正" },
       { k: "resetCards", label: "重置卡數量", type: "number", min: 0, step: 1, value: a.snapshot?.resetCards ?? 0 },
     ], async (v) => {
       const body = { ...v, source };
@@ -180,7 +180,7 @@ export default async function (ctx) {
         d.heldClones?.[c.id] ? banner("warn", d.heldClones[c.id]) : null,
         h("div", { class: "row" },
           btn("調整優先級", () => formDialog(`優先級 · ${c.name}`, [{ k: "priority", label: "優先級", type: "number", step: 1, min: -1000, max: 1000, value: c.routePriority, required: true, span: 2, hint: `數字越大越優先。其他渠道：${sources.filter((x) => x.id !== c.id).map((x) => `${x.name} ${x.routePriority}`).join("、") || "無"}` }],
-            async (v) => { await act(`/channels/${c.id}`, { method: "PUT", body: v }); done("已更新優先級"); }, { review: true }), { sm: true, role: "operator", live: true }),
+            async (v) => { await act(`/channels/${c.id}`, { method: "PUT", body: v }); done("已更新優先級"); }, { review: true }), { sm: true, role: "owner", live: true }),
           btn(c.state === "active" ? "停用渠道" : "啟用渠道", () => toggleChannel(c, closeAll), { sm: true, tone: c.state === "active" ? "danger" : "", role: "operator", live: true }),
           btn("渠道詳情", () => { document.querySelector("dialog.drawer")?.close(); channelDrawer(c); }, { sm: true }),
           h("a", { class: "btn sm", href: `#/logs?channel=${c.id}` }, "查看日誌")))) : null,
@@ -311,7 +311,7 @@ export default async function (ctx) {
           h("div", { class: "card" }, table([{ t: "上游模型", f: ([m]) => mono(m) }, { t: "方案倍率", r: true, f: ([, v]) => `${v.plan}×` }, { t: "錢包倍率", r: true, f: ([, v]) => `${v.wallet}×` }], Object.entries(p.multipliers), { dense: true })),
           h("div", { class: "card" }, table([{ t: "方案", f: ([, t]) => t.label }, { t: "每週點數", r: true, f: ([, t]) => dec(t.weekly) }, { t: "5 小時", r: true, f: ([, t]) => (t.fiveHour ? dec(t.fiveHour) : "—") }, { t: "月費", r: true, f: ([k]) => usd(feeOf(p, k)) }], Object.entries(p.tiers), { dense: true }))),
         kv([["上游網址", mono(p.profile.baseUrl)], ["並發上限", int(p.concurrency)], ["額度週期", `${p.windowDays} 天`], ["新渠道模型", h("div", { class: "chips", style: { justifyContent: "flex-end" } }, p.profile.models.map((m) => pill(p.profile.mapping[m] ? `${m} → ${p.profile.mapping[m]}` : m)))], p.notes && ["備註", p.notes]])),
-      { sub: p.provider, actions: [btn("編輯", () => poolForm(p), { sm: true, role: "owner" }), d.pools.length > 1 && !p.accountCount ? btn("刪除", () => confirmRun("刪除帳號池", `刪除「${p.name}」？`, () => act(`/pools/${p.id}`, { method: "DELETE" }), { danger: true, done: "已刪除", after: ctx.reload }), { sm: true, tone: "danger", role: "owner" }) : null] })),
+      { sub: p.provider, actions: [btn("編輯", () => poolForm(p), { sm: true, role: "owner" }), d.pools.length > 1 && !p.inUse ? btn("刪除", () => confirmRun("刪除帳號池", `刪除「${p.name}」？`, () => act(`/pools/${p.id}`, { method: "DELETE" }), { danger: true, done: "已刪除", after: ctx.reload }), { sm: true, tone: "danger", role: "owner" }) : null] })),
     ];
   }
 
@@ -325,9 +325,9 @@ export default async function (ctx) {
     formDialog(`編輯渠道 · ${c.name}`, [
       { k: "name", label: "名稱", value: c.name, required: true },
       { k: "tag", label: "標籤", value: c.tag },
-      { k: "priority", label: "優先級", type: "number", step: 1, min: -1000, max: 1000, value: c.routePriority, hint: "數字越大越優先" },
-      { k: "weight", label: "權重", type: "number", step: 1, min: 0, max: 10000, value: c.routeWeight },
-      { k: "groups", label: "服務群組", type: "multi", span: 2, value: c.groups, options: [...new Set([...d.groups, ...c.groups])].map((g) => [g, g]) },
+      { k: "priority", label: "優先級", type: "number", step: 1, min: -1000, max: 1000, value: c.routePriority, disabled: lock, hint: "數字越大越優先" },
+      { k: "weight", label: "權重", type: "number", step: 1, min: 0, max: 10000, value: c.routeWeight, disabled: lock },
+      { k: "groups", label: "服務群組", type: "multi", span: 2, value: c.groups, disabled: lock, options: [...new Set([...d.groups, ...c.groups])].map((g) => [g, g]) },
       { k: "testModel", label: "測試模型", value: c.testModel },
       { k: "autoBan", label: "錯誤時自動停用", type: "checkbox", value: c.autoBan },
       { k: "remark", label: "備註", value: c.remark, span: 2 },
@@ -456,7 +456,7 @@ export default async function (ctx) {
         ["編號", `#${c.id}`], ["狀態", channelPill(c.state)], ["上游網址", mono(c.baseUrl)], ["上游帳號", acc ? [acc.label, " · 剩 ", quotaText(c)] : "未綁定"],
         ["優先級 / 權重", `${c.routePriority} / ${c.routeWeight}`], ["自動停用", c.autoBan ? "開啟" : "關閉"], ["測試模型", c.testModel || "—"],
         ["最近測試", c.testAt ? `${ago(c.testAt)} · ${int(c.responseMs)} ms` : "—"], ["累計計費", usd(c.usedUsd + (k?.usedUsd || 0))],
-        ["路由能力", `${c.abilitiesOn} / ${c.abilitiesTotal}`], c.resetAt && ["預計恢復", time(c.resetAt)], c.remark && ["備註", c.remark],
+        ["路由能力", `${c.abilitiesOn} / ${c.abilitiesTotal}`], c.resetAt && c.state !== "active" && ["預計恢復", time(c.resetAt)], c.remark && ["備註", c.remark],
       ])),
       card("模型", table([{ t: "渠道模型", f: (m) => mono(m) }, { t: "上游模型", f: (m) => mono(c.mapping[m] || m) },
         { t: "", act: true, f: (m) => btn("測試", async () => testResult(await act(`/channels/${c.id}/test`, { body: { model: m } })), { sm: true, role: "operator", live: true, busyLabel: "測試中" }) }], c.models, { dense: true }), { flush: true }),

@@ -20,6 +20,7 @@ KIMI = "kimi-k3.2-flash"
 KIMI_UPSTREAM = "kimi-k3.2-flash-eco"
 PEAK_GROUP_RATIO = 0.5
 TAG_PREFIX = "cd-kimi-"
+SOURCE_OFF = "cd-kimi: source channel unavailable"
 
 
 def option_map(con, key):
@@ -87,6 +88,9 @@ def upsert_clone(con, src):
             response_time=0,
             remark=f"kimi-only channel for source {src['id']}",
         )
+        if src["status"] != 1:
+            clone["status"] = 2
+            clone["other_info"] = json.dumps({"status_reason": SOURCE_OFF, "status_time": int(time.time())})
         cols = ",".join(f'"{c}"' for c in clone)
         marks = ",".join("?" for _ in clone)
         kid = con.execute(f"INSERT INTO channels ({cols}) VALUES ({marks})", list(clone.values())).lastrowid
@@ -113,6 +117,36 @@ def clone_in_sync(con, src, clone):
     return current == clone_abilities(con, src, clone["id"], clone["tag"], clone["status"])
 
 
+def status_reason(row):
+    try:
+        return str((json.loads(row.get("other_info") or "{}") or {}).get("status_reason") or "")
+    except (ValueError, AttributeError):
+        return ""
+
+
+def set_clone_status(con, clone, status, reason):
+    info = json.dumps({"status_reason": reason, "status_time": int(time.time())})
+    con.execute("UPDATE channels SET status = ?, other_info = ? WHERE id = ?", (status, info, clone["id"]))
+    con.execute("UPDATE abilities SET enabled = ? WHERE channel_id = ?", (1 if status == 1 else 0, clone["id"]))
+    clone.update(status=status, other_info=info)
+
+
+def follow_sources(con, rows, clones):
+    """Disable clones whose source is gone or off, and restore them with their source."""
+    by_tag = {f"{TAG_PREFIX}{r['id']}": r for r in rows if not str(r["tag"] or "").startswith(TAG_PREFIX)}
+    changed = []
+    for tag, clone in clones.items():
+        src = by_tag.get(tag)
+        if src is None or src["status"] != 1:
+            if clone["status"] == 1:
+                set_clone_status(con, clone, 2, SOURCE_OFF)
+                changed.append(clone["id"])
+        elif clone["status"] != 1 and status_reason(clone) == SOURCE_OFF:
+            set_clone_status(con, clone, 1, "cd-kimi: source channel restored")
+            changed.append(clone["id"])
+    return changed
+
+
 def sync_clones(db):
     """Clone new upstream accounts and keep existing clones aligned.
 
@@ -125,19 +159,20 @@ def sync_clones(db):
     with con:
         rows = [dict(r) for r in con.execute("SELECT * FROM channels ORDER BY id")]
         clones = {r["tag"]: r for r in rows if str(r["tag"] or "").startswith(TAG_PREFIX)}
+        changed.extend(follow_sources(con, rows, clones))
         hosts = {r["base_url"] for r in clones.values()}
         for src in rows:
             if str(src["tag"] or "").startswith(TAG_PREFIX):
                 continue
             models = models_of(src)
-            if FLASH not in models or KIMI in models or src["base_url"] not in hosts:
-                continue
             clone = clones.get(f"{TAG_PREFIX}{src['id']}")
+            if FLASH not in models or KIMI in models or (not clone and src["base_url"] not in hosts):
+                continue
             if clone and clone_in_sync(con, src, clone):
                 continue
             changed.append(upsert_clone(con, src))
     con.close()
-    print(",".join(str(c) for c in changed))
+    print(",".join(str(c) for c in dict.fromkeys(changed)))
     return 0
 
 

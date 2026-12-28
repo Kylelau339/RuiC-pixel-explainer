@@ -145,11 +145,14 @@ export function createVault(cfg) {
 export function scratchHome(plain) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "odq-home-"));
   fs.chmodSync(home, 0o700);
+  openHomes.add(home);
   if (plain) fs.writeFileSync(path.join(home, "config.json"), plain, { mode: 0o600 });
   return home;
 }
 
-export const dropHome = (home) => { if (home) fs.rmSync(home, { recursive: true, force: true }); };
+const openHomes = new Set();
+export const dropHome = (home) => { if (home) { openHomes.delete(home); fs.rmSync(home, { recursive: true, force: true }); } };
+export const dropAllHomes = () => { for (const h of [...openHomes]) dropHome(h); };
 
 /** Removes scratch homes left behind by a crash. */
 export function sweepScratch(maxAgeMs = 60 * 60e3) {
@@ -165,9 +168,14 @@ export function sweepScratch(maxAgeMs = 60 * 60e3) {
 
 export function readVelaConfig(home) {
   try {
-    const raw = fs.readFileSync(path.join(home, "config.json"));
-    const p = JSON.parse(raw.toString("utf8"))?.profiles?.prod;
+    const full = fs.readFileSync(path.join(home, "config.json"));
+    const doc = JSON.parse(full.toString("utf8"));
+    full.fill(0);
+    const p = doc?.profiles?.prod;
     if (!p?.controlKey || p.pendingLogin) return null;
+    // funding-check and logout only use the control key.
+    const { runtimeKey, pendingRevocations, ...kept } = p;
+    const raw = Buffer.from(JSON.stringify({ ...doc, profiles: { prod: kept } }));
     return { raw, controlKey: String(p.controlKey), account: text(p.user?.email || p.user?.name || "", 120) };
   } catch {
     return null;
@@ -197,14 +205,14 @@ export function parseWorkspaces(body) {
  * Vela has no command that lists workspaces. This is the directory read the
  * OpenDesign daemon performs with the same session, used once while connecting.
  */
-export async function fetchWorkspaces(controlKey, { api = OD_API, fetchImpl = fetch, timeoutMs = 10000 } = {}) {
+export async function fetchWorkspaces(controlKey, { api = OD_API, fetchImpl = fetch, timeoutMs = 10000, signal } = {}) {
   let res;
   try {
     res = await fetchImpl(new URL("/api/v1/workspaces", api), {
       method: "GET",
       headers: { authorization: `Bearer ${controlKey}`, accept: "application/json" },
       redirect: "error",
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
     });
   } catch {
     return { ok: false, error: "unavailable" };

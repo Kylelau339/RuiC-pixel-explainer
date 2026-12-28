@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { countdownText, pctText, quotaSummary, tierText, windowText } from "../public/assets/quota-display.js";
 import { APP_ROOT, loadConfig } from "../src/config.js";
 import { OD_SCHEDULE, OdError, checkSecretDir, classifyFailure, createOdQuota, createReader, freshness, inspectProfile, parseActivation, parsePreflight, remainingPct } from "../src/od-quota.js";
-import { SEALED, createVault, fetchWorkspaces, parseWorkspaces } from "../src/od-vault.js";
+import { SEALED, createVault, fetchWorkspaces, parseWorkspaces, readVelaConfig } from "../src/od-vault.js";
 import { openStore } from "../src/store.js";
 import { fixture } from "./fixture.js";
 
@@ -501,9 +501,14 @@ describe("OpenDesign credential vault and workspaces", () => {
   });
 
   test("accepts only a complete https activation", () => {
-    assert.deepEqual(parseActivation("Open this URL to continue:\nhttps://x.example/device?user_code=AB12-CD34\n\nCode: AB12-CD34\n"), { url: "https://x.example/device?user_code=AB12-CD34", code: "AB12-CD34" });
+    assert.deepEqual(parseActivation("Open this URL to continue:\nhttps://open-design.ai/device?user_code=AB12-CD34\n\nCode: AB12-CD34\n"), { url: "https://open-design.ai/device?user_code=AB12-CD34", code: "AB12-CD34" });
     assert.equal(parseActivation("Open this URL to continue:\nhttps://x.example/d\n\nCode: AB12"), null);
     assert.equal(parseActivation("Open this URL to continue:\njavascript:alert(1)\n\nCode: AB12\n"), null);
+    assert.equal(parseActivation("Open this URL to continue:\nhttps://x.example/d\n\nCode: AB12\n"), null);
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "vela-cfg-"));
+    fs.writeFileSync(path.join(home, "config.json"), JSON.stringify({ profiles: { prod: { controlKey: "c", runtimeKey: "r" }, dev: { controlKey: "d" } } }));
+    assert.deepEqual(JSON.parse(readVelaConfig(home).raw.toString()), { profiles: { prod: { controlKey: "c" } } });
+    fs.rmSync(home, { recursive: true, force: true });
     assert.equal(countdownText(new Date(T0 + 15 * MIN).toISOString(), T0), "15:00");
     assert.equal(countdownText(new Date(T0).toISOString(), T0 + 1000), "00:00");
   });

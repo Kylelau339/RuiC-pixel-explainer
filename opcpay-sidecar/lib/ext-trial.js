@@ -77,6 +77,9 @@ export const CLAIMS_PER_IP_DAY = Number(
  * Soft fingerprint claim cap (same soft_fp across devices / day).
  * Raises the bar on scripted multi-profile farming from one browser fingerprint.
  */
+/** New trial grants per UTC day across all devices. */
+export const CLAIMS_PER_DAY = Number(process.env.CD_EXT_CLAIMS_PER_DAY || 50);
+
 export const CLAIMS_PER_SOFT_FP_DAY = Number(
   process.env.CD_EXT_CLAIMS_PER_SOFT_FP_DAY || 2
 );
@@ -344,6 +347,19 @@ export function claimDeviceTrial(input) {
         deviceHash: ownedHash,
         day,
       }),
+    };
+  }
+
+  let today = 0;
+  for (const [k, n] of Object.entries(store.ip_claims)) if (k.endsWith(`:${day}`)) today += Number(n) || 0;
+  if (today >= CLAIMS_PER_DAY) {
+    return {
+      ok: false,
+      error: "global_claim_rate_limited",
+      detail: "今日试用名额已发完，请登录后使用或明天再试",
+      retry_after_hours: 24,
+      need_login: true,
+      console_url: "https://cachedeep.com/console/?ext=1",
     };
   }
 
@@ -620,6 +636,7 @@ export async function trialChat(input) {
     if (claimed.prefer_account) {
       return {
         ...claimed,
+        ok: false,
         status: 401,
         error: "prefer_account",
         need_login: false,
@@ -628,7 +645,8 @@ export async function trialChat(input) {
     if (!claimed.ok) {
       const rateLimited =
         claimed.error === "ip_claim_rate_limited" ||
-        claimed.error === "fp_claim_rate_limited";
+        claimed.error === "fp_claim_rate_limited" ||
+        claimed.error === "global_claim_rate_limited";
       return { ...claimed, status: rateLimited ? 429 : 400 };
     }
     // re-read after claim
@@ -641,13 +659,13 @@ export async function trialChat(input) {
 
   if (!row || row.revoked || Number(row.remaining_quota) <= 0) {
     return {
+      ...publicDevice(row || { remaining_quota: 0, revoked: true }, deviceHash),
       ok: false,
       status: 402,
       error: "trial_exhausted",
       need_login: true,
       message: "设备试用额度已用完，请前往 CacheDeep 控制台登录并绑定账户 Deep。",
       console_url: "https://cachedeep.com/console/?ext=1",
-      ...publicDevice(row || { remaining_quota: 0, revoked: true }, deviceHash),
     };
   }
 
@@ -850,7 +868,7 @@ export async function trialChat(input) {
   cur.last_ip = ip;
   if (input.soft_fp) cur.soft_fp = String(input.soft_fp).slice(0, 128);
   fresh.devices[deviceHash] = cur;
-  fresh.ip_chats[ipChatKey] = ipChatCount;
+  fresh.ip_chats[ipChatKey] = (Number(fresh.ip_chats[ipChatKey]) || 0) + 1;
   writeStore(fresh);
 
   return {

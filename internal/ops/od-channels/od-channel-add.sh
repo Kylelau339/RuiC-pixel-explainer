@@ -113,7 +113,7 @@ weight = int(os.environ["CD_OD_ADD_WEIGHT"])
 tag = os.environ["CD_OD_ADD_TAG"]
 group = os.environ["CD_OD_ADD_GROUP"]
 
-conn = sqlite3.connect(db_path)
+conn = sqlite3.connect(db_path, timeout=30)
 conn.row_factory = sqlite3.Row
 cur = conn.cursor()
 
@@ -122,6 +122,11 @@ existing = cur.execute(
 ).fetchone()
 if existing:
     print(f"Channel with tag={tag} already exists (id={existing['id']}). Abort.", file=sys.stderr)
+    sys.exit(1)
+
+same = cur.execute("SELECT id FROM channels WHERE name = ? LIMIT 1", (name,)).fetchone()
+if same:
+    print(f"Channel named {name!r} already exists (id={same['id']}). Abort.", file=sys.stderr)
     sys.exit(1)
 
 tpl = cur.execute("SELECT * FROM channels WHERE id=?", (tid,)).fetchone()
@@ -170,7 +175,7 @@ row = {
     "status_code_mapping": tpl.get("status_code_mapping") or "",
     "priority": priority,
     "auto_ban": tpl.get("auto_ban") if tpl.get("auto_ban") is not None else 1,
-    "other_info": tpl.get("other_info"),
+    "other_info": "",
     "tag": tag,
     "setting": tpl.get("setting"),
     "param_override": tpl.get("param_override"),
@@ -190,11 +195,13 @@ new_id = cur.lastrowid
 
 # abilities: mirror template channel's model list
 models = [m.strip() for m in str(tpl["models"] or "").split(",") if m.strip()]
-for model in models:
-    cur.execute(
-        'INSERT OR REPLACE INTO abilities ("group", model, channel_id, enabled, priority, weight, tag) VALUES (?,?,?,?,?,?,?)',
-        (group, model, new_id, 1, priority, weight, tag),
-    )
+groups = list(dict.fromkeys(g.strip() for g in group.split(",") if g.strip())) or ["default"]
+for g in groups:
+    for model in models:
+        cur.execute(
+            'INSERT OR REPLACE INTO abilities ("group", model, channel_id, enabled, priority, weight, tag) VALUES (?,?,?,?,?,?,?)',
+            (g, model, new_id, 1, priority, weight, tag),
+        )
 
 conn.commit()
 print(f"OK channel_id={new_id} name={name!r} tag={tag} models={len(models)} key_len={len(key)}")

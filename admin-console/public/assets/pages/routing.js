@@ -26,15 +26,16 @@ export const routingUnsupported = (r) => banner("warn", r?.capable ? "路由閘�
 export function splitCard(r, reload) {
   if (!r?.supported) return routingUnsupported(r);
   const s = r.settings;
+  const weight = (k) => s.weights?.[k] ?? r.defaults?.weights?.[k];
   const edit = () => formDialog("分流設定", [
     { k: "enable_heuristic", label: "啟用複雜度分流", type: "checkbox", value: s.enable_heuristic, hint: "關閉後文字請求都走完整路由" },
     { k: "T_simple", label: "分流門檻（T_simple）", type: "number", min: 0, max: 100, value: s.T_simple, hint: `低於此分數走 Eco。預設 ${r.defaults.T_simple}` },
-    ...WEIGHTS.map(([k, l]) => ({ k: `w_${k}`, label: `${l}權重`, type: "number", min: -100, max: 100, value: s.weights[k] })),
+    ...WEIGHTS.map(([k, l]) => ({ k: `w_${k}`, label: `${l}權重`, type: "number", min: -100, max: 100, value: weight(k) })),
   ], (v) => save({ enable_heuristic: v.enable_heuristic, T_simple: v.T_simple, weights: Object.fromEntries(WEIGHTS.map(([k]) => [k, v[`w_${k}`]])) }, reload), { wide: true, review: true });
   return card("分流設定", [r.error ? banner("bad", `設定讀取失敗：${r.error}`) : null, kv([
     ["複雜度分流", pill(s.enable_heuristic ? "開啟" : "關閉", s.enable_heuristic ? "ok" : "warn")],
     ["分流門檻（T_simple）", `${s.T_simple}${s.T_simple !== r.defaults.T_simple ? `（預設 ${r.defaults.T_simple}）` : ""}`],
-    ["評分權重", WEIGHTS.map(([k, l]) => `${l} ${s.weights[k]}`).join("、")],
+    ["評分權重", WEIGHTS.map(([k, l]) => `${l} ${weight(k) ?? "—"}`).join("、")],
   ])], { sub: r.updatedAt ? `更新於 ${ago(r.updatedAt)}` : "使用預設值", actions: btn("編輯分流", edit, { sm: true, role: "owner", live: true }) });
 }
 

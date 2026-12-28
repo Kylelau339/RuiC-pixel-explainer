@@ -120,7 +120,9 @@ export function createCampaigns({ cfg, store, ledger, actions, notify }) {
       else if (cur.welcomeDeep !== b.welcomeDeep) kept.push("welcomeDeep");
     }
     if (hasAnn(e)) {
-      const restored = b.announcement || { enabled: false, text_zh: "", text_en: "" };
+      const prev = b.announcement || { enabled: false, text_zh: "", text_en: "" };
+      const link = String(prev.link || "").trim();
+      const restored = { ...prev, link: /^(https:\/\/[^/\\]|\/(?![/\\]))/.test(link) && !/[\s\\]/.test(link) ? link : "" };
       if (sameAnn(cur.announcement, annOf(e))) s.announcement = restored;
       else if (!sameAnn(cur.announcement, restored)) kept.push("announcement");
     }

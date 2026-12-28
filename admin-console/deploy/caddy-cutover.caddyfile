@@ -25,7 +25,7 @@
 		respond 404
 	}
 #    Replace the @newapi matcher line with:
-	@newapi path /api/user/login /api/user/login/* /api/user/auth/* /api/user/self /api/user/self/groups /api/user/aff /api/user/reset /api/user/topup /api/user/sessions /api/user/sessions/* /api/user/models /api/token* /api/verify* /api/status /api/log/* /api/data/*
+	@newapi path /api/user/login /api/user/login/* /api/user/auth/* /api/user/self /api/user/self/groups /api/user/aff /api/user/reset /api/user/topup /api/user/sessions /api/user/sessions/* /api/user/models /api/token* /api/verify* /api/status /api/log/self /api/log/self/stat /api/log/self/search /api/log/token /api/data/self
 #    Then add these lines at the top of the "handle @newapi" block:
 		@adminTopup {
 			path /api/user/topup
@@ -57,7 +57,7 @@
 		respond @inviteWrite 404
 
 # 4. Inside api.cachedeep.com, replace "handle /api* {" with these lines and keep its body.
-	@clientApi path /api/user/login /api/user/login/* /api/user/auth/* /api/user/self /api/user/self/groups /api/user/aff /api/user/reset /api/user/topup /api/user/sessions /api/user/sessions/* /api/user/models /api/token /api/token/* /api/verify /api/verify/* /api/status /api/log/ /api/log/self* /api/log/token* /api/data/self* /api/usage/token*
+	@clientApi path /api/user/login /api/user/login/* /api/user/auth/* /api/user/self /api/user/self/groups /api/user/aff /api/user/reset /api/user/topup /api/user/sessions /api/user/sessions/* /api/user/models /api/token /api/token/* /api/verify /api/verify/* /api/status /api/log/self /api/log/self/stat /api/log/self/search /api/log/token /api/data/self /api/usage/token*
 	handle @clientApi {
 		@adminTopup {
 			path /api/user/topup

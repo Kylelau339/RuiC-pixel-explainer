@@ -215,6 +215,7 @@ export function parseActivation(stdout) {
   try {
     const u = new URL(url);
     if (u.protocol !== "https:" || u.username || u.password || url.length > 2048) return null;
+    if (u.port || !(u.hostname === "open-design.ai" || u.hostname.endsWith(".open-design.ai"))) return null;
   } catch { return null; }
   return { url, code };
 }
@@ -534,13 +535,17 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
     if (others.length && !force) throw new HttpError(409, "workspace_shared", `此 OpenDesign 工作區已連接到「${others.map((o) => o.label).join("、")}」。兩個帳號會顯示相同的額度，通常表示選錯了帳號。`);
   }
 
+  const forgetting = new Set();
   async function forget(name) {
-    if (!dirOk || !PROFILE_RE.test(name || "")) return;
+    if (!dirOk || !PROFILE_RE.test(name || "") || forgetting.has(name)) return;
     const d = load();
     if (Object.values(d.accounts).some((c) => c.profile === name)) return;
     if (d.rejected[name]) { delete d.rejected[name]; save(d); }
-    try { await withCredential(vault, name, (home) => runVela(cfg.odQuotaBin, ["logout"], home, { timeoutMs: 10e3 })); } catch {}
-    vault.remove(name);
+    forgetting.add(name);
+    try {
+      try { await withCredential(vault, name, (home) => runVela(cfg.odQuotaBin, ["logout"], home, { timeoutMs: 10e3 })); } catch {}
+      vault.remove(name);
+    } finally { forgetting.delete(name); }
   }
 
   function attach(d, acc, name, p, by, now) {
@@ -556,6 +561,7 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
     const acc = account(accId);
     if (acc.archived) throw bad("account_archived", "已封存的帳號不能連接");
     if (!PROFILE_RE.test(String(name || ""))) throw bad("invalid_profile", "憑證名稱無效");
+    if (forgetting.has(name)) throw new HttpError(409, "od_credential_missing", OD_ERRORS.credential_missing);
     const p = profile(name);
     if (!p.ok) throw bad(`od_${p.error}`, OD_ERRORS[p.error]);
     const d = load();
@@ -614,7 +620,7 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
       account: s.account || "",
       workspaces: s.state === "choose" ? s.workspaces.map((w) => ({ ...w, sharedWith: sharing(d, w.id, s.accId).map((o) => o.label) })) : [],
       listError: s.state === "choose" && s.listError ? loginText(s.listError) : null,
-      error: s.error ? { code: s.error, text: loginText(s.error) } : null,
+      error: s.error ? { code: s.error, text: s.errorText || loginText(s.error) } : null,
       quota: s.state === "done" ? view(s.accId) : null,
     };
   }
@@ -633,6 +639,7 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
     if (!ACTIVE.has(s.state)) return;
     s.state = error === "cancelled" ? "cancelled" : error === "expired" ? "expired" : "failed";
     s.error = error;
+    s.errorText = null;
     s.url = s.code = null;
     if (s.child) {
       const child = s.child, home = s.home;
@@ -676,7 +683,7 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
     arm(s, CHOOSE_MS);
     if (s.workspaces.length === 1 && !sharing(load(), s.workspaces[0].id, s.accId).length) {
       try { await finishLogin(s.accId, s.id, s.by, { workspaceId: s.workspaces[0].id }); } catch (e) {
-        if (s.state === "choose") s.error = e.odCode || "unavailable";
+        if (s.state === "choose") { s.error = e.odCode || (e instanceof HttpError ? e.code : "unavailable"); s.errorText = !e.odCode && e instanceof HttpError ? e.message : null; }
       }
     }
   }
@@ -744,6 +751,7 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
     if (s.relisted && clock() - s.relisted < 10e3) throw new HttpError(429, "od_login_cooldown", "請稍候片刻再試");
     s.relisted = clock();
     s.error = null;
+    s.errorText = null;
     await listFor(s);
     return loginView(s);
   }
@@ -779,6 +787,7 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
     if (busy) throw new HttpError(409, "od_quota_busy", "正在讀取另一個帳號，請稍後再試");
     s.state = "saving";
     s.error = null;
+    s.errorText = null;
     s.triedAt = now;
     clearTimeout(s.timer);
     reserve(d, key, now);
@@ -811,6 +820,7 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
       retry();
       if (s.state !== "choose") return loginView(s);
       s.error = failure;
+      s.errorText = null;
       throw Object.assign(new HttpError(422, `od_${failure}`, OD_ERRORS[failure]), { odCode: failure });
     }
     const target = state().accounts.find((x) => x.id === accId && !x.deleted && !x.archived);
@@ -850,13 +860,13 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
     if (acc && conn.binding !== binding(acc, prints)) c = { ...conn, error: "channel_changed" };
     else if (!p.ok) c = { ...conn, error: p.error };
     else if (conn.revision && conn.revision !== p.revision) c = { ...conn, reading: null, okAt: 0, error: null, errorAt: 0 };
-    const exhaustedAt = estimate?.state === "exhausted" && conn.reading?.remainingPct > 0 ? Infinity : 0;
+    const exhaustedAt = estimate?.state === "exhausted" && conn.reading?.remainingPct > 0 ? Date.parse(estimate.exhaustedAt || "") || Infinity : 0;
     const f = enabled ? freshness(c, now, { exhaustedAt }) : { state: "off", reason: null };
     if (!enabled) c = { ...conn, error: null };
     const l = d.limits[limitKey(conn)] || {};
     const r = c.reading;
     const paused = rejected(d, p);
-    const nextAt = paused || c.error === "channel_changed" || !enabled ? 0 : Math.max(l.nextAt || 0, d.global.pauseUntil || 0);
+    const nextAt = paused || c.error === "channel_changed" || !enabled || !p.ok || !acc || acc.archived ? 0 : Math.max(l.nextAt || 0, d.global.pauseUntil || 0);
     const refreshAt = Math.max(l.lastAt ? l.lastAt + OD_SCHEDULE.manualCooldownMs : 0, l.failures ? l.nextAt || 0 : 0, d.global.pauseUntil || 0);
     const ws = workspaceOf(conn);
     return {
@@ -921,7 +931,7 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
     if (!profiles) return out;
     const d = load();
     const used = new Set(Object.values(d.accounts).map((c) => c.profile));
-    out.profiles = ready ? listProfiles(cfg.odQuotaDir).filter((p) => p.ok && !used.has(p.name)).map((p) => ({ name: p.name, account: p.account, workspace: p.workspaceName || p.workspaceId })) : [];
+    out.profiles = ready ? listProfiles(cfg.odQuotaDir).filter((p) => p.ok && !used.has(p.name) && !forgetting.has(p.name)).map((p) => ({ name: p.name, account: p.account, workspace: p.workspaceName || p.workspaceId })) : [];
     return out;
   }
 

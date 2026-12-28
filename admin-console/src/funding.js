@@ -144,7 +144,7 @@ export function createFunding({ ledger, store, money, refunds, passes }) {
   function replay() {
     const rows = ledger.usage.refresh();
     const lastAdj = ledger.one("SELECT MAX(id) AS m FROM logs WHERE type = 1").m || 0;
-    const key = `${rows.length}|${lastAdj}|${JSON.stringify(refunds())}|${store.doc("manual_credits", []).length}|${store.doc("finance_settings", {}).cnyPerUsd || ""}|${passes.signature()}`;
+    const key = `${rows.length}|${lastAdj}|${JSON.stringify(refunds())}|${store.doc("manual_credits", []).length}|${store.doc("finance_settings", {}).cnyPerUsd || ""}|${passes.signature()}|${ledger.payStamp(["orders.json", "credits.json", "invite-ladder.json", "free-cards.json"])}`;
     if (cache.key === key) return cache.value;
     const events = lots();
     const waived = passes.waivedLogIds();

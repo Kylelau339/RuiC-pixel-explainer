@@ -14,6 +14,7 @@ const ERRORS = {
   refund_cannot_be_cancelled: "已移動資金的退款不能取消",
   refund_not_found: "找不到退款紀錄",
   refund_already_done: "退款已完成",
+  refunds_unreadable: "退款紀錄檔無法讀取，已停止寫入",
 };
 
 export function createRefunds({ store, ledger, gateway, actions, passes }) {
@@ -36,7 +37,7 @@ export function createRefunds({ store, ledger, gateway, actions, passes }) {
   const saveLocal = (rec) => { store.updateDoc("refunds", {}, (d) => { d[rec.orderId] = { ...rec, updatedAt: new Date().toISOString() }; }); return rec; };
 
   async function local(o, input) {
-    const shared = ledger.pay("refunds.json", {}).refunds?.[o.id];
+    const shared = ledger.payRefunds()[o.id];
     if (shared && shared.status !== "cancelled") throw new HttpError(409, "refund_exists", ERRORS.refund_exists);
     const prev = store.doc("refunds", {})[o.id];
     if (prev && prev.status !== "cancelled") {
@@ -70,6 +71,7 @@ export function createRefunds({ store, ledger, gateway, actions, passes }) {
 
   function create(orderId, body, by) {
     return serial(orderId, async () => {
+      ledger.payRefunds();
       const o = ledger.orders().find((x) => x.id === orderId);
       if (!o || !["opcpay", "stripe"].includes(o.rail)) throw new HttpError(404, "not_found", "找不到可退款的付款訂單");
       if (o.status !== "paid") throw new HttpError(409, "order_not_paid", ERRORS.order_not_paid);
@@ -99,7 +101,7 @@ export function createRefunds({ store, ledger, gateway, actions, passes }) {
       if (!["cancel", "resolve", "note"].includes(action)) throw bad("invalid_action", "不支援的操作");
       const payload = { action, by, debitApplied: Boolean(body.debitApplied), note: body.note == null ? undefined : str(body.note, 300), providerRefundId: body.providerRefundId == null ? undefined : str(body.providerRefundId, 120) };
       const rec = store.doc("refunds", {})[orderId];
-      if (!rec || (rec.status === "cancelled" && ledger.pay("refunds.json", {}).refunds?.[orderId])) return (await wrap(() => gateway.sidecar(`/api/pay/admin/refunds/${encodeURIComponent(orderId)}`, { method: "PATCH", body: payload }))).refund;
+      if (!rec || (rec.status === "cancelled" && ledger.payRefunds()[orderId])) return (await wrap(() => gateway.sidecar(`/api/pay/admin/refunds/${encodeURIComponent(orderId)}`, { method: "PATCH", body: payload }))).refund;
       if (rec.status === "cancelled") throw new HttpError(404, "refund_not_found", ERRORS.refund_not_found);
       const debits = rec.debits || (rec.debited ? [{ deep: rec.debited, state: "done" }] : []);
       if (action === "cancel") {
@@ -108,7 +110,7 @@ export function createRefunds({ store, ledger, gateway, actions, passes }) {
       }
       if (action === "resolve") {
         if (rec.status === "refunded") throw new HttpError(409, "refund_already_done", ERRORS.refund_already_done);
-        return saveLocal({ ...rec, orderId, status: "refunded", refundedAt: new Date().toISOString(), resolvedBy: by, debits: debits.map((d) => (["debiting", "unknown"].includes(d.state) ? { ...d, state: payload.debitApplied ? "done" : "failed" } : d)) });
+        return saveLocal({ ...rec, orderId, status: "refunded", refundedAt: new Date().toISOString(), resolvedBy: by, providerRefundId: payload.providerRefundId || rec.providerRefundId, debits: debits.map((d) => (["debiting", "unknown"].includes(d.state) ? { ...d, state: payload.debitApplied ? "done" : "failed" } : d.state === "pending" ? { ...d, state: "skipped" } : d)) });
       }
       return saveLocal({ ...rec, orderId, note: payload.note ?? rec.note, providerRefundId: payload.providerRefundId ?? rec.providerRefundId });
     });

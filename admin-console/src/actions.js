@@ -1,7 +1,7 @@
 import { isIP } from "node:net";
 import { KIMI_ECO, KIMI_PUBLIC, KIMI_TAG, ECO_MODEL, LOCKED, PUBLIC_MODEL, QUOTA_PER_DEEP } from "./config.js";
 import { newTokenKey } from "./ledger-writer.js";
-import { jsonObject, multiplierFor } from "./upstream.js";
+import { jsonObject, multiplierFor, upstreamUrl } from "./upstream.js";
 import { HttpError, bad, iso, num, parseJson, str } from "./util.js";
 
 export function amount(v, { min = 0.01, max = 100000, label = "數值" } = {}) {
@@ -10,7 +10,7 @@ export function amount(v, { min = 0.01, max = 100000, label = "數值" } = {}) {
   return n;
 }
 
-const MANAGED_GROUPS = new Set(["default", "standard", "promo"]);
+const MANAGED_GROUPS = new Set(["default", "standard", "promo", "pentest"]);
 const MODEL_ID = /^[\w.:/-]+$/;
 const list = (v) => [...new Set((Array.isArray(v) ? v : String(v || "").split(",")).map((x) => str(x, 120)).filter(Boolean))];
 
@@ -69,9 +69,11 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
   function servedGroups() {
     const ratios = ledger.optionMap("GroupRatio");
     const active = ledger.channels().filter((c) => c.state === "active");
-    const needed = new Set([PUBLIC_MODEL, ECO_MODEL, ...(store?.doc("models", []) || []).filter((m) => m.status === "published").map((m) => m.name)]);
+    const custom = (store?.doc("models", []) || []).filter((m) => m.status === "published");
+    const only = new Map(custom.filter((m) => m.groups?.length).map((m) => [m.name, m.groups]));
+    const needed = new Set([PUBLIC_MODEL, ECO_MODEL, ...custom.map((m) => m.name)]);
     const models = [...needed].filter((m) => active.some((c) => c.models.includes(m)));
-    return Object.keys(ratios).filter((g) => active.some((c) => c.groups.includes(g)) && models.every((m) => active.some((c) => c.groups.includes(g) && c.models.includes(m))));
+    return Object.keys(ratios).filter((g) => active.some((c) => c.groups.includes(g)) && models.every((m) => (only.has(m) && !only.get(m).includes(g)) || active.some((c) => c.groups.includes(g) && c.models.includes(m))));
   }
 
   function requireServed(group) {
@@ -130,11 +132,7 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
     if (patch.tag != null) body.tag = str(patch.tag, 60);
     if (patch.remark != null) body.remark = str(patch.remark, 255);
     if (patch.autoBan != null) body.auto_ban = patch.autoBan ? 1 : 0;
-    if (patch.baseUrl != null) {
-      const url = str(patch.baseUrl, 300);
-      if (!/^https?:\/\//.test(url)) throw bad("invalid_url", "上游網址需以 http(s):// 開頭");
-      body.base_url = url;
-    }
+    if (patch.baseUrl != null) body.base_url = upstreamUrl(cfg, patch.baseUrl);
     let groups = live.groups;
     if (patch.groups != null) {
       groups = list(patch.groups);
@@ -225,8 +223,7 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
       if (!t) throw new HttpError(404, "not_found", "找不到範本渠道");
       p = { type: t.type, baseUrl: t.base_url, models: list(t.models), groups: list(t.group), mapping: parseJson(t.model_mapping, {}), setting: t.setting, settings: t.settings, testModel: t.test_model };
     }
-    const baseUrl = str(input.baseUrl || p.baseUrl, 300);
-    if (!/^https?:\/\//.test(baseUrl)) throw bad("invalid_url", "上游網址需以 http(s):// 開頭");
+    const baseUrl = upstreamUrl(cfg, input.baseUrl || p.baseUrl);
     const extra = input.models || input.templateId ? [] : (store?.doc("models", []) || []).filter((m) => m.status === "published" && m.poolId === pool.id && !m.channelIds?.length);
     const models = input.models ? list(input.models) : [...new Set([...p.models, ...extra.map((m) => m.name)])];
     if (!models.length || models.some((m) => !MODEL_ID.test(m))) throw bad("invalid_model", "渠道模型清單無效");
@@ -494,7 +491,7 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
     if (input.announcement) {
       const a = input.announcement;
       const link = str(a.link, 300);
-      if (link && !/^(https:\/\/|\/)/.test(link)) throw bad("invalid_link", "連結需為 https:// 或站內路徑");
+      if (link && (!/^(https:\/\/[^/\\]|\/(?![/\\]))/.test(link) || /[\s\\]/.test(link))) throw bad("invalid_link", "連結需為 https:// 或站內路徑");
       body.announcement = {
         enabled: Boolean(a.enabled),
         text_zh: str(a.text_zh, 600),

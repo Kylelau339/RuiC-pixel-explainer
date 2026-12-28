@@ -32,6 +32,7 @@ export function createModels({ store, ledger, gateway, actions, routing, upstrea
   const hasUsage = (name) => ledger.usage.refresh().some((r) => r.model === name);
   function reindex() {
     index = new Map([...archived(), ...list()].map((m) => [m.name, { ...costOf(m), costHistory: m.costHistory || [] }]));
+    ledger.usage.setPricing((name) => index.get(name) || null, JSON.stringify([...index]));
   }
   const builtIn = (m) => m.preset === "kimi" || m.name === KIMI_PUBLIC;
   const own = () => list().filter((m) => !builtIn(m));
@@ -61,7 +62,6 @@ export function createModels({ store, ledger, gateway, actions, routing, upstrea
   }
   reindex();
   adoptExternal();
-  ledger.usage.setPricing((name) => index.get(name) || null);
   const managed = (m) => { if (builtIn(m)) throw new HttpError(409, "external_model", "Kimi 由部署流程與付款服務管理"); };
 
   const cacheFree = () => Boolean(ledger.conf("site.json", {})?.promo?.cacheHitFree);
@@ -270,6 +270,17 @@ export function createModels({ store, ledger, gateway, actions, routing, upstrea
         m.costHistory = [...(prev.costHistory || []), { until: Math.floor(Date.now() / 1000), values: before }];
       }
     }
+    if (m.name !== prev.name) {
+      const old = archived().find((x) => x.name === m.name);
+      if (old) {
+        const before = costOf(old);
+        m.costHistory = [...(old.costHistory || [])];
+        if (JSON.stringify(before) !== JSON.stringify(costOf(m))) {
+          if (!canPublish) throw new HttpError(403, "forbidden", "此模型 ID 已有用量紀錄，沿用並修改成本需要擁有者權限");
+          m.costHistory.push({ until: Math.floor(Date.now() / 1000), values: before });
+        }
+      } else delete m.costHistory;
+    }
     if (prev.status === "published") {
       if (!canPublish) throw new HttpError(403, "forbidden", "修改已上線模型需要擁有者權限");
       await routing.requireSupport();
@@ -430,11 +441,11 @@ export function createModels({ store, ledger, gateway, actions, routing, upstrea
     }
     const xs = list();
     if (xs.some((m) => m.status === "publishing" || m.detachPending)) { if (failure) throw failure; return; }
-    const sig = (ms) => ms.map((m) => `${m.id}>${m.upstream || ""}`).sort().join();
+    const sig = (ms) => ms.map((m) => JSON.stringify([m.id, m.upstream || "", m.groups || [], m.max_tokens || null])).sort().join();
     const want = sig(served(xs));
     const doc = routing.read();
     const have = sig(doc.models || []);
-    const stale = (doc.hidden_models || []).includes(KIMI_PUBLIC);
+    const stale = (doc.hidden_models || []).includes(KIMI_PUBLIC) || Boolean(doc.catalog_only) !== Boolean(settings().catalogOnly);
     if ((want !== have || stale) && (await routing.live())) await syncRouting(xs);
     if (failure) throw failure;
   }

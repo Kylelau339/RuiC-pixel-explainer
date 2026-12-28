@@ -2,7 +2,7 @@ import { act, ago, api, banner, btn, can, card, confirmBox, confirmRun, copy, de
 import { costGrid, customerLink, modelPill, mono, price, priceGrid, rowEditor, sub } from "./shared.js";
 
 const CMP = { draft: ["草稿", ""], scheduled: ["排程中", "info"], starting: ["啟動中", "warn"], active: ["進行中", "ok"], ending: ["結束中", "warn"], failed: ["啟動失敗", "bad"], ended: ["已結束", ""], cancelled: ["已取消", ""], expired: ["已過期", "warn"] };
-const RED = { unused: ["未使用", "ok"], used: ["已使用", ""], revoked: ["已撤銷", "bad"] };
+const RED = { unused: ["未使用", "ok"], used: ["已使用", ""], revoked: ["已撤銷", "bad"], expired: ["已過期", "warn"] };
 const SEV = { info: ["資訊", "info"], success: ["成功", "ok"], warning: ["警告", "warn"] };
 const INV = { pending: ["待處理", "warn"], bound: ["已綁定", "info"], qualified: ["已達標", "ok"], rewarded: ["已發放", "ok"], granted: ["已發放", "ok"], done: ["已完成", "ok"], dead: ["已放棄", "bad"], failed: ["失敗", "bad"], rejected: ["已拒絕", "bad"], blocked: ["已封鎖", "bad"], processing: ["處理中", "info"], expired: ["已過期", ""], posted: ["已入帳", "ok"], frozen: ["已凍結", "warn"], reversed: ["已撤回", "bad"], reserved: ["預留中", "info"], inflight: ["處理中", "info"], retrying: ["重試中", "warn"], claimed: ["處理中", "info"], completed: ["已完成", "ok"], active: ["有效", "ok"], ambiguous: ["待確認", "warn"], pending_risk: ["風險審查中", "warn"], revoked: ["已撤回", "bad"], error: ["錯誤", "bad"] };
 const promoPill = (p) => (p.status === "revoked" ? pill("已撤銷", "bad") : p.expires_at && Date.parse(p.expires_at) <= Date.now() ? pill("已過期") : (p.used_count || 0) >= p.max_uses ? pill("已用完") : pill("有效", "ok"));
@@ -133,6 +133,7 @@ export default async function (ctx) {
   ], async (v, idempotencyKey) => {
     const r = await act("/redemptions", { body: { ...v, idempotencyKey } });
     ctx.reload();
+    if (r.replayed) { dialog("兌換碼已產生", h("p", {}, "這批兌換碼先前已產生，請在兌換碼列表查看。")); return; }
     const text = r.codes.join("\n");
     dialog("已產生兌換碼", h("pre", { class: "logbox" }, text), { footer: [btn("下載", () => saveText(`redeem-${v.name}.txt`, text)), btn("複製全部", () => copy(text), { tone: "primary" })] });
   }, {
@@ -290,7 +291,7 @@ export default async function (ctx) {
       ]) : empty("沒有邀請計劃設定"), { actions: inv.program ? btn("編輯", progForm, { sm: true, role: "owner", live: true }) : null }),
       card("註冊邀請碼", table([
         { t: "邀請碼", cls: "mono", f: (s) => s.code }, { t: "贈送", r: true, f: (s) => deep(s.deep) }, { t: "備註", f: (s) => s.note || "—" },
-        { t: "", act: true, f: (s) => [btn("編輯", () => signupForm(s), { sm: true, role: "owner", live: true }), btn("刪除", run("刪除邀請碼", `刪除邀請碼 ${s.code}？`, `/signup-invites/${encodeURIComponent(s.code)}`, "DELETE", { done: "已刪除" }), { sm: true, tone: "danger", role: "operator", live: true })] },
+        { t: "", act: true, f: (s) => [btn("編輯", () => signupForm(s), { sm: true, role: "owner", live: true }), btn("刪除", run("刪除邀請碼", `刪除邀請碼 ${s.code}？`, `/signup-invites/${encodeURIComponent(s.code)}`, "DELETE", { done: "已刪除" }), { sm: true, tone: "danger", role: "owner", live: true })] },
       ], d.signupInvites, { emptyText: "沒有註冊邀請碼" }), { flush: true, actions: btn("新增", () => signupForm(), { sm: true, role: "owner", live: true }) }),
       h("div", { class: "grid g2" },
         card("邀請關係", localList([...inv.relations, ...inv.legacy], (rows) => table([{ t: "邀請人", f: (r) => customerLink(r.inviterId, r.inviter) }, { t: "受邀人", f: (r) => customerLink(r.inviteeId, r.invitee) }, { t: "狀態", f: (r) => invPill(r.status) }], rows, { emptyText: "沒有邀請關係", dense: true }), { match: (r) => `${r.inviter} ${r.invitee} ${r.inviterId} ${r.inviteeId}`, placeholder: "搜尋客戶", size: 10 }), { flush: true }),

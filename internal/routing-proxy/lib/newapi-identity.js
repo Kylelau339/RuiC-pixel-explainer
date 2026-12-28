@@ -56,7 +56,40 @@ export function extractApiKey(authHeader) {
   if (!raw) return null;
   if (/^bearer\s+/i.test(raw)) raw = raw.replace(/^bearer\s+/i, "").trim();
   if (/^sk-/i.test(raw)) raw = raw.slice(3);
-  return raw || null;
+  // New API treats anything after a dash as a channel selector.
+  return raw.split("-")[0] || null;
+}
+
+/** Owner lookup for the sidecar. known=false when the database is unavailable. */
+export function tokenOwner(tokenKey) {
+  const key = extractApiKey(tokenKey);
+  const db = openDb();
+  if (!db) return { known: false, user_id: null };
+  if (!key) return { known: true, user_id: null };
+  try {
+    const row = db
+      .prepare(`SELECT user_id FROM tokens WHERE key = ? AND (deleted_at IS NULL OR deleted_at = '') LIMIT 1`)
+      .get(key);
+    return { known: true, user_id: row?.user_id == null ? null : Number(row.user_id) };
+  } catch {
+    return { known: false, user_id: null };
+  }
+}
+
+/** Current quota state of a token, read fresh for each pass admission. */
+export function tokenQuota(tokenKey) {
+  const key = extractApiKey(tokenKey);
+  const db = key ? openDb() : null;
+  if (!db) return null;
+  try {
+    const row = db
+      .prepare(`SELECT * FROM tokens WHERE key = ? AND (deleted_at IS NULL OR deleted_at = '') LIMIT 1`)
+      .get(key);
+    if (!row || row.id == null || row.remain_quota == null) return null;
+    return { id: Number(row.id), unlimited: Boolean(row.unlimited_quota), remain_quota: Number(row.remain_quota) };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -118,13 +151,12 @@ export function resolveNewApiGroup(authHeader) {
   const db = openDb();
   if (!db) return null;
   try {
-    const stmt = db.prepare(
+    const row = db.prepare(
       `SELECT t."group" AS token_group, u."group" AS user_group
        FROM tokens t JOIN users u ON u.id = t.user_id
        WHERE t.key = ? AND (t.deleted_at IS NULL OR t.deleted_at = '')
        LIMIT 1`
-    );
-    const row = stmt.get(tokenKey) || (tokenKey.includes("-") ? stmt.get(tokenKey.split("-")[0]) : null);
+    ).get(tokenKey);
     if (!row) return null;
     return String(row.token_group || row.user_group || "default");
   } catch {

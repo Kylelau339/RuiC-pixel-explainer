@@ -1,0 +1,159 @@
+#passPanel {
+  margin-top: 32px;
+}
+
+#passPanel > .volt-muted {
+  max-width: 60ch;
+}
+
+#passPanel .cd-paywall_cta {
+  margin: 16px 0 10px;
+}
+
+#passPackages .cd-pack-tile strong {
+  font-size: 18px;
+  line-height: 1.25;
+}
+
+.cd-pass-pocket {
+  margin: 28px 0 20px;
+}
+
+.cd-pass-pocket_head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 14px;
+  margin-bottom: 6px;
+}
+
+.cd-pass-pocket_head h4 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+}
+
+.cd-pass-pocket_counts {
+  font-size: 13px;
+  opacity: 0.7;
+}
+
+.cd-pass-pocket > .volt-muted {
+  margin: 0 0 14px;
+  max-width: 64ch;
+  font-size: 13px;
+}
+
+.cd-pass-pocket_list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 12px;
+}
+
+.cd-pass-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border: 1.5px solid color-mix(in srgb, var(--volt-ink, #111) 14%, transparent);
+  border-radius: 18px;
+  background: #fff;
+  color: var(--volt-ink, #111);
+}
+
+.cd-pass-card--active {
+  border-color: var(--volt-ink, #111);
+  background: color-mix(in srgb, var(--volt-main, #c8f031) 32%, #fff);
+}
+
+.cd-pass-card--queued {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--volt-ink, #111) 40%, transparent);
+}
+
+.cd-pass-card--expired,
+.cd-pass-card--refunded {
+  opacity: 0.62;
+  background: color-mix(in srgb, var(--volt-ink, #111) 3%, #fff);
+}
+
+.cd-pass-card_top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.cd-pass-card_kind {
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.7;
+}
+
+.cd-pass-card_status {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid color-mix(in srgb, var(--volt-ink, #111) 25%, transparent);
+  white-space: nowrap;
+}
+
+.cd-pass-card--active .cd-pass-card_status {
+  background: var(--volt-ink, #111);
+  border-color: var(--volt-ink, #111);
+  color: #fff;
+}
+
+.cd-pass-card_name {
+  font-size: 17px;
+  font-weight: 680;
+  line-height: 1.3;
+}
+
+.cd-pass-card_time {
+  margin: 0;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cd-pass-card--active .cd-pass-card_time {
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.cd-pass-card_meta {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+.cd-pass-card .volt-btn {
+  margin-top: auto;
+  align-self: flex-start;
+}
+
+.cd-pass-billing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.cd-pass-billing select,
+.cd-pass-billing input {
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--volt-ink, #111) 25%, transparent);
+  border-radius: 10px;
+  background: #fff;
+  font: inherit;
+  color: var(--volt-ink, #111);
+}
+
+.cd-pass-billing input {
+  min-width: min(100%, 240px);
+}

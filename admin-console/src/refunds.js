@@ -15,6 +15,7 @@ const ERRORS = {
   refund_not_found: "找不到退款紀錄",
   refund_already_done: "退款已完成",
   refunds_unreadable: "退款紀錄檔無法讀取，已停止寫入",
+  pass_hold: "此客戶目前有進行中的通行證額度暫扣，請稍後再扣回 Deep",
 };
 
 export function createRefunds({ store, ledger, gateway, actions, passes }) {
@@ -53,6 +54,7 @@ export function createRefunds({ store, ledger, gateway, actions, passes }) {
     const need = new Map();
     for (const d of debits) need.set(d.userId, (need.get(d.userId) || 0) + d.deep);
     for (const [uid, deep] of need) if ((ledger.user(uid)?.balanceDeep ?? 0) + 1e-6 < deep) throw new HttpError(409, "insufficient_balance", ERRORS.insufficient_balance);
+    for (const uid of need.keys()) if (passes.openHold(uid)) throw new HttpError(409, "pass_hold", ERRORS.pass_hold);
     let rec = saveLocal({ id: id("rf"), orderId: o.id, rail: o.rail, currency: o.currency, gross, amount: input.amount, full: input.amount >= gross, status: "processing", providerRefundId: input.providerRefundId || null, note: input.note, by: input.by, idempotencyKey: input.idempotencyKey || null, debits, createdAt: new Date().toISOString(), source: "console" });
     for (let i = 0; i < debits.length; i++) {
       rec.debits[i].state = "debiting";
@@ -87,12 +89,26 @@ export function createRefunds({ store, ledger, gateway, actions, passes }) {
       const refund = (await remote()) && (!localPrev || localPrev.status === "cancelled")
         ? (await wrap(() => gateway.sidecar(`/api/pay/admin/refunds/${encodeURIComponent(o.id)}`, { method: "POST", body: input, timeout: 60000 }))).refund
         : await local(o, input);
-      let passRevoked = null;
-      if (isPass && body.revokePass !== false) {
-        try { await passes.act("revoke", { userId: o.uid }); passRevoked = true; } catch { passRevoked = false; }
-      }
-      return { refund, passRevoked };
+      // A pass order refunds the card that order issued, and only while that card is unused.
+      let cardRefund = null;
+      if (isPass && body.refundCard !== false && refund.status === "refunded") cardRefund = await refundOrderCard(o, note, by);
+      return { refund, cardRefund };
     });
+  }
+
+  async function refundOrderCard(o, reason, by) {
+    let found;
+    try { found = await passes.orderCard(o.id); } catch (e) { return { refunded: false, reason: "card_unknown", message: e.message }; }
+    const card = found?.card;
+    if (!card) return { refunded: false, reason: "card_missing" };
+    if (card.status === "refunded") return { refunded: true, already: true, cardId: card.id, status: card.status };
+    if (!card.refundable) return { refunded: false, reason: "card_not_refundable", cardId: card.id, status: card.status };
+    try {
+      await passes.act("refund-card", { userId: o.uid, cardId: card.id, reason }, by);
+      return { refunded: true, cardId: card.id, status: "refunded" };
+    } catch (e) {
+      return { refunded: false, reason: e.code || "card_refund_failed", cardId: card.id, status: card.status, message: e.message };
+    }
   }
 
   function update(orderId, body, by) {

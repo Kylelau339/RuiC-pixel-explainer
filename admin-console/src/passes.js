@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { HttpError, bad, jsonlReader, num, str, userIdOf } from "./util.js";
 
+const CARD_ORDER = { active: 0, queued: 1, unused: 2, expired: 3, refunded: 4 };
+
 /** Optional pass operations, available when the pay sidecar ships the pass engine. */
 export function createPasses({ cfg, ledger, gateway }) {
   const usage = jsonlReader(path.join(cfg.payDataDir, "pass-usage.jsonl"));
@@ -54,19 +56,59 @@ export function createPasses({ cfg, ledger, gateway }) {
 
   const openHold = (uid) => Object.values(holds()).some((h) => h && !h.settled && (Number(h.apiId) === Number(uid) || userIdOf(h.userId) === Number(uid)));
 
+  /** Same choice as the sidecar's latestEntitlement: queued windows are skipped, the latest end wins. */
+  function currentId(rows, now) {
+    let best = null;
+    for (const e of rows) {
+      if (e.revoked || (e.queued && Date.parse(e.validFrom || "") > now)) continue;
+      if (!best || Date.parse(e.validUntil || 0) >= Date.parse(best.validUntil || 0)) best = e;
+    }
+    return best?.id || null;
+  }
+
   function entitlements() {
     const by = ledger.pay("pass-entitlements.json", {}).byUser || {};
     const idx = ledger.userIndex();
     const now = Date.now();
-    return Object.entries(by).flatMap(([uid, rows]) => (Array.isArray(rows) ? rows : []).map((e) => {
+    return Object.entries(by).flatMap(([uid, rows]) => {
+      const list = Array.isArray(rows) ? rows : [];
+      const current = currentId(list, now);
       const id = userIdOf(uid);
-      const until = Date.parse(e.validUntil || 0);
+      return list.map((e) => {
+        const from = Date.parse(e.validFrom || 0);
+        const until = Date.parse(e.validUntil || 0);
+        return {
+          id: e.id, userId: id, username: idx.get(id)?.username || "", planId: e.planId || "", name: e.displayName || e.planId || "", cardId: e.cardId || null,
+          from: e.validFrom || null, until: e.validUntil || null, used: num(e.usageUsed), cap: e.usageCap ?? null, source: e.source || "purchase",
+          current: e.id === current,
+          status: e.revoked ? "revoked" : e.paused ? "paused" : from > now ? "queued" : until > now ? "active" : "expired",
+        };
+      });
+    }).sort((a, b) => String(b.until).localeCompare(String(a.until)));
+  }
+
+  /** Every card in every customer's 卡包, with the state the customer sees. */
+  function cards() {
+    const raw = ledger.pay("pass-cards.json", { cards: [] }).cards || [];
+    const ents = ledger.pay("pass-entitlements.json", {}).byUser || {};
+    const idx = ledger.userIndex();
+    const now = Date.now();
+    return raw.map((c) => {
+      const list = Array.isArray(ents[c.userId]) ? ents[c.userId] : [];
+      const ent = list.find((e) => e.cardId === c.id) || (c.consumeKey ? list.find((e) => e.redeemKey === c.consumeKey) : null) || null;
+      let status = "unused";
+      if (c.state === "refunded") status = "refunded";
+      else if (ent) status = ent.revoked || !(Date.parse(ent.validUntil || "") > now) ? "expired" : Date.parse(ent.validFrom || "") > now ? "queued" : "active";
+      else if (c.state === "activated") status = "expired";
+      const uid = userIdOf(c.userId);
       return {
-        id: e.id, userId: id, username: idx.get(id)?.username || "", planId: e.planId || "", name: e.displayName || e.planId || "",
-        from: e.validFrom || null, until: e.validUntil || null, used: num(e.usageUsed), cap: e.usageCap ?? null, source: e.source || "purchase",
-        status: e.revoked ? "revoked" : e.paused ? "paused" : until > now ? "active" : "expired",
+        id: c.id, userId: uid, username: idx.get(uid)?.username || "", passId: c.passId || null, name: c.displayName || c.planId || "", planId: ent?.planId || c.planId || "",
+        kind: c.kind || "day", paidAt: c.paidAt || null, activatedAt: c.activatedAt || ent?.createdAt || null,
+        from: ent?.validFrom || c.legacyFrom || null, until: ent?.validUntil || c.legacyUntil || null, status,
+        activating: c.state === "activating" && !ent, refundable: c.state === "unused" && !ent,
+        refundedAt: c.refundedAt || null, refundReason: c.refundReason || null,
       };
-    })).sort((a, b) => String(b.until).localeCompare(String(a.until)));
+    }).sort((a, b) => (CARD_ORDER[a.status] - CARD_ORDER[b.status]) || String(b.paidAt).localeCompare(String(a.paidAt)));
   }
 
   function billingModes() {
@@ -108,8 +150,9 @@ export function createPasses({ cfg, ledger, gateway }) {
       available: true,
       summary,
       passes: (list.passes || []).map((p) => ({ ...p, uid: userIdOf(p.user_id), username: idx.get(userIdOf(p.user_id))?.username || "" })),
+      cards: cards(),
       entitlements: entitlements(),
-      engine: { config: engine.config, pool: engine.pool, audit: engine.audit || [], resetCards: engine.reset_cards || [], pilot: engine.pilot || {} },
+      engine: { config: engine.config, pool: engine.pool, audit: engine.audit || [], resetCards: engine.reset_cards || [], pilot: engine.pilot || {}, liveOptions: engine.live_options ?? null },
       billingModes: billingModes(),
       openHolds: Object.values(holds()).filter((h) => h && !h.settled).length,
     };
@@ -126,9 +169,9 @@ export function createPasses({ cfg, ledger, gateway }) {
     return `cd_uid_${uid}`;
   };
 
-  async function act(action, body) {
+  async function act(action, body, by) {
     await require();
-    const send = async (b) => { try { return await gateway.sidecar(`/api/pay/admin/passes/${action}`, { method: "POST", body: b }); } finally { if (action === "reset-card") dropEngine(); } };
+    const send = async (b) => { try { return await gateway.sidecar(`/api/pay/admin/passes/${action}`, { method: "POST", body: { ...b, by } }); } finally { if (action === "reset-card") dropEngine(); } };
     if (action === "grant") return send({ user_id: uidOf(body.userId), plan_id: str(body.planId, 60) });
     if (action === "pause") return send({ user_id: uidOf(body.userId), paused: body.paused !== false });
     if (action === "extend") {
@@ -138,13 +181,34 @@ export function createPasses({ cfg, ledger, gateway }) {
     }
     if (action === "revoke") return send({ user_id: uidOf(body.userId) });
     if (action === "reset-card") return send({ owner: str(body.owner, 80), note: str(body.note, 200) });
+    if (action === "refund-card") {
+      const reason = str(body.reason, 200);
+      if (!reason) throw bad("reason_required", "請填寫退款原因");
+      const cardId = str(body.cardId, 80);
+      if (!cards().some((c) => c.id === cardId)) throw new HttpError(404, "card_not_found", "卡包內找不到此卡");
+      try { return await send({ user_id: uidOf(body.userId), card_id: cardId, reason }); } catch (e) {
+        throw cardError(e);
+      }
+    }
     throw bad("invalid_action", "不支援的操作");
   }
 
-  async function saveEngine(config) {
+  const CARD_ERRORS = { card_not_refundable: "已啟用的卡片不可退款", card_activating: "此卡正在啟用，確認結果前不能退款", card_not_found: "卡包內找不到此卡" };
+  function cardError(e) {
+    const code = Object.keys(CARD_ERRORS).find((k) => String(e.message || "").includes(k) || e.extra?.upstreamStatus === 409 && String(e.message).includes(k));
+    return code ? new HttpError(409, code, CARD_ERRORS[code]) : e;
+  }
+
+  /** The card a pass order paid for, from the sidecar. */
+  async function orderCard(orderId) {
+    await require();
+    return gateway.sidecar(`/api/pay/admin/passes/order-card/${encodeURIComponent(orderId)}`);
+  }
+
+  async function saveEngine(config, by) {
     await require();
     if (!config || typeof config !== "object" || !Array.isArray(config.plans)) throw bad("invalid_config", "通行證設定格式無效");
-    try { return (await gateway.sidecar("/api/pay/admin/passes/engine", { method: "PUT", body: { config } })).config; } finally { dropEngine(); }
+    try { return (await gateway.sidecar("/api/pay/admin/passes/engine", { method: "PUT", body: { config, by } })).config; } finally { dropEngine(); }
   }
 
   /** Mirrors console reset times into the legacy provider list the pass engine reads. */
@@ -163,5 +227,27 @@ export function createPasses({ cfg, ledger, gateway }) {
     dropEngine();
   }
 
-  return { available, view, engine: loadEngine, detail, act, saveEngine, waivedLogIds, adjustLogIds, signature, usageBetween, openHold, entitlements, billingModes, engineFile, syncResets };
+  /**
+   * Copies each linked account's tier and credits into the engine's channel map, the one
+   * source the pool budget reads. Writes only when something changed.
+   */
+  async function syncChannels(accounts) {
+    if (!cfg.writes || !(await available())) return null;
+    const config = engineFile() || (await loadEngine()).config;
+    const channels = { ...(config.pool?.channels || {}) };
+    let changed = false;
+    for (const a of accounts) {
+      if (!a.channelId || a.archived) continue;
+      const plus = a.tier !== "go";
+      const next = { tier: a.tier || "go", credits_7d: num(a.weeklyCredits) || (plus ? 20 : 15), credits_5h: a.fiveHourCredits == null ? null : num(a.fiveHourCredits) };
+      const prev = channels[String(a.channelId)];
+      if (prev && prev.tier === next.tier && num(prev.credits_7d) === next.credits_7d && (prev.credits_5h ?? null) === next.credits_5h) continue;
+      channels[String(a.channelId)] = next;
+      changed = true;
+    }
+    if (!changed) return null;
+    return saveEngine({ ...config, pool: { ...config.pool, channels } }, "console-sync");
+  }
+
+  return { available, view, engine: loadEngine, detail, act, orderCard, saveEngine, waivedLogIds, adjustLogIds, signature, usageBetween, openHold, entitlements, cards, billingModes, engineFile, syncResets, syncChannels };
 }

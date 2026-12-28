@@ -1,7 +1,7 @@
 import { act, ago, api, banner, btn, can, card, changed, confirmBox, confirmRun, copy, dec, deep, dialog, formDialog, h, kv, listView, pill, search, select, table, time, toLocalInput, toast } from "../ui.js";
 import { customerLink, customerPicker, lookupCustomer, mono, sub, tokenPill } from "./shared.js";
 
-export const MODE = { auto: "自動", pass: "通行證", wallet: "錢包", payg: "錢包" };
+export const MODE = { auto: "自動：先用通行證", pass_only: "只用通行證", payg_only: "只用 Deep", pass: "通行證", wallet: "錢包", payg: "錢包" };
 
 function showKey(title, key) {
   dialog(title, h("div", { class: "stack" }, banner("warn", "完整金鑰只會顯示這一次，請立即複製。"), h("div", { class: "secret mono" }, key), h("div", {}, btn("複製金鑰", () => copy(key), { tone: "primary" }))));

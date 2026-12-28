@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { findRelatedPaidOrder } from "./admin-orders-enrich.js";
 import { dataDir } from "./env.js";
 import { debitNewApiDeep, getUserById, QUOTA_PER_DEEP } from "./newapi.js";
+import { openPassHoldForUser } from "./pass-wallet.js";
 
 const file = () => path.join(dataDir(), "refunds.json");
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -67,6 +68,14 @@ function serial(id, fn) {
   locks.set(id, tail);
   tail.then(() => { if (locks.get(id) === tail) locks.delete(id); });
   return run;
+}
+
+/** Whether anyone this refund would debit has an open pass hold on their wallet. */
+export function refundHoldsOpen(orders, order, body = {}) {
+  const users = new Set();
+  if (body.debit && Number(order.deep) > 0) users.add(order.userId);
+  if (body.reverseBonus) for (const o of orders) if (relatedTo(o, orders) === order.id && Number(o.deep) > 0 && String(o.status).toLowerCase() === "paid") users.add(o.userId);
+  return [...users].some((u) => openPassHoldForUser(u));
 }
 
 async function balanceDeep(userId) {
@@ -134,6 +143,8 @@ export function createRefund(orders, orderId, body = {}) {
       if (body.idempotencyKey && prev.idempotencyKey === body.idempotencyKey) return { ok: true, refund: prev, replayed: true };
       return fail(409, "refund_exists");
     }
+    // A pass request holds temporary quota on the wallet; a debit now would take that quota back.
+    if (refundHoldsOpen(orders, order, body)) return fail(409, "pass_hold");
     if (prev?.debits?.some((d) => d.state !== "skipped")) return fail(409, "refund_already_debited");
 
     const share = amount / gross;

@@ -1,4 +1,4 @@
-import { resetPassword } from "./console-api.js?v=prelaunch-01";
+import { resetPassword } from "./console-api.js?v=passes-01";
 
 const COPY = {
   en: {

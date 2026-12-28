@@ -52,7 +52,7 @@ export function createGateway(cfg) {
     return t;
   }
   const sidecar = (p, opts = {}) => {
-    if (/^\/api\/pay\/admin\/(console-ops|refunds|group-ratio|console-models|holidays)(\/|$)/.test(p)) opts = { ...opts, extraHeaders: { ...opts.extraHeaders, "X-CD-Console-Token": consoleToken() } };
+    if (/^\/api\/pay\/admin\/(console-ops|refunds|group-ratio|console-models|holidays|passes)(\/|$)/.test(p)) opts = { ...opts, extraHeaders: { ...opts.extraHeaders, "X-CD-Console-Token": consoleToken() } };
     return request(cfg.sidecarBase, p, opts);
   };
 

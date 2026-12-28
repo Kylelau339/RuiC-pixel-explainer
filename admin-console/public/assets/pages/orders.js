@@ -27,12 +27,13 @@ function refundForm(o, remote, after) {
     { k: "note", label: "退款原因", type: "textarea", required: true, span: 2 },
     !isPass && { k: "debit", label: "按比例扣回 Deep", type: "checkbox", value: true, span: 2 },
     bonuses.length && { k: "reverseBonus", label: `一併扣回相關贈送（${bonuses.map((r) => `${r.label} ${dec(r.deep)} Deep`).join("、")}）`, type: "checkbox", value: true, span: 2 },
-    isPass && { k: "revokePass", label: "同時撤銷通行證", type: "checkbox", value: true, span: 2 },
+    isPass && { k: "refundCard", label: "同時作廢此訂單的卡片（只限未使用的卡片）", type: "checkbox", value: true, span: 2 },
     o.rail === "stripe" && remote && { k: "viaStripe", label: "透過 Stripe 線上退款", type: "checkbox", value: true, span: 2 },
   ], async (v, idempotencyKey) => {
     const r = await act(`/orders/${encodeURIComponent(o.id)}/refund`, { body: { ...v, idempotencyKey } });
-    if (r.refund?.status === "needs_review") toast("退款需要人工確認", "bad"); else if (r.passRevoked !== false) toast("已記錄退款");
-    if (r.passRevoked === false) toast("退款已記錄，但通行證撤銷失敗，請到通行證頁面手動撤銷", "bad");
+    if (r.refund?.status === "needs_review") toast("退款需要人工確認", "bad"); else toast("已記錄退款");
+    if (r.cardRefund?.refunded) toast("此訂單的卡片已作廢");
+    else if (r.cardRefund) toast(r.cardRefund.reason === "card_not_refundable" ? "退款已記錄，但卡片已啟用，不能作廢" : "退款已記錄，但卡片未能作廢，請到通行證頁面的卡包處理", "bad");
     after();
   }, {
     ok: "確認退款", danger: true,
@@ -48,7 +49,7 @@ function refundForm(o, remote, after) {
           ["退款金額", `${cash(o.currency, v.amount)}（原訂單 ${gross(o)}）`],
           ["退款原因", v.note],
           v.providerRefundId && ["付款商退款編號", v.providerRefundId],
-          ...(isPass ? [["通行證", v.revokePass ? "撤銷" : "保留"]] : [
+          ...(isPass ? [["卡片", v.refundCard ? "作廢此訂單未使用的卡片" : "保留"]] : [
             ["扣回本金", v.debit ? deep(principal) : "不扣回"],
             ...bonuses.map((r) => [`${r.label}（${r.username || `#${r.userId}`}）`, v.reverseBonus ? `扣回 ${deep(r.deep)}` : "不扣回"]),
             ...people.filter((x) => x.need > 0).map((x) => [`${x.name} 餘額`, `${deep(x.balance)} → ${deep(x.balance - x.need)}`]),

@@ -10,13 +10,37 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cd-pass-"));
 process.env.CD_PAY_DATA_DIR = tmp;
 process.env.CD_PASS_ENGINE_PATH = path.join(tmp, "pass-engine.json");
 process.env.opcpay_pass_api_key = "test-pass-placeholder";
-delete process.env.CD_PASS_USAGE_CAP_REQUESTS;
 delete process.env.CD_PASS_WINDOW_HOURS;
-delete process.env.CD_PASS_SKU_CAPS;
 
-const { resolveUsageCap, windowMsFromOption, PASS_USAGE_CAP_DEFAULT } = await import(
-  "./pass-config.js"
-);
+const { windowMsFromOption, passPublicConfig } = await import("./pass-config.js");
+const { syncPassCards } = await import("./pass-cards.js");
+const { listEntitlements } = await import("./pass-store.js");
+const { appendUsage } = await import("./pass-usage-ledger.js");
+
+const activated = new Map();
+/** Activate the user's next card, reusing the same card for a repeated key. */
+async function activateNext(service, { userId, idempotencyKey }) {
+  const memo = `${userId}:${idempotencyKey}`;
+  let cardId = activated.get(memo);
+  if (!cardId) {
+    const card = syncPassCards(userId).find((row) => row.state === "unused" || row.state === "activating");
+    cardId = card?.id || "card_missing";
+    activated.set(memo, cardId);
+  }
+  const result = await service.activateCard({ userId, cardId });
+  return { ...result, entitlement: listEntitlements(userId).find((row) => row.cardId === cardId) };
+}
+
+function spendHardCap(userId, atMs) {
+  appendUsage({
+    leaseId: `cap_${userId}`,
+    userId,
+    planId: "day_std",
+    official_micro_usd: 25_000_000,
+    upstream_micro_usd: 10_000_000,
+    at: new Date(atMs).toISOString(),
+  });
+}
 const { createPassService, evaluatePassGate, annotatePassProduct } = await import(
   "./pass-service.js"
 );
@@ -153,17 +177,10 @@ async function test(name, fn) {
   }
 }
 
-await test("safe cap default is finite", () => {
-  const cap = resolveUsageCap(null);
-  assert.equal(cap.cap, PASS_USAGE_CAP_DEFAULT);
-  assert.equal(cap.defaulted, true);
-  process.env.CD_PASS_USAGE_CAP_REQUESTS = "0";
-  assert.equal(resolveUsageCap(null).cap, PASS_USAGE_CAP_DEFAULT);
-  process.env.CD_PASS_USAGE_CAP_REQUESTS = "unlimited";
-  assert.equal(resolveUsageCap(null).cap, PASS_USAGE_CAP_DEFAULT);
-  process.env.CD_PASS_USAGE_CAP_REQUESTS = "40";
-  assert.equal(resolveUsageCap(null).cap, 40);
-  delete process.env.CD_PASS_USAGE_CAP_REQUESTS;
+await test("usage cap comes from the plan hard cap", () => {
+  const cfg = passPublicConfig();
+  assert.equal(cfg.usage_cap_source, "plan_hard_cap");
+  assert.equal("usage_cap_requests" in cfg, false);
 });
 
 await test("window defaults to 24h and honors package hours", () => {
@@ -267,7 +284,7 @@ async function buyAndPay(service, state, userId, key, skuId = "sku_live_a") {
   return paid;
 }
 
-await test("redeem consumes 1, starts window, retry does not consume twice", async () => {
+await test("card activation consumes 1, starts window, retry does not consume twice", async () => {
   const state = {
     caps: caps(),
     product: countProduct(),
@@ -279,7 +296,7 @@ await test("redeem consumes 1, starts window, retry does not consume twice", asy
   let nowMs = Date.parse("2026-12-21T01:00:00Z");
   const service = createPassService({ client, now: () => nowMs });
   await buyAndPay(service, state, "cd_uid_11", "passbuy_once");
-  const first = await service.redeem({
+  const first = await activateNext(service, {
     userId: "cd_uid_11",
     idempotencyKey: "passrdm_once",
   });
@@ -290,7 +307,7 @@ await test("redeem consumes 1, starts window, retry does not consume twice", asy
   const until = Date.parse(first.entitlement.validUntil);
   assert.equal(until - nowMs, 24 * 60 * 60 * 1000);
 
-  const again = await service.redeem({
+  const again = await activateNext(service, {
     userId: "cd_uid_11",
     idempotencyKey: "passrdm_once",
   });
@@ -299,17 +316,16 @@ await test("redeem consumes 1, starts window, retry does not consume twice", asy
 
   await assert.rejects(
     () =>
-      service.redeem({
+      activateNext(service, {
         userId: "cd_uid_11",
         idempotencyKey: "passrdm_second",
       }),
-    (err) => err.body?.error === "pass_already_active"
+    (err) => err.body?.error === "card_not_found"
   );
   assert.equal(state.consumeCount, 1);
 });
 
 await test("expiry and usage cap close the gate", async () => {
-  process.env.CD_PASS_USAGE_CAP_REQUESTS = "2";
   const state = {
     caps: caps(),
     product: countProduct(),
@@ -323,13 +339,14 @@ await test("expiry and usage cap close the gate", async () => {
     now: () => nowMs,
   });
   await buyAndPay(service, state, "cd_uid_12", "passbuy_cap");
-  const redeemed = await service.redeem({
+  const redeemed = await activateNext(service, {
     userId: "cd_uid_12",
     idempotencyKey: "passrdm_cap",
   });
-  assert.equal(redeemed.entitlement.usageCap, 2);
+  assert.equal(redeemed.entitlement.usageCap, undefined);
 
   const one = await service.gate({ userId: "cd_uid_12", record: true });
+  spendHardCap("cd_uid_12", nowMs);
   const two = await service.gate({ userId: "cd_uid_12", record: true });
   assert.equal(one.gate.pass_access, true);
   assert.equal(two.gate.reason, "usage_cap");
@@ -339,7 +356,6 @@ await test("expiry and usage cap close the gate", async () => {
   const expired = await service.gate({ userId: "cd_uid_12", record: true });
   assert.equal(expired.gate.reason, "expired");
   assert.equal(expired.recorded, false);
-  delete process.env.CD_PASS_USAGE_CAP_REQUESTS;
 });
 
 await test("zero remaining asks for purchase and closed consume stays closed", async () => {
@@ -352,14 +368,15 @@ await test("zero remaining asks for purchase and closed consume stays closed", a
   };
   const service = createPassService({ client: mockClient(state) });
   await assert.rejects(
-    () => service.redeem({ userId: "cd_uid_13", idempotencyKey: "passrdm_empty" }),
-    (err) => err.body?.error === "payment_unconfirmed"
+    () => activateNext(service, { userId: "cd_uid_13", idempotencyKey: "passrdm_empty" }),
+    (err) => err.body?.error === "card_not_found"
   );
 
+  await buyAndPay(service, state, "cd_uid_14", "passbuy_closed");
   state.caps = caps({ consumption: false });
   state.remaining = 1;
   await assert.rejects(
-    () => service.redeem({ userId: "cd_uid_14", idempotencyKey: "passrdm_closed" }),
+    () => activateNext(service, { userId: "cd_uid_14", idempotencyKey: "passrdm_closed" }),
     (err) => err.body?.error === "capability_closed"
   );
 });
@@ -377,7 +394,7 @@ await test("unconfirmed consume does not open a window", async () => {
   await buyAndPay(service, state, "cd_uid_15", "passbuy_unk");
   state.consumeMode = "unknown";
   await assert.rejects(
-    () => service.redeem({ userId: "cd_uid_15", idempotencyKey: "passrdm_unk" }),
+    () => activateNext(service, { userId: "cd_uid_15", idempotencyKey: "passrdm_unk" }),
     (err) => err.body?.error === "consume_unconfirmed"
   );
   const gate = evaluatePassGate(null);
@@ -434,15 +451,14 @@ await test("recover records a paid pass after the browser never polls", async ()
   const sale = listOrders().find((row) => row.userId === "cd_uid_21" && row.product === "pass");
   assert.equal(sale?.deep, 0);
   assert.equal(sale?.status, "paid");
-  const redeemed = await service.redeem({
+  const redeemed = await activateNext(service, {
     userId: "cd_uid_21",
     idempotencyKey: "passrdm_recover",
   });
   assert.equal(redeemed.consumed, 1);
 });
 
-await test("redeem uses the mapped plan window and SKU cap", async () => {
-  process.env.CD_PASS_SKU_CAPS = JSON.stringify({ sku_live_b: 7 });
+await test("card activation uses the mapped plan window", async () => {
   const state = {
     caps: caps(),
     product: {
@@ -458,18 +474,16 @@ await test("redeem uses the mapped plan window and SKU cap", async () => {
   let nowMs = Date.parse("2026-12-21T03:00:00Z");
   const service = createPassService({ client: mockClient(state), now: () => nowMs });
   await buyAndPay(service, state, "cd_uid_22", "passbuy_window", "sku_live_b");
-  const redeemed = await service.redeem({
+  const redeemed = await activateNext(service, {
     userId: "cd_uid_22",
     idempotencyKey: "passrdm_window",
   });
-  assert.equal(redeemed.entitlement.usageCap, 7);
+  assert.equal(redeemed.entitlement.planId, "day_fast");
   assert.equal(Date.parse(redeemed.entitlement.validUntil) - nowMs, 24 * 60 * 60 * 1000);
   assert.equal(redeemed.consumed, 2);
-  delete process.env.CD_PASS_SKU_CAPS;
 });
 
-await test("window usage is metered from request counts and then refused", async () => {
-  process.env.CD_PASS_USAGE_CAP_REQUESTS = "2";
+await test("window usage is metered and the plan hard cap refuses", async () => {
   const state = {
     caps: caps(),
     product: countProduct(),
@@ -483,15 +497,16 @@ await test("window usage is metered from request counts and then refused", async
     readUsage: async () => ({ ok: true, requests }),
   });
   await buyAndPay(service, state, "cd_uid_23", "passbuy_meter");
-  await service.redeem({ userId: "cd_uid_23", idempotencyKey: "passrdm_meter" });
-  requests = 2;
+  await activateNext(service, { userId: "cd_uid_23", idempotencyKey: "passrdm_meter" });
+  requests = 500;
   const shown = await service.entitlement("cd_uid_23");
-  assert.equal(shown.entitlement.usage_used, 2);
+  assert.equal(listEntitlements("cd_uid_23")[0].usageUsed, 500);
+  assert.equal(shown.gate.pass_access, true, "request counts alone do not cap a pass");
+  spendHardCap("cd_uid_23", Date.now());
   const refused = await service.gate({ userId: "cd_uid_23", record: true });
   assert.equal(refused.refused, true);
   assert.equal(refused.gate.reason, "usage_cap");
   assert.equal(refused.gate.covers_api_request, false);
-  delete process.env.CD_PASS_USAGE_CAP_REQUESTS;
 });
 
 await test("same client key does not overwrite another user's pass", async () => {
@@ -643,7 +658,7 @@ await test("expiry remainder ignores a purchase made after the window", async ()
   let nowMs = Date.parse("2026-12-21T05:00:00Z");
   const service = createPassService({ client: mockClient(state), now: () => nowMs });
   await buyAndPay(service, state, "cd_uid_71", "passbuy_exp_a");
-  await service.redeem({ userId: "cd_uid_71", idempotencyKey: "passrdm_exp_a" });
+  await activateNext(service, { userId: "cd_uid_71", idempotencyKey: "passrdm_exp_a" });
   nowMs += 24 * 60 * 60 * 1000 + 1;
   await buyAndPay(service, state, "cd_uid_71", "passbuy_exp_b");
   state.remaining = 1;
@@ -654,7 +669,6 @@ await test("expiry remainder ignores a purchase made after the window", async ()
 });
 
 await test("unpaid intent stays bound to the first sku", async () => {
-  process.env.CD_PASS_SKU_CAPS = JSON.stringify({ sku_live_a: 3, sku_live_b: 9 });
   const state = {
     caps: caps(),
     product: {
@@ -697,14 +711,13 @@ await test("unpaid intent stays bound to the first sku", async () => {
   const ledger = getPassLedgerByPurchase("cd_uid_81", "passbuy_bound");
   assert.equal(ledger.skuId, "sku_live_a");
   assert.equal(Number(ledger.grossCny), 9.9);
-  const redeemed = await service.redeem({
+  const redeemed = await activateNext(service, {
     userId: "cd_uid_81",
     idempotencyKey: "passrdm_bound",
   });
   assert.equal(redeemed.entitlement.skuId, "sku_live_a");
-  assert.equal(redeemed.entitlement.usageCap, 3);
+  assert.equal(redeemed.entitlement.planId, "day_std");
   assert.equal(Date.parse(redeemed.entitlement.validUntil) - nowMs, 24 * 60 * 60 * 1000);
-  delete process.env.CD_PASS_SKU_CAPS;
 });
 
 await test("late confirmation keeps counts from a checkout started in the window", async () => {
@@ -718,7 +731,7 @@ await test("late confirmation keeps counts from a checkout started in the window
   let nowMs = Date.parse("2026-12-21T07:00:00Z");
   const service = createPassService({ client: mockClient(state), now: () => nowMs });
   await buyAndPay(service, state, "cd_uid_91", "passbuy_late_a");
-  await service.redeem({ userId: "cd_uid_91", idempotencyKey: "passrdm_late_a" });
+  await activateNext(service, { userId: "cd_uid_91", idempotencyKey: "passrdm_late_a" });
   state.txStatus = "PENDING";
   await service.purchase({
     userId: "cd_uid_91",
@@ -784,7 +797,7 @@ await test("recovery repairs a paid sale before newer unpaid checkouts", async (
   const { runPassRecoverOnce } = await import("./pass-recover.js");
   await runPassRecoverOnce({ client });
   assert.equal(getPassLedgerByPurchase("cd_uid_92", "passbuy_repair_sale")?.paidAt != null, true);
-  await service.redeem({ userId: "cd_uid_92", idempotencyKey: "passrdm_repair_sale" });
+  await activateNext(service, { userId: "cd_uid_92", idempotencyKey: "passrdm_repair_sale" });
 });
 
 await test("expiry reconstruction includes an in-window purchase after a stale observation", async () => {
@@ -798,7 +811,7 @@ await test("expiry reconstruction includes an in-window purchase after a stale o
   let nowMs = Date.parse("2026-12-21T08:00:00Z");
   const service = createPassService({ client: mockClient(state), now: () => nowMs });
   await buyAndPay(service, state, "cd_uid_93", "passbuy_stale_a");
-  await service.redeem({ userId: "cd_uid_93", idempotencyKey: "passrdm_stale_a" });
+  await activateNext(service, { userId: "cd_uid_93", idempotencyKey: "passrdm_stale_a" });
   await service.accessFor("cd_uid_93");
   await buyAndPay(service, state, "cd_uid_93", "passbuy_stale_b");
   nowMs += 24 * 60 * 60 * 1000 + 1;
@@ -824,7 +837,7 @@ await test("access observation waits out a concurrent redeem", async () => {
   });
   const accessPromise = service.accessFor("cd_uid_94");
   await new Promise((resolve) => setTimeout(resolve, 20));
-  const redeemPromise = service.redeem({
+  const redeemPromise = activateNext(service, {
     userId: "cd_uid_94",
     idempotencyKey: "passrdm_race_access",
   });
@@ -849,7 +862,7 @@ await test("expiry snapshot does not absorb a purchase confirmed during the bala
   let nowMs = Date.parse("2026-12-21T09:00:00Z");
   const service = createPassService({ client: mockClient(state), now: () => nowMs });
   await buyAndPay(service, state, "cd_uid_95", "passbuy_race_exp");
-  await service.redeem({ userId: "cd_uid_95", idempotencyKey: "passrdm_race_exp" });
+  await activateNext(service, { userId: "cd_uid_95", idempotencyKey: "passrdm_race_exp" });
   nowMs += 24 * 60 * 60 * 1000 + 1;
   let release;
   state.accessHold = new Promise((resolve) => {
@@ -884,7 +897,7 @@ await test("expiry reconstruction includes a checkout started before redeem and 
     idempotencyKey: "passbuy_pre_b",
     callbackURL: "https://cachedeep.com/console?tab=credits&pass=return",
   });
-  await service.redeem({ userId: "cd_uid_96", idempotencyKey: "passrdm_pre_a" });
+  await activateNext(service, { userId: "cd_uid_96", idempotencyKey: "passrdm_pre_a" });
   const { getPassLedgerByPurchase } = await import("./pass-store.js");
   assert.equal(getPassLedgerByPurchase("cd_uid_96", "passbuy_pre_a").remainingAtRedeem.remaining, 0);
   nowMs += 1;
@@ -915,7 +928,7 @@ await test("expiry reconstruction does not double-count a pack paid before redee
   nowMs += 1;
   await buyAndPay(service, state, "cd_uid_97", "passbuy_prepaid_b");
   state.remaining = 2;
-  await service.redeem({ userId: "cd_uid_97", idempotencyKey: "passrdm_prepaid_a" });
+  await activateNext(service, { userId: "cd_uid_97", idempotencyKey: "passrdm_prepaid_a" });
   const { getPassLedgerByPurchase } = await import("./pass-store.js");
   const redeemed = getPassLedgerByPurchase("cd_uid_97", "passbuy_prepaid_a");
   assert.equal(redeemed.remainingAtRedeem.remaining, 1);
@@ -943,7 +956,7 @@ await test("abandoned later checkout does not block an expiry snapshot", async (
   let nowMs = Date.parse("2026-12-21T12:00:00Z");
   const service = createPassService({ client: mockClient(state), now: () => nowMs });
   await buyAndPay(service, state, "cd_uid_98", "passbuy_abandon_a");
-  await service.redeem({ userId: "cd_uid_98", idempotencyKey: "passrdm_abandon_a" });
+  await activateNext(service, { userId: "cd_uid_98", idempotencyKey: "passrdm_abandon_a" });
   const { getPassLedgerByPurchase, savePassIntent, savePassLedger } = await import("./pass-store.js");
   const redeemed = getPassLedgerByPurchase("cd_uid_98", "passbuy_abandon_a");
   savePassLedger({ id: redeemed.id, userId: "cd_uid_98", remainingAtRedeem: null });
@@ -978,7 +991,7 @@ await test("expiry snapshot is not replaced by a later live balance", async () =
   let nowMs = Date.parse("2026-12-21T04:00:00Z");
   const service = createPassService({ client: mockClient(state), now: () => nowMs });
   await buyAndPay(service, state, "cd_uid_51", "passbuy_expiry");
-  await service.redeem({ userId: "cd_uid_51", idempotencyKey: "passrdm_expiry" });
+  await activateNext(service, { userId: "cd_uid_51", idempotencyKey: "passrdm_expiry" });
   state.remaining = 4;
   nowMs += 24 * 60 * 60 * 1000 + 1;
   await service.gate({ userId: "cd_uid_51" });
@@ -1011,7 +1024,7 @@ await test("redeem maps each paid sku to its plan", async () => {
   const redeemAt = Date.now() - 1000;
   const service = createPassService({ client: mockClient(state), now: () => redeemAt });
   await buyAndPay(service, state, "cd_uid_201", "passbuy_std", "sku_live_a");
-  const std = await service.redeem({ userId: "cd_uid_201", idempotencyKey: "passrdm_std" });
+  const std = await activateNext(service, { userId: "cd_uid_201", idempotencyKey: "passrdm_std" });
   assert.equal(std.entitlement.skuId, "sku_live_a");
   assert.equal(std.entitlement.planId, "day_std");
   const stdAdmit = await admitPassRequest(
@@ -1023,7 +1036,7 @@ await test("redeem maps each paid sku to its plan", async () => {
   releasePassSlot(stdAdmit.lease_id);
 
   await buyAndPay(service, state, "cd_uid_202", "passbuy_fast", "sku_live_b");
-  const fast = await service.redeem({ userId: "cd_uid_202", idempotencyKey: "passrdm_fast" });
+  const fast = await activateNext(service, { userId: "cd_uid_202", idempotencyKey: "passrdm_fast" });
   assert.equal(fast.entitlement.skuId, "sku_live_b");
   assert.equal(fast.entitlement.planId, "day_fast");
   const fastAdmit = await admitPassRequest(

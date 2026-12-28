@@ -50,14 +50,19 @@ const ecoLog = {
 const flash = codingCreditsFromLog(flashLog);
 const eco = codingCreditsFromLog(ecoLog);
 assert.equal(flash.multiplier, 0.42);
-assert.equal(eco.multiplier, 0.27);
+assert.equal(eco.multiplier, 0.42, "eco is charged at 1214 while 1214 serves it");
+const ownEco = codingCreditsFromLog(ecoLog, {
+  ...readPassEngineConfig(),
+  multipliers: { ...readPassEngineConfig().multipliers, eco_served_by_1214: false },
+});
+assert.equal(ownEco.multiplier, 0.27);
 assert.ok(Math.abs(flash.credits - 0.3 * 0.42) < 1e-9);
-assert.ok(Math.abs(eco.credits - 0.3 * 0.27) < 1e-9);
+assert.ok(Math.abs(eco.credits - 0.3 * 0.42) < 1e-9);
 
 const agg = aggregateConsumeLogs([flashLog, ecoLog]);
-const expected = 0.3 * 0.42 + 0.3 * 0.27;
+const expected = 0.3 * 0.42 + 0.3 * 0.42;
 assert.ok(Math.abs(agg.totals.est_burn_usd - expected) < 1e-6);
-assert.ok(Math.abs(agg.totals.shared_remaining_credits_usd - (74 - expected)) < 1e-3);
+assert.ok(Math.abs(agg.totals.shared_remaining_credits_usd - (74 * 5 - expected)) < 1e-3);
 assert.equal(agg.models[0].pack_credit_usd, agg.models[1].pack_credit_usd);
 
 const seeded = readPassEngineConfig();
@@ -133,7 +138,7 @@ assert.equal(keyFingerprint("  sk-abc  "), keyFingerprint("abc"));
 
 const { sharedPoolState } = await import("./pass-pool.js");
 const blockedPool = await sharedPoolState(readPassEngineConfig(), Date.now(), [], {
-  logBurn: { ok: true, burn7: usdToMicro(74), burn5: 0 },
+  logBurn: { ok: true, burn7: usdToMicro(74 * 5), burn5: 0 },
 });
 assert.equal(blockedPool.pass_blocked, true);
 assert.equal(blockedPool.spill_to_api_wallet, false);
@@ -994,7 +999,11 @@ orphanHolds.holds.hold_orphan.at = new Date(Date.now() - 20_000).toISOString();
 fs.writeFileSync(holdsFile, JSON.stringify(orphanHolds));
 assert.equal(openPassHoldForUser("91"), true);
 await reconcilePassWalletHolds(orphanDeps);
-assert.deepEqual(orphanCredits, []);
+assert.equal(openPassHoldForUser("91"), true, "a restart waits for the proxy to settle");
+orphanHolds.holds.hold_orphan.at = new Date(Date.now() - 3 * 60_000).toISOString();
+fs.writeFileSync(holdsFile, JSON.stringify(orphanHolds));
+await reconcilePassWalletHolds(orphanDeps);
+assert.deepEqual(orphanCredits, [33]);
 assert.equal(JSON.parse(fs.readFileSync(holdsFile, "utf8")).holds.hold_orphan.settled, true);
 assert.equal(openPassHoldForUser("91"), false);
 

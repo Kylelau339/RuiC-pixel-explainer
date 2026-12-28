@@ -10,9 +10,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cd-pass-cards-"));
 process.env.CD_PAY_DATA_DIR = tmp;
 process.env.CD_PASS_ENGINE_PATH = path.join(tmp, "pass-engine.json");
 process.env.opcpay_pass_api_key = "test-pass-placeholder";
-delete process.env.CD_PASS_USAGE_CAP_REQUESTS;
 delete process.env.CD_PASS_WINDOW_HOURS;
-delete process.env.CD_PASS_SKU_CAPS;
 
 const { createPassService } = await import("./pass-service.js");
 const { defaultPassEngineConfig, validatePassEngineConfig, writePassEngineConfig } = await import("./pass-engine-config.js");
@@ -572,8 +570,8 @@ await test("one B purchase issues one B card and activation consumes 2 counts", 
     h.state.remaining = 1;
     await assert.rejects(() => h.service.activateCard({ userId: other, cardId: short.id }), (e) => e.body?.error === "purchase_required");
     h.state.remaining = 2;
-    const legacy = await h.service.redeem({ userId: other, idempotencyKey: "passrdm_real" });
-    assert.equal(legacy.consumed, 2);
+    const retried = await h.service.activateCard({ userId: other, cardId: short.id });
+    assert.equal(retried.consumed, 2);
     assert.equal(h.state.remaining, 0);
   })
 );
@@ -602,17 +600,14 @@ await test("a month card is offered once it exists in OPCPay and is mapped", () 
   })
 );
 
-await test("legacy redeem uses up a card and cannot reuse card keys", async () => {
+await test("card activation is the only way to open a window", async () => {
   const h = harness();
   const userId = "cd_uid_113";
   const [card] = await buy(h, userId, "buy_old");
-  await h.service.redeem({ userId, idempotencyKey: "passrdm_old" });
+  assert.equal(h.service.redeem, undefined);
+  await h.service.activateCard({ userId, cardId: card.id });
   assert.equal(store.getPassCard(card.id).state, "activated");
   assert.equal((await h.service.activateCard({ userId, cardId: card.id })).already, true);
-  await assert.rejects(
-    () => h.service.redeem({ userId, idempotencyKey: "passact_forged" }),
-    (e) => e.body?.error === "idempotency_key_reserved"
-  );
 });
 
 await test("card routes use the session user only", async () => {
@@ -634,7 +629,12 @@ await test("card routes use the session user only", async () => {
     throw Object.assign(new Error("down"), { status: 502, body: { error: "upstream_down" } });
   };
   try {
-    assert.deepEqual(await call("GET", "/pass/plans", {}, null), { status: 502, payload: { error: "upstream_down" } });
+    for (const route of ["/pass/plans", "/pass/product", "/pass/capabilities"]) {
+      assert.equal(await call("GET", route, {}, null), undefined);
+    }
+    const failedPlans = await call("GET", "/pass/plans", {}, { userId: "cd_uid_114" });
+    assert.equal(failedPlans.status, 502);
+    assert.equal(failedPlans.payload.error, "pass_upstream_unavailable");
   } finally {
     opcpay.prototype.product = product;
   }

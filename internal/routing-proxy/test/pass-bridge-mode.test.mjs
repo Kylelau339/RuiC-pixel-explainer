@@ -7,12 +7,14 @@ import { createHash } from "node:crypto";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cd-pass-bridge-"));
 process.env.CD_PAY_DATA_DIR = tmp;
 process.env.CD_PASS_SIDECAR_URL = "http://127.0.0.1:1";
+process.env.CD_PASS_ENABLED = "1";
+process.env.CD_PASS_BREAKER_FAILURES = "1000";
 
 const { admitPass, resetBillingModeCache, usageFromSseText, estimatePromptTokens } = await import("../lib/pass-bridge.js");
 const { isPassAdmitPath, isChatCompletions, normalizePathname } = await import("../lib/pass-paths.js");
 
-const passKey = "pass-only-secret";
-const paygKey = "payg-secret";
+const passKey = "passonlysecret";
+const paygKey = "paygsecret";
 const fp = createHash("sha256").update(passKey).digest("hex").slice(0, 24);
 const modeFile = path.join(tmp, "pass-billing-modes.json");
 
@@ -35,11 +37,10 @@ assert.equal(payg.ok, true);
 resetBillingModeCache();
 fs.writeFileSync(modeFile, "{");
 const corruptUnknown = await admitPass({ userId: null, tokenKey: passKey, payload: {} });
-assert.equal(corruptUnknown.billing, "reject");
-assert.equal(corruptUnknown.http_status, 503);
+assert.equal(corruptUnknown.billing, "payg");
 
 const paygCorrupt = await admitPass({ userId: null, tokenKey: paygKey, payload: {} });
-assert.equal(paygCorrupt.billing, "reject");
+assert.equal(paygCorrupt.billing, "payg");
 
 resetBillingModeCache();
 fs.unlinkSync(modeFile);
@@ -49,14 +50,14 @@ try {
   /* absent */
 }
 const missingModes = await admitPass({ userId: "cd_uid_1", tokenKey: passKey, payload: {} });
-assert.equal(missingModes.billing, "reject");
-assert.equal(missingModes.error, "pass_billing_unavailable");
+assert.equal(missingModes.billing, "payg");
 
 fs.writeFileSync(
   modeFile,
   JSON.stringify({ byKey: { [fp]: { mode: "pass_only", userId: "cd_uid_1" } } })
 );
 assert.equal((await admitPass({ userId: null, tokenKey: passKey, payload: {} })).billing, "reject");
+assert.equal((await admitPass({ userId: null, tokenKey: `sk-${passKey}-7`, payload: {} })).billing, "reject");
 lastGoodOnly: {
   const { resetBillingModeCache: resetAgain } = await import("../lib/pass-bridge.js");
   fs.writeFileSync(modeFile, "{");

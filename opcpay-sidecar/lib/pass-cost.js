@@ -2,7 +2,7 @@
  * Official-equivalent cost in integer micro-USD.
  * 1 USD = 1_000_000 micro-USD. Upstream cost = official face × model multiplier.
  */
-import { readPassEngineConfig } from "./pass-engine-config.js";
+import { ecoMultiplier, readPassEngineConfig } from "./pass-engine-config.js";
 import { QUOTA_PER_USD } from "./newapi.js";
 
 export function officialMicroUsd(tokens, config = readPassEngineConfig()) {
@@ -20,7 +20,7 @@ export function officialMicroUsd(tokens, config = readPassEngineConfig()) {
 
 export function multiplierForModel(model, config = readPassEngineConfig()) {
   const name = String(model || "");
-  if (name.endsWith("-eco") || name === config.models.eco) return config.multipliers.eco;
+  if (name.endsWith("-eco") || name === config.models.eco) return ecoMultiplier(config);
   return config.multipliers.flash_1214;
 }
 
@@ -52,4 +52,12 @@ export function usdToMicro(usd) {
 
 export function microToUsd(micro) {
   return Math.round(Number(micro) || 0) / 1_000_000;
+}
+
+/** The model id a consume log carries once internal eco ids are scrubbed. */
+export function publicModelName(model, config = readPassEngineConfig()) {
+  const name = String(model || "");
+  if (!name) return name;
+  if (name === config.models.eco || name === config.models.fast || name.endsWith("-eco")) return config.models.public;
+  return name;
 }

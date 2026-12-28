@@ -43,14 +43,15 @@ Node 18+ service wrapping [`opcpay`](https://www.npmjs.com/package/opcpay) and S
 | POST | `/api/stripe/webhook` | Raw body; `checkout.session.completed` → settle |
 | POST | `/api/pay/consume` | Idempotent consume |
 | GET | `/api/pay/pass/status` | Pass project enabled? (`opcpay_pass_api_key` present). No key value |
-| GET | `/api/pay/pass/product` | Live OPCPay options mapped to published plans |
-| GET | `/api/pay/pass/plans` | The same offered plans with live names and prices |
+| GET | `/api/pay/pass/product` | Session → live OPCPay options mapped to published plans |
+| GET | `/api/pay/pass/plans` | Session → the same offered plans with live prices and plan names |
+| GET | `/api/pay/pass/capabilities` | Session → OPCPay pass capabilities |
+| POST | `/api/pay/pass/billing-mode` | Session + owned `token_key` → `auto`, `pass_only`, or `payg_only` |
 | POST | `/api/pay/pass/purchase` | Session + live `sku_id` → Alipay URL. Return ≠ paid |
 | POST | `/api/pay/pass/transaction/query` | Poll ≥15s. `PAID` records the voucher only — does not credit Deep |
 | GET | `/api/pay/pass/cards` | Session → 卡包: unused, active, queued, expired, refunded cards |
 | POST | `/api/pay/pass/cards/activate` | Session + `card_id` → start or queue that card's window. Idempotent per card |
-| POST | `/api/pay/pass/redeem` | Legacy: consume the oldest unused card's plan count and start it |
-| GET | `/api/pay/pass/entitlement` | Window, expiry, and usage-cap gate |
+| GET | `/api/pay/pass/entitlement` | Window, expiry, and plan hard-cap gate |
 | GET | `/api/pay/admin/passes/summary` | Admin pass sales, active, expired, failures |
 | GET | `/api/pay/admin/passes` | Admin pass ledger list |
 | GET | `/api/pay/admin/passes/:id` | Admin pass detail |
@@ -111,6 +112,27 @@ Also available as `https://api.cachedeep.com/pay/*` and `https://api.cachedeep.c
 **Invite free card:** grant on invitee first cumulative **paid** top-up ≥ 50 Deep; billing via post-credit rebate (not global `CacheRatio`). Launch promo `promo.cacheHitFree` stays separate (`CacheRatio=0`).
 
 **Page return / callback is never payment success.** Only `transactionQuery` status `PAID` (then settle). `UNKNOWN` ≠ unpaid.
+
+## Pass admission
+
+`POST /api/pay/pass/redeem` was removed; use `POST /api/pay/pass/cards/activate`. Token ownership is checked through the routing proxy (`/internal/pass/token-owner`), falling back to the caller's own New API session. See `docs/opcpay-integration.md` for the billing flow.
+
+| Variable | Where | Default | Purpose |
+|---|---|---|---|
+| `CD_PASS_ENABLED` | routing proxy | off | Turns on pass admission. While off, the proxy never calls the sidecar. |
+| `CD_PASS_SIDECAR_URL` | routing proxy | `http://127.0.0.1:8790` | Sidecar base URL for admission and settlement. |
+| `CD_PASS_INTERNAL_SECRET` | both | unset | Shared secret for `/internal/pass/*` between containers. |
+| `CD_PAY_DATA_DIR` | both | `/opt/cachedeep/opcpay-sidecar/data` on the proxy | Pay data directory. The proxy reads `pass-billing-modes.json` and `pass-active-users.json` from it. |
+| `CD_PASS_ADMIT_TIMEOUT_MS` | routing proxy | `4000` | Admission timeout. |
+| `CD_PASS_BREAKER_FAILURES` | routing proxy | `3` | Consecutive sidecar failures that open the circuit breaker. |
+| `CD_PASS_BREAKER_COOLDOWN_MS` | routing proxy | `15000` | How long the breaker stays open before one probe. |
+| `CD_PASS_SETTLE_RETRY_MS` | routing proxy | `2000` | Base delay for retrying failed settle and release calls. |
+| `CD_PASS_TOKEN_DB_PATH` | routing proxy | unset | Writable path to the New API SQLite database, used to top up and restore `remain_quota` on limited tokens. |
+| `CD_ROUTING_PROXY_URL` | sidecar | `http://127.0.0.1:8788` | Routing proxy used for token ownership and token quota. |
+| `CD_PASS_POOL_REFRESH_MS` | sidecar | `60000` | Background refresh interval for pool usage. |
+| `CD_PASS_POOL_STALE_MS` | sidecar | `900000` | Age after which pool usage counts as unmeasured. |
+| `CD_PASS_ORPHAN_GRACE_MS` | sidecar | `120000` | Wait after a restart before recovering a hold the proxy has not settled. |
+| `CD_PASS_USAGE_RETENTION_DAYS` | sidecar | `35` | Days of pass usage kept (minimum 31). |
 
 ## Ops
 

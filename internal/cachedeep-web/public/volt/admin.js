@@ -3329,7 +3329,7 @@ async function loadUserPass(userId) {
         <dt>狀態</dt><dd>${escapeHtml(String(pass.status || "—"))}</dd>
         <dt>有效至</dt><dd>${escapeHtml(String(pass.valid_until || "—"))}</dd>
         <dt>剩餘次數</dt><dd>${escapeHtml(String(pass.remaining_counts ?? "—"))}</dd>
-        <dt>時效內用量</dt><dd>${escapeHtml(String(pass.usage_used ?? 0))} / ${escapeHtml(String(pass.usage_cap ?? "—"))}</dd>`;
+        <dt>時效內用量</dt><dd>${escapeHtml(String(pass.usage_used ?? 0))} 次 · 上限 ${escapeHtml(String(pass.usage_pct ?? 0))}%</dd>`;
     }
   } catch {
     if (empty) {
@@ -3406,7 +3406,7 @@ function bindPassEngineAdmin() {
       while (cfg.plans.some((plan) => plan.id === `plan_${n}`)) n += 1;
       cfg.plans = [
         ...cfg.plans,
-        { ...template, id: `plan_${n}`, kind: "month", window: "30d", name: "月卡", published: false, price_cny: null, sku_id: null },
+        { ...template, id: `plan_${n}`, kind: "month", window: "30d", name: "月卡", display_name: "", published: false, price_cny: null, sku_id: null },
       ];
       paintPassPlanEditor(cfg);
     } catch (e) {
@@ -3456,6 +3456,10 @@ async function loadPassEngine() {
   }
   if ($("#passMult1214")) $("#passMult1214").value = cfg.multipliers?.flash_1214 ?? "";
   if ($("#passMultEco")) $("#passMultEco").value = cfg.multipliers?.eco ?? "";
+  if ($("#passEcoOn1214")) $("#passEcoOn1214").checked = cfg.multipliers?.eco_served_by_1214 !== false;
+  if ($("#passPoolAccounts")) $("#passPoolAccounts").value = cfg.pool?.accounts ?? 5;
+  if ($("#passPoolTotal7d")) $("#passPoolTotal7d").value = cfg.pool?.total_7d_credits_usd ?? "";
+  if ($("#passPoolRemainSub")) $("#passPoolRemainSub").textContent = `共用池 · 預算 ${pool.window_7d?.budget_credits_usd ?? "—"}`;
   if ($("#passFxCny")) $("#passFxCny").value = cfg.fx?.cny_per_usd ?? "";
   if ($("#passMonthlyFee")) $("#passMonthlyFee").value = cfg.monthly_fee_usd ?? "";
   if ($("#passResetCost")) $("#passResetCost").value = cfg.reset_card_cost_usd ?? "";
@@ -3494,6 +3498,7 @@ function paintPassPlanEditor(cfg) {
           .join("")}</select>`;
       row.innerHTML = `<strong>${escapeHtml(String(plan.id))}</strong>
         <label>名稱 <input data-k="name" value="${escapeHtml(String(plan.name || ""))}" /></label>
+        <label>客戶顯示名稱 <input data-k="display_name" maxlength="40" placeholder="沿用 OPCPay 名稱" value="${escapeHtml(String(plan.display_name || ""))}" /></label>
         <label>類型 ${pick("kind", plan.kind, Object.entries(ADMIN_CARD_KIND))}</label>
         <label>時效 ${pick("window", plan.window, ["5h", "24h", "7d", "30d"].map((w) => [w, w]))}</label>
         <label>通道 ${pick("route", plan.route, [["eco", "標準"], ["fast_then_eco", "高速"]])}</label>
@@ -3517,14 +3522,18 @@ function collectPassEngineConfig() {
   }
   const cfg = window.__passEngineConfig;
   cfg.multipliers = {
+    ...(cfg.multipliers || {}),
     flash_1214: Number($("#passMult1214")?.value),
     eco: Number($("#passMultEco")?.value),
+    eco_served_by_1214: $("#passEcoOn1214") ? $("#passEcoOn1214").checked : cfg.multipliers?.eco_served_by_1214 !== false,
   };
   cfg.fx = { ...(cfg.fx || {}), cny_per_usd: Number($("#passFxCny")?.value) };
   cfg.monthly_fee_usd = Number($("#passMonthlyFee")?.value);
   cfg.reset_card_cost_usd = Number($("#passResetCost")?.value);
   cfg.pool = {
     ...(cfg.pool || {}),
+    accounts: Number($("#passPoolAccounts")?.value) || cfg.pool?.accounts || 5,
+    total_7d_credits_usd: Number($("#passPoolTotal7d")?.value) || null,
     shield_7d_credits_usd: Number($("#passShield7d")?.value),
     shield_5h_credits_usd: Number($("#passShield5h")?.value),
     alert_pct: Number($("#passAlertPct")?.value),
@@ -3539,6 +3548,7 @@ function collectPassEngineConfig() {
     return {
       ...plan,
       name: val("name")?.value || plan.name,
+      display_name: val("display_name")?.value?.trim() || "",
       kind: val("kind")?.value || plan.kind,
       window: val("window")?.value || plan.window,
       route: val("route")?.value || plan.route,

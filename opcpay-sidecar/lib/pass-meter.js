@@ -6,6 +6,7 @@ import { getUserById } from "./newapi.js";
 import { listAllUserConsumeLogs } from "./user-usage.js";
 import {
   latestEntitlement,
+  listEntitlements,
   listPassEntitlementUsers,
   saveEntitlement,
   savePassLedger,
@@ -49,11 +50,14 @@ export async function meterUserPass(userId, opts = {}) {
   if (!usage?.ok || !Number.isFinite(Number(usage.requests))) {
     return { ok: false, metered: false, reason: usage?.error || "usage_unavailable" };
   }
-  const nextUsed = Math.max(Number(entitlement.usageUsed || 0), Number(usage.requests));
-  if (nextUsed === Number(entitlement.usageUsed || 0)) {
+  // Re-read so a pause or extend made during the usage lookup survives.
+  const current = listEntitlements(userId).find((row) => row.id === entitlement.id);
+  if (!current) return { ok: false, metered: false, reason: "no_pass" };
+  const nextUsed = Math.max(Number(current.usageUsed || 0), Number(usage.requests));
+  if (nextUsed === Number(current.usageUsed || 0)) {
     return { ok: true, metered: false, usage_used: nextUsed };
   }
-  const saved = saveEntitlement({ ...entitlement, usageUsed: nextUsed });
+  const saved = saveEntitlement({ ...current, usageUsed: nextUsed });
   if (entitlement.passId) {
     savePassLedger({ id: entitlement.passId, usageUsed: nextUsed });
   }

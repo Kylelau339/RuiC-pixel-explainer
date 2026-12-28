@@ -233,7 +233,8 @@ import {
   registerResetCard,
   listResetCards,
 } from "./lib/pass-admin-ops.js";
-import { reconcilePassWalletHolds } from "./lib/pass-wallet.js";
+import { reconcilePassHolds } from "./lib/pass-settle.js";
+import { startPassMaintenance } from "./lib/pass-maintenance.js";
 import { readUsageRows, sumOfficialMicro } from "./lib/pass-usage-ledger.js";
 import { buildAdminDetectors } from "./lib/admin-detectors.js";
 import { buildAdminUsageBoard } from "./lib/admin-usage-board.js";
@@ -2501,7 +2502,7 @@ async function handler(req, res) {
 
     // 通行證 count project — separate key. Missing key disables only this path.
     if (pathname === "/pass" || pathname.startsWith("/pass/")) {
-      return handlePassHttp(req, res, url, pathname, {
+      return await handlePassHttp(req, res, url, pathname, {
         send,
         requireSession,
         readJson,
@@ -4121,10 +4122,20 @@ server.listen(PORT, BIND, () => {
   startFreeCardBilling();
   startSettleRecover(pay);
   startPassRecover();
-  void reconcilePassWalletHolds();
-  setInterval(() => {
-    void reconcilePassWalletHolds();
-  }, 60_000).unref?.();
+  startPassMaintenance();
+  let reconciling = false;
+  const reconcile = () => {
+    if (reconciling) return;
+    reconciling = true;
+    Promise.resolve()
+      .then(() => reconcilePassHolds())
+      .catch((e) => console.error(JSON.stringify({ level: "error", msg: "pass_reconcile", error: e.message })))
+      .finally(() => {
+        reconciling = false;
+      });
+  };
+  reconcile();
+  setInterval(reconcile, 30_000).unref?.();
   startStatusHistoryJob();
   startPricingWindowSync();
   // API-134: keep GroupRatio=0 inside free window; restore when it ends.

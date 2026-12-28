@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { dataDir } from "./env.js";
+import { readLedger, viewLedger, writeLedger } from "./pass-ledger-file.js";
 
 const MODES = new Set(["auto", "pass_only", "payg_only"]);
 
@@ -13,13 +14,13 @@ function modePath() {
   return path.join(dataDir(), "pass-billing-modes.json");
 }
 
-/** Same normalization as the routing proxy: trim, drop Bearer, drop a leading sk-. */
+/** Same normalization as the routing proxy: trim, drop Bearer, a leading sk-, and any -suffix. */
 export function normalizeTokenKey(tokenKey) {
   let raw = String(tokenKey || "").trim();
   if (!raw) return "";
   if (/^bearer\s+/i.test(raw)) raw = raw.replace(/^bearer\s+/i, "").trim();
   if (/^sk-/i.test(raw)) raw = raw.slice(3);
-  return raw;
+  return raw.split("-")[0];
 }
 
 export function keyFingerprint(tokenKey) {
@@ -29,18 +30,14 @@ export function keyFingerprint(tokenKey) {
 }
 
 function readAll() {
-  try {
-    return JSON.parse(fs.readFileSync(modePath(), "utf8"));
-  } catch {
-    return { byKey: {} };
-  }
+  return viewLedger(modePath(), { byKey: {} });
 }
 
-function writeAll(data) {
-  fs.mkdirSync(path.dirname(modePath()), { recursive: true });
-  const tmp = `${modePath()}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
-  fs.renameSync(tmp, modePath());
+/** Create the mode file at startup so the proxy can read it before anyone saves a mode. */
+export function ensureBillingModeFile() {
+  if (fs.existsSync(modePath())) return false;
+  writeLedger(modePath(), { byKey: {} });
+  return true;
 }
 
 export function normalizeBillingMode(mode) {
@@ -61,17 +58,18 @@ export function setBillingMode({ userId, tokenKey, mode }) {
   if (!normalized || !fp || !userId) {
     const err = new Error("invalid_billing_mode");
     err.status = 400;
+    err.local = true;
     err.body = { ok: false, error: "invalid_billing_mode" };
     throw err;
   }
-  const data = readAll();
+  const data = readLedger(modePath(), { byKey: {} });
   data.byKey = data.byKey || {};
   data.byKey[fp] = {
     userId,
     mode: normalized,
     updatedAt: new Date().toISOString(),
   };
-  writeAll(data);
+  writeLedger(modePath(), data);
   return { ok: true, mode: normalized, key_fp: fp };
 }
 

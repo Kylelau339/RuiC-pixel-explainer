@@ -10,7 +10,7 @@ import { readPassEngineConfig } from "./pass-engine-config.js";
 import { latestEntitlement } from "./pass-store.js";
 import { entitlementUsage } from "./pass-usage-ledger.js";
 import { getBillingMode, listBillingModes, setBillingMode } from "./pass-billing-mode.js";
-import { resolveUserIdFromToken } from "./pass-token-identity.js";
+import { tokenOwnedBy } from "./pass-token-identity.js";
 import { planById, planForSku } from "./pass-engine-config.js";
 
 const DEFAULT_CALLBACK = "https://cachedeep.com/console?tab=credits&pass=return";
@@ -67,6 +67,9 @@ export async function handlePassHttp(req, res, url, pathname, helpers) {
     });
   }
 
+  const session = requireSession(req, res);
+  if (!session) return;
+
   if (req.method === "GET" && sub === "/plans" && !passConfigured()) {
     return send(req, res, 200, { ok: true, plans: [] });
   }
@@ -75,12 +78,11 @@ export async function handlePassHttp(req, res, url, pathname, helpers) {
     return send(req, res, 503, disabledPassPayload());
   }
 
-  const service = createPassService({
-    client: createPassClient(),
-    readUsage: readPassWindowUsage,
-  });
-
   try {
+    const service = helpers.service || createPassService({
+      client: createPassClient(),
+      readUsage: readPassWindowUsage,
+    });
     if (req.method === "GET" && sub === "/plans") {
       return send(req, res, 200, { ok: true, plans: await service.readPlans() });
     }
@@ -95,9 +97,6 @@ export async function handlePassHttp(req, res, url, pathname, helpers) {
         limitations: caps.limitations || [],
       });
     }
-
-    const session = requireSession(req, res);
-    if (!session) return;
 
     if (req.method === "GET" && sub === "/access") {
       return send(req, res, 200, await service.accessFor(session.userId));
@@ -134,9 +133,10 @@ export async function handlePassHttp(req, res, url, pathname, helpers) {
       if (rejectClientUser(body, res, req, send)) return;
       const tokenKey = String(body.token_key || "").trim();
       if (!tokenKey) return send(req, res, 400, { error: "token_key_required" });
-      const owner = resolveUserIdFromToken(tokenKey);
-      if (!owner || owner !== session.userId) {
-        return send(req, res, 403, { error: "token_not_owned" });
+      const auth = String(req.headers.authorization || "");
+      const accessToken = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+      if (!(await tokenOwnedBy(tokenKey, session.userId, { accessToken }))) {
+        return send(req, res, 403, { error: "token_not_owned", message: "無法確認此金鑰屬於目前帳戶。" });
       }
       const saved = setBillingMode({
         userId: session.userId,
@@ -146,7 +146,7 @@ export async function handlePassHttp(req, res, url, pathname, helpers) {
       return send(req, res, 200, saved);
     }
     if (req.method === "GET" && sub === "/pending") {
-      await service.recoverUser(session.userId);
+      await service.recoverUser(session.userId, { throttle: true });
       return send(req, res, 200, {
         ok: true,
         pending: service.pending(session.userId),
@@ -200,28 +200,6 @@ export async function handlePassHttp(req, res, url, pathname, helpers) {
       return send(req, res, 200, result);
     }
 
-    if (req.method === "POST" && sub === "/redeem") {
-      const body = await readJson(req);
-      if (rejectClientUser(body, res, req, send)) return;
-      if (body.amount != null && Number(body.amount) !== 1) {
-        return send(req, res, 400, {
-          error: "amount_not_allowed",
-          message: "Redeem consumes the count of the card's plan.",
-        });
-      }
-      let idem = readIdempotency(req, body);
-      if (!idem.ok && idem.error === "idempotency_key_required") {
-        idem = { ok: true, value: service.newKey("passrdm", session.userId) };
-      } else if (!idem.ok) {
-        return send(req, res, 400, { error: idem.error, message: idem.message });
-      }
-      const result = await service.redeem({
-        userId: session.userId,
-        idempotencyKey: idem.value,
-      });
-      return send(req, res, 200, result);
-    }
-
     if (req.method === "GET" && sub === "/cards") {
       return send(req, res, 200, await service.pocket(session.userId));
     }
@@ -247,8 +225,17 @@ export async function handlePassHttp(req, res, url, pathname, helpers) {
 
     return send(req, res, 404, { error: "not_found", path: pathname });
   } catch (e) {
-    if (e?.body && e?.status) {
+    if (e?.local && e.body && e.status) {
       return send(req, res, e.status, e.body);
+    }
+    if (e?.body || e?.status || e?.name === "opcpayError") {
+      console.error(JSON.stringify({ level: "warn", msg: "pass_upstream_error", status: e.status || null }));
+      const status = e.status === 429 ? 429 : 502;
+      return send(req, res, status, {
+        ok: false,
+        error: status === 429 ? "pass_rate_limited" : "pass_upstream_unavailable",
+        message: "通行證服務暫時無法使用，請稍後再試。",
+      });
     }
     throw e;
   }

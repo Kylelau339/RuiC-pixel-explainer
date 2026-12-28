@@ -8,7 +8,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { listConsumeLogs } from "./newapi.js";
 import { burnUsdFromLog } from "./route-mix.js";
-import { readPassEngineConfig } from "./pass-engine-config.js";
+import { ecoMultiplier, readPassEngineConfig } from "./pass-engine-config.js";
 
 /** Coding Plan credit burn multiplier defaults. Admin pass-engine config overrides these. */
 export const FLASH_MULTIPLIER = 0.42;
@@ -40,7 +40,7 @@ export function defaultCostModel() {
   try {
     const live = readPassEngineConfig();
     flash = live.multipliers.flash_1214;
-    eco = live.multipliers.eco;
+    eco = ecoMultiplier(live);
   } catch {
     /* seed defaults */
   }

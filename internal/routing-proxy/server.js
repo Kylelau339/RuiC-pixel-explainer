@@ -42,7 +42,7 @@
 import fs from "node:fs";
 import http from "node:http";
 import dns from "node:dns";
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { Readable } from "node:stream";
 import { decidePool } from "./lib/score.js";
 import { applyPayloadLastUserDebugPrefix } from "./lib/debug-prefix.js";
@@ -53,22 +53,41 @@ import {
   accountKeyFromIdentity,
   publicRpmTiers,
 } from "./lib/free-api-rpm.js";
-import { resolveNewApiIdentity } from "./lib/newapi-identity.js";
+import {
+  resolveRequestIdentity,
+  swapRequestKey,
+  tokenOwner,
+  tokenQuota,
+  unlimitedSiblingKey,
+} from "./lib/newapi-identity.js";
+import { adjustTokenQuota, tokenQuotaWritable } from "./lib/pass-token-quota.js";
 import {
   addAccountTokens,
   tokensFromChatJson,
   tokensFromStreamText,
   freeApiUsageStats,
 } from "./lib/free-api-usage.js";
-import { admitPass, settlePass, releasePass, usageFromSseText } from "./lib/pass-bridge.js";
+import {
+  admitPass,
+  attachPassRequest,
+  passBreakerState,
+  passEnabled,
+  pendingPassRetries,
+  settlePass,
+  releasePass,
+  usageFromSseText,
+} from "./lib/pass-bridge.js";
 import {
   normalizePathname,
   isChatCompletions,
   isHeavyRelayPath,
   isPassAdmitPath,
+  isRelayPath,
+  isResponsesPath,
+  modelFromPath,
   isModelsList,
 } from "./lib/pass-paths.js";
-import { paceSseBlock, paceDelayMs } from "./lib/sse-pace.js";
+import { paceSseBlock, createPacer, createSseFramer, sseContentChars } from "./lib/sse-pace.js";
 import { createInflightSplit } from "./lib/inflight-split.js";
 
 // Prefer IPv4 on Docker / dual-stack hosts (avoids AAAA stall quirks).
@@ -300,6 +319,10 @@ function inflightSnapshot() {
 }
 
 function refreshPassLimits() {
+  if (!passEnabled()) {
+    inflightSplit.setReserved(0);
+    return;
+  }
   const file =
     process.env.CD_PASS_ENGINE_PATH || "/opt/cachedeep/config/pass-engine.json";
   try {
@@ -1200,16 +1223,175 @@ async function fetchUpstreamWithRetry(target, init, { retries = UPSTREAM_RETRIES
   };
 }
 
-async function proxy(req, res, { rewriteBody, filterModels, preferPool } = {}) {
+function upstreamRequestId(response) {
+  return response?.headers?.get?.("x-oneapi-request-id") || response?.headers?.get?.("x-one-api-request-id") || null;
+}
+
+function requestIdentity(req, url) {
+  try {
+    return resolveRequestIdentity(req, url);
+  } catch {
+    return { userId: null, username: null, tokenKey: null };
+  }
+}
+
+function writePassReject(res, decision) {
+  res.writeHead(decision.http_status || 403, { "content-type": "application/json" });
+  res.end(
+    JSON.stringify({
+      error: {
+        message: decision.message || "通行證請求未能完成。",
+        type: "invalid_request_error",
+        code: decision.error || "pass_rejected",
+      },
+    })
+  );
+}
+
+/**
+ * Tracks one admitted request. Cleanup is attached before admission and slot
+ * acquisition so a client that leaves early cannot leak either.
+ */
+function createPassSession(res, identity, { payload, model, nonChat = false } = {}) {
+  const s = {
+    decision: null,
+    slot: null,
+    gone: false,
+    closed: false,
+    settled: false,
+    upstreamStarted: false,
+    upstreamOk: false,
+    requestId: null,
+    usageText: "",
+    swapKey: null,
+    get active() {
+      return s.decision?.billing === "pass";
+    },
+    sawUpstream(response) {
+      s.awaitingUpstream = false;
+      s.upstreamOk = Boolean(response && response.status >= 200 && response.status < 300);
+      const id = upstreamRequestId(response);
+      if (id && id !== s.requestId) {
+        s.requestId = id;
+        if (s.active && s.upstreamOk) attachPassRequest(s.decision.lease_id, id);
+      }
+      if (s.closed && s.active && !s.settled) void s.finish(s.usageText, true);
+    },
+    async finish(text, disconnected) {
+      if (!s.active || s.settled) return;
+      s.settled = true;
+      if (!s.upstreamOk) {
+        await releasePass(s.decision.lease_id);
+        return;
+      }
+      const usage = usageFromSseText(text || "", payload || {});
+      await settlePass({
+        lease_id: s.decision.lease_id,
+        user_id: identity.userId,
+        plan_id: s.decision.plan_id,
+        model: model || (nonChat ? undefined : s.decision.model),
+        route: s.decision.route,
+        request_id: s.requestId || undefined,
+        non_chat: nonChat,
+        prompt_tokens: usage.prompt_tokens,
+        completion_tokens: usage.completion_tokens,
+        cache_tokens: usage.cache_tokens,
+        disconnected: Boolean(disconnected),
+        estimated: usage.estimated,
+      });
+    },
+    cleanup() {
+      s.slot?.release?.();
+      s.slot = null;
+      if (!s.decision) return;
+      if (s.active) {
+        // Upstream may still bill a request whose headers have not arrived.
+        if (!s.settled && !s.awaitingUpstream) void s.finish(s.usageText, true);
+      } else if (s.decision.payg_lease_id && !s.settled) {
+        s.settled = true;
+        void releasePass(s.decision.payg_lease_id);
+      }
+    },
+    async admit(opts = {}) {
+      let token = null;
+      if (passEnabled() && identity.userId && identity.tokenKey && !opts.paygOnly) {
+        token = tokenQuota(identity.tokenKey);
+        if (token && !token.unlimited && !tokenQuotaWritable()) {
+          s.swapKey = unlimitedSiblingKey(identity.tokenKey);
+          token = null;
+        }
+      }
+      s.decision = await admitPass({
+        userId: identity.userId,
+        tokenKey: identity.tokenKey,
+        payload: payload || {},
+        billingModel: model,
+        anyModel: nonChat && !model,
+        token,
+        ...opts,
+      });
+      if (!s.active) s.swapKey = null;
+      if (s.closed) {
+        s.cleanup();
+        return false;
+      }
+      if (s.decision?.billing === "reject") {
+        s.settled = true;
+        writePassReject(res, s.decision);
+        return false;
+      }
+      return true;
+    },
+    async acquire(locale) {
+      const slot = await acquireInflightSlot(s.active ? "pass" : "payg");
+      if (slot.ok) s.slot = slot;
+      if (s.closed) {
+        s.cleanup();
+        return false;
+      }
+      if (!slot.ok) {
+        s.cleanup();
+        const soft = softUnavailableError({
+          status: 503,
+          detail: slot.reason === "queue_full" ? "busy_queue_full" : "busy_retry",
+          retryable: true,
+          locale,
+          retryAfter: 5,
+        });
+        soft.headers["x-cd-inflight"] = "shed";
+        res.writeHead(soft.status, soft.headers);
+        res.end(JSON.stringify(soft.body));
+        return false;
+      }
+      return true;
+    },
+  };
+  const close = () => {
+    if (!res.writableEnded) s.gone = true;
+    s.closed = true;
+    s.cleanup();
+  };
+  res.on("close", close);
+  res.on("finish", close);
+  if (res.destroyed) close();
+  return s;
+}
+
+async function proxy(req, res, { rewriteBody, filterModels, pass } = {}) {
   const url = new URL(req.url || "/", `http://${req.headers.host}`);
-  const target = `${UPSTREAM}${url.pathname}${url.search}`;
+  let search = url.search;
   const clientLocale = resolveClientLocale(req.headers["accept-language"]);
 
-  const headers = { ...req.headers };
+  let headers = { ...req.headers };
+  if (pass?.swapKey) {
+    const swapped = swapRequestKey(headers, url, pass.swapKey);
+    headers = swapped.headers;
+    search = swapped.search;
+  }
+  const target = `${UPSTREAM}${url.pathname}${search}`;
   delete headers.host;
   delete headers["content-length"];
   stripClientForceHeaders(headers);
-  if (preferPool) headers["x-cd-prefer-pool"] = preferPool;
 
   let body = rewriteBody;
   if (body == null && req.method !== "GET" && req.method !== "HEAD") {
@@ -1222,6 +1404,7 @@ async function proxy(req, res, { rewriteBody, filterModels, preferPool } = {}) {
     headers["content-length"] = String(body.length);
   }
 
+  if (pass?.active) pass.awaitingUpstream = true;
   const fetched = await fetchUpstreamWithRetry(target, {
     method: req.method,
     headers,
@@ -1230,6 +1413,7 @@ async function proxy(req, res, { rewriteBody, filterModels, preferPool } = {}) {
   });
 
   if (fetched.error && !fetched.response) {
+    pass?.sawUpstream(null);
     const soft = softUnavailableError({
       status: 503,
       detail: fetched.error?.message || "upstream_unreachable",
@@ -1241,6 +1425,7 @@ async function proxy(req, res, { rewriteBody, filterModels, preferPool } = {}) {
   }
 
   const upstream = fetched.response;
+  pass?.sawUpstream(upstream);
   const outHeaders = {};
   upstream.headers.forEach((v, k) => {
     if (k === "transfer-encoding") return;
@@ -1291,6 +1476,10 @@ async function proxy(req, res, { rewriteBody, filterModels, preferPool } = {}) {
     return;
   }
 
+  if (pass?.active) {
+    pass.usageText = outBuf.toString("utf8");
+    await pass.finish(pass.usageText, pass.gone);
+  }
   // Always scrub OD/provider strings on proxied JSON/text (errors + models).
   outBuf = scrubClientResponseBuffer(outBuf);
   outHeaders["content-length"] = String(outBuf.length);
@@ -1304,12 +1493,8 @@ async function handleChat(req, res) {
   const authHeader = req.headers.authorization;
   const authFp = authFingerprint(authHeader) || "anon";
   const clientLocale = resolveClientLocale(req.headers["accept-language"]);
-  let identity = { userId: null, username: null, tokenKey: null };
-  try {
-    identity = resolveNewApiIdentity(authHeader);
-  } catch {
-    /* identity optional */
-  }
+  const reqUrl = new URL(req.url || "/", `http://${req.headers.host}`);
+  const identity = requestIdentity(req, reqUrl);
   const accountKey = accountKeyFromIdentity(identity, authFp);
   const rpm = checkFreeApiRpm({ accountKey, identity });
   if (!rpm.ok) {
@@ -1392,79 +1577,18 @@ async function handleChat(req, res) {
     return;
   }
 
-  const passDecision = await admitPass({
-    userId: identity.userId,
-    tokenKey: identity.tokenKey,
-    payload: next,
-  });
-  if (passDecision?.billing === "reject") {
-    res.writeHead(passDecision.http_status || 403, { "content-type": "application/json" });
-    res.end(
-      JSON.stringify({
-        error: {
-          message: passDecision.message || "通行證請求未能完成。",
-          type: "invalid_request_error",
-          code: passDecision.error || "pass_rejected",
-        },
-      })
-    );
-    return;
-  }
-  const passActive = passDecision?.billing === "pass";
+  const pass = createPassSession(res, identity, { payload: next });
+  if (!(await pass.admit())) return;
+  const passDecision = pass.decision;
+  const passActive = pass.active;
   if (passActive && passDecision.model) {
     next.model = passDecision.model;
   }
   if (next.stream && (passActive || next.stream_options?.include_usage)) {
     next.stream_options = { ...(next.stream_options || {}), include_usage: true };
   }
-
-  const slot = await acquireInflightSlot(passActive ? "pass" : "payg");
-  if (!slot.ok) {
-    if (passActive) await releasePass(passDecision.lease_id);
-    else if (passDecision?.payg_lease_id) await releasePass(passDecision.payg_lease_id);
-    const soft = softUnavailableError({
-      status: 503,
-      detail: slot.reason === "queue_full" ? "busy_queue_full" : "busy_retry",
-      retryable: true,
-      locale: clientLocale,
-      retryAfter: 5,
-    });
-    soft.headers["x-cd-inflight"] = "shed";
-    res.writeHead(soft.status, soft.headers);
-    res.end(JSON.stringify(soft.body));
-    return;
-  }
-  let passSettled = false;
-  let passUsageText = "";
-  const finishPass = async (text, disconnected) => {
-    if (!passActive || passSettled) return;
-    passSettled = true;
-    const usage = usageFromSseText(text || "", next);
-    await settlePass({
-      lease_id: passDecision.lease_id,
-      user_id: identity.userId,
-      plan_id: passDecision.plan_id,
-      model: passDecision.model,
-      route: passDecision.route,
-      prompt_tokens: usage.prompt_tokens,
-      completion_tokens: usage.completion_tokens,
-      cache_tokens: usage.cache_tokens,
-      disconnected: Boolean(disconnected),
-      estimated: usage.estimated,
-    });
-  };
-  const releaseOnce = (() => {
-    let done = false;
-    return () => {
-      if (done) return;
-      done = true;
-      slot.release?.();
-      if (passActive && !passSettled) void finishPass(passUsageText, true);
-      if (!passActive && passDecision?.payg_lease_id) void releasePass(passDecision.payg_lease_id);
-    };
-  })();
-  res.on("close", releaseOnce);
-  res.on("finish", releaseOnce);
+  if (!(await pass.acquire(clientLocale))) return;
+  const finishPass = (text, disconnected) => pass.finish(text, disconnected);
 
   const routeMeta = {
     pool: decision.pool,
@@ -1481,7 +1605,7 @@ async function handleChat(req, res) {
   const url = new URL(req.url || "/", `http://${req.headers.host}`);
   const target = `${UPSTREAM}${url.pathname}${url.search}`;
 
-  const headers = { ...req.headers };
+  const headers = pass.swapKey ? swapRequestKey(req.headers, reqUrl, pass.swapKey).headers : { ...req.headers };
   delete headers.host;
   stripClientForceHeaders(headers);
   headers["content-type"] = "application/json";
@@ -1494,7 +1618,6 @@ async function handleChat(req, res) {
       .digest("hex")
       .slice(0, 16);
   }
-  if (passActive && passDecision.prefer_plus) headers["x-cd-prefer-pool"] = "plus";
   if (debug.msgId) {
     headers["x-cd-msg-id"] = debug.msgId;
     headers["x-cd-msg-ts"] = debug.ts;
@@ -1503,6 +1626,7 @@ async function handleChat(req, res) {
   const wantsStream = Boolean(next.stream);
 
   let fetched;
+  pass.awaitingUpstream = passActive;
   try {
     fetched = await fetchUpstreamWithRetry(target, {
       method: "POST",
@@ -1510,6 +1634,7 @@ async function handleChat(req, res) {
       body: rewriteBody,
     });
   } catch (e) {
+    pass.sawUpstream(null);
     const soft = softUnavailableError({
       status: 503,
       detail: e?.message || "upstream_unreachable",
@@ -1522,6 +1647,7 @@ async function handleChat(req, res) {
   }
 
   if (fetched.error && !fetched.response) {
+    pass.sawUpstream(null);
     const soft = softUnavailableError({
       status: 503,
       detail: fetched.error?.message || "upstream_unreachable",
@@ -1534,6 +1660,7 @@ async function handleChat(req, res) {
   }
 
   const upstream = fetched.response;
+  pass.sawUpstream(upstream);
   const outHeaders = {};
   upstream.headers.forEach((v, k) => {
     if (k === "transfer-encoding" || k === "content-length") return;
@@ -1806,6 +1933,7 @@ async function handleChat(req, res) {
             headers,
             body: rewriteBody,
           });
+          if (retryFetched.response) pass.sawUpstream(retryFetched.response);
           if (clientGone) return;
           if (retryFetched.error && !retryFetched.response) {
             // fetchUpstreamWithRetry already exhausted API-174 flaps
@@ -1952,7 +2080,7 @@ async function handleChat(req, res) {
     } else if (clientGone) {
       clearKa();
       cancelActiveReader();
-      await finishPass(passUsageText, true);
+      await finishPass(pass.usageText, true);
       return;
     } else {
       if (bootstrapResumed) {
@@ -1964,21 +2092,22 @@ async function handleChat(req, res) {
       const scrubber = createClientBodyScrubber(); // API-168 eco + API-172 OD
       let textBuf = "";
       let clientBytes = 0;
+      const paced = passActive && Number(passDecision.tok_s) > 0;
+      const framer = paced ? createSseFramer() : null;
+      const pacer = paced ? createPacer(passDecision.tok_s) : null;
       const writeScrubbed = async (rawChunk) => {
         if (!rawChunk) return;
         textBuf += rawChunk;
-        passUsageText = textBuf;
+        pass.usageText = textBuf;
         if (clientGone) return;
         if (textBuf.length > 2_000_000) {
           textBuf = textBuf.slice(-500_000);
         }
         let scrubbed = scrubber.push(rawChunk);
         const pieces = [];
-        if (scrubbed && passActive && passDecision.tok_s) {
-          const blocks = String(scrubbed).split("\n\n");
-          for (const block of blocks) {
-            if (!block) continue;
-            pieces.push(...paceSseBlock(`${block}\n\n`, {
+        if (scrubbed && paced) {
+          for (const block of framer.push(String(scrubbed))) {
+            pieces.push(...paceSseBlock(block, {
               jsonObject: Boolean(passDecision.json_object),
               maxChars: Math.max(8, Math.floor(Number(passDecision.tok_s) / 2)),
             }));
@@ -1995,9 +2124,9 @@ async function handleChat(req, res) {
             markClientGone();
             return;
           }
-          if (passActive && passDecision.tok_s) {
-            const wait = paceDelayMs(Math.max(1, Math.ceil(piece.length / 4)), passDecision.tok_s);
-            if (wait > 0) await sleep(Math.min(wait, 250));
+          if (paced) {
+            const wait = pacer.delayFor(sseContentChars(piece));
+            if (wait >= 4) await sleep(Math.min(wait, 1000));
           }
         }
       };
@@ -2024,8 +2153,8 @@ async function handleChat(req, res) {
           return;
         }
         textBuf += decoder.decode();
-        passUsageText = textBuf;
-        const tail = scrubber.flush();
+        pass.usageText = textBuf;
+        const tail = (framer ? framer.flush() : "") + (scrubber.flush() || "");
         if (tail) {
           try {
             res.write(Buffer.from(tail));
@@ -2058,7 +2187,7 @@ async function handleChat(req, res) {
         // API-194: client already left — release quietly (inflight via close/finish)
         if (clientGone || res.writableEnded || res.destroyed) {
           cancelActiveReader();
-          await finishPass(passUsageText || textBuf, true);
+          await finishPass(pass.usageText || textBuf, true);
           return;
         }
         // API-181: never abrupt destroy — soft SSE if client already got headers
@@ -2077,6 +2206,7 @@ async function handleChat(req, res) {
                     headers,
                     body: rewriteBody,
                   });
+                  if (mid.response && mid.response.status >= 200 && mid.response.status < 300) pass.sawUpstream(mid.response);
                   // Only resume into a successful 2xx stream — never pipe 4xx/5xx bodies
                   if (
                     !clientGone &&
@@ -2107,8 +2237,8 @@ async function handleChat(req, res) {
                       return;
                     }
                     textBuf += decoder.decode();
-                    passUsageText = textBuf;
-                    const midTail = scrubber.flush();
+                    pass.usageText = textBuf;
+                    const midTail = (framer ? framer.flush() : "") + (scrubber.flush() || "");
                     if (midTail) res.write(Buffer.from(midTail));
                     recordUsage(tokensFromStreamText(textBuf));
                     await finishPass(textBuf, false);
@@ -2180,33 +2310,48 @@ async function handleChat(req, res) {
   }
   recordUsage(tokensFromChatJson(outBuf));
   if (passActive) {
-    passUsageText = outBuf.toString("utf8");
-    passSettled = true;
-    let parsed = {};
-    try {
-      parsed = JSON.parse(outBuf.toString("utf8"));
-    } catch {
-      parsed = {};
-    }
-    const usage = usageFromSseText(outBuf.toString("utf8"), next);
-    await settlePass({
-      lease_id: passDecision.lease_id,
-      user_id: identity.userId,
-      plan_id: passDecision.plan_id,
-      model: passDecision.model,
-      route: passDecision.route,
-      prompt_tokens: usage.prompt_tokens,
-      completion_tokens: usage.completion_tokens,
-      cache_tokens: usage.cache_tokens,
-      disconnected: false,
-      estimated: usage.estimated === true,
-    });
+    pass.usageText = outBuf.toString("utf8");
+    await finishPass(pass.usageText, false);
   }
   outBuf = scrubResponseModelJson(outBuf); // API-168 eco model field
   outBuf = scrubClientResponseBuffer(outBuf); // API-172 OD ids/strings
   outHeaders["content-length"] = String(outBuf.length);
   res.writeHead(finalUpstream.status, outHeaders);
   res.end(outBuf);
+}
+
+function passInternalAllowed(req) {
+  const remote = String(req.socket?.remoteAddress || "").replace(/^::ffff:/, "");
+  if (remote === "127.0.0.1" || remote === "::1") return true;
+  const secret = String(process.env.CD_PASS_INTERNAL_SECRET || "");
+  const got = String(req.headers["x-cd-pass-internal"] || "");
+  if (!secret || !got) return false;
+  const a = createHash("sha256").update(got).digest();
+  const b = createHash("sha256").update(secret).digest();
+  return timingSafeEqual(a, b);
+}
+
+async function handlePassInternal(req, res, url) {
+  const reply = (status, body) => {
+    res.writeHead(status, { "content-type": "application/json" });
+    res.end(JSON.stringify(body));
+  };
+  if (!passInternalAllowed(req)) return reply(403, { ok: false, error: "internal_only" });
+  if (req.method !== "POST") return reply(405, { ok: false, error: "method" });
+  let body;
+  try {
+    body = JSON.parse((await readBody(req)).toString("utf8") || "{}");
+  } catch {
+    return reply(400, { ok: false, error: "invalid_json" });
+  }
+  if (url.pathname === "/internal/pass/token-owner") {
+    return reply(200, { ok: true, ...tokenOwner(body.token_key) });
+  }
+  if (url.pathname === "/internal/pass/token-quota") {
+    const out = adjustTokenQuota(body);
+    return reply(out.status, out.body);
+  }
+  return reply(404, { ok: false, error: "not_found" });
 }
 
 const server = http.createServer(async (req, res) => {
@@ -2251,6 +2396,7 @@ const server = http.createServer(async (req, res) => {
           soft_locales: ["en", "zh-Hans", "zh-Hant"],
           // API-192 soft concurrency
           inflight: inflightSnapshot(),
+          pass: { enabled: passEnabled(), breaker: passBreakerState(), retries: pendingPassRetries() },
           soft_map_cf_edge: "520-524",
           // API-194 mid-stream disconnect / clearer stream cuts
           stream_cut_code: "stream_interrupted",
@@ -2349,6 +2495,11 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (url.pathname.startsWith("/internal/pass/")) {
+      await handlePassInternal(req, res, url);
+      return;
+    }
+
     if (req.method === "POST" && isChatCompletions(url.pathname)) {
       await handleChat(req, res);
       return;
@@ -2362,12 +2513,7 @@ const server = http.createServer(async (req, res) => {
     // API-192: soft admit on other heavy relay paths (e.g. /v1/responses)
     if (req.method === "POST" && isPassAdmitPath(url.pathname) && !isChatCompletions(url.pathname)) {
       const locale = resolveClientLocale(req.headers["accept-language"]);
-      let identity = { userId: null, username: null, tokenKey: null };
-      try {
-        identity = resolveNewApiIdentity(req.headers.authorization);
-      } catch {
-        /* identity optional */
-      }
+      const identity = requestIdentity(req, url);
       // Text relay paths keep the public chat model. Other /v1 APIs keep the caller's model.
       const rewriteModel = isHeavyRelayPath(url.pathname);
       let rewriteBody = null;
@@ -2420,91 +2566,43 @@ const server = http.createServer(async (req, res) => {
         /* fall through — proxy will read empty / fail open */
       }
       const billedModel =
-        !rewriteModel && typeof payload?.model === "string" && payload.model ? payload.model : undefined;
-      const passDecision = await admitPass({
-        userId: identity.userId,
-        tokenKey: identity.tokenKey,
+        !rewriteModel && typeof payload?.model === "string" && payload.model
+          ? payload.model
+          : rewriteModel ? undefined : modelFromPath(url.pathname);
+      const pass = createPassSession(res, identity, {
         payload: payload || {},
-        billingModel: billedModel,
+        model: billedModel,
+        nonChat: !rewriteModel,
       });
-      if (passDecision?.billing === "reject") {
-        res.writeHead(passDecision.http_status || 403, { "content-type": "application/json" });
-        res.end(
-          JSON.stringify({
-            error: {
-              message: passDecision.message || "通行證請求未能完成。",
-              type: "invalid_request_error",
-              code: passDecision.error || "pass_rejected",
-            },
-          })
-        );
-        return;
-      }
-      const passActive = passDecision?.billing === "pass";
-      if (rewriteModel && passActive && passDecision.model && payload && typeof payload === "object") {
+      if (!(await pass.admit())) return;
+      const passDecision = pass.decision;
+      if (rewriteModel && pass.active && passDecision.model && payload && typeof payload === "object") {
         payload.model = passDecision.model;
-        if (payload.stream) {
+        if (payload.stream && !isResponsesPath(url.pathname)) {
           payload.stream_options = { ...(payload.stream_options || {}), include_usage: true };
         }
         rewriteBody = Buffer.from(JSON.stringify(payload));
       }
-      const slot = await acquireInflightSlot(passActive ? "pass" : "payg");
-      if (!slot.ok) {
-        if (passActive) await releasePass(passDecision.lease_id);
-        else if (passDecision?.payg_lease_id) await releasePass(passDecision.payg_lease_id);
-        const soft = softUnavailableError({
-          status: 503,
-          detail: slot.reason === "queue_full" ? "busy_queue_full" : "busy_retry",
-          retryable: true,
-          locale,
-          retryAfter: 5,
-        });
-        soft.headers["x-cd-inflight"] = "shed";
-        res.writeHead(soft.status, soft.headers);
-        res.end(JSON.stringify(soft.body));
-        return;
-      }
-      let passSettled = false;
-      const finishPass = async (text, disconnected) => {
-        if (!passActive || passSettled) return;
-        passSettled = true;
-        const usage = usageFromSseText(text || "", payload || {});
-        await settlePass({
-          lease_id: passDecision.lease_id,
-          user_id: identity.userId,
-          plan_id: passDecision.plan_id,
-          model: billedModel || passDecision.model,
-          route: passDecision.route,
-          non_chat: !rewriteModel,
-          prompt_tokens: usage.prompt_tokens,
-          completion_tokens: usage.completion_tokens,
-          cache_tokens: usage.cache_tokens,
-          disconnected: Boolean(disconnected),
-          estimated: usage.estimated,
-        });
-      };
-      const releaseOnce = (() => {
-        let done = false;
-        return () => {
-          if (done) return;
-          done = true;
-          slot.release?.();
-          if (!passActive && passDecision?.payg_lease_id) void releasePass(passDecision.payg_lease_id);
-        };
-      })();
-      res.on("close", releaseOnce);
-      res.on("finish", releaseOnce);
-      let proxied = null;
+      if (!(await pass.acquire(locale))) return;
       try {
-        proxied = await proxy(req, res, {
-          ...(rewriteBody != null ? { rewriteBody } : {}),
-          preferPool: passActive && passDecision.prefer_plus ? "plus" : undefined,
-        });
+        await proxy(req, res, { ...(rewriteBody != null ? { rewriteBody } : {}), pass });
       } finally {
-        releaseOnce();
-        const disconnected = Boolean(res.destroyed || !res.writableEnded);
-        const bodyText = proxied?.body ? proxied.body.toString("utf8") : "";
-        await finishPass(bodyText, disconnected);
+        pass.awaitingUpstream = false;
+        pass.cleanup();
+      }
+      return;
+    }
+
+    // Other relay routes can still spend quota. Hold a PAYG lease so they
+    // cannot draw on a pass hold, and refuse pass_only keys.
+    if (passEnabled() && isRelayPath(url.pathname) && req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS") {
+      const identity = requestIdentity(req, url);
+      const pass = createPassSession(res, identity, { nonChat: true });
+      if (!(await pass.admit({ paygOnly: true }))) return;
+      try {
+        await proxy(req, res);
+      } finally {
+        pass.cleanup();
       }
       return;
     }

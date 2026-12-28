@@ -74,3 +74,86 @@ export function estimateSentTokens(text) {
   if (!chars) return 0;
   return Math.max(1, Math.ceil(chars / 4));
 }
+
+function len(value) {
+  return typeof value === "string" ? value.length : 0;
+}
+
+/** Characters of generated content in one response event, ignoring the envelope. */
+export function contentChars(payload) {
+  if (!payload || typeof payload !== "object") return 0;
+  let chars = 0;
+  for (const choice of Array.isArray(payload.choices) ? payload.choices : []) {
+    const d = choice?.delta || choice?.message || {};
+    chars += len(choice?.text) + len(d.content) + len(d.reasoning_content) + len(d.reasoning) + len(d.refusal);
+    chars += len(d.function_call?.arguments) + len(d.function_call?.name);
+    for (const call of Array.isArray(d.tool_calls) ? d.tool_calls : []) {
+      chars += len(call?.function?.arguments) + len(call?.function?.name);
+    }
+  }
+  const delta = payload.delta;
+  if (typeof delta === "string") chars += delta.length;
+  else if (delta && typeof delta === "object") {
+    chars += len(delta.text) + len(delta.thinking) + len(delta.partial_json);
+  }
+  for (const cand of Array.isArray(payload.candidates) ? payload.candidates : []) {
+    for (const part of cand?.content?.parts || []) {
+      chars += len(part?.text);
+      if (part?.functionCall) chars += JSON.stringify(part.functionCall).length;
+    }
+  }
+  return chars;
+}
+
+/** Generated content characters in one SSE block. */
+export function sseContentChars(block) {
+  let chars = 0;
+  for (const line of String(block || "").split("\n")) {
+    if (!line.startsWith("data:")) continue;
+    const raw = line.slice(5).trim();
+    if (!raw || raw === "[DONE]") continue;
+    try {
+      chars += contentChars(JSON.parse(raw));
+    } catch {
+      /* not an event */
+    }
+  }
+  return chars;
+}
+
+/** Splits a byte stream into whole SSE blocks so pacing never cuts an event. */
+export function createSseFramer() {
+  let pending = "";
+  return {
+    push(chunk) {
+      pending += chunk;
+      const blocks = [];
+      let at;
+      while ((at = pending.indexOf("\n\n")) >= 0) {
+        blocks.push(pending.slice(0, at + 2));
+        pending = pending.slice(at + 2);
+      }
+      return blocks;
+    },
+    flush() {
+      const rest = pending;
+      pending = "";
+      return rest;
+    },
+  };
+}
+
+/** Accumulates fractional tokens so tiny events are not each rounded up. */
+export function createPacer(tokPerSec, now = () => Date.now()) {
+  const rate = Number(tokPerSec);
+  let nextAt = 0;
+  return {
+    delayFor(chars) {
+      if (!(rate > 0) || !(chars > 0)) return 0;
+      const t = now();
+      if (nextAt < t) nextAt = t;
+      nextAt += (chars / 4 / rate) * 1000;
+      return Math.max(0, Math.round(nextAt - t));
+    },
+  };
+}

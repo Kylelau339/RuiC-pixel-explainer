@@ -6,8 +6,6 @@
 
 export const PASS_KEY_ENV = "opcpay_pass_api_key";
 export const PASS_WINDOW_MS_DEFAULT = 24 * 60 * 60 * 1000;
-/** Finite fair-use default. Never treated as unlimited. */
-export const PASS_USAGE_CAP_DEFAULT = 200;
 
 export function passApiKey() {
   return String(process.env[PASS_KEY_ENV] || "").trim();
@@ -41,55 +39,10 @@ export function windowMsFromOption(option) {
   return PASS_WINDOW_MS_DEFAULT;
 }
 
-function parseSkuCaps() {
-  const raw = String(process.env.CD_PASS_SKU_CAPS || "").trim();
-  if (!raw) return {};
-  try {
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    return parsed;
-  } catch {
-    return {};
-  }
-}
-
-function finiteCap(value) {
-  const n = Number(value);
-  if (!Number.isFinite(n) || n < 1) return null;
-  return Math.floor(n);
-}
-
-/**
- * Required usage cap. Unset, zero, negative, or non-numeric values use the
- * safe default. The result is always a positive integer — never unlimited.
- * @param {string|null|undefined} skuId
- */
-export function resolveUsageCap(skuId) {
-  const skuCaps = parseSkuCaps();
-  if (skuId && Object.prototype.hasOwnProperty.call(skuCaps, skuId)) {
-    const skuCap = finiteCap(skuCaps[skuId]);
-    if (skuCap != null) {
-      return { cap: skuCap, source: "sku_config", defaulted: false };
-    }
-  }
-  const envCap = finiteCap(process.env.CD_PASS_USAGE_CAP_REQUESTS);
-  if (envCap != null) {
-    return { cap: envCap, source: "config", defaulted: false };
-  }
-  return {
-    cap: PASS_USAGE_CAP_DEFAULT,
-    source: "safe_default",
-    defaulted: true,
-  };
-}
-
 export function passPublicConfig() {
-  const cap = resolveUsageCap(null);
   return {
     window_ms_default: windowMsFromOption(null),
-    usage_cap_requests: cap.cap,
-    usage_cap_source: cap.source,
-    usage_cap_defaulted: cap.defaulted,
+    usage_cap_source: "plan_hard_cap",
     covers_api_request: true,
     group_ratio_override: null,
     billing: "pass_then_deep",

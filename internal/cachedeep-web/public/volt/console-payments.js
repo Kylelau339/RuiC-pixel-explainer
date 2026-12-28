@@ -525,8 +525,10 @@ export async function activatePassCard(cardId) {
 }
 
 export async function savePassBillingMode({ tokenKey, mode }) {
+  const s = (await ensureAccessToken()) || loadApiSession();
   return payFetch("/pass/billing-mode", {
     method: "POST",
+    headers: s?.accessToken ? { Authorization: `Bearer ${s.accessToken}`, "New-Api-User": String(s.userId) } : {},
     body: JSON.stringify({ token_key: tokenKey, mode }),
   });
 }

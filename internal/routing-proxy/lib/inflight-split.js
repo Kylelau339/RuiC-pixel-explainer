@@ -20,7 +20,7 @@ export function createInflightSplit({ max, reserved, waitMs, queueMax }) {
   }
 
   function snapshot() {
-    return { max, reserved, total, pass, payg: total - pass, waiting: paygWait.length + passWait.length };
+    return { max, reserved, active: total, total, pass, payg: total - pass, waiting: paygWait.length + passWait.length };
   }
 
   function grant(kind) {

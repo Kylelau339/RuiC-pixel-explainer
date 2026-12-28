@@ -1,30 +1,25 @@
 /**
  * Admin grant / pause / extend / revoke and reset-card register.
  */
-import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { dataDir } from "./env.js";
 import { latestEntitlement, saveEntitlement, appendPassEvent } from "./pass-store.js";
 import { readPassEngineConfig, planById, windowMs, appendPassAudit } from "./pass-engine-config.js";
 import { resolvePayUserId } from "./session.js";
-import { reflowQueuedCards } from "./pass-cards.js";
+import { nextCardStart, reflowQueuedCards } from "./pass-cards.js";
+import { readLedger, writeLedger } from "./pass-ledger-file.js";
 
 function resetPath() {
   return path.join(dataDir(), "pass-reset-cards.json");
 }
 
 function readResets() {
-  try {
-    return JSON.parse(fs.readFileSync(resetPath(), "utf8"));
-  } catch {
-    return { cards: [] };
-  }
+  return readLedger(resetPath(), { cards: [] });
 }
 
 function writeResets(data) {
-  fs.mkdirSync(path.dirname(resetPath()), { recursive: true });
-  fs.writeFileSync(resetPath(), JSON.stringify(data, null, 2));
+  writeLedger(resetPath(), data);
 }
 
 function utcMonth(now = new Date()) {
@@ -89,6 +84,7 @@ export function grantPass({ userId, planId, actor }) {
   }
   const ms = windowMs(plan.window);
   const now = Date.now();
+  const start = nextCardStart(id, now);
   const ent = saveEntitlement({
     id: `passent_admin_${randomUUID().slice(0, 12)}`,
     userId: id,
@@ -96,10 +92,11 @@ export function grantPass({ userId, planId, actor }) {
     planId: plan.id,
     skuId: plan.sku_id,
     displayName: plan.name,
-    validFrom: new Date(now).toISOString(),
-    validUntil: new Date(now + ms).toISOString(),
+    kind: plan.kind,
+    queued: start > now,
+    validFrom: new Date(start).toISOString(),
+    validUntil: new Date(start + ms).toISOString(),
     windowMs: ms,
-    usageCap: 200,
     usageUsed: 0,
     paused: false,
     source: "admin_grant",

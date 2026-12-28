@@ -688,6 +688,8 @@ export async function listConsumeLogs({
   startTimestamp,
   endTimestamp,
   modelName,
+  username,
+  requestId,
   pageSize = 100,
   maxPages = 50,
 } = {}) {
@@ -703,6 +705,8 @@ export async function listConsumeLogs({
         query: {
           type: 2,
           model_name: modelName || undefined,
+          username: username || undefined,
+          request_id: requestId || undefined,
           start_timestamp: startTimestamp || undefined,
           end_timestamp: endTimestamp || undefined,
           p: page,

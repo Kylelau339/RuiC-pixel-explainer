@@ -84,7 +84,6 @@ function publicPass(row, nowMs = Date.now(), cards = []) {
     remaining_at_pay: row.remainingAtPay || null,
     remaining_at_redeem: row.remainingAtRedeem || null,
     remaining_at_expiry: row.remainingAtExpiry || null,
-    usage_cap: row.usageCap ?? null,
     usage_used: row.usageUsed ?? 0,
     status,
     product: "pass",
@@ -324,13 +323,7 @@ export function userPassSummary(apiUserId) {
   const window = ent || active;
   const gate = window
     ? evaluatePassGate(
-        {
-          validUntil: window.validUntil,
-          usageCap: window.usageCap,
-          usageUsed: window.usageUsed,
-          validFrom: window.validFrom,
-          skuId: window.skuId,
-        },
+        { ...window, userId: payUserId },
         nowMs
       )
     : null;
@@ -342,8 +335,8 @@ export function userPassSummary(apiUserId) {
       active?.remainingAtRedeem?.remaining ??
       latest?.remainingAtPay?.remaining ??
       null,
-    usage_used: window?.usageUsed ?? 0,
-    usage_cap: window?.usageCap ?? null,
+    usage_used: gate?.usage_used ?? 0,
+    usage_pct: gate?.usage_pct ?? 0,
     pass_id: active?.id || latest?.id || null,
     gate,
   };

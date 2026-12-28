@@ -88,14 +88,43 @@ On TTL: stop poll, clear `sessionStorage` pending job, set order `expired`. Mess
 
 Separate 一人付 project. Sidecar routes live under `/api/pay/pass/*` and use only `opcpay_pass_api_key`.
 
-1. Query live `capabilities` and `product`. A plan is sold only when it is published in `pass-engine.json` and its `sku_id` exists in the live OPCPay product. The console shows the live OPCPay name and price. The default config maps `day_std` to A (`S0806000221850007`) and `day_fast` to B (`S0806000221850008`). To add a month card later, create the option in OPCPay, then set that `sku_id` on `month_std` (or a new plan) and publish it in Admin.
+1. Query live `capabilities` and `product`. A plan is sold only when it is published in `pass-engine.json` and its `sku_id` exists in the live OPCPay product. The console shows the live OPCPay price and the live OPCPay name, unless the plan sets `display_name` in `pass-engine.json`, which then replaces that name in the console and 卡包. The default config maps `day_std` to A (`S0806000221850007`) and `day_fast` to B (`S0806000221850008`). To add a month card later, create the option in OPCPay, then set that `sku_id` on `month_std` (or a new plan) and publish it in Admin.
 2. Purchase persists the business id, then opens Alipay. Page return is not paid.
 3. Confirm with `transactionQuery` (`PAID` only). This does **not** call Deep `settlePaid`.
 4. Each paid purchase becomes one unused card of that plan in the customer's 卡包 (`pass-cards.json`). Unused cards have no window and do not expire. Tapping 啟用 consumes the count that purchase credited (A uses 1, B uses 2) and starts that card's window from the mapped plan (`day` 24h, `month` 30d). Activation is keyed by card id on the server, so retries and double taps open one window. One card runs per account: a card activated while another window is scheduled is queued to start when the last scheduled window ends, with its own usage allowance.
-5. CacheDeep enforces window expiry and a finite request cap (`CD_PASS_USAGE_CAP_REQUESTS`, safe default **200**). This does not set GroupRatio 0 and does not waive the Deep wallet.
+5. The routing proxy asks the sidecar to admit each relay request when `CD_PASS_ENABLED` is on. The sidecar enforces window expiry and the plan's `hard_usd` cap, holds temporary quota for the request, and refunds the consume log matched by `x-oneapi-request-id` / `logs.request_id`. This does not set GroupRatio 0.
 6. The OPCPay refund and consume-reversal APIs stay closed — do not call them. An unused card may be refunded: an operator returns the money outside the sidecar and records it with `POST /api/pay/admin/passes/refund-card`, which voids the card. A `REFUNDED` `transactionQuery` also voids that purchase's unused cards. Activated, queued, and expired cards are not refundable. If OPCPay reports a refund for an activated card, its window keeps running and a `refund_after_activation` event is logged for an admin to review. If a refund arrives while an activation is unconfirmed, the sidecar never consumes again. It delivers the window if the original consume succeeded, voids the card only if that consume explicitly failed, and otherwise leaves the card pending.
 7. If `opcpay_pass_api_key` is unset, pass routes return `pass_not_configured` and the 積分包 checkout is unchanged.
 8. After `transactionQuery` is `PAID`, sidecar appends a finance order with `product=pass` and `deep=0`. It does not call `settlePaid`. Admin tab 通行證 reads `GET /api/pay/admin/passes/summary`, `/passes`, and `/passes/:id`. Finance KPIs and the Deep order table ignore `product=pass`.
+
+9. Card activation is the only way to start a window. The legacy `POST /api/pay/pass/redeem` route was removed. `/pass/plans`, `/pass/product`, and `/pass/capabilities` require a pay session. Admin grants queue behind a running card.
+
+### Pass admission and billing
+
+- `/v1/*` and `/v1beta/models/*` POST requests can use a pass. Other relay routes (`/mj`, `/suno`, `/pg`, `/kling`, `/jimeng`, and the rest) take a PAYG lease, so they cannot spend an open pass hold, and `pass_only` keys are refused there.
+- Keys are read the way New API reads them (`Authorization`, `x-api-key`, `x-goog-api-key`, `?key=`, `mj-api-secret`, websocket protocol). A `-suffix` is ignored everywhere.
+- If the sidecar is unreachable, `pass_only` keys and users listed in `pass-active-users.json` get 503. Everyone else continues as PAYG.
+- Failed upstream requests release their hold. Failed settlements are retried by the proxy and by the sidecar.
+- Limited tokens: with `CD_PASS_TOKEN_DB_PATH`, `remain_quota` is raised for the request and restored afterwards. Without it, the request is sent with an unlimited token of the same user that has identical restrictions, if one exists.
+- `multipliers.eco_served_by_1214` (default `true`) charges eco at the 1214 multiplier.
+- The pool budget is `window_7d_credits_usd × pool.accounts` (default 5), or `pool.total_7d_credits_usd` when set. The 5h window works the same way.
+
+| Variable | Where | Default | Purpose |
+|---|---|---|---|
+| `CD_PASS_ENABLED` | routing proxy | off | Turns on pass admission. While off, the proxy never calls the sidecar. |
+| `CD_PASS_SIDECAR_URL` | routing proxy | `http://127.0.0.1:8790` | Sidecar base URL for admission and settlement. |
+| `CD_PASS_INTERNAL_SECRET` | both | unset | Shared secret for `/internal/pass/*` between containers. |
+| `CD_PAY_DATA_DIR` | both | `/opt/cachedeep/opcpay-sidecar/data` on the proxy | Pay data directory. The proxy reads `pass-billing-modes.json` and `pass-active-users.json` from it. |
+| `CD_PASS_ADMIT_TIMEOUT_MS` | routing proxy | `4000` | Admission timeout. |
+| `CD_PASS_BREAKER_FAILURES` | routing proxy | `3` | Consecutive sidecar failures that open the circuit breaker. |
+| `CD_PASS_BREAKER_COOLDOWN_MS` | routing proxy | `15000` | How long the breaker stays open before one probe. |
+| `CD_PASS_SETTLE_RETRY_MS` | routing proxy | `2000` | Base delay for retrying failed settle and release calls. |
+| `CD_PASS_TOKEN_DB_PATH` | routing proxy | unset | Writable path to the New API SQLite database, used to top up and restore `remain_quota` on limited tokens. |
+| `CD_ROUTING_PROXY_URL` | sidecar | `http://127.0.0.1:8788` | Routing proxy used for token ownership and token quota. |
+| `CD_PASS_POOL_REFRESH_MS` | sidecar | `60000` | Background refresh interval for pool usage. |
+| `CD_PASS_POOL_STALE_MS` | sidecar | `900000` | Age after which pool usage counts as unmeasured. |
+| `CD_PASS_ORPHAN_GRACE_MS` | sidecar | `120000` | Wait after a restart before recovering a hold the proxy has not settled. |
+| `CD_PASS_USAGE_RETENTION_DAYS` | sidecar | `35` | Days of pass usage kept (minimum 31). |
 
 ## Out of scope
 

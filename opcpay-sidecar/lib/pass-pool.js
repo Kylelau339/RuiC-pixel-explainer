@@ -1,54 +1,143 @@
 /**
  * One shared Coding Plan pool. Flash 1214 and Eco debit the same 1× credits.
  * Pool burn comes from New API consume logs so PAYG and pass share the window.
+ * Logs are scanned in the background and kept as 5-minute buckets, so
+ * admission only reads the latest totals.
  */
-import { readPassEngineConfig, windowMs } from "./pass-engine-config.js";
+import { ecoMultiplier, poolBudget, readPassEngineConfig, windowMs } from "./pass-engine-config.js";
 import { poolBurn, readUsageRows } from "./pass-usage-ledger.js";
 import { microToUsd, usdToMicro } from "./pass-cost.js";
 import { hasNewApiAdmin, listConsumeLogs } from "./newapi.js";
 
-let logCache = { at: 0, burn7: null, burn5: null, ok: false };
+const BUCKET_MS = 5 * 60_000;
+const SLICE_MS = 6 * 60 * 60_000;
+const MIN_SLICE_MS = 60_000;
+const OVERLAP_MS = 10 * 60_000;
 
-async function creditsMicroFromLogs(logs, config, sinceMs, nowMs) {
-  const { codingCreditsFromLog } = await import("./route-mix.js");
-  let credits = 0;
-  for (const log of logs || []) {
-    const raw = log.created_at || log.createdAt || log.created_time || 0;
-    const parsed = typeof raw === "string" ? Date.parse(raw) : Number(raw);
-    const at = parsed > 1e12 ? parsed : parsed > 1e9 ? parsed * 1000 : parsed;
-    if (!Number.isFinite(at) || at < sinceMs || at > nowMs) continue;
-    credits += codingCreditsFromLog(log, config).credits;
+let state = emptyState();
+let inflight = null;
+let timer = null;
+
+function emptyState() {
+  return { ok: false, at: 0, coveredTo: 0, buckets: new Map(), seen: new Map(), signature: "", error: null };
+}
+
+function refreshMs() {
+  return Math.max(5_000, Number(process.env.CD_PASS_POOL_REFRESH_MS) || 60_000);
+}
+
+function staleMs() {
+  return Math.max(refreshMs() * 2, Number(process.env.CD_PASS_POOL_STALE_MS) || 15 * 60_000);
+}
+
+function logMs(log) {
+  const raw = log.created_at || log.createdAt || log.created_time || 0;
+  const parsed = typeof raw === "string" ? Date.parse(raw) : Number(raw);
+  return parsed > 1e12 ? parsed : parsed > 1e9 ? parsed * 1000 : parsed;
+}
+
+async function scanSlice(list, fromMs, toMs, out) {
+  const logs = await list({
+    startTimestamp: Math.floor(fromMs / 1000),
+    endTimestamp: Math.floor(toMs / 1000),
+    maxPages: 200,
+  });
+  if (!logs?.ok) throw new Error(logs?.error || "log_fetch_failed");
+  if (logs.truncated && toMs - fromMs > MIN_SLICE_MS) {
+    const mid = Math.floor((fromMs + toMs) / 2000) * 1000;
+    await scanSlice(list, fromMs, mid, out);
+    await scanSlice(list, mid + 1000, toMs, out);
+    return;
   }
+  for (const log of logs.items || []) out.push(log);
+}
+
+export function refreshPoolLogs(config = readPassEngineConfig(), nowMs = Date.now(), deps = {}) {
+  if (inflight) return inflight;
+  inflight = (async () => {
+    const list = deps.listLogs || listConsumeLogs;
+    const { codingCreditsFromLog } = await import("./route-mix.js");
+    const signature = JSON.stringify([config.multipliers, config.official_usd_per_1m]);
+    const base = state.signature === signature && state.ok ? state : emptyState();
+    const start = nowMs - windowMs("7d");
+    const from = base.coveredTo ? Math.max(start, base.coveredTo - OVERLAP_MS) : start;
+    const items = [];
+    try {
+      for (let at = Math.floor(from / 1000) * 1000; at <= nowMs; at += SLICE_MS + 1000) {
+        await scanSlice(list, at, Math.min(nowMs, at + SLICE_MS), items);
+      }
+    } catch (e) {
+      state = { ...state, error: e.message || "log_fetch_failed" };
+      return state;
+    }
+    const buckets = new Map(base.buckets);
+    const seen = new Map();
+    for (const [id, at] of base.seen) if (at >= nowMs - OVERLAP_MS * 2) seen.set(id, at);
+    for (const log of items) {
+      const at = logMs(log);
+      if (!Number.isFinite(at) || at < start || at > nowMs) continue;
+      const id = String(log.id ?? log.request_id ?? `${at}:${log.user_id}:${log.quota}:${log.prompt_tokens}:${log.completion_tokens}`);
+      if (id) {
+        if (seen.has(id)) continue;
+        seen.set(id, at);
+      }
+      const bucket = Math.floor(at / BUCKET_MS) * BUCKET_MS;
+      buckets.set(bucket, (buckets.get(bucket) || 0) + codingCreditsFromLog(log, config).credits);
+    }
+    for (const bucket of buckets.keys()) if (bucket + BUCKET_MS <= start) buckets.delete(bucket);
+    for (const [id, at] of seen) if (at < nowMs - OVERLAP_MS * 2) seen.delete(id);
+    state = { ok: true, at: nowMs, coveredTo: nowMs, buckets, seen, signature, error: null };
+    return state;
+  })().finally(() => {
+    inflight = null;
+  });
+  return inflight;
+}
+
+function burnSince(sinceMs) {
+  let credits = 0;
+  for (const [bucket, value] of state.buckets) if (bucket + BUCKET_MS > sinceMs) credits += value;
   return usdToMicro(credits);
 }
 
-async function consumeLogBurn(config, nowMs) {
+export function startPoolRefresh() {
+  if (timer || !hasNewApiAdmin()) return;
+  const tick = () => void refreshPoolLogs().catch(() => {});
+  tick();
+  timer = setInterval(tick, refreshMs());
+  timer.unref?.();
+}
+
+export function resetPoolCache() {
+  state = emptyState();
+}
+
+function cachedLogBurn(config, nowMs) {
   if (!hasNewApiAdmin()) return { ok: false, reason: "no_admin_token" };
-  if (logCache.ok && nowMs - logCache.at < 5000) return logCache;
-  const start = Math.floor((nowMs - (windowMs("7d") || 7 * 86400000)) / 1000);
-  const end = Math.ceil(nowMs / 1000);
-  const logs = await listConsumeLogs({
-    startTimestamp: start,
-    endTimestamp: end,
-    maxPages: 500,
-  });
-  if (!logs.ok) return { ok: false, reason: logs.error || "log_fetch_failed" };
-  if (logs.truncated) return { ok: false, reason: "log_truncated" };
-  const burn7 = await creditsMicroFromLogs(logs.items, config, nowMs - windowMs("7d"), nowMs);
-  const burn5 = await creditsMicroFromLogs(logs.items, config, nowMs - windowMs("5h"), nowMs);
-  logCache = { at: nowMs, burn7, burn5, ok: true };
-  return logCache;
+  if (!timer && (!state.ok || nowMs - state.at >= refreshMs())) {
+    void refreshPoolLogs(config, nowMs).catch(() => {});
+  }
+  if (!state.ok) return { ok: false, reason: state.error || "warming" };
+  if (nowMs - state.at > staleMs()) return { ok: false, reason: "stale" };
+  return {
+    ok: true,
+    at: state.at,
+    burn7: burnSince(nowMs - windowMs("7d")),
+    burn5: burnSince(nowMs - windowMs("5h")),
+  };
 }
 
 export async function sharedPoolState(config = readPassEngineConfig(), nowMs = Date.now(), rows = readUsageRows(), deps = {}) {
   const pass7 = poolBurn("7d", nowMs, rows);
   const pass5 = poolBurn("5h", nowMs, rows);
-  const logs = deps.logBurn || (await consumeLogBurn(config, nowMs));
+  const logs = deps.logBurn || cachedLogBurn(config, nowMs);
   const measured = logs.ok === true;
   const burn7 = measured ? Math.max(pass7.upstream_micro_usd, logs.burn7 || 0) : pass7.upstream_micro_usd;
   const burn5 = measured ? Math.max(pass5.upstream_micro_usd, logs.burn5 || 0) : pass5.upstream_micro_usd;
-  const budget7 = usdToMicro(config.pool.window_7d_credits_usd);
-  const budget5 = usdToMicro(config.pool.window_5h_credits_usd);
+  const budgetUsd7 = poolBudget(config, "7d");
+  const budgetUsd5 = poolBudget(config, "5h");
+  const budget7 = usdToMicro(budgetUsd7);
+  const budget5 = usdToMicro(budgetUsd5);
   const remain7 = Math.max(0, budget7 - burn7);
   const remain5 = Math.max(0, budget5 - burn5);
   const usedPct7 = budget7 > 0 ? Math.round((burn7 / budget7) * 1000) / 10 : 0;
@@ -58,12 +147,16 @@ export async function sharedPoolState(config = readPassEngineConfig(), nowMs = D
   const exhausted7 = remain7 <= shield7;
   const exhausted5 = !plus && remain5 <= shield5;
   const unmeasured = hasNewApiAdmin() && !measured && !deps.logBurn;
+  const eco = ecoMultiplier(config);
   return {
     shared: true,
     plan: config.pool.plan,
+    accounts: config.pool.accounts,
     burn_source: measured ? "consume_logs" : "pass_usage",
+    burn_measured_at: measured && logs.at ? new Date(logs.at).toISOString() : null,
+    burn_status: measured ? "ok" : logs.reason || "unmeasured",
     window_7d: {
-      budget_credits_usd: config.pool.window_7d_credits_usd,
+      budget_credits_usd: budgetUsd7,
       burned_credits_usd: microToUsd(burn7),
       remaining_credits_usd: microToUsd(remain7),
       used_pct: usedPct7,
@@ -72,16 +165,16 @@ export async function sharedPoolState(config = readPassEngineConfig(), nowMs = D
     },
     window_5h: {
       applies: !plus,
-      budget_credits_usd: config.pool.window_5h_credits_usd,
+      budget_credits_usd: budgetUsd5,
       burned_credits_usd: microToUsd(burn5),
       remaining_credits_usd: microToUsd(remain5),
       exhausted: exhausted5,
     },
     remaining_face_usd: {
       flash_1214: config.multipliers.flash_1214 > 0 ? microToUsd(remain7) / config.multipliers.flash_1214 : 0,
-      eco: config.multipliers.eco > 0 ? microToUsd(remain7) / config.multipliers.eco : 0,
+      eco: eco > 0 ? microToUsd(remain7) / eco : 0,
     },
-    multipliers: { ...config.multipliers },
+    multipliers: { ...config.multipliers, eco_effective: eco },
     pass_blocked: exhausted7 || exhausted5 || unmeasured,
     spill_to_api_wallet: false,
   };

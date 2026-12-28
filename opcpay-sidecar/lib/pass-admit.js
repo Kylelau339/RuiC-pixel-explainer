@@ -10,30 +10,57 @@ import { entitlementUsage, rollingUsage, readUsageRows } from "./pass-usage-ledg
 import { acquirePassSlot, releasePassSlot } from "./pass-slots.js";
 import { sharedPoolState } from "./pass-pool.js";
 import { getBillingMode } from "./pass-billing-mode.js";
-import { beginPaygAdmission, openPassHoldForUser, preparePassWallet } from "./pass-wallet.js";
+import { beginPaygAdmission, preparePassWallet, settlePassWallet } from "./pass-wallet.js";
 
-function addTextChars(value, state) {
+const TEXT_FIELDS = [
+  "text", "content", "input", "output", "parts", "arguments", "reasoning", "reasoning_content",
+  "thinking", "summary", "refusal", "tool_calls", "function_call", "functionCall", "functionResponse",
+  "function", "args", "response", "tool_use", "tool_result", "contents",
+];
+
+function jsonChars(value) {
+  if (value == null) return 0;
+  if (typeof value === "string") return value.length;
+  try {
+    return JSON.stringify(value).length;
+  } catch {
+    return 0;
+  }
+}
+
+function addTextChars(value, state, depth = 0) {
+  if (value == null || depth > 12) return;
   if (typeof value === "string") {
     state.chars += value.length;
     return;
   }
   if (Array.isArray(value)) {
-    for (const part of value) addTextChars(part, state);
+    for (const part of value) addTextChars(part, state, depth + 1);
     return;
   }
-  if (!value || typeof value !== "object") return;
-  if (typeof value.text === "string") state.chars += value.text.length;
-  if (typeof value.content === "string" || Array.isArray(value.content)) addTextChars(value.content, state);
-  if (typeof value.input === "string" || Array.isArray(value.input)) addTextChars(value.input, state);
+  if (typeof value !== "object") return;
+  for (const field of TEXT_FIELDS) {
+    const child = value[field];
+    if (child == null) continue;
+    if (typeof child === "object" && !Array.isArray(child) && (field === "input" || field === "args" || field === "arguments" || field === "response" || field === "output")) {
+      state.chars += jsonChars(child);
+      continue;
+    }
+    addTextChars(child, state, depth + 1);
+  }
+  if (value.image_url || value.inlineData || value.inline_data || value.type === "image" || value.type === "input_image") {
+    state.chars += 4 * 800;
+  }
 }
 
 export function estimateInputTokens(payload) {
   const state = { chars: 0 };
-  const messages = Array.isArray(payload?.messages) ? payload.messages : [];
-  for (const msg of messages) addTextChars(msg?.content, state);
-  addTextChars(payload?.prompt, state);
-  addTextChars(payload?.input, state);
-  addTextChars(payload?.instructions, state);
+  for (const field of ["messages", "prompt", "input", "instructions", "system", "contents", "systemInstruction", "system_instruction", "prefix", "suffix"]) {
+    addTextChars(payload?.[field], state);
+  }
+  for (const field of ["tools", "functions", "response_format", "text"]) {
+    if (payload?.[field] != null) state.chars += jsonChars(payload[field]);
+  }
   return Math.ceil(state.chars / 4);
 }
 
@@ -125,6 +152,19 @@ export async function admitPassRequest(input, deps = {}) {
     return await paygOrHold();
   }
 
+  if (input.paygOnly) {
+    if (mode === "pass_only") {
+      return {
+        ok: false,
+        billing: "reject",
+        http_status: 403,
+        error: "pass_path_unsupported",
+        message: "此金鑰只使用通行證，不能用於這個接口。",
+      };
+    }
+    return await paygOrHold();
+  }
+
   const ent = activeEntitlement(userId, nowMs);
   if (!ent) {
     if (mode === "pass_only") {
@@ -144,7 +184,7 @@ export async function admitPassRequest(input, deps = {}) {
     return { ok: false, billing: "reject", http_status: 403, error: "pass_plan_missing", message: "通行證方案未設定上限。" };
   }
 
-  const inputTokens = estimateInputTokens(input.payload);
+  const inputTokens = Math.max(estimateInputTokens(input.payload), Math.floor(Number(input.inputTokens) || 0));
   if (inputTokens > plan.max_input) {
     return {
       ok: false,
@@ -202,15 +242,25 @@ export async function admitPassRequest(input, deps = {}) {
   }
 
   const waive = deps.prepareWallet || preparePassWallet;
-  const wallet = await waive({
-    leaseId,
-    userId,
-    officialMicroUsd: usdToMicro(plan.hard_usd),
-    model: typeof input.billingModel === "string" && input.billingModel ? input.billingModel : chosen.model,
-    inputTokens,
-  });
+  let wallet;
+  try {
+    wallet = await waive({
+      leaseId,
+      userId,
+      officialMicroUsd: usdToMicro(plan.hard_usd),
+      model: input.anyModel ? null : typeof input.billingModel === "string" && input.billingModel ? input.billingModel : chosen.model,
+      inputTokens,
+      planId: plan.id,
+      route: chosen.route,
+      token: input.token || null,
+    });
+  } catch (e) {
+    releasePassSlot(leaseId);
+    throw e;
+  }
   if (!wallet?.ok) {
     releasePassSlot(leaseId);
+    if (wallet?.cleanup) await settlePassWallet(leaseId, { released: true }).catch(() => {});
     return {
       ok: false,
       billing: "reject",
@@ -230,7 +280,6 @@ export async function admitPassRequest(input, deps = {}) {
     model: chosen.model,
     tok_s: chosen.tok_s,
     channel_label: chosen.route === "fast" ? "高速通道" : "標準暢用通道",
-    prefer_plus: plan.prefer_plus === true,
     json_object: input.payload?.response_format?.type === "json_object",
     used_official_micro_usd: used.official_micro_usd,
     soft_crossed: used.official_micro_usd >= usdToMicro(plan.soft_usd),

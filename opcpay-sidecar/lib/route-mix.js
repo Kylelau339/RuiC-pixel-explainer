@@ -12,7 +12,7 @@ import {
 } from "./newapi.js";
 import { readSiteConfig } from "./site-config.js";
 import { listRebatesApplied } from "./free-cards.js";
-import { readPassEngineConfig } from "./pass-engine-config.js";
+import { ecoMultiplier, poolBudget, readPassEngineConfig } from "./pass-engine-config.js";
 import { sharedPoolState } from "./pass-pool.js";
 export {
   parseRange,
@@ -61,7 +61,7 @@ export function liveSupplierPrices(config = readPassEngineConfig()) {
 export function liveMultipliers(config = readPassEngineConfig()) {
   return {
     flash_1214: config.multipliers.flash_1214,
-    eco: config.multipliers.eco,
+    eco: ecoMultiplier(config),
   };
 }
 
@@ -117,7 +117,7 @@ export function burnUsdFromLog(log, prices = liveSupplierPrices()) {
 export function codingCreditsFromLog(log, config = readPassEngineConfig()) {
   const face = burnUsdFromLog(log, liveSupplierPrices(config));
   const bucket = modelBucket(log?.model_name);
-  const mult = bucket === "eco" ? config.multipliers.eco : config.multipliers.flash_1214;
+  const mult = bucket === "eco" ? ecoMultiplier(config) : config.multipliers.flash_1214;
   return { ...face, multiplier: mult, credits: face.usd * mult, bucket };
 }
 
@@ -242,7 +242,7 @@ function topReasons(byReason, limit = 8) {
  * Aggregate consume logs into flash vs eco burn + forgone (global CacheRatio=0).
  */
 export function aggregateConsumeLogs(items, { siteCacheHitFree = false, config = readPassEngineConfig() } = {}) {
-  const sharedBudget = config.pool.window_7d_credits_usd;
+  const sharedBudget = poolBudget(config, "7d");
   const flash = emptyModelAgg(FLASH_MODEL, "flash（內部）", sharedBudget);
   const eco = emptyModelAgg(ECO_MODEL, "eco（內部）", sharedBudget);
   const other = emptyModelAgg("other", "其他", 0);
@@ -463,7 +463,7 @@ export async function buildRouteMixReport(rangeRaw = "24h") {
 
   const config = readPassEngineConfig();
   const burnSum = agg.totals.est_burn_usd;
-  const packTotal = config.pool.window_7d_credits_usd;
+  const packTotal = poolBudget(config, "7d");
   const pool = await sharedPoolState(config);
 
   const cache_hit = cacheHitSummary(agg.models);

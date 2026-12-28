@@ -48,7 +48,7 @@
     <link rel="stylesheet" href="/volt/overlay.css?v=api104-03" />
     <link rel="stylesheet" href="/volt/admin.css?v=api248" />
     <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
-    <script type="module" src="/volt/admin.js?v=cards-04"></script>
+    <script type="module" src="/volt/admin.js?v=cards-05"></script>
   </head>
   <body class="volt-page cd-admin"><!-- Google Tag Manager (noscript) -->
 <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-M3LJ8TJK" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
@@ -798,6 +798,9 @@
         </div>
         <label>1214 倍率 <input id="passMult1214" type="number" step="0.01" /></label>
         <label>Eco 倍率 <input id="passMultEco" type="number" step="0.01" /></label>
+        <label>Eco 由 1214 提供 <input id="passEcoOn1214" type="checkbox" checked /></label>
+        <label>池帳戶數 <input id="passPoolAccounts" type="number" min="1" step="1" /></label>
+        <label>7 日總預算 <input id="passPoolTotal7d" type="number" step="1" placeholder="按帳戶數計算" /></label>
         <label>匯率 CNY/USD <input id="passFxCny" type="number" step="0.01" /></label>
         <label>月費 USD <input id="passMonthlyFee" type="number" step="0.01" /></label>
         <label>重置卡成本 USD <input id="passResetCost" type="number" step="0.01" /></label>
@@ -806,7 +809,7 @@
         <label>80% 警示 <input id="passAlertPct" type="number" step="1" /></label>
         <label>PAYG 保留並行 <input id="passPaygSlots" type="number" step="1" /></label>
         <label>濫用最少請求 <input id="passAbuseReq" type="number" step="1" /></label>
-        <p class="cd-admin_note">方案須上架並填寫 OPCPay SKU，且該 SKU 存在於 OPCPay，才會在控制台出售。售價與名稱以 OPCPay 為準。</p>
+        <p class="cd-admin_note">方案須上架並填寫 OPCPay SKU，且該 SKU 存在於 OPCPay，才會在控制台出售。售價以 OPCPay 為準。填寫客戶顯示名稱後，控制台與卡包會顯示該名稱。</p>
         <p class="cd-admin_note" id="passLiveOptions">—</p>
         <div id="passPlanEditor"></div>
         <div class="cd-admin_actions">

@@ -40,7 +40,7 @@ import {
   opcConfirmTimeoutMsg,
   OPC_CONFIRM_TIMEOUT_MSG,
   clearPaySession,
-} from "./console-payments.js?v=cards-01";
+} from "./console-payments.js?v=cards-02";
 import { pickPassResumeKey } from "./pass-resume.js?v=pass-03";
 import {
   clockOffset,

@@ -33,6 +33,7 @@ export function defaultPassEngineConfig() {
     multipliers: {
       flash_1214: 0.42,
       eco: 0.27,
+      eco_served_by_1214: true,
     },
     official_usd_per_1m: {
       miss: 0.3,
@@ -47,6 +48,9 @@ export function defaultPassEngineConfig() {
     reset_card_cost_usd: 0,
     pool: {
       plan: "plus",
+      accounts: 5,
+      total_7d_credits_usd: null,
+      total_5h_credits_usd: null,
       window_7d_credits_usd: 74,
       window_5h_credits_usd: 18,
       shield_7d_credits_usd: 4,
@@ -102,12 +106,12 @@ export function defaultPassEngineConfig() {
         soft_tok_s: 20,
         hard_usd: 40,
         max_input: 256000,
-        prefer_plus: true,
       }),
       {
         id: "week_std",
         kind: "week",
         name: "週卡",
+        display_name: "",
         published: false,
         price_cny: null,
         window: "7d",
@@ -124,6 +128,7 @@ export function defaultPassEngineConfig() {
         id: "month_std",
         kind: "month",
         name: "月卡",
+        display_name: "",
         published: false,
         price_cny: null,
         window: "30d",
@@ -146,6 +151,7 @@ function dayPlan(id, name, price, extra) {
     id,
     kind: "day",
     name,
+    display_name: "",
     published: false,
     price_cny: price,
     window: "24h",
@@ -172,6 +178,7 @@ export function validatePassEngineConfig(input) {
   const multipliers = {
     flash_1214: positive(src.multipliers?.flash_1214, base.multipliers.flash_1214),
     eco: positive(src.multipliers?.eco, base.multipliers.eco),
+    eco_served_by_1214: src.multipliers?.eco_served_by_1214 !== false,
   };
   if (!(multipliers.flash_1214 > 0) || !(multipliers.eco > 0)) {
     errors.push("multipliers");
@@ -216,6 +223,7 @@ export function validatePassEngineConfig(input) {
       id,
       kind,
       name: String(raw.name || id).slice(0, 40),
+      display_name: String(raw.display_name ?? "").trim().slice(0, 40),
       published,
       price_cny: price != null && Number.isFinite(price) ? price : null,
       window,
@@ -229,7 +237,6 @@ export function validatePassEngineConfig(input) {
       eco_concurrency: raw.eco_concurrency == null ? null : Math.max(1, Math.floor(num(raw.eco_concurrency, 1))),
       eco_tok_s: raw.eco_tok_s == null ? null : Math.max(1, Math.floor(num(raw.eco_tok_s, 1))),
       throttle_usd: raw.throttle_usd == null ? null : Math.max(0, num(raw.throttle_usd, 0)),
-      prefer_plus: raw.prefer_plus === true,
       sku_id: skuId,
     });
   }
@@ -246,6 +253,9 @@ export function validatePassEngineConfig(input) {
     reset_card_cost_usd: Math.max(0, num(src.reset_card_cost_usd, base.reset_card_cost_usd)),
     pool: {
       plan: src.pool?.plan === "go" ? "go" : "plus",
+      accounts: Math.max(1, Math.floor(positive(src.pool?.accounts, base.pool.accounts))),
+      total_7d_credits_usd: positive(src.pool?.total_7d_credits_usd, null),
+      total_5h_credits_usd: positive(src.pool?.total_5h_credits_usd, null),
       window_7d_credits_usd: positive(src.pool?.window_7d_credits_usd, base.pool.window_7d_credits_usd),
       window_5h_credits_usd: positive(src.pool?.window_5h_credits_usd, base.pool.window_5h_credits_usd),
       shield_7d_credits_usd: Math.max(0, num(src.pool?.shield_7d_credits_usd, base.pool.shield_7d_credits_usd)),
@@ -313,6 +323,7 @@ export function writePassEngineConfig(next, actor = "admin") {
   if (!checked.ok) {
     const err = new Error("invalid_pass_config");
     err.status = 400;
+    err.local = true;
     err.body = { ok: false, error: "invalid_pass_config", details: checked.errors };
     throw err;
   }
@@ -367,4 +378,23 @@ export function offeredPlan(config, skuId) {
 
 export function planChannel(plan) {
   return plan.route === "fast_then_eco" ? "高速通道" : "標準暢用通道";
+}
+
+/** Customer-facing plan name: the configured display name, else the OPCPay name. */
+export function customerPlanName(plan, fallback) {
+  return String(plan?.display_name || "").trim() || fallback || plan?.name || null;
+}
+
+/** Eco costs the 1214 multiplier while eco traffic is served by 1214. */
+export function ecoMultiplier(config) {
+  return config.multipliers.eco_served_by_1214 === false ? config.multipliers.eco : config.multipliers.flash_1214;
+}
+
+/** Whole-pool budget: an explicit total, else the per-account window times the account count. */
+export function poolBudget(config, window = "7d") {
+  const pool = config.pool;
+  const accounts = Math.max(1, Math.floor(Number(pool.accounts) || 5));
+  const explicit = Number(pool[`total_${window}_credits_usd`]);
+  if (Number.isFinite(explicit) && explicit > 0) return explicit;
+  return Number(pool[`window_${window}_credits_usd`]) * accounts;
 }

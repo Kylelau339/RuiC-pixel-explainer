@@ -500,6 +500,33 @@ function mapUpstreamModel(pool) {
  * @param {Record<string, unknown>} payload
  * @returns {{ ok: true, sanitized: boolean, clamped: boolean } | { ok: false, error: string }}
  */
+const LIMIT_FIELDS = ["max_tokens", "max_completion_tokens", "max_output_tokens"];
+
+/** New API matches JSON keys case-insensitively. Fold the output-limit keys before reading them. */
+function foldLimitKeys(payload) {
+  for (const k of Object.keys(payload)) {
+    const low = k.toLowerCase();
+    if (k === low || !LIMIT_FIELDS.includes(low)) continue;
+    if (payload[low] == null) payload[low] = payload[k];
+    delete payload[k];
+  }
+}
+
+/**
+ * Copy a limit the endpoint ignores into the field it reads, when that field is absent.
+ * Chat and messages read max_tokens. Responses reads max_output_tokens.
+ */
+function adoptOutputLimit(payload, field, sources) {
+  foldLimitKeys(payload);
+  if (Number(payload[field]) > 0) return;
+  for (const k of sources) {
+    if (Number(payload[k]) > 0) {
+      payload[field] = payload[k];
+      return;
+    }
+  }
+}
+
 function sanitizeChatMaxTokens(payload, modelCap = null, field = "max_tokens", usable = ["max_tokens", "max_completion_tokens"]) {
   const cap = modelCap && MAX_TOKENS_CAP ? Math.min(modelCap, MAX_TOKENS_CAP) : modelCap || MAX_TOKENS_CAP;
   let sanitized = false;
@@ -1808,6 +1835,9 @@ async function handleChat(req, res) {
 
   // API-171: no artificial clamp by default; sanitize garbage; reject only >1e9
   if (isKimi) foldKimiKeys(next);
+  // Chat ignores max_output_tokens, so a lone value has to become max_tokens.
+  adoptOutputLimit(next, "max_tokens", ["max_output_tokens"]);
+  if (Number(next.max_tokens) > 0 || Number(next.max_completion_tokens) > 0) delete next.max_output_tokens;
   const maxTok = sanitizeChatMaxTokens(next, extra?.maxTokens);
   if (!maxTok.ok) {
     res.writeHead(400, { "content-type": "application/json" });
@@ -2813,6 +2843,14 @@ const server = http.createServer({ connectionsCheckingInterval: 5_000 }, async (
     if (gemini && (isInternalModel(pathModel) || isKimiInternalModel(pathModel) || publicForUpstream(pathModel))) return rejectModel(res);
     const asked = gemini ? pathModel : baseModel(payload.model);
     const extra = runtime.get().models.get(asked);
+    if (!gemini) {
+      const responses = path.endsWith("/responses");
+      const field = responses ? "max_output_tokens" : "max_tokens";
+      adoptOutputLimit(payload, field, responses ? ["max_tokens", "max_completion_tokens"] : ["max_output_tokens", "max_completion_tokens"]);
+      if (Number(payload[field]) > 0) {
+        for (const k of LIMIT_FIELDS) if (k !== field) delete payload[k];
+      }
+    }
     if (extra?.maxTokens) {
       if (gemini) {
         const cfgKey = Object.keys(payload).find((k) => /^generation_?config$/i.test(k)) || "generationConfig";

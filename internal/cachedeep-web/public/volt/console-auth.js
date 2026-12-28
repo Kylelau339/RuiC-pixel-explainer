@@ -205,9 +205,11 @@ export function startResendCountdown(btn, sec, idleLabel) {
   }
   let left = total;
   btn.disabled = true;
+  btn.dataset.cdCountdown = "1";
   const tick = () => {
     btn.textContent = t("auth.resend.wait", { n: left });
     if (left <= 0) {
+      delete btn.dataset.cdCountdown;
       btn.disabled = false;
       btn.textContent = idle;
       return;

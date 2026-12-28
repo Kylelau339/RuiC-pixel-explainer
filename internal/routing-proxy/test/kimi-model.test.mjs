@@ -294,4 +294,10 @@ test("Kimi output defaults to its limit and folds case-variant keys", async () =
   assert.equal(seen[0].N, undefined);
   await call(KIMI, { max_tokens: 0 });
   assert.equal(seen[0].max_tokens, 32000);
+  await call(KIMI, { max_output_tokens: 100 });
+  assert.equal(seen[0].max_tokens, 100);
+  assert.equal(seen[0].max_output_tokens, undefined);
+  await call(KIMI, { Max_Output_Tokens: 90000 });
+  assert.equal(seen[0].max_tokens, 32000);
+  assert.equal(seen[0].Max_Output_Tokens, undefined);
 });

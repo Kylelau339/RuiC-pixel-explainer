@@ -165,9 +165,17 @@ test("relay endpoints check the base model and cap the field they read", async (
   await configure({ revision: "r3", models: [{ id: "org/capped", max_tokens: 30 }], hidden_models: ["old-model"] });
   const post = (p, body) => fetch(`${base}${p}`, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer sk-test" }, body: JSON.stringify(body) });
   await chat("org/capped", { max_output_tokens: 10 });
+  assert.equal(seen.at(-1).max_tokens, 10);
+  assert.equal(seen.at(-1).max_output_tokens, undefined);
+  await chat("org/capped", { max_output_tokens: 90 });
   assert.equal(seen.at(-1).max_tokens, 30);
   const r = await (await post("/v1/responses", { model: "org/capped@thinking:off", input: "hi", max_tokens: 10 })).json();
+  assert.equal(seen.at(-1).max_output_tokens, 10);
+  assert.equal(seen.at(-1).max_tokens, undefined);
+  await post("/v1/responses", { model: "org/capped", input: "hi", max_tokens: 90 });
   assert.equal(seen.at(-1).max_output_tokens, 30);
+  await post("/v1/messages", { model: "org/capped", max_output_tokens: 10, messages: [] });
+  assert.equal(seen.at(-1).max_tokens, 10);
   assert.equal(r.id, "resp_abc");
   assert.equal((await post("/v1/messages", { model: "kimi-k3.2-flash@thinking:off" })).status, 400);
   assert.equal((await post("/v1/messages", { model: "deepseek-v4.1-flash-eco@thinking:off" })).status, 400);

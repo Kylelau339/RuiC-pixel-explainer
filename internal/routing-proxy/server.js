@@ -54,7 +54,9 @@ import {
   accountKeyFromIdentity,
   publicRpmTiers,
 } from "./lib/free-api-rpm.js";
-import { resolveNewApiIdentity } from "./lib/newapi-identity.js";
+import { requestTokenKey, resolveNewApiGroup, resolveNewApiIdentity, resolveNewApiTokenId } from "./lib/newapi-identity.js";
+import { DEFAULT_WEIGHTS, routingConfig } from "./lib/config.js";
+import { GATEWAY_LIMITS, bodyModels, decodeBody, isModelKey, jsonModels, runtimeAuthorized, urlModels, watchRuntime } from "./lib/runtime.js";
 import {
   addAccountTokens,
   tokensFromChatJson,
@@ -84,7 +86,7 @@ const PORT = Number(process.env.PORT || process.env.CD_ROUTE_PORT || 8788);
 const BIND = process.env.CD_ROUTE_BIND || "0.0.0.0";
 
 /** API-180: client↔proxy keep-alive (ms). Node default 5s is too short for agent clients. */
-const CLIENT_KEEPALIVE_MS = (() => {
+let CLIENT_KEEPALIVE_MS = (() => {
   const n = Number(process.env.CD_CLIENT_KEEPALIVE_MS ?? 120_000);
   if (!Number.isFinite(n) || n < 5_000) return 120_000;
   return Math.min(600_000, Math.floor(n));
@@ -93,17 +95,17 @@ const CLIENT_KEEPALIVE_MS = (() => {
  * SSE comment keepalive while upstream is silent (tool/thinking pauses). 0 = off.
  * API-194: default 10s (was 15s) — CN NAT / mobile idle cuts often sit under ~30–60s.
  */
-const SSE_KEEPALIVE_MS = (() => {
+let SSE_KEEPALIVE_MS = (() => {
   const n = Number(process.env.CD_SSE_KEEPALIVE_MS ?? 10_000);
   if (!Number.isFinite(n) || n <= 0) return 0;
   return Math.min(120_000, Math.max(5_000, Math.floor(n)));
 })();
-const UPSTREAM_KEEPALIVE_MS = (() => {
+let UPSTREAM_KEEPALIVE_MS = (() => {
   const n = Number(process.env.CD_UPSTREAM_KEEPALIVE_MS ?? 60_000);
   if (!Number.isFinite(n) || n < 1_000) return 60_000;
   return Math.min(600_000, Math.floor(n));
 })();
-const UPSTREAM_MAX_SOCKETS = (() => {
+let UPSTREAM_MAX_SOCKETS = (() => {
   const n = Number(process.env.CD_UPSTREAM_MAX_SOCKETS ?? 64);
   if (!Number.isFinite(n) || n < 4) return 64;
   return Math.min(256, Math.floor(n));
@@ -203,7 +205,7 @@ function upstreamFetch(target, init = {}) {
  * Always: drop non-numeric garbage; reject only insane values (>1e9).
  */
 const INSANE_MAX_TOKENS = 1_000_000_000; // 1e9
-const MAX_TOKENS_CAP = (() => {
+let MAX_TOKENS_CAP = (() => {
   const raw = process.env.CD_MAX_TOKENS_CAP;
   if (
     raw == null ||
@@ -218,25 +220,25 @@ const MAX_TOKENS_CAP = (() => {
 })();
 
 /** API-174: extra attempts after first failure (1–2). Total attempts = 1 + RETRIES. */
-const UPSTREAM_RETRIES = (() => {
+let UPSTREAM_RETRIES = (() => {
   const n = Number(process.env.CD_UPSTREAM_RETRIES ?? 2);
   if (!Number.isFinite(n) || n < 0) return 2;
   return Math.min(2, Math.floor(n));
 })();
-const UPSTREAM_RETRY_MS = (() => {
+let UPSTREAM_RETRY_MS = (() => {
   const n = Number(process.env.CD_UPSTREAM_RETRY_MS ?? 450);
   if (!Number.isFinite(n) || n < 50) return 450;
   return Math.min(2000, Math.floor(n));
 })();
 /** Extra delay when New API says "no available channel" (ability cache / brief drain). */
-const NO_CHANNEL_RETRY_MS = (() => {
+let NO_CHANNEL_RETRY_MS = (() => {
   const n = Number(process.env.CD_NO_CHANNEL_RETRY_MS ?? 700);
   if (!Number.isFinite(n) || n < 100) return 700;
   return Math.min(3000, Math.floor(n));
 })();
 
 /** API-181: extra stream opens when first upstream byte fails (API-212: after client headers). */
-const STREAM_BOOTSTRAP_RETRIES = (() => {
+let STREAM_BOOTSTRAP_RETRIES = (() => {
   const n = Number(process.env.CD_STREAM_BOOTSTRAP_RETRIES ?? UPSTREAM_RETRIES);
   if (!Number.isFinite(n) || n < 0) return UPSTREAM_RETRIES;
   return Math.min(2, Math.floor(n));
@@ -258,17 +260,17 @@ const DEBUG_DELAY_FIRST_CHUNK_MS = (() => {
  * ~20 concurrent chat completions. Cap + short queue is honesty, not fake capacity.
  * Set CD_MAX_INFLIGHT=0 to disable.
  */
-const MAX_INFLIGHT = (() => {
+let MAX_INFLIGHT = (() => {
   const n = Number(process.env.CD_MAX_INFLIGHT ?? 16);
   if (!Number.isFinite(n) || n < 0) return 16;
   return Math.min(64, Math.floor(n));
 })();
-const INFLIGHT_WAIT_MS = (() => {
+let INFLIGHT_WAIT_MS = (() => {
   const n = Number(process.env.CD_INFLIGHT_WAIT_MS ?? 12_000);
   if (!Number.isFinite(n) || n < 0) return 12_000;
   return Math.min(60_000, Math.floor(n));
 })();
-const INFLIGHT_QUEUE_MAX = (() => {
+let INFLIGHT_QUEUE_MAX = (() => {
   const n = Number(process.env.CD_INFLIGHT_QUEUE_MAX ?? 40);
   if (!Number.isFinite(n) || n < 0) return 40;
   return Math.min(200, Math.floor(n));
@@ -292,7 +294,7 @@ function inflightSnapshot() {
  * @returns {Promise<{ ok: true, queued: boolean } | { ok: false, reason: string }>}
  */
 async function acquireInflightSlot() {
-  if (MAX_INFLIGHT <= 0) return { ok: true, queued: false };
+  if (MAX_INFLIGHT <= 0) return { ok: true, queued: false, uncapped: true };
   if (inflightCount < MAX_INFLIGHT) {
     inflightCount += 1;
     return { ok: true, queued: false };
@@ -313,9 +315,9 @@ async function acquireInflightSlot() {
   });
 }
 
-function releaseInflightSlot() {
-  if (MAX_INFLIGHT <= 0) return;
-  if (inflightWaiters.length) {
+function releaseInflightSlot(slot) {
+  if (slot?.uncapped) return;
+  if (inflightWaiters.length && inflightCount <= MAX_INFLIGHT) {
     const w = inflightWaiters.shift();
     clearTimeout(w.timer);
     // Transfer the active slot to the waiter (inflightCount unchanged).
@@ -323,6 +325,90 @@ function releaseInflightSlot() {
     return;
   }
   inflightCount = Math.max(0, inflightCount - 1);
+}
+
+const GATEWAY_DEFAULTS = Object.freeze({
+  enable_heuristic: routingConfig.enable_heuristic,
+  T_simple: routingConfig.T_simple,
+  weights: { ...DEFAULT_WEIGHTS },
+  max_tokens_cap: MAX_TOKENS_CAP ?? 0,
+  upstream_retries: UPSTREAM_RETRIES,
+  upstream_retry_ms: UPSTREAM_RETRY_MS,
+  no_channel_retry_ms: NO_CHANNEL_RETRY_MS,
+  stream_bootstrap_retries: STREAM_BOOTSTRAP_RETRIES,
+  max_inflight: MAX_INFLIGHT,
+  inflight_wait_ms: INFLIGHT_WAIT_MS,
+  inflight_queue_max: INFLIGHT_QUEUE_MAX,
+  sse_keepalive_ms: SSE_KEEPALIVE_MS,
+  client_keepalive_ms: CLIENT_KEEPALIVE_MS,
+  upstream_keepalive_ms: UPSTREAM_KEEPALIVE_MS,
+  upstream_max_sockets: UPSTREAM_MAX_SOCKETS,
+});
+
+function applyRuntime({ settings }) {
+  const v = { ...GATEWAY_DEFAULTS, ...settings };
+  routingConfig.enable_heuristic = v.enable_heuristic;
+  routingConfig.T_simple = v.T_simple;
+  for (const k of Object.keys(DEFAULT_WEIGHTS)) routingConfig.weights[k] = settings.weights?.[k] ?? DEFAULT_WEIGHTS[k];
+  MAX_TOKENS_CAP = v.max_tokens_cap > 0 ? v.max_tokens_cap : null;
+  UPSTREAM_RETRIES = v.upstream_retries;
+  UPSTREAM_RETRY_MS = v.upstream_retry_ms;
+  NO_CHANNEL_RETRY_MS = v.no_channel_retry_ms;
+  STREAM_BOOTSTRAP_RETRIES = v.stream_bootstrap_retries;
+  MAX_INFLIGHT = v.max_inflight;
+  INFLIGHT_WAIT_MS = v.inflight_wait_ms;
+  INFLIGHT_QUEUE_MAX = v.inflight_queue_max;
+  SSE_KEEPALIVE_MS = v.sse_keepalive_ms;
+  CLIENT_KEEPALIVE_MS = v.client_keepalive_ms;
+  UPSTREAM_KEEPALIVE_MS = v.upstream_keepalive_ms;
+  UPSTREAM_MAX_SOCKETS = v.upstream_max_sockets;
+  upstreamAgent.maxSockets = UPSTREAM_MAX_SOCKETS;
+  upstreamAgent.maxFreeSockets = Math.min(32, UPSTREAM_MAX_SOCKETS);
+  upstreamAgent.keepAliveMsecs = UPSTREAM_KEEPALIVE_MS;
+  try { server.keepAliveTimeout = CLIENT_KEEPALIVE_MS; } catch { /* before server creation */ }
+  while (inflightWaiters.length && (MAX_INFLIGHT <= 0 || inflightCount < MAX_INFLIGHT)) {
+    const w = inflightWaiters.shift();
+    clearTimeout(w.timer);
+    inflightCount += 1;
+    w.resolve({ ok: true, queued: true });
+  }
+}
+
+const runtime = watchRuntime(applyRuntime);
+const clientAuth = (req) => requestTokenKey(req, new URL(req.url || "/", "http://localhost"));
+const restrictsModels = (rt) => rt.hidden.size > 0 || [...rt.models.values()].some((m) => m.groups.length);
+
+function modelAllowed(model, authHeader) {
+  if (!model.groups.length) return true;
+  const group = resolveNewApiGroup(authHeader);
+  return group != null && model.groups.includes(group);
+}
+
+function modelBlocked(id, req) {
+  const rt = runtime.get();
+  if (typeof id !== "string" || PUBLIC_MODELS.includes(id)) return false;
+  if (rt.hidden.has(id)) return true;
+  const extra = rt.models.get(id);
+  return Boolean(extra && !modelAllowed(extra, clientAuth(req)));
+}
+
+/** Checks every model id a request could present to New API. */
+function requestBlocked(req, url, raw, payload) {
+  const rt = runtime.get();
+  if (!restrictsModels(rt)) return false;
+  const ids = urlModels(url);
+  if (raw?.length) {
+    const enc = req.headers["content-encoding"];
+    const body = enc ? decodeBody(raw, enc) : raw;
+    if (!body) return true;
+    ids.push(...(payload && body === raw ? jsonModels(body.toString("utf8"), payload) : bodyModels(body, req.headers["content-type"])));
+  }
+  return ids.some((id) => modelBlocked(id, req));
+}
+
+function rejectModel(res) {
+  res.writeHead(400, { "content-type": "application/json" });
+  res.end(JSON.stringify({ error: { message: `Unknown model. Use ${PUBLIC_MODELS.join(" or ")}.`, type: "invalid_request_error" } }));
 }
 
 const SOFT_MESSAGES = {
@@ -370,10 +456,22 @@ function mapUpstreamModel(pool) {
  * @param {Record<string, unknown>} payload
  * @returns {{ ok: true, sanitized: boolean, clamped: boolean } | { ok: false, error: string }}
  */
-function sanitizeChatMaxTokens(payload) {
+function sanitizeChatMaxTokens(payload, modelCap = null, field = "max_tokens") {
+  const cap = modelCap && MAX_TOKENS_CAP ? Math.min(modelCap, MAX_TOKENS_CAP) : modelCap || MAX_TOKENS_CAP;
   let sanitized = false;
   let clamped = false;
-  for (const key of ["max_tokens", "max_completion_tokens"]) {
+  const keys = ["max_tokens", "max_completion_tokens"];
+  if (modelCap) {
+    keys.push("max_output_tokens");
+    for (const k of Object.keys(payload)) {
+      const low = k.toLowerCase();
+      if (k === low || !keys.includes(low)) continue;
+      if (payload[low] == null) payload[low] = payload[k];
+      delete payload[k];
+      sanitized = true;
+    }
+  }
+  for (const key of keys) {
     if (payload[key] == null || payload[key] === "") continue;
     const n = Number(payload[key]);
     if (!Number.isFinite(n)) {
@@ -393,10 +491,15 @@ function sanitizeChatMaxTokens(payload) {
       payload[key] = asInt;
       sanitized = true;
     }
-    if (MAX_TOKENS_CAP != null && asInt > MAX_TOKENS_CAP) {
-      payload[key] = MAX_TOKENS_CAP;
+    if (cap != null && asInt > cap) {
+      payload[key] = cap;
       clamped = true;
     }
+  }
+  if (modelCap && !keys.some((k) => Number(payload[k]) > 0)) {
+    for (const k of keys) delete payload[k];
+    payload[field] = cap;
+    clamped = true;
   }
   return { ok: true, sanitized, clamped };
 }
@@ -444,6 +547,15 @@ function isInternalModel(id) {
     m.endsWith("-eco") ||
     m.endsWith("-1214")
   );
+}
+
+/** Public id for a published model's mapped upstream id. */
+function publicForUpstream(id) {
+  if (typeof id !== "string" || !id) return null;
+  const rt = runtime.get();
+  if (PUBLIC_MODELS.includes(id) || rt.models.has(id)) return null;
+  for (const m of rt.models.values()) if (m.upstream === id) return m.id;
+  return null;
 }
 
 function isKimiInternalModel(id) {
@@ -502,7 +614,8 @@ function enforcePublicModelBody(raw, { normalize = true } = {}) {
     };
   }
   let changed = false;
-  if (normalize && typeof model === "string" && !PUBLIC_MODELS.includes(model)) {
+  const rt = runtime.get();
+  if (normalize && typeof model === "string" && !PUBLIC_MODELS.includes(model) && !rt.models.has(model) && !rt.hidden.has(model)) {
     payload.model = PUBLIC_MODEL;
     changed = true;
   }
@@ -514,16 +627,23 @@ function enforcePublicModelBody(raw, { normalize = true } = {}) {
   };
 }
 
-function filterModelsPayload(buf) {
+function filterModelsPayload(buf, req) {
   try {
     const json = JSON.parse(buf.toString("utf8"));
     const rank = (id) => {
       const i = PUBLIC_MODELS.indexOf(String(id || ""));
       return i < 0 ? PUBLIC_MODELS.length : i;
     };
+    const rt = runtime.get();
+    const visible = (raw) => {
+      const id = String(raw || "");
+      if (isInternalModel(id) || publicForUpstream(id)) return false;
+      if (rt.catalogOnly && !PUBLIC_MODELS.includes(id) && !rt.models.has(id)) return false;
+      return !modelBlocked(id, req);
+    };
     if (Array.isArray(json?.data)) {
       json.data = json.data
-        .filter((m) => !isInternalModel(m?.id))
+        .filter((m) => visible(m?.id))
         .sort((a, b) => rank(a?.id) - rank(b?.id));
       return Buffer.from(JSON.stringify(json));
     }
@@ -531,7 +651,7 @@ function filterModelsPayload(buf) {
     if (Array.isArray(json?.models)) {
       const name = (m) => String(m?.name || "").replace(/^models\//, "");
       json.models = json.models
-        .filter((m) => !isInternalModel(name(m)))
+        .filter((m) => visible(name(m)))
         .sort((a, b) => rank(name(a)) - rank(name(b)));
       return Buffer.from(JSON.stringify(json));
     }
@@ -548,13 +668,13 @@ function scrubResponseModelJson(buf, publicModel = PUBLIC_MODEL) {
     const id = json?.model;
     if (publicModel === KIMI_MODEL) return scrubEcoModelBuffer(buf, KIMI_MODEL);
     if (typeof id === "string" && isInternalModel(id)) {
-      json.model = isKimiInternalModel(id) ? KIMI_MODEL : PUBLIC_MODEL;
+      json.model = isKimiInternalModel(id) ? KIMI_MODEL : publicModel;
       return Buffer.from(JSON.stringify(json));
     }
   } catch {
     /* fall through to string scrub */
   }
-  return scrubEcoModelBuffer(buf);
+  return scrubEcoModelBuffer(buf, publicModel);
 }
 
 /** Exact eco id + `"model":"…-eco"` replacements for SSE/text chunks. */
@@ -563,13 +683,13 @@ function scrubKimiModelText(text) {
 }
 
 /** Pin the response's own model field; nested tool payloads stay untouched. */
-function pinKimiJsonModel(text) {
+function pinKimiJsonModel(text, target = KIMI_MODEL) {
   try {
     const json = JSON.parse(text);
     let changed = false;
     for (const node of [json, json?.response, json?.message]) {
-      if (node && typeof node.model === "string" && node.model !== KIMI_MODEL) {
-        node.model = KIMI_MODEL;
+      if (node && typeof node.model === "string" && node.model !== target) {
+        node.model = target;
         changed = true;
       }
     }
@@ -579,20 +699,36 @@ function pinKimiJsonModel(text) {
   }
 }
 
-function pinKimiResponseModel(text) {
+function pinKimiResponseModel(text, target = KIMI_MODEL) {
   if (!text.includes('"model"')) return text;
   if (text.trimStart().startsWith("{")) {
-    const pinned = pinKimiJsonModel(text);
+    const pinned = pinKimiJsonModel(text, target);
     if (pinned !== text) return pinned;
   }
   return text.replace(/^(data:\s*)(\{.*\})(\r?)$/gm, (line, prefix, body, cr) => {
-    const pinned = pinKimiJsonModel(body);
+    const pinned = pinKimiJsonModel(body, target);
     return pinned === body ? line : prefix + pinned + cr;
   });
 }
 
+function scrubMappedModels(text, publicModel) {
+  const rt = runtime.get();
+  if (!rt.models.size) return text;
+  let out = text;
+  const own = rt.models.get(publicModel);
+  if (own?.upstream) out = pinKimiResponseModel(out, own.id);
+  for (const m of rt.models.values()) {
+    if (!m.upstream || !out.includes(m.upstream) || PUBLIC_MODELS.includes(m.upstream) || rt.models.has(m.upstream)) continue;
+    if (m.id.includes(m.upstream)) {
+      const esc = m.upstream.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      out = out.replace(new RegExp(`("(?:model|modelVersion)"\\s*:\\s*")${esc}"`, "g"), `$1${m.id}"`);
+    } else out = out.split(m.upstream).join(m.id);
+  }
+  return out;
+}
+
 function scrubEcoModelText(text, publicModel = PUBLIC_MODEL) {
-  let out = scrubKimiModelText(text);
+  let out = scrubMappedModels(scrubKimiModelText(text), publicModel);
   if (publicModel === KIMI_MODEL) {
     out = out.replace(
       /"id"\s*:\s*"chatcmpl-od-[^"]+"/g,
@@ -604,7 +740,7 @@ function scrubEcoModelText(text, publicModel = PUBLIC_MODEL) {
   out = out.split(FLASH_1214).join(PUBLIC_MODEL);
   out = out.replace(
     /"model"\s*:\s*"[^"]*-(?:eco|1214)"/g,
-    `"model":"${PUBLIC_MODEL}"`
+    `"model":"${publicModel}"`
   );
   return out;
 }
@@ -1110,7 +1246,7 @@ function softUnavailableError({
   const rawDetail = isStreamCut
     ? classifyStreamDetail(detail)
     : extractUpstreamErrorMessage(detail);
-  let scrubbed = scrubOdTracesText(scrubKimiModelText(rawDetail))
+  let scrubbed = scrubOdTracesText(scrubMappedModels(scrubKimiModelText(rawDetail)))
     .replace(
       /No available channel for model \S+/gi,
       "No available upstream"
@@ -1325,9 +1461,10 @@ async function proxy(req, res, { rewriteBody, filterModels, publicModel } = {}) 
     body = await readBody(req);
   }
   let scrubModel = publicModel || PUBLIC_MODEL;
-  if (!publicModel && body && body.includes(KIMI_MODEL)) {
+  if (!publicModel && body && (body.includes(KIMI_MODEL) || runtime.get().models.size)) {
     try {
-      if (JSON.parse(body.toString("utf8"))?.model === KIMI_MODEL) scrubModel = KIMI_MODEL;
+      const asked = JSON.parse(body.toString("utf8"))?.model;
+      if (asked === KIMI_MODEL || runtime.get().models.has(asked)) scrubModel = asked;
     } catch {
       /* non-JSON body */
     }
@@ -1387,7 +1524,7 @@ async function proxy(req, res, { rewriteBody, filterModels, publicModel } = {}) 
       ? fetched.buffer
       : Buffer.from(await upstream.arrayBuffer());
   if (filterModels) {
-    outBuf = filterModelsPayload(outBuf);
+    outBuf = filterModelsPayload(outBuf, req);
     outBuf = scrubModelsOwnedBy(outBuf);
   }
 
@@ -1474,7 +1611,7 @@ async function handleChat(req, res) {
     return () => {
       if (done) return;
       done = true;
-      releaseInflightSlot();
+      releaseInflightSlot(slot);
     };
   })();
   res.on("close", releaseOnce);
@@ -1504,12 +1641,17 @@ async function handleChat(req, res) {
 
   // API-170: never honor client x-cd-force-pool / x-cd-force-* (eco/vision abuse)
   // Score on the **pre-prefix** payload so API-232 debug header cannot skew eco routing.
+  if (modelBlocked(clientModel, req)) return rejectModel(res);
+  if (runtime.get().models.size) for (const k of Object.keys(payload)) if (k !== "model" && isModelKey(k)) delete payload[k];
   const isKimi = clientModel === KIMI_MODEL;
+  const extra = isKimi ? undefined : runtime.get().models.get(clientModel);
   const decision = isKimi
     ? { pool: "kimi", reason: "public_kimi", vision_reply_hint: null }
-    : decidePool(payload);
-  const upstreamModel = mapUpstreamModel(decision.pool);
-  const scrubModel = isKimi ? KIMI_MODEL : PUBLIC_MODEL;
+    : extra
+      ? { pool: "model", reason: "published_model" }
+      : decidePool(payload);
+  const upstreamModel = extra ? extra.id : mapUpstreamModel(decision.pool);
+  const scrubModel = isKimi ? KIMI_MODEL : extra?.id || PUBLIC_MODEL;
 
   // API-232: correlation ids go to logs + x-cd-msg-* headers only; never into messages[]
   // (models echo leading user text → leaked `[cd-debug]` into DeepSelect results).
@@ -1538,7 +1680,7 @@ async function handleChat(req, res) {
   }
 
   // API-171: no artificial clamp by default; sanitize garbage; reject only >1e9
-  const maxTok = sanitizeChatMaxTokens(next);
+  const maxTok = sanitizeChatMaxTokens(next, extra?.maxTokens);
   if (!maxTok.ok) {
     res.writeHead(400, { "content-type": "application/json" });
     res.end(
@@ -2268,6 +2410,7 @@ const server = http.createServer(async (req, res) => {
         JSON.stringify({
           ok: true,
           service: "routing-proxy",
+          runtime_config: 1,
           public_model: PUBLIC_MODEL,
           public_models: PUBLIC_MODELS,
           upstream: UPSTREAM,
@@ -2319,6 +2462,54 @@ const server = http.createServer(async (req, res) => {
         })
       );
       return;
+    }
+
+    if (req.method === "GET" && url.pathname === "/internal/runtime") {
+      if (!runtimeAuthorized(req.headers.authorization)) {
+        res.writeHead(401, { "content-type": "application/json", "x-cd-runtime": "1" });
+        res.end(JSON.stringify({ error: "unauthorized" }));
+        return;
+      }
+      const rt = runtime.check();
+      res.writeHead(200, { "content-type": "application/json", "x-cd-runtime": "1" });
+      res.end(JSON.stringify({
+        ok: true,
+        revision: rt.revision,
+        error: runtime.error(),
+        defaults: GATEWAY_DEFAULTS,
+        limits: GATEWAY_LIMITS,
+        settings: {
+          enable_heuristic: routingConfig.enable_heuristic,
+          T_simple: routingConfig.T_simple,
+          weights: { ...routingConfig.weights },
+          max_tokens_cap: MAX_TOKENS_CAP ?? 0,
+          upstream_retries: UPSTREAM_RETRIES,
+          upstream_retry_ms: UPSTREAM_RETRY_MS,
+          no_channel_retry_ms: NO_CHANNEL_RETRY_MS,
+          stream_bootstrap_retries: STREAM_BOOTSTRAP_RETRIES,
+          max_inflight: MAX_INFLIGHT,
+          inflight_wait_ms: INFLIGHT_WAIT_MS,
+          inflight_queue_max: INFLIGHT_QUEUE_MAX,
+          sse_keepalive_ms: SSE_KEEPALIVE_MS,
+          client_keepalive_ms: CLIENT_KEEPALIVE_MS,
+          upstream_keepalive_ms: UPSTREAM_KEEPALIVE_MS,
+          upstream_max_sockets: UPSTREAM_MAX_SOCKETS,
+        },
+        models: [...rt.models.values()].map((m) => ({ id: m.id, groups: m.groups, max_tokens: m.maxTokens })),
+        hidden_models: [...rt.hidden],
+        denied_tokens: [...rt.denied],
+      }));
+      return;
+    }
+
+    const denied = runtime.get().denied;
+    if (denied.size && url.pathname.startsWith("/v1")) {
+      const tid = resolveNewApiTokenId(clientAuth(req));
+      if (tid != null && denied.has(tid)) {
+        res.writeHead(403, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: { message: "This API key has been disabled.", type: "invalid_request_error" } }));
+        return;
+      }
     }
 
     if (
@@ -2417,7 +2608,7 @@ const server = http.createServer(async (req, res) => {
       } catch {
         /* keep raw */
       }
-      if (isInternalModel(id)) {
+      if (isInternalModel(id) || publicForUpstream(id)) {
         res.writeHead(200, { "content-type": "application/json" });
         res.end(
           JSON.stringify({
@@ -2455,15 +2646,21 @@ const server = http.createServer(async (req, res) => {
         return () => {
           if (done) return;
           done = true;
-          releaseInflightSlot();
+          releaseInflightSlot(slot);
         };
       })();
       res.on("close", releaseOnce);
       res.on("finish", releaseOnce);
       // Public-model scrub (eco hide) + API-232 legacy `[cd-debug]` strip when messages[] present.
       let rewriteBody = null;
+      let shownModel;
       try {
-        const raw = await readBody(req);
+        let raw = await readBody(req);
+        const enc = req.headers["content-encoding"];
+        if (enc && raw.length && runtime.get().models.size) {
+          const plain = decodeBody(raw, enc);
+          if (plain && plain !== raw) { raw = plain; delete req.headers["content-encoding"]; }
+        }
         const publicModel = enforcePublicModelBody(raw, { normalize: false });
         if (!publicModel.ok) {
           res.writeHead(publicModel.status, { "content-type": "application/json" });
@@ -2478,6 +2675,27 @@ const server = http.createServer(async (req, res) => {
             rewriteBody = publicModel.body;
             payload = null;
           }
+        }
+        if (requestBlocked(req, url, raw, publicModel.payload)) return rejectModel(res);
+        let extra = payload && runtime.get().models.get(payload.model);
+        if (payload && !extra) {
+          const alias = Object.keys(payload).find((k) => k !== "model" && isModelKey(k) && runtime.get().models.has(payload[k]));
+          if (alias) {
+            extra = runtime.get().models.get(payload[alias]);
+            for (const k of Object.keys(payload)) if (isModelKey(k)) delete payload[k];
+            payload.model = extra.id;
+            publicModel.changed = true;
+          }
+        }
+        shownModel = extra?.id;
+        if (extra?.maxTokens) {
+          const capped = sanitizeChatMaxTokens(payload, extra.maxTokens, url.pathname.endsWith("/responses") ? "max_output_tokens" : "max_tokens");
+          if (!capped.ok) {
+            res.writeHead(400, { "content-type": "application/json" });
+            res.end(JSON.stringify({ error: { message: capped.error, type: "invalid_request_error", code: "max_tokens_insane" } }));
+            return;
+          }
+          if (capped.clamped || capped.sanitized) publicModel.changed = true;
         }
         if (payload && Array.isArray(payload.messages)) {
           const debug = applyPayloadLastUserDebugPrefix(payload);
@@ -2503,8 +2721,35 @@ const server = http.createServer(async (req, res) => {
       } catch {
         /* fall through — proxy will read empty / fail open */
       }
-      await proxy(req, res, rewriteBody != null ? { rewriteBody } : {});
+      await proxy(req, res, rewriteBody != null ? { rewriteBody, publicModel: shownModel } : {});
       return;
+    }
+
+    const rt = runtime.get();
+    const capsMessages = url.pathname.startsWith("/v1/messages") && [...rt.models.values()].some((m) => m.maxTokens);
+    if (restrictsModels(rt) || capsMessages) {
+      let body = req.method !== "GET" && req.method !== "HEAD" ? await readBody(req) : null;
+      const enc = req.headers["content-encoding"];
+      if (capsMessages && enc && body?.length) {
+        const plain = decodeBody(body, enc);
+        if (plain && plain !== body) { body = plain; delete req.headers["content-encoding"]; }
+      }
+      if (requestBlocked(req, url, body)) return rejectModel(res);
+      if (body) {
+        let out = body;
+        if (capsMessages && !req.headers["content-encoding"]) {
+          try {
+            const payload = JSON.parse(body.toString("utf8"));
+            const extra = payload && rt.models.get(payload.model);
+            if (extra?.maxTokens) {
+              const capped = sanitizeChatMaxTokens(payload, extra.maxTokens);
+              if (capped.ok && (capped.clamped || capped.sanitized)) out = Buffer.from(JSON.stringify(payload));
+            }
+          } catch { /* pass through */ }
+        }
+        await proxy(req, res, { rewriteBody: out });
+        return;
+      }
     }
 
     await proxy(req, res);

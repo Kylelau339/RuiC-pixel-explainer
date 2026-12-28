@@ -14,9 +14,11 @@ import {
   cnDayFlags,
   CN_HOLIDAY_META,
   allHolidayRanges,
+  coveredHolidayYears,
   allMakeupWorkdays,
 } from "./cn-holidays.js";
 import { resolveFreeApiPromo, freeApiNow } from "./free-api-promo.js";
+import { consoleModelRatios, consoleTierRatios } from "./console-models.js";
 
 const MODEL = "deepseek-v4.1-flash";
 /** Second public model: flat price equal to the DeepSeek peak sell price. */
@@ -401,6 +403,7 @@ export function normalizePricing(raw, now = new Date()) {
     cn_holidays: {
       ...DEFAULT_SCHEDULE.cn_holidays,
       ...(raw?.schedule?.cn_holidays || {}),
+      covered_years: coveredHolidayYears(),
       holiday_ranges: allHolidayRanges(),
       makeup_workdays: [...allMakeupWorkdays()],
     },
@@ -623,7 +626,42 @@ function readOverrideFile() {
  * PUT New API GroupRatio from active window (standard) + promo.
  * value must be a JSON string map group→ratio (New API CheckGroupRatio).
  */
-export async function syncNewApiGroupRatio(pricing, now = new Date()) {
+let groupRatioQueue = Promise.resolve();
+function withGroupRatioLock(fn) {
+  const run = groupRatioQueue.then(fn, fn);
+  groupRatioQueue = run.catch(() => {});
+  return run;
+}
+
+export function syncNewApiGroupRatio(pricing, now = new Date()) {
+  return withGroupRatioLock(() => syncGroupRatioNow(pricing, now));
+}
+
+/** Patch operator-managed groups under the same lock as the pricing sync. */
+export function patchNewApiGroupRatio(patch) {
+  return withGroupRatioLock(async () => {
+    const base = process.env.CD_NEWAPI_BASE || "http://127.0.0.1:3001";
+    const token = process.env.CD_NEWAPI_ADMIN_TOKEN || process.env.NEW_API_TOKEN || "";
+    if (!token) return { ok: false, error: "no_admin_token" };
+    const headers = { Authorization: `Bearer ${token}`, "New-Api-User": process.env.CD_NEWAPI_ADMIN_USER_ID || "1" };
+    const getRes = await fetch(`${base}/api/option/`, { headers, signal: AbortSignal.timeout(10000) });
+    const body = await getRes.json().catch(() => null);
+    const row = (Array.isArray(body?.data) ? body.data : []).find((r) => r.key === "GroupRatio");
+    if (!row?.value) return { ok: false, error: "group_ratio_unreadable" };
+    const merged = { ...JSON.parse(row.value), ...patch };
+    const putRes = await fetch(`${base}/api/option/`, {
+      method: "PUT",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ key: "GroupRatio", value: JSON.stringify(merged) }),
+      signal: AbortSignal.timeout(10000),
+    });
+    const out = await putRes.json().catch(() => null);
+    if (!putRes.ok || out?.success === false) return { ok: false, error: out?.message || `option_put_${putRes.status}` };
+    return { ok: true, merged };
+  });
+}
+
+async function syncGroupRatioNow(pricing, now) {
   const clock = freeApiNow(now);
   const p = normalizePricing(pricing || readPricing(clock), clock);
   const free = resolveFreeApiPromo(clock);
@@ -635,6 +673,7 @@ export async function syncNewApiGroupRatio(pricing, now = new Date()) {
         standard: p.standard.group_ratio,
         promo: p.promo.group_ratio,
       };
+  Object.assign(desired, consoleTierRatios(desired.default));
   const base =
     process.env.CD_NEWAPI_BASE || "http://127.0.0.1:3001";
   const token =
@@ -648,7 +687,7 @@ export async function syncNewApiGroupRatio(pricing, now = new Date()) {
     free_api_active: free.active,
     free_api_reason: free.reason,
     desired,
-    model_ratio: { [KIMI_MODEL]: kimiModelRatio(p) },
+    model_ratio: { ...consoleModelRatios(numOr(p.standard?.group_ratio, 0)), [KIMI_MODEL]: kimiModelRatio(p) },
     attempted: Boolean(token),
     detail: null,
   };
@@ -761,13 +800,13 @@ export async function syncNewApiGroupRatio(pricing, now = new Date()) {
     };
     const syncModelRatio = async () => {
       if (!currentModelRatio) return "ModelRatio unavailable";
-      if (prevKimi === nextKimi) return null;
+      if (Object.entries(result.model_ratio).every(([m, v]) => Number(currentModelRatio[m]) === v)) return null;
       const put = await putOption("ModelRatio", { ...currentModelRatio, ...result.model_ratio });
       return accepted(put) ? null : `ModelRatio option_put_${put.status}: ${put.text.slice(0, 200)}`;
     };
 
     // Apply the decrease first so a failed second write never overcharges Kimi.
-    const modelFirst = prevKimi > nextKimi;
+    const modelFirst = prevKimi > nextKimi || Object.entries(result.model_ratio).some(([m, v]) => Number(currentModelRatio?.[m]) > v);
     let modelError = modelFirst ? await syncModelRatio() : null;
     const putRes = await putOption("GroupRatio", merged);
     putRes.ok = accepted(putRes);
@@ -811,7 +850,9 @@ export async function runPricingWindowSyncOnce(opts = {}) {
   const cfg = readPricing(now);
   const window = cfg.active_window;
   const prevWindow = cfg.billing_hook.last_window || _lastFlippedWindow;
-  if (!force && prevWindow === window && !_retrySync) {
+  const lastError = String(cfg.billing_hook.last_error || "");
+  const failed = Boolean(lastError) && !lastError.startsWith("read_failed") && Boolean(process.env.CD_NEWAPI_ADMIN_TOKEN || process.env.NEW_API_TOKEN);
+  if (!force && prevWindow === window && !_retrySync && !failed) {
     return {
       flipped: false,
       window,

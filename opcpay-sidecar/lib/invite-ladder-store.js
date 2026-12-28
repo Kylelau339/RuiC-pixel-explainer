@@ -264,12 +264,17 @@ export function writeInviteLadderStore(store) {
   }
   const next = { ...store, updated_at: now, updatedAt: now };
   const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n", {
-    mode: 0o600,
-  });
+  // A setgid data directory shares the file with the admin console's group.
+  let mode = 0o600;
+  try {
+    if (fs.statSync(path.dirname(file)).mode & 0o2000) mode = 0o640;
+  } catch {
+    /* keep private */
+  }
+  fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n", { mode });
   fs.renameSync(tmp, file);
   try {
-    fs.chmodSync(file, 0o600);
+    fs.chmodSync(file, mode);
   } catch {
     /* best-effort */
   }

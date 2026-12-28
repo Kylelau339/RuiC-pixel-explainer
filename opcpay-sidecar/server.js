@@ -48,6 +48,7 @@ import {
   mergeSiteConfig,
   writeSiteConfig,
   syncNewApiCacheRatio,
+  startCacheRatioRetry,
 } from "./lib/site-config.js";
 import {
   readPricing,
@@ -55,6 +56,7 @@ import {
   writePricing,
   publicPricingPayload,
   syncNewApiGroupRatio,
+  patchNewApiGroupRatio,
   startPricingWindowSync,
   runPricingWindowSyncOnce,
   getPricingWindowSyncStatus,
@@ -109,6 +111,10 @@ import {
   getBillingStatus,
   runFreeCardBillingOnce,
 } from "./lib/free-card-billing.js";
+import { consoleAuthorized, isConsoleRoute } from "./lib/console-auth.js";
+import { normalizeConsoleModels, readConsoleModels, writeConsoleModels, normalizeConsoleTiers, readConsoleTiers, writeConsoleTiers } from "./lib/console-models.js";
+import { createRefund, fullyRefunded, readRefunds, updateRefund } from "./lib/refunds.js";
+import { allHolidayRanges, allMakeupWorkdays, coveredHolidayYears, extraHolidayYears, writeHolidayYear } from "./lib/cn-holidays.js";
 import {
   hasNewApiAdmin,
   newApiBase,
@@ -3298,8 +3304,9 @@ async function handler(req, res) {
     if (req.method === "GET" && pathname === "/orders") {
       const session = requireSession(req, res);
       if (!session) return;
+      const refunds = readRefunds();
       const orders = ordersForUser(session.userId)
-        .map(toConsoleOrder)
+        .map((o) => toConsoleOrder(fullyRefunded(o, refunds) ? { ...o, status: "refunded" } : o))
         .filter(Boolean)
         .sort((a, b) =>
           String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
@@ -3814,6 +3821,7 @@ async function handler(req, res) {
         max_uses: body.max_uses ?? body.maxUses ?? body.count,
         name: body.name,
         note: body.note,
+        expires_at: body.expires_at,
       });
       if (!result.ok) {
         return send(req, res, result.status || 400, {
@@ -3905,6 +3913,84 @@ async function handler(req, res) {
       return send(req, res, 200, result);
     }
 
+    if (isConsoleRoute(pathname) && !consoleAuthorized(req.headers)) return send(req, res, 403, { ok: false, error: "console_only" });
+    if (req.method === "GET" && pathname === "/admin/console-ops") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      return send(req, res, 200, { ok: true, features: ["refunds", "group_ratio", "holidays", "model_pricing", "tier_ratio", "promo_expiry"] });
+    }
+    if (req.method === "GET" && pathname === "/admin/refunds") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      return send(req, res, 200, { ok: true, refunds: readRefunds() });
+    }
+    const refundMatch = pathname.match(/^\/admin\/refunds\/([^/]+)$/);
+    if (refundMatch && (req.method === "POST" || req.method === "PATCH")) {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const body = await readJson(req);
+      const id = decodeURIComponent(refundMatch[1]);
+      const result = req.method === "POST" ? await createRefund(listOrders(), id, body) : await updateRefund(id, body);
+      return send(req, res, result.ok ? 200 : result.status || 400, result);
+    }
+    if (req.method === "PATCH" && pathname === "/admin/group-ratio") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const patch = (await readJson(req))?.groups || {};
+      const entries = Object.entries(patch);
+      if (!entries.length || entries.some(([g, v]) => !/^[A-Za-z0-9_-]{1,32}$/.test(g) || ["default", "standard", "promo"].includes(g) || typeof v !== "number" || !(v >= 0 && v <= 10))) {
+        return send(req, res, 400, { ok: false, error: "invalid_groups" });
+      }
+      const result = await patchNewApiGroupRatio(patch);
+      return send(req, res, result.ok ? 200 : 502, result);
+    }
+    if (pathname === "/admin/group-ratio/tiers" && (req.method === "GET" || req.method === "PUT")) {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      if (req.method === "GET") return send(req, res, 200, { ok: true, tiers: readConsoleTiers() });
+      const tiers = normalizeConsoleTiers((await readJson(req))?.tiers);
+      if (!tiers) return send(req, res, 400, { ok: false, error: "invalid_tiers" });
+      writeConsoleTiers(tiers);
+      const sync = await syncNewApiGroupRatio(readPricing());
+      const cfg = readPricing();
+      writePricing({ ...cfg, billing_hook: { ...cfg.billing_hook, last_sync: new Date().toISOString(), last_error: sync.ok ? null : sync.detail } });
+      return send(req, res, sync.ok ? 200 : 502, { ok: sync.ok, tiers, error: sync.ok ? undefined : sync.detail });
+    }
+    if (pathname === "/admin/console-models" && (req.method === "GET" || req.method === "PUT")) {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      if (req.method === "GET") return send(req, res, 200, { ok: true, models: readConsoleModels() });
+      const models = normalizeConsoleModels((await readJson(req))?.models);
+      if (!models) return send(req, res, 400, { ok: false, error: "invalid_models" });
+      writeConsoleModels(models);
+      const group = await syncNewApiGroupRatio(readPricing());
+      const cache = await syncNewApiCacheRatio(Boolean(readSiteConfig().promo?.cacheHitFree));
+      const ok = group.ok && cache.ok;
+      return send(req, res, ok ? 200 : 502, { ok, models, error: ok ? undefined : (group.ok ? cache.detail : group.detail) });
+    }
+    if (pathname === "/admin/holidays" && (req.method === "GET" || req.method === "PUT")) {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      if (req.method === "PUT") {
+        const body = await readJson(req);
+        const year = Number(body?.year);
+        const ymd = (d) => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d)) && d.startsWith(`${year}-`);
+        if (!Number.isInteger(year) || year < 2027 || year > 2100) return send(req, res, 400, { ok: false, error: "invalid_year" });
+        if (body.remove) writeHolidayYear(year, null);
+        else {
+          const ranges = Array.isArray(body.holiday_ranges) ? body.holiday_ranges : [];
+          const makeup = Array.isArray(body.makeup_workdays) ? body.makeup_workdays : [];
+          if (!ranges.length || ranges.length > 40 || makeup.length > 40 || ranges.some((r) => !Array.isArray(r) || !ymd(r[0]) || !ymd(r[1]) || r[0] > r[1]) || makeup.some((d) => !ymd(d))) {
+            return send(req, res, 400, { ok: false, error: "invalid_holidays" });
+          }
+          writeHolidayYear(year, { holiday_ranges: ranges.map((r) => [r[0], r[1]]), makeup_workdays: makeup, source: String(body.source || "").slice(0, 200) });
+        }
+        writePricing(readPricing());
+        await syncNewApiGroupRatio(readPricing());
+      }
+      return send(req, res, 200, { ok: true, covered_years: coveredHolidayYears(), holiday_ranges: allHolidayRanges(), makeup_workdays: [...allMakeupWorkdays()], extra: extraHolidayYears() });
+    }
+
     // Admin: trigger one billing tick (ops / smoke)
     if (req.method === "POST" && pathname === "/admin/free-card-billing/run") {
       const me = await requireAdminOrSend(req, res);
@@ -3953,8 +4039,9 @@ server.listen(PORT, BIND, () => {
   );
   startFreeCardBilling();
   startSettleRecover(pay);
-  startStatusHistoryJob();
+  startStatusHistoryJob(Number(process.env.CD_STATUS_PROBE_INTERVAL_MS || 60000));
   startPricingWindowSync();
+  startCacheRatioRetry();
   // API-134: keep GroupRatio=0 inside free window; restore when it ends.
   startFreeApiPromoSync({ syncGroupRatio: syncNewApiGroupRatio });
 });

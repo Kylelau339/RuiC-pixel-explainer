@@ -73,6 +73,7 @@ before(async () => {
       CD_ROUTE_BIND: "127.0.0.1",
       CD_NEWAPI_BASE: `http://127.0.0.1:${upPort}`,
       CD_ROUTE_MIX_JSONL: "0",
+      CD_ROUTING_RUNTIME_PATH: "/nonexistent/runtime.json",
       CD_UPSTREAM_RETRIES: "0",
     },
     stdio: ["ignore", "pipe", "inherit"],

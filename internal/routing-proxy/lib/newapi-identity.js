@@ -103,3 +103,72 @@ export function newApiIdentityStats() {
     token_cache: _tokCache.size,
   };
 }
+
+/** Effective billing group of a Bearer key, or null when unknown. */
+export function resolveNewApiGroup(authHeader) {
+  const tokenKey = extractApiKey(authHeader);
+  if (!tokenKey) return null;
+  const db = openDb();
+  if (!db) return null;
+  try {
+    const stmt = db.prepare(
+      `SELECT t."group" AS token_group, u."group" AS user_group
+       FROM tokens t JOIN users u ON u.id = t.user_id
+       WHERE t.key = ? AND (t.deleted_at IS NULL OR t.deleted_at = '')
+       LIMIT 1`
+    );
+    const row = stmt.get(tokenKey) || (tokenKey.includes("-") ? stmt.get(tokenKey.split("-")[0]) : null);
+    if (!row) return null;
+    return String(row.token_group || row.user_group || "default");
+  } catch {
+    return null;
+  }
+}
+
+const _idCache = new Map();
+/** Token id of a Bearer key, used only while a deny list is configured. */
+export function resolveNewApiTokenId(authHeader) {
+  const tokenKey = extractApiKey(authHeader);
+  if (!tokenKey) return null;
+  const hit = _idCache.get(tokenKey);
+  if (hit && Date.now() - hit.at < TOK_TTL_MS) return hit.id;
+  const db = openDb();
+  if (!db) return null;
+  try {
+    const stmt = db.prepare("SELECT id FROM tokens WHERE key = ? LIMIT 1");
+    const row = stmt.get(tokenKey) || (tokenKey.includes("-") ? stmt.get(tokenKey.split("-")[0]) : null);
+    const id = row ? Number(row.id) : null;
+    if (_idCache.size > 8000) _idCache.clear();
+    _idCache.set(tokenKey, { id, at: Date.now() });
+    return id;
+  } catch {
+    return null;
+  }
+}
+
+const bearer = (v) => (v.startsWith("Bearer ") || v.startsWith("bearer ") ? v.slice(7).trim() : v);
+
+/** The tokens.key New API's TokenAuth would use for this request. */
+export function requestTokenKey(req, url) {
+  const h = (name) => String(req.headers[name] || "");
+  let path = url.pathname;
+  try { path = decodeURIComponent(path); } catch { /* keep raw */ }
+  let auth = h("authorization");
+  for (const part of h("sec-websocket-protocol").split(",")) {
+    const proto = part.trim();
+    if (!proto.startsWith("openai-insecure-api-key.")) continue;
+    const key = proto.slice("openai-insecure-api-key.".length);
+    if (key) auth = `Bearer ${key}`;
+    break;
+  }
+  if ((path.includes("/v1/messages") || path.includes("/v1/models")) && h("x-api-key")) auth = `Bearer ${h("x-api-key")}`;
+  if (path === "/v1/models" || path.startsWith("/v1beta/models") || path.startsWith("/v1beta/openai/models") || path.startsWith("/v1/models/")) {
+    const q = url.searchParams.get("key");
+    if (q) auth = `Bearer ${q}`;
+    if (h("x-goog-api-key")) auth = `Bearer ${h("x-goog-api-key")}`;
+  }
+  let key = bearer(auth);
+  if (key === "" || key === "midjourney-proxy") key = bearer(h("mj-api-secret"));
+  if (key.startsWith("sk-")) key = key.slice(3);
+  return key.split("-")[0] || null;
+}

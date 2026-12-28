@@ -131,6 +131,7 @@ export function publicPromo(row) {
     status: row.status === "revoked" ? "revoked" : "active",
     created_at: row.created_at || null,
     revoked_at: row.revoked_at || null,
+    expires_at: row.expires_at || null,
   };
 }
 
@@ -165,6 +166,12 @@ export function createPromo(input = {}) {
   if (!(maxUses >= 1) || !Number.isFinite(maxUses) || !Number.isInteger(maxUses)) {
     return { ok: false, error: "max_uses_required", status: 400 };
   }
+  let expiresAt = null;
+  if (input.expires_at) {
+    const t = Date.parse(input.expires_at);
+    if (!Number.isFinite(t) || t <= Date.now()) return { ok: false, error: "invalid_expires_at", status: 400 };
+    expiresAt = new Date(t).toISOString();
+  }
   const store = readPromos();
   if (store.promos[code]) {
     return {
@@ -184,6 +191,7 @@ export function createPromo(input = {}) {
     status: "active",
     created_at: new Date().toISOString(),
     revoked_at: null,
+    ...(expiresAt ? { expires_at: expiresAt } : {}),
   };
   store.promos[code] = row;
   writePromos(store);
@@ -247,6 +255,9 @@ export async function grantPromoRedeem(userId, code) {
   // Gate order: unknown → not_promo (console falls through to New API topup).
   // Revoked / exhausted stay distinct for UX but no used/max leakage.
   if (promo.status === "revoked") {
+    return redeemGateError("revoked", 410, normalized);
+  }
+  if (promo.expires_at && Date.parse(promo.expires_at) <= Date.now()) {
     return redeemGateError("revoked", 410, normalized);
   }
 

@@ -1,0 +1,42 @@
+services:
+  admin-console:
+    build: .
+    container_name: cachedeep-admin
+    restart: unless-stopped
+    # Host networking keeps every internal hop on 127.0.0.1, like Caddy.
+    network_mode: host
+    user: "8795:8795"
+    env_file:
+      - path: /opt/cachedeep/secrets/resend.env
+        required: false
+      - /opt/cachedeep/secrets/admin-console.env
+    environment:
+      CD_ADMIN_BIND: 127.0.0.1
+      CD_ADMIN_PORT: "8795"
+      CD_SELF_HEAL_LOG: /var/log/cachedeep/self-heal.log
+      CD_REAPER_LOG: /var/log/cachedeep/od-channel-reaper.log
+      TZ: Asia/Hong_Kong
+    volumes:
+      - /opt/cachedeep/data/admin-console:/var/lib/cachedeep-admin
+      # Written only for customer status and API token changes, and only when CD_ADMIN_WRITES=1.
+      - /opt/cachedeep/new-api/data:/opt/cachedeep/new-api/data
+      - /opt/cachedeep/opcpay-sidecar/data:/opt/cachedeep/opcpay-sidecar/data:ro
+      - /opt/cachedeep/config:/opt/cachedeep/config:ro
+      - /opt/cachedeep/data/route-mix:/opt/cachedeep/data/route-mix:ro
+      - /opt/cachedeep/data/route-mix/runtime:/opt/cachedeep/data/route-mix/runtime
+      - /opt/cachedeep/data/status-history:/opt/cachedeep/data/status-history:ro
+      - /var/log/cachedeep:/var/log/cachedeep:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8795/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

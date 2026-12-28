@@ -1,0 +1,15 @@
+# Serves the console on its own hostname so scripts on cachedeep.com cannot reach it.
+# Point admin.cachedeep.com at the VPS and set CD_ADMIN_HOST=admin.cachedeep.com
+# and CD_ADMIN_PUBLIC_URL=https://admin.cachedeep.com/admin.
+admin.cachedeep.com {
+	header Strict-Transport-Security "max-age=15552000"
+	redir / /admin/ 308
+	handle /admin* {
+		reverse_proxy 127.0.0.1:8795 {
+			import cd_upstream_client_ip
+		}
+	}
+	handle {
+		respond 404
+	}
+}

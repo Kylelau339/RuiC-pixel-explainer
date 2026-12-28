@@ -3,7 +3,7 @@
 # once upstream chat works again (e.g. Coding Plan reset). Never prints keys.
 #
 # Cron example (every 10m):
-#   */10 * * * * root /opt/cachedeep/scripts/od-channel-health-reaper.sh >>/var/log/od-channel-reaper.log 2>&1
+#   */10 * * * * root /opt/cachedeep/scripts/od-channel-health-reaper.sh >>/var/log/cachedeep/od-channel-reaper.log 2>&1
 set -euo pipefail
 
 DB="${CD_NEWAPI_DB:-/opt/cachedeep/new-api/data/one-api.db}"
@@ -23,7 +23,7 @@ if ! flock -n 9; then
 fi
 
 python3 - <<'PY'
-import json, os, sqlite3, time, urllib.request
+import json, os, re, sqlite3, time, urllib.request
 
 db = os.environ.get("CD_NEWAPI_DB", "/opt/cachedeep/new-api/data/one-api.db")
 model = os.environ.get("CD_REAPER_MODEL", "deepseek-v4.1-flash")
@@ -31,20 +31,25 @@ con = sqlite3.connect(db)
 cur = con.cursor()
 rows = list(
     cur.execute(
-        "SELECT id, name, status, base_url, key, other_info, priority, tag FROM channels ORDER BY id"
+        "SELECT id, name, status, base_url, key, other_info, priority, tag, test_model, models, model_mapping FROM channels ORDER BY id"
     )
 )
 changed = []
-payload = json.dumps(
-    {
-        "model": model,
-        "messages": [{"role": "user", "content": "ping"}],
-        "max_tokens": 4,
-        "stream": False,
-    }
-).encode()
+def probe_model(test_model, models, mapping):
+    listed = [m for m in (models or "").split(",") if m]
+    chosen = test_model or (model if model in listed or not listed else listed[0])
+    try:
+        table = json.loads(mapping or "{}") or {}
+    except Exception:
+        table = {}
+    return table.get(chosen) or chosen
 
-for cid, name, status, base, key, other_info, priority, tag in rows:
+
+def stamp():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+for cid, name, status, base, key, other_info, priority, tag, test_model, models, mapping in rows:
     if status == 1:
         print(f"ch{cid} ok status=1 name={name!r} tag={tag!r}")
         continue
@@ -70,6 +75,15 @@ for cid, name, status, base, key, other_info, priority, tag in rows:
         print(f"ch{cid} skip status={status} (reason not auto-reapable)")
         continue
 
+    upstream = probe_model(test_model, models, mapping)
+    payload = json.dumps(
+        {
+            "model": upstream,
+            "messages": [{"role": "user", "content": "ping"}],
+            "max_tokens": 4,
+            "stream": False,
+        }
+    ).encode()
     url = (base or "").rstrip("/") + "/v1/chat/completions"
     probe = payload
     if str(tag or "").startswith("cd-kimi-"):
@@ -100,14 +114,24 @@ for cid, name, status, base, key, other_info, priority, tag in rows:
         code = getattr(e, "code", None)
         if hasattr(e, "read"):
             try:
-                body = e.read(180).decode("utf-8", "replace")
+                body = e.read(4000).decode("utf-8", "replace")
             except Exception:
                 body = str(e)[:180]
         else:
             body = str(e)[:180]
     body = body.replace(key, "<key>")
-    print(f"ch{cid} probe_http={code} snip={body[:120]!r}")
+    reset = re.search(r'(?:resets at|"reset_at"\s*:\s*")\s*(\d{4}-\d{2}-\d{2}T[0-9:.]+Z?)', body)
+    reset_at = reset.group(1) if reset else ""
+    print(f"{stamp()} ch{cid} probe_http={code} model={upstream} reset_at={reset_at or '-'} snip={body[:120]!r}")
     if code != 200:
+        if reset_at:
+            try:
+                info = json.loads(other_info or "{}") or {}
+                if info.get("reset_at") != reset_at:
+                    info["reset_at"] = reset_at
+                    cur.execute("UPDATE channels SET other_info=? WHERE id=?", (json.dumps(info), cid))
+            except Exception:
+                pass
         continue
 
     now = int(time.time())
@@ -122,7 +146,7 @@ for cid, name, status, base, key, other_info, priority, tag in rows:
     )
     cur.execute("UPDATE abilities SET enabled=1 WHERE channel_id=?", (cid,))
     changed.append(cid)
-    print(f"ch{cid} RE-ENABLED")
+    print(f"{stamp()} ch{cid} RE-ENABLED")
 
 con.commit()
 con.close()
@@ -141,6 +165,6 @@ if [[ -f "$KIMI_PY" ]]; then
 fi
 rm -f /tmp/od-channel-reaper.changed
 if [[ -n "${CHANGED}" ]]; then
-  echo "restarting new-api to refresh ability cache (changed=$CHANGED)"
+  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) restarting new-api to refresh ability cache (changed=$CHANGED)"
   (cd "$COMPOSE_DIR" && docker compose restart new-api)
 fi

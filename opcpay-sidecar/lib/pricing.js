@@ -14,6 +14,7 @@ import {
   cnDayFlags,
   CN_HOLIDAY_META,
   allHolidayRanges,
+  coveredHolidayYears,
   allMakeupWorkdays,
 } from "./cn-holidays.js";
 import { resolveFreeApiPromo, freeApiNow } from "./free-api-promo.js";
@@ -401,6 +402,7 @@ export function normalizePricing(raw, now = new Date()) {
     cn_holidays: {
       ...DEFAULT_SCHEDULE.cn_holidays,
       ...(raw?.schedule?.cn_holidays || {}),
+      covered_years: coveredHolidayYears(),
       holiday_ranges: allHolidayRanges(),
       makeup_workdays: [...allMakeupWorkdays()],
     },
@@ -623,7 +625,42 @@ function readOverrideFile() {
  * PUT New API GroupRatio from active window (standard) + promo.
  * value must be a JSON string map group→ratio (New API CheckGroupRatio).
  */
-export async function syncNewApiGroupRatio(pricing, now = new Date()) {
+let groupRatioQueue = Promise.resolve();
+function withGroupRatioLock(fn) {
+  const run = groupRatioQueue.then(fn, fn);
+  groupRatioQueue = run.catch(() => {});
+  return run;
+}
+
+export function syncNewApiGroupRatio(pricing, now = new Date()) {
+  return withGroupRatioLock(() => syncGroupRatioNow(pricing, now));
+}
+
+/** Patch operator-managed groups under the same lock as the pricing sync. */
+export function patchNewApiGroupRatio(patch) {
+  return withGroupRatioLock(async () => {
+    const base = process.env.CD_NEWAPI_BASE || "http://127.0.0.1:3001";
+    const token = process.env.CD_NEWAPI_ADMIN_TOKEN || process.env.NEW_API_TOKEN || "";
+    if (!token) return { ok: false, error: "no_admin_token" };
+    const headers = { Authorization: `Bearer ${token}`, "New-Api-User": process.env.CD_NEWAPI_ADMIN_USER_ID || "1" };
+    const getRes = await fetch(`${base}/api/option/`, { headers, signal: AbortSignal.timeout(10000) });
+    const body = await getRes.json().catch(() => null);
+    const row = (Array.isArray(body?.data) ? body.data : []).find((r) => r.key === "GroupRatio");
+    if (!row?.value) return { ok: false, error: "group_ratio_unreadable" };
+    const merged = { ...JSON.parse(row.value), ...patch };
+    const putRes = await fetch(`${base}/api/option/`, {
+      method: "PUT",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ key: "GroupRatio", value: JSON.stringify(merged) }),
+      signal: AbortSignal.timeout(10000),
+    });
+    const out = await putRes.json().catch(() => null);
+    if (!putRes.ok || out?.success === false) return { ok: false, error: out?.message || `option_put_${putRes.status}` };
+    return { ok: true, merged };
+  });
+}
+
+async function syncGroupRatioNow(pricing, now) {
   const clock = freeApiNow(now);
   const p = normalizePricing(pricing || readPricing(clock), clock);
   const free = resolveFreeApiPromo(clock);

@@ -22,6 +22,7 @@ import { mutateInviteLadderLockedAsync } from "./invite-ladder-store.js";
 import { crossesPaidThreshold } from "./first-topup-bonus.js";
 import { patchOutboxPayload } from "./invite-outbox.js";
 import { isSafeToken, requireSafeToken, scrubToken } from "./order-id-validate.js";
+import { readRefunds, refundedDeep } from "./refunds.js";
 
 function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
@@ -362,12 +363,13 @@ export function paidCumulativeDeep(userId) {
   const aliases = userIdAliases(userId);
   if (!aliases.size) return 0;
   let deep = 0;
+  const refunds = readRefunds();
   for (const o of listOrders()) {
     if (!aliases.has(String(o.userId || ""))) continue;
     if (String(o.status || "").toLowerCase() !== "paid") continue;
     const rail = String(o.rail || "").toLowerCase();
     if (rail !== "opcpay" && rail !== "stripe") continue;
-    const d = Number(o.deep) || 0;
+    const d = (Number(o.deep) || 0) - refundedDeep(o, refunds);
     if (d > 0) deep += d;
   }
   return Math.round((deep + Number.EPSILON) * 100) / 100;

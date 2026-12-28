@@ -1,0 +1,352 @@
+import { act, ago, api, banner, btn, can, card, changed, confirmRun, dec, dialog, empty, errorText, formDialog, h, int, kpi, kv, mini, mount, pill, state, tabView, table, time, toLocalInput, toast, toneClass, until, usd } from "../ui.js";
+import { channelPill, confPill, jsonField, meter, mono, pctTone, pretty, rowEditor, sub } from "./shared.js";
+
+const ANCHOR = { "402": "上游耗盡回應", "5h": "5 小時視窗", snapshot: "快照", manual: "手動設定" };
+const SRC = { log: "請求日誌", reaper: "渠道巡檢", snapshot: "快照", "402": "上游耗盡回應" };
+const mappingRows = (models, mapping) => models.map((m) => ({ model: m, upstream: mapping[m] || "" }));
+const mappingEditor = (models, mapping) => rowEditor([{ k: "model", l: "渠道模型" }, { k: "upstream", l: "上游模型", ph: "留空則相同" }], mappingRows(models, mapping), { add: "新增模型" });
+const readMapping = (ed) => {
+  const rows = ed.value();
+  return { models: rows.map((r) => r.model), mapping: Object.fromEntries(rows.filter((r) => r.upstream).map((r) => [r.model, r.upstream])) };
+};
+
+export default async function (ctx) {
+  const d = await api("/upstream");
+  const pool = (id) => d.pools.find((p) => p.id === id) || d.pools[0];
+  const done = (msg) => { toast(msg); document.querySelectorAll("dialog.drawer").forEach((x) => x.close()); ctx.reload(); };
+  const tierOpts = (p) => Object.entries(p.tiers).map(([k, t]) => [k, `${t.label}（每週 ${t.weekly} 點）`]);
+
+  function accountForm(a, preset = {}) {
+    const p = pool(a?.poolId || preset.poolId);
+    const chans = d.channels.filter((c) => d.unlinkedChannels.includes(c.id) || c.id === a?.channelId);
+    const t0 = a?.tier || p.defaultTier;
+    formDialog(a ? `編輯 ${a.label}` : "新增上游帳號", [
+      { k: "label", label: "帳號名稱", value: a?.label || preset.label || "", required: true, section: "基本資料" },
+      { k: "poolId", label: "帳號池", type: "select", value: p.id, options: d.pools.map((x) => [x.id, x.name]), section: "基本資料", onChange: (v, f) => { const np = pool(v); f.setOptions("tier", tierOpts(np), np.defaultTier); f.set("weeklyCredits", np.tiers[np.defaultTier].weekly); f.set("fiveHourCredits", np.tiers[np.defaultTier].fiveHour); } },
+      { k: "channelId", label: "綁定渠道", type: "select", value: a?.channelId || preset.channelId || "", options: [["", "不綁定"], ...chans.map((c) => [c.id, `#${c.id} ${c.name}`])], section: "基本資料" },
+      { k: "tier", label: "方案", type: "select", value: t0, options: tierOpts(p), section: "基本資料", onChange: (v, f) => { const t = pool(f.values().poolId).tiers[v]; f.set("weeklyCredits", t.weekly); f.set("fiveHourCredits", t.fiveHour); } },
+      { k: "weeklyCredits", label: "每週點數", type: "number", value: a?.weeklyCredits ?? p.tiers[t0].weekly, min: 0.01, required: true, section: "額度與費用" },
+      { k: "fiveHourCredits", label: "5 小時點數", type: "number", value: a ? a.fiveHourCredits : p.tiers[t0].fiveHour, min: 0, hint: "沒有限制請留空", section: "額度與費用" },
+      { k: "monthlyUsd", label: "月費（USD）", type: "number", value: a?.monthlyUsd ?? p.monthlyUsd, min: 0, required: true, section: "額度與費用" },
+      { k: "bonusCredits", label: "贈送點數", type: "number", value: a?.bonusCredits || 0, min: 0, section: "額度與費用" },
+      { k: "billingStart", label: "開始計費", type: "datetime-local", value: toLocalInput(a?.billingStart || new Date().toISOString()), section: "額度與費用" },
+      { k: "expiresAt", label: "方案到期", type: "datetime-local", value: toLocalInput(a?.expiresAt), section: "額度與費用" },
+      { k: "resetAnchor", label: "已知重置時間", type: "datetime-local", value: toLocalInput(a?.resetAnchor), hint: "任一週期的重置時間", section: "額度與費用" },
+      { k: "autoRenew", label: "自動續訂", type: "checkbox", value: a?.autoRenew ?? true, section: "額度與費用" },
+      { k: "confirmed", label: "已確認方案與月費", type: "checkbox", value: a ? a.confirmed : true, span: 2 },
+      a && { k: "archived", label: "封存此帳號", type: "checkbox", value: a.archived, span: 2, hint: "封存後停止攤提月費" },
+      { k: "notes", label: "備註", type: "textarea", value: a?.notes || "", span: 2 },
+    ], async (v) => {
+      const body = { ...v, channelId: v.channelId ? Number(v.channelId) : null, plan: pool(v.poolId).tiers[v.tier]?.label };
+      await act(a ? `/accounts/${a.id}` : "/accounts", { method: a ? "PUT" : "POST", body });
+      done("已儲存上游帳號");
+    }, { wide: true, review: Boolean(a) });
+  }
+
+  function snapshotForm(a) {
+    let source = "manual";
+    formDialog(`記錄額度快照 · ${a.label}`, [
+      { k: "remainingPct", label: "剩餘額度（%）", type: "number", min: 0, max: 100, required: true },
+      { k: "countdown", label: "重置倒數", placeholder: "例如 6d 1h" },
+      { k: "windowResetsAt", label: "或指定重置時間", type: "datetime-local" },
+      { k: "expiresAt", label: "方案到期", type: "datetime-local" },
+      { k: "paygUsd", label: "錢包餘額（USD）", type: "number", min: 0, value: a.snapshot?.paygUsd ?? 0 },
+      { k: "resetCards", label: "重置卡數量", type: "number", min: 0, step: 1, value: a.snapshot?.resetCards ?? 0 },
+    ], async (v) => {
+      await act(`/accounts/${a.id}/snapshot`, { body: { ...v, source } });
+      done("已記錄快照並校準估算");
+    }, {
+      intro: h("p", { class: "muted sm-t" }, "填入上游後台目前顯示的數值。系統會用它校準自動估算。"),
+      extra: state.session.vision && state.session.writes ? (f) => {
+        const msg = h("small", { class: "muted" });
+        const input = h("input", { type: "file", accept: "image/png,image/jpeg,image/webp", onchange: async () => {
+          const file = input.files[0];
+          if (!file) return;
+          if (file.size > 4 * 1024 * 1024) { msg.textContent = "圖片需小於 4 MB"; return; }
+          msg.textContent = "辨識中…";
+          try {
+            const image = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
+            const r = await api("/snapshot/read", { method: "POST", body: { image } });
+            for (const k of ["remainingPct", "countdown", "paygUsd", "resetCards"]) if (r[k] != null) f.set(k, r[k]);
+            if (r.expiresAt) f.set("expiresAt", toLocalInput(r.expiresAt));
+            source = "screenshot";
+            msg.textContent = "已填入辨識結果，請核對後儲存";
+          } catch (e) { msg.textContent = errorText(e); }
+        } });
+        return h("label", { class: "field" }, h("span", {}, "從截圖讀取"), input, msg);
+      } : null,
+    });
+  }
+
+  function paymentForm(a) {
+    formDialog(`記錄付款 · ${a.label}`, [
+      { k: "usd", label: "金額（USD）", type: "number", min: 0.01, value: a.monthlyUsd, required: true },
+      { k: "kind", label: "類型", type: "select", value: "subscription", options: [["subscription", "訂閱"], ["wallet", "錢包儲值"]] },
+      { k: "at", label: "付款時間", type: "datetime-local", value: toLocalInput(new Date().toISOString()) },
+      { k: "note", label: "備註" },
+    ], async (v) => { await act(`/accounts/${a.id}/payments`, { body: v }); done("已記錄付款"); });
+  }
+
+  function accountDrawer(a) {
+    const e = a.estimate;
+    dialog(a.label, h("div", { class: "stack" },
+      e.alerts.map((x) => banner(x.level === "critical" ? "bad" : "warn", x.text)),
+      h("div", { class: "row" },
+        btn("記錄快照", () => snapshotForm(a), { tone: "primary", role: "operator" }),
+        btn("編輯", () => accountForm(a), { role: "operator" }),
+        btn("記錄付款", () => paymentForm(a), { role: "operator" }),
+        !a.confirmed && btn("確認方案與月費", async () => { await act(`/accounts/${a.id}`, { method: "PUT", body: { confirmed: true } }); done("已確認"); }, { role: "operator" })),
+      card("額度估算", kv([
+        ["剩餘", e.remainingPct == null ? "—" : `${e.remainingPct}%（${dec(e.remainingCredits)} / ${dec(e.budget)} 點）`],
+        ["本週期已用", e.usedCredits == null ? "—" : `${dec(e.usedCredits)} 點`],
+        e.short && ["5 小時剩餘", `${dec(e.short.remaining)} / ${dec(e.short.budget)} 點`],
+        ["週期開始", time(e.windowStart)],
+        ["下次重置", e.resetsAt ? `${time(e.resetsAt)}（${until(e.resetsAt)}）` : "未知"],
+        ["重置時間來源", ANCHOR[e.anchorSource] || "—"],
+        ["校準係數", e.k == null ? "—" : `${e.k}×`],
+        ["可信度", confPill(e.confidence)],
+      ])),
+      card("方案與費用", kv([
+        ["帳號池", a.poolName], ["方案", a.tierLabel], ["月費", usd(a.monthlyUsd)], ["每點成本", usd(a.unitUsd, 3)],
+        ["開始計費", time(a.billingStart)], ["到期", time(a.expiresAt)], ["自動續訂", a.autoRenew ? "是" : "否"],
+        ["渠道", a.channel ? `#${a.channel.id} ${a.channel.name}` : "未綁定"],
+        ["確認狀態", a.confirmed ? `已確認${a.confirmedBy ? `（${a.confirmedBy}）` : ""}` : "待確認"],
+        a.notes && ["備註", a.notes],
+      ])),
+      card("快照紀錄", table([{ t: "時間", f: (s) => time(s.at) }, { t: "剩餘", r: true, f: (s) => `${s.remainingPct}%` }, { t: "重置", f: (s) => time(s.windowResetsAt) }, { t: "錢包", r: true, f: (s) => usd(s.paygUsd) }, { t: "記錄者", f: (s) => s.by || "—" }], a.history, { emptyText: "尚無快照", dense: true }), { flush: true }),
+      e.events?.length ? card("耗盡事件", table([{ t: "時間", f: (x) => time(x.at) }, { t: "預計恢復", f: (x) => time(x.resetAt) }, { t: "來源", f: (x) => SRC[x.source] || x.source }], e.events, { dense: true }), { flush: true }) : null,
+      card("付款紀錄", table([{ t: "時間", f: (x) => time(x.at) }, { t: "類型", f: (x) => (x.kind === "wallet" ? "錢包" : "訂閱") }, { t: "金額", r: true, f: (x) => usd(x.usd) }, { t: "備註", f: (x) => x.note || "—" },
+        { t: "", act: true, f: (x) => btn("刪除", () => confirmRun("刪除付款紀錄", `刪除 ${usd(x.usd)} 的付款紀錄？`, () => act(`/accounts/${a.id}/payments/${x.id}`, { method: "DELETE" }), { danger: true, done: "已刪除", after: () => { document.querySelector("dialog.drawer")?.close(); ctx.reload(); } }), { sm: true, tone: "danger", role: "operator" }) }], a.payments || [], { emptyText: "尚無付款紀錄", dense: true }), { flush: true }),
+      h("div", { class: "row" },
+        a.channelId && btn("重設額度估算", () => confirmRun("重設額度估算", "清除此帳號的校準資料與耗盡紀錄。更換上游帳號後才需要執行。", () => act(`/accounts/${a.id}/quota-reset`), { danger: true, done: "已重設估算", after: () => { document.querySelector("dialog.drawer")?.close(); ctx.reload(); } }), { role: "operator" }),
+        btn("刪除帳號", () => confirmRun("刪除上游帳號", `刪除「${a.label}」的營運台紀錄？渠道本身會保留。`, () => act(`/accounts/${a.id}`, { method: "DELETE" }), { danger: true, done: "已刪除", after: () => { document.querySelector("dialog.drawer")?.close(); ctx.reload(); } }), { tone: "danger", role: "operator" })),
+    ), { drawer: true });
+  }
+
+  function accountCard(a) {
+    const e = a.estimate;
+    const sev = e.alerts.some((x) => x.level === "critical") ? "bad" : e.alerts.length ? "warn" : "ok";
+    return h("section", { class: `card acct sev-${sev}` },
+      h("div", { class: "row between" }, h("div", {}, h("h4", {}, h("button", { type: "button", class: "rowlink", onclick: () => accountDrawer(a) }, a.label)), h("div", { class: "faint sm-t" }, `${a.poolName} · ${a.tierLabel} · ${usd(a.monthlyUsd)}/月`)), channelPill(a.channel?.state || "none")),
+      h("div", { class: "meter-row" },
+        h("div", { class: "row between" }, h("span", { class: `big ${toneClass(pctTone(e.remainingPct))}` }, e.remainingPct == null ? "—" : `${Math.round(e.remainingPct)}%`), h("span", { class: "muted sm-t" }, e.remainingCredits == null ? "無法估算" : `剩 ${dec(e.remainingCredits, 1)} / ${dec(e.budget, 1)} 點`)),
+        meter(e.remainingPct),
+        h("div", { class: "row between sm-t" }, h("span", { class: "muted" }, e.resetsAt ? `${until(e.resetsAt)}重置 · ${time(e.resetsAt)}` : "重置時間未知"), confPill(e.confidence))),
+      e.alerts.length ? h("div", { class: "chips" }, e.alerts.map((x) => pill(x.text, x.level === "critical" ? "bad" : "warn"))) : null,
+      !a.confirmed ? h("div", {}, pill("方案與月費待確認", "info")) : null,
+      mini([["7 天點數", dec(e.week.credits, 1)], ["7 天成本", usd(e.week.costUsd)], ["7 天請求", int(e.week.requests)]]),
+      h("div", { class: "row" }, btn("記錄快照", () => snapshotForm(a), { sm: true, role: "operator" }), btn("編輯", () => accountForm(a), { sm: true, role: "operator" }), btn("詳情", () => accountDrawer(a), { sm: true, tone: "ghost" })));
+  }
+
+  function accountsTab() {
+    const live = d.accounts.filter((a) => !a.archived);
+    const archived = d.accounts.filter((a) => a.archived);
+    const rem = live.reduce((t, a) => t + (a.estimate.remainingCredits || 0), 0);
+    const cap = live.reduce((t, a) => t + a.weeklyCredits, 0);
+    return [
+      h("div", { class: "grid g4" },
+        kpi("上游帳號", int(live.length), `${live.filter((a) => a.channel?.state === "active").length} 個啟用中`),
+        kpi("估算剩餘點數", dec(rem, 1), `總容量 ${dec(cap, 0)} 點`),
+        kpi("每月訂閱費", usd(live.reduce((t, a) => t + a.monthlyUsd, 0)), d.unconfirmed ? `${d.unconfirmed} 個待確認` : "全部已確認"),
+        kpi("需要處理", int(d.alerts), `低於 ${d.rules.lowPct}% 會發出警示`, d.alerts ? "neg" : "")),
+      h("div", { class: "row between" }, h("span", { class: "muted sm-t" }, "額度依請求日誌自動估算，記錄快照可校準。"), btn("新增帳號", () => accountForm(), { tone: "primary", role: "operator" })),
+      live.length ? h("div", { class: "grid g3" }, live.map(accountCard)) : h("div", { class: "card" }, empty("尚未建立上游帳號")),
+      archived.length ? card("已封存", table([{ t: "帳號", f: (a) => a.label }, { t: "帳號池", f: (a) => a.poolName }, { t: "封存時間", f: (a) => time(a.archivedAt) }], archived, { onRow: accountDrawer }), { flush: true }) : null,
+    ];
+  }
+
+  function poolForm(p) {
+    const src = p || d.pools[0];
+    const mult = rowEditor([{ k: "model", l: "上游模型" }, { k: "plan", l: "方案倍率", type: "number" }, { k: "wallet", l: "錢包倍率", type: "number" }], Object.entries(src.multipliers).map(([model, v]) => ({ model, ...v })), { add: "新增模型倍率", blank: { plan: 1, wallet: 1 } });
+    const tiers = rowEditor([{ k: "key", l: "代號" }, { k: "label", l: "名稱" }, { k: "weekly", l: "每週點數", type: "number" }, { k: "fiveHour", l: "5 小時點數", type: "number" }], Object.entries(src.tiers).map(([key, t]) => ({ key, ...t })), { add: "新增方案" });
+    const map = mappingEditor(src.profile.models, src.profile.mapping);
+    const sec = (t, el, hint) => h("fieldset", { class: "fsec" }, h("legend", {}, t), hint ? h("p", { class: "faint sm-t", style: { marginBottom: "8px" } }, hint) : null, el);
+    formDialog(p ? `編輯帳號池 · ${p.name}` : "新增帳號池", [
+      { k: "name", label: "名稱", value: p?.name || "", required: true },
+      { k: "provider", label: "供應商", value: p?.provider || "" },
+      { k: "monthlyUsd", label: "預設月費（USD）", type: "number", min: 0, value: src.monthlyUsd },
+      { k: "windowDays", label: "額度週期（天）", type: "number", min: 1, max: 365, value: src.windowDays },
+      { k: "concurrency", label: "並發上限", type: "number", min: 0, value: src.concurrency },
+      { k: "defaultTier", label: "預設方案", type: "select", value: src.defaultTier, options: tierOpts(src) },
+      { k: "baseUrl", label: "上游網址", value: src.profile.baseUrl, required: true, section: "新渠道範本", span: 2 },
+      { k: "groups", label: "服務群組", type: "multi", value: src.profile.groups, options: [...new Set([...d.groups, ...src.profile.groups])].map((g) => [g, g]), section: "新渠道範本", span: 2 },
+      { k: "testModel", label: "測試模型", value: src.profile.testModel, section: "新渠道範本", span: 2 },
+      { k: "setting", label: "渠道設定（setting）", type: "textarea", mono: true, value: src.profile.setting, section: "新渠道範本" },
+      { k: "settings", label: "進階設定（settings）", type: "textarea", mono: true, value: src.profile.settings, section: "新渠道範本" },
+      { k: "notes", label: "備註", type: "textarea", value: p?.notes || "", span: 2 },
+    ], async (v) => {
+      const { baseUrl, groups, testModel, setting, settings, ...rest } = v;
+      jsonField(setting, "渠道設定"); jsonField(settings, "進階設定");
+      const body = {
+        ...rest,
+        multipliers: Object.fromEntries(mult.value().map((r) => [r.model, { plan: r.plan, wallet: r.wallet }])),
+        tiers: Object.fromEntries(tiers.value().map((r) => [r.key, { label: r.label, weekly: r.weekly, fiveHour: r.fiveHour }])),
+        profile: { baseUrl, groups, testModel, setting, settings, ...readMapping(map) },
+      };
+      await act(p ? `/pools/${p.id}` : "/pools", { method: p ? "PUT" : "POST", body });
+      done("已儲存帳號池");
+    }, { wide: true, extra: () => [
+      sec("上游模型成本倍率", mult.el, "依實際送往上游的模型計算。方案倍率用於訂閱點數，錢包倍率用於額度用盡後的按量計費。"),
+      sec("方案", tiers.el),
+      sec("新渠道模型", map.el),
+    ] });
+  }
+
+  function poolsTab() {
+    return [
+      d.unmappedModels.length ? banner("warn", `以下上游模型缺少成本倍率：${d.unmappedModels.join("、")}。請在帳號池中補上。`) : null,
+      h("div", { class: "row between" }, h("span", { class: "muted sm-t" }, "帳號池定義方案、成本倍率與新渠道範本。"), btn("新增帳號池", () => poolForm(), { tone: "primary", role: "operator" })),
+      d.pools.map((p) => card(p.name, h("div", { class: "stack" },
+        mini([["帳號", `${p.activeCount} / ${p.accountCount}`], ["剩餘點數", p.remainingCredits == null ? "—" : `${dec(p.remainingCredits, 1)} / ${dec(p.capacityCredits, 0)}`], ["每月費用", usd(p.monthlyUsdTotal)], ["7 天成本", usd(p.weekCostUsd)]]),
+        h("div", { class: "grid g2" },
+          h("div", { class: "card" }, table([{ t: "上游模型", f: ([m]) => mono(m) }, { t: "方案倍率", r: true, f: ([, v]) => `${v.plan}×` }, { t: "錢包倍率", r: true, f: ([, v]) => `${v.wallet}×` }], Object.entries(p.multipliers), { dense: true })),
+          h("div", { class: "card" }, table([{ t: "方案", f: ([, t]) => t.label }, { t: "每週點數", r: true, f: ([, t]) => dec(t.weekly) }, { t: "5 小時", r: true, f: ([, t]) => (t.fiveHour ? dec(t.fiveHour) : "—") }], Object.entries(p.tiers), { dense: true }))),
+        kv([["上游網址", mono(p.profile.baseUrl)], ["並發上限", int(p.concurrency)], ["額度週期", `${p.windowDays} 天`], ["新渠道模型", h("div", { class: "chips", style: { justifyContent: "flex-end" } }, p.profile.models.map((m) => pill(p.profile.mapping[m] ? `${m} → ${p.profile.mapping[m]}` : m)))], p.notes && ["備註", p.notes]])),
+      { sub: p.provider, actions: [btn("編輯", () => poolForm(p), { sm: true, role: "operator" }), d.pools.length > 1 && !p.accountCount ? btn("刪除", () => confirmRun("刪除帳號池", `刪除「${p.name}」？`, () => act(`/pools/${p.id}`, { method: "DELETE" }), { danger: true, done: "已刪除", after: ctx.reload }), { sm: true, tone: "danger", role: "operator" }) : null] })),
+    ];
+  }
+
+  const testResult = (r) => (r.ok ? toast(`測試成功：${r.model} · ${int(r.ms)} ms`) : toast(`測試失敗：${r.error}`, "bad"));
+
+  function channelForm(c) {
+    const owner = can("owner");
+    const map = mappingEditor(c.models, c.mapping);
+    const base = { name: c.name, priority: c.routePriority, weight: c.routeWeight, tag: c.tag, remark: c.remark, autoBan: c.autoBan, groups: c.groups, testModel: c.testModel, baseUrl: c.baseUrl, setting: c.setting, settings: c.settings, paramOverride: c.paramOverride, headerOverride: c.headerOverride };
+    const lock = owner ? false : "需要擁有者權限";
+    formDialog(`編輯渠道 · ${c.name}`, [
+      { k: "name", label: "名稱", value: c.name, required: true },
+      { k: "tag", label: "標籤", value: c.tag },
+      { k: "priority", label: "優先級", type: "number", step: 1, min: -1000, max: 1000, value: c.routePriority, hint: "數字越大越優先" },
+      { k: "weight", label: "權重", type: "number", step: 1, min: 0, max: 10000, value: c.routeWeight },
+      { k: "groups", label: "服務群組", type: "multi", span: 2, value: c.groups, options: [...new Set([...d.groups, ...c.groups])].map((g) => [g, g]) },
+      { k: "testModel", label: "測試模型", value: c.testModel },
+      { k: "autoBan", label: "錯誤時自動停用", type: "checkbox", value: c.autoBan },
+      { k: "remark", label: "備註", value: c.remark, span: 2 },
+      { k: "baseUrl", label: "上游網址", value: c.baseUrl, disabled: lock, section: "進階設定", span: 2 },
+      { k: "key", label: "更換上游金鑰", type: "password", placeholder: "留空則不變", disabled: lock, section: "進階設定", span: 2, hint: "更換後會重設額度估算" },
+      { k: "setting", label: "渠道設定（setting）", type: "textarea", mono: true, value: c.setting, disabled: lock, section: "進階設定" },
+      { k: "settings", label: "進階設定（settings）", type: "textarea", mono: true, value: c.settings, disabled: lock, section: "進階設定" },
+      { k: "paramOverride", label: "參數覆寫", type: "textarea", mono: true, value: c.paramOverride, disabled: lock, section: "進階設定" },
+      { k: "headerOverride", label: "標頭覆寫", type: "textarea", mono: true, value: c.headerOverride, disabled: lock, section: "進階設定" },
+    ], async (v) => {
+      const body = changed(v, base);
+      if (!body.key) delete body.key;
+      for (const k of ["setting", "settings", "paramOverride", "headerOverride"]) if (k in body) jsonField(body[k], k);
+      if (owner) {
+        const m = readMapping(map);
+        if (JSON.stringify(m.models) !== JSON.stringify(c.models)) body.models = m.models;
+        if (JSON.stringify(m.mapping) !== JSON.stringify(c.mapping)) body.mapping = m.mapping;
+      }
+      if (!Object.keys(body).length) return;
+      const r = await act(`/channels/${c.id}`, { method: "PUT", body });
+      done(r.unmapped?.length ? `已儲存。缺少成本倍率：${r.unmapped.join("、")}` : "已儲存渠道");
+    }, {
+      wide: true,
+      extra: owner ? () => h("fieldset", { class: "fsec" }, h("legend", {}, "模型與上游對應"), map.el) : null,
+      review: (v, rows) => {
+        if (owner) {
+          const m = readMapping(map);
+          const fmt = (ms, mp) => ms.map((x) => (mp[x] ? `${x}→${mp[x]}` : x)).join("、");
+          const a = fmt(c.models, c.mapping), b = fmt(m.models, m.mapping);
+          if (a !== b) rows = [...rows, ["模型", a, b]];
+        }
+        if (!rows.length) throw new Error("沒有任何變更");
+        return { rows };
+      },
+    });
+  }
+
+  function newChannel() {
+    const p = d.pools[0];
+    formDialog("新增渠道", [
+      { k: "name", label: "名稱", required: true },
+      { k: "poolId", label: "帳號池", type: "select", value: p.id, options: d.pools.map((x) => [x.id, x.name]), onChange: (v, f) => { const np = pool(v); f.setOptions("tier", tierOpts(np), np.defaultTier); f.set("monthlyUsd", np.monthlyUsd); } },
+      { k: "key", label: "上游金鑰", type: "password", required: true, span: 2 },
+      { k: "templateId", label: "設定來源", type: "select", value: "", span: 2, options: [["", "帳號池範本"], ...d.channels.map((c) => [c.id, `複製 #${c.id} ${c.name}`])] },
+      { k: "priority", label: "優先級", type: "number", step: 1, value: 0 },
+      { k: "weight", label: "權重", type: "number", step: 1, min: 0, value: 0 },
+      { k: "withAccount", label: "同時建立上游帳號", type: "checkbox", value: true, span: 2 },
+      { k: "tier", label: "方案", type: "select", value: p.defaultTier, options: tierOpts(p), when: (v) => v.withAccount },
+      { k: "monthlyUsd", label: "月費（USD）", type: "number", min: 0, value: p.monthlyUsd, when: (v) => v.withAccount },
+      { k: "enable", label: "全部模型測試通過後啟用", type: "checkbox", value: true, span: 2 },
+    ], async (v) => {
+      const { withAccount, tier, monthlyUsd, ...rest } = v;
+      const r = await act("/channels", { body: { ...rest, templateId: rest.templateId || undefined, account: withAccount ? { tier, monthlyUsd, confirmed: true } : null } });
+      ctx.reload();
+      setTimeout(() => dialog("渠道已建立", h("div", { class: "stack" },
+        banner(r.enabled ? "ok" : "warn", r.enabled ? "所有模型測試通過，渠道已啟用。" : "渠道目前為停用狀態。"),
+        r.unmapped?.length ? banner("warn", `缺少成本倍率：${r.unmapped.join("、")}`) : null,
+        table([{ t: "模型", f: (t) => mono(t.model) }, { t: "結果", f: (t) => (t.ok ? pill(`通過 · ${int(t.ms)} ms`, "ok") : h("span", { class: "neg" }, t.error)) }], r.tests))));
+    }, { ok: "建立並測試" });
+  }
+
+  function orderDialog() {
+    const list = [...d.channels].sort((a, b) => b.routePriority - a.routePriority || a.id - b.id);
+    const box = h("div", { class: "list card" });
+    const draw = () => mount(box, list.map((c, i) => h("div", {}, h("b", { class: "num" }, i + 1), h("span", { class: "grow" }, c.name), channelPill(c.state),
+      btn("上移", () => { [list[i - 1], list[i]] = [list[i], list[i - 1]]; draw(); }, { sm: true, disabled: i === 0 }),
+      btn("下移", () => { [list[i + 1], list[i]] = [list[i], list[i + 1]]; draw(); }, { sm: true, disabled: i === list.length - 1 }))));
+    draw();
+    const dlg = dialog("調整渠道順序", h("div", { class: "stack" }, h("p", { class: "muted sm-t" }, "排在前面的渠道優先接收請求。"), box), { footer: [btn("取消", () => dlg.close()), btn("儲存順序", async () => { await act("/channels/order", { body: { ids: list.map((c) => c.id) } }); dlg.close(); done("已更新渠道順序"); }, { tone: "primary" })] });
+  }
+
+  function channelDrawer(c) {
+    const acc = d.accounts.find((a) => a.channelId === c.id);
+    dialog(c.name, h("div", { class: "stack" },
+      c.reason && c.state !== "active" ? banner(c.state === "auto_disabled" ? "bad" : "warn", `${c.reason}${c.statusAt ? `（${time(c.statusAt)}）` : ""}`) : null,
+      h("div", { class: "row" },
+        btn("編輯", () => channelForm(c), { tone: "primary", role: "operator", live: true }),
+        btn("複製渠道", () => confirmRun("複製渠道", "建立一份停用狀態的副本？", () => act(`/channels/${c.id}/copy`), { done: "已複製渠道", after: () => { document.querySelector("dialog.drawer")?.close(); ctx.reload(); } }), { role: "owner", live: true }),
+        !acc && btn("建立上游帳號", () => accountForm(null, { channelId: c.id, label: c.name }), { role: "operator" }),
+        h("a", { class: "btn", href: `#/logs?channel=${c.id}` }, "查看日誌")),
+      card("渠道資料", kv([
+        ["編號", `#${c.id}`], ["狀態", channelPill(c.state)], ["上游網址", mono(c.baseUrl)], ["上游帳號", acc?.label || "未綁定"],
+        ["優先級 / 權重", `${c.routePriority} / ${c.routeWeight}`], ["自動停用", c.autoBan ? "開啟" : "關閉"], ["測試模型", c.testModel || "—"],
+        ["最近測試", c.testAt ? `${ago(c.testAt)} · ${int(c.responseMs)} ms` : "—"], ["累計計費", usd(c.usedUsd)],
+        ["路由能力", `${c.abilitiesOn} / ${c.abilitiesTotal}`], c.resetAt && ["預計恢復", time(c.resetAt)], c.remark && ["備註", c.remark],
+      ])),
+      card("模型", table([{ t: "渠道模型", f: (m) => mono(m) }, { t: "上游模型", f: (m) => mono(c.mapping[m] || m) },
+        { t: "", act: true, f: (m) => btn("測試", async () => testResult(await act(`/channels/${c.id}/test`, { body: { model: m } })), { sm: true, role: "operator", live: true, busyLabel: "測試中" }) }], c.models, { dense: true }), { flush: true }),
+      card("服務群組", h("div", { class: "chips" }, c.groups.map((g) => pill(g)))),
+      [["渠道設定", c.setting], ["進階設定", c.settings], ["參數覆寫", c.paramOverride], ["標頭覆寫", c.headerOverride]].filter(([, v]) => v && v !== "{}").map(([l, v]) => h("details", { class: "more" }, h("summary", {}, l), h("pre", { class: "logbox" }, pretty(v)))),
+      h("div", {}, btn("刪除渠道", () => confirmRun("刪除渠道", `永久刪除渠道「${c.name}」？`, () => act(`/channels/${c.id}`, { method: "DELETE" }), { danger: true, done: "已刪除渠道", after: () => { document.querySelector("dialog.drawer")?.close(); ctx.reload(); } }), { tone: "danger", role: "owner", live: true })),
+    ), { drawer: true });
+  }
+
+  function channelsTab() {
+    const picked = new Set();
+    const bulk = h("div");
+    const drawBulk = () => mount(bulk, picked.size ? h("div", { class: "bulk" }, h("b", {}, `已選 ${picked.size} 個渠道`),
+      [["enable", "啟用"], ["disable", "停用"], ["delete", "刪除"]].map(([action, l]) => btn(l, () => confirmRun(`批次${l}`, `${l}已選的 ${picked.size} 個渠道？`, () => act("/channels/batch", { body: { ids: [...picked], action } }), { danger: action !== "enable", done: `已${l}`, after: ctx.reload }), { sm: true, tone: action === "delete" ? "danger" : "", live: true }))) : null);
+    const owner = can("owner");
+    return card("渠道", [bulk, table([
+      { t: "渠道", f: (c) => [c.name, sub(`#${c.id} · ${c.host}`)] },
+      owner && { t: "選取", f: (c) => h("input", { type: "checkbox", "aria-label": `選取 ${c.name}`, onchange: (e) => { e.target.checked ? picked.add(c.id) : picked.delete(c.id); drawBulk(); } }) },
+      { t: "狀態", f: (c) => [channelPill(c.state), c.state === "auto_disabled" && c.reason ? h("span", { class: "sub ellipsis", title: c.reason }, c.reason) : null] },
+      { t: "優先級", r: true, sort: (c) => c.routePriority, f: (c) => c.routePriority },
+      { t: "權重", r: true, hide: true, f: (c) => c.routeWeight },
+      { t: "模型", f: (c) => h("div", { class: "chips" }, c.models.map((m) => pill(m, "", c.mapping[m] ? `上游：${c.mapping[m]}` : ""))) },
+      { t: "回應", r: true, hide: true, sort: (c) => c.responseMs, f: (c) => (c.responseMs ? `${int(c.responseMs)} ms` : "—") },
+      { t: "累計計費", r: true, hide: true, sort: (c) => c.usedUsd, f: (c) => usd(c.usedUsd) },
+      { t: "", act: true, f: (c) => [
+        btn("測試", async () => { testResult(await act(`/channels/${c.id}/test`)); ctx.reload(); }, { sm: true, role: "operator", live: true, busyLabel: "測試中" }),
+        btn(c.state === "active" ? "停用" : "啟用", () => confirmRun(c.state === "active" ? "停用渠道" : "啟用渠道", `${c.state === "active" ? "停用" : "啟用"}「${c.name}」？`, () => act(`/channels/${c.id}/status`, { body: { enabled: c.state !== "active" } }), { danger: c.state === "active", done: "已更新渠道狀態", after: ctx.reload }), { sm: true, role: "operator", live: true }),
+      ] },
+    ], d.channels, { onRow: channelDrawer, emptyText: "尚無渠道" })], {
+      flush: true, sub: `失敗重試 ${d.retryTimes} 次`,
+      actions: [
+        btn("修復路由能力", () => confirmRun("修復路由能力", "依渠道設定重建路由能力表？", () => act("/channels/fix"), { done: "已修復", after: ctx.reload }), { sm: true, role: "owner", live: true }),
+        btn("調整順序", orderDialog, { sm: true, role: "owner", live: true }),
+        btn("新增渠道", newChannel, { sm: true, tone: "primary", role: "owner", live: true }),
+      ],
+    });
+  }
+
+  await tabView(ctx, [["accounts", `帳號（${d.accounts.filter((a) => !a.archived).length}）`], ["pools", `帳號池（${d.pools.length}）`], ["channels", `渠道（${d.channels.length}）`]],
+    (t) => (t === "pools" ? poolsTab() : t === "channels" ? channelsTab() : accountsTab()));
+  if (ctx.params.account) {
+    const a = d.accounts.find((x) => x.id === ctx.params.account);
+    ctx.setParams({ account: "" });
+    if (a) accountDrawer(a);
+  }
+}

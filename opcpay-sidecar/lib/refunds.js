@@ -137,14 +137,14 @@ export function createRefund(orders, orderId, body = {}) {
     if (!(amount > 0) || amount > gross) return fail(400, "invalid_amount");
 
     if (body.viaStripe && rail !== "stripe") return fail(400, "not_stripe");
-    // A pass request holds temporary quota on the wallet; a debit now would take that quota back.
-    if (refundHoldsOpen(orders, order, body)) return fail(409, "pass_hold");
     let prev;
     try { prev = loadRefunds()[orderId]; } catch { return fail(500, "refunds_unreadable"); }
     if (prev && prev.status !== "cancelled") {
       if (body.idempotencyKey && prev.idempotencyKey === body.idempotencyKey) return { ok: true, refund: prev, replayed: true };
       return fail(409, "refund_exists");
     }
+    // A pass request holds temporary quota on the wallet; a debit now would take that quota back.
+    if (refundHoldsOpen(orders, order, body)) return fail(409, "pass_hold");
     if (prev?.debits?.some((d) => d.state !== "skipped")) return fail(409, "refund_already_debited");
 
     const share = amount / gross;

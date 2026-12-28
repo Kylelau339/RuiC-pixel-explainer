@@ -140,3 +140,17 @@ test("a bonus reversal waits while the referrer has an open pass hold", async ()
     fs.rmSync(holds, { force: true });
   }
 });
+
+test("a retry of a completed refund still returns it while a hold is open", async () => {
+  const orders = [order()];
+  const first = await R.createRefund(orders, "o1", { debit: false, idempotencyKey: "again" });
+  const holds = path.join(dir, "pass-wallet-holds.json");
+  fs.writeFileSync(holds, JSON.stringify({ holds: { lease3: { apiId: "7", userId: "cd_uid_7", settled: false, request_done: false } }, users: {} }));
+  try {
+    const again = await R.createRefund(orders, "o1", { debit: true, idempotencyKey: "again" });
+    assert.equal(again.replayed, true);
+    assert.equal(again.refund.id, first.refund.id);
+  } finally {
+    fs.rmSync(holds, { force: true });
+  }
+});

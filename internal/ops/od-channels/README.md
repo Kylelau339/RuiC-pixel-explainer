@@ -33,4 +33,4 @@ VPS copies under `/opt/cachedeep/scripts/` are authoritative for ops.
 
 ## Kimi
 
-`enable-kimi-model.py` creates a Kimi-only `cd-kimi-<id>` clone of each source channel for the public `kimi-k3.2-flash` model. The status snapshot lists these clones under `kimi_channels`, and the reaper probes them with the Kimi upstream model. See `docs/kimi-public-model.md` for the deploy order.
+`enable-kimi-model.py` creates a Kimi-only `cd-kimi-<id>` clone of each source channel for the public `kimi-k3.2-flash` model. The status snapshot lists these clones under `kimi_channels`, and the reaper probes them with the Kimi upstream model. New accounts get a clone automatically. See `docs/kimi-public-model.md` for the deploy order.

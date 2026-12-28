@@ -40,9 +40,111 @@ def peak_group_ratio(pricing_path):
         return PEAK_GROUP_RATIO
 
 
+SYNCED_FIELDS = (
+    "type", "key", "base_url", "group", "setting", "settings", "priority", "weight",
+    "auto_ban", "open_ai_organization", "other", "status_code_mapping",
+    "param_override", "header_override",
+)
+
+
+def models_of(row):
+    return [m.strip() for m in (row["models"] or "").split(",") if m.strip()]
+
+
+def clone_abilities(con, src, kid, tag, status):
+    return [
+        (r["group"], KIMI, kid, 1 if status == 1 else 0, r["priority"], r["weight"], tag)
+        for r in con.execute(
+            'SELECT "group", priority, weight FROM abilities WHERE model = ? AND channel_id = ? ORDER BY "group"',
+            (FLASH, src["id"]),
+        )
+    ]
+
+
+def upsert_clone(con, src):
+    """Create or refresh the Kimi-only clone of src. Returns its id."""
+    tag = f"{TAG_PREFIX}{src['id']}"
+    existing = con.execute("SELECT id FROM channels WHERE tag = ?", (tag,)).fetchone()
+    if existing:
+        kid = existing["id"]
+        sets = ", ".join(f'"{f}" = ?' for f in SYNCED_FIELDS)
+        con.execute(f"UPDATE channels SET {sets} WHERE id = ?", [src[f] for f in SYNCED_FIELDS] + [kid])
+        con.execute("DELETE FROM abilities WHERE channel_id = ?", (kid,))
+    else:
+        clone = {k: v for k, v in src.items() if k != "id"}
+        clone.update(
+            name=f"Kimi #{src['id']}",
+            tag=tag,
+            models=KIMI,
+            model_mapping=json.dumps({KIMI: KIMI_UPSTREAM}, separators=(",", ":")),
+            test_model=KIMI,
+            created_time=int(time.time()),
+            # The upstream account's usage and balance stay on the source row.
+            used_quota=0,
+            balance=0.0,
+            balance_updated_time=0,
+            test_time=0,
+            response_time=0,
+            remark=f"kimi-only channel for source {src['id']}",
+        )
+        cols = ",".join(f'"{c}"' for c in clone)
+        marks = ",".join("?" for _ in clone)
+        kid = con.execute(f"INSERT INTO channels ({cols}) VALUES ({marks})", list(clone.values())).lastrowid
+    status = con.execute("SELECT status FROM channels WHERE id = ?", (kid,)).fetchone()[0]
+    con.executemany(
+        'INSERT OR REPLACE INTO abilities ("group", model, channel_id, enabled, priority, weight, tag) '
+        "VALUES (?,?,?,?,?,?,?)",
+        clone_abilities(con, src, kid, tag, status),
+    )
+    return kid
+
+
+def clone_in_sync(con, src, clone):
+    if any(src[f] != clone[f] for f in SYNCED_FIELDS):
+        return False
+    current = [
+        tuple(r)
+        for r in con.execute(
+            'SELECT "group", model, channel_id, enabled, priority, weight, tag FROM abilities '
+            'WHERE channel_id = ? ORDER BY "group"',
+            (clone["id"],),
+        )
+    ]
+    return current == clone_abilities(con, src, clone["id"], clone["tag"], clone["status"])
+
+
+def sync_clones(db):
+    """Clone new upstream accounts and keep existing clones aligned.
+
+    Does nothing until Kimi has been enabled with --apply. Only accounts on the
+    same upstream host as an already cloned source are picked up.
+    """
+    con = sqlite3.connect(db, timeout=30)
+    con.row_factory = sqlite3.Row
+    changed = []
+    with con:
+        rows = [dict(r) for r in con.execute("SELECT * FROM channels ORDER BY id")]
+        clones = {r["tag"]: r for r in rows if str(r["tag"] or "").startswith(TAG_PREFIX)}
+        hosts = {r["base_url"] for r in clones.values()}
+        for src in rows:
+            if str(src["tag"] or "").startswith(TAG_PREFIX):
+                continue
+            models = models_of(src)
+            if FLASH not in models or KIMI in models or src["base_url"] not in hosts:
+                continue
+            clone = clones.get(f"{TAG_PREFIX}{src['id']}")
+            if clone and clone_in_sync(con, src, clone):
+                continue
+            changed.append(upsert_clone(con, src))
+    con.close()
+    print(",".join(str(c) for c in changed))
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--apply", action="store_true")
+    ap.add_argument("--sync", action="store_true", help="clone new accounts and refresh existing clones")
     ap.add_argument("--db", default=os.environ.get("CD_NEWAPI_DB", "/opt/cachedeep/new-api/data/one-api.db"))
     ap.add_argument("--channels", default="1,2,4,5,6")
     ap.add_argument("--pricing", default=os.environ.get("CD_PRICING_PATH", "/opt/cachedeep/config/pricing.json"))
@@ -51,6 +153,8 @@ def main():
 
     if not os.path.isfile(args.db):
         raise SystemExit(f"DB missing: {args.db}")
+    if args.sync:
+        return sync_clones(args.db)
     channel_ids = [int(c) for c in args.channels.split(",") if c.strip()]
     trigger_sql = (Path(__file__).resolve().parent / "ensure-eco-log-scrub-trigger.sql").read_text(encoding="utf-8")
 
@@ -80,7 +184,7 @@ def main():
         row = con.execute("SELECT * FROM channels WHERE id = ?", (cid,)).fetchone()
         if not row:
             raise SystemExit(f"channel {cid} not found")
-        models = [m.strip() for m in (row["models"] or "").split(",") if m.strip()]
+        models = models_of(row)
         if FLASH not in models:
             raise SystemExit(f"channel {cid} does not serve {FLASH}")
         if KIMI in models:
@@ -108,37 +212,7 @@ def main():
         for key, table in ratios.items():
             con.execute("UPDATE options SET value = ? WHERE key = ?", (json.dumps(table, separators=(",", ":")), key))
         for src in sources:
-            tag = f"{TAG_PREFIX}{src['id']}"
-            existing = con.execute("SELECT id FROM channels WHERE tag = ?", (tag,)).fetchone()
-            if existing:
-                kid = existing["id"]
-                con.execute(
-                    "UPDATE channels SET key = ?, base_url = ?, \"group\" = ?, setting = ?, settings = ? WHERE id = ?",
-                    (src["key"], src["base_url"], src["group"], src["setting"], src["settings"], kid),
-                )
-                con.execute("DELETE FROM abilities WHERE channel_id = ?", (kid,))
-            else:
-                clone = {k: v for k, v in src.items() if k != "id"}
-                clone.update(
-                    name=f"Kimi #{src['id']}",
-                    tag=tag,
-                    models=KIMI,
-                    model_mapping=json.dumps({KIMI: KIMI_UPSTREAM}, separators=(",", ":")),
-                    test_model=KIMI,
-                    created_time=int(time.time()),
-                    used_quota=0,
-                    remark=f"kimi-only channel for source {src['id']}",
-                )
-                cols = ",".join(f'"{c}"' for c in clone)
-                marks = ",".join("?" for _ in clone)
-                kid = con.execute(f"INSERT INTO channels ({cols}) VALUES ({marks})", list(clone.values())).lastrowid
-            status = con.execute("SELECT status FROM channels WHERE id = ?", (kid,)).fetchone()[0]
-            con.execute(
-                'INSERT OR REPLACE INTO abilities ("group", model, channel_id, enabled, priority, weight, tag) '
-                'SELECT "group", ?, ?, ?, priority, weight, ? FROM abilities '
-                "WHERE model = ? AND channel_id = ?",
-                (KIMI, kid, 1 if status == 1 else 0, tag, FLASH, src["id"]),
-            )
+            kid = upsert_clone(con, src)
             print(f"kimi channel {kid} for source {src['id']}")
     con.close()
     print("applied; restart new-api to reload caches")

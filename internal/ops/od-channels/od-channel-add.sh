@@ -206,6 +206,14 @@ unset CD_OD_ADD_KEY OD_INFERENCE_KEY KEY
 unset CD_OD_ADD_DB CD_OD_ADD_TEMPLATE_ID CD_OD_ADD_NAME CD_OD_ADD_PRIORITY
 unset CD_OD_ADD_WEIGHT CD_OD_ADD_TAG CD_OD_ADD_GROUP
 
+KIMI_PY="$(dirname "$0")/enable-kimi-model.py"
+if [[ -f "$KIMI_PY" ]]; then
+  KIMI_CHANGED="$(python3 "$KIMI_PY" --sync --db "$DB")"
+  if [[ -n "$KIMI_CHANGED" ]]; then
+    echo "kimi clone synced: channel_id=$KIMI_CHANGED" >&2
+  fi
+fi
+
 echo
 echo "Restart New API to refresh channel cache…"
 if docker restart new-api >/dev/null; then

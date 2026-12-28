@@ -36,7 +36,7 @@ The routing proxy handles Kimi requests in `internal/routing-proxy/lib/kimi.js`:
 
 Back up every live file before replacing it.
 
-1. Copy `internal/ops/od-channels/enable-kimi-model.py`, `ensure-eco-log-scrub-trigger.sql`, `od-channels-status.py`, and `od-channel-health-reaper.sh` to `/opt/cachedeep/scripts/`.
+1. Copy `internal/ops/od-channels/enable-kimi-model.py`, `ensure-eco-log-scrub-trigger.sql`, `od-channels-status.py`, `od-channel-health-reaper.sh`, `od-channel-add.sh`, and `od-channel-add-from-key.sh` to `/opt/cachedeep/scripts/`.
 2. Copy `opcpay-sidecar/lib/{pricing,site-config,providers,route-mix,user-usage,admin-usage-board}.js` to `/opt/cachedeep/opcpay-sidecar/lib/` and run `docker compose up -d --build` there. Keep the live `server.js` and `package.json`, and leave `status-history.js` for step 5.
 3. Run `python3 /opt/cachedeep/scripts/enable-kimi-model.py` to review, then rerun with `--apply`. Restart `new-api`. Do not save these channels in the New API UI, which rebuilds ability priorities.
 4. Copy `internal/routing-proxy/server.js` and `internal/routing-proxy/lib/kimi.js` to `/opt/cachedeep/routing-proxy/` and run `docker compose up -d --build`. Keep the live `docker-compose.yml`. This version includes the live `-1214` scrubbing.
@@ -48,4 +48,8 @@ Back up every live file before replacing it.
    - Bump the `admin.js` query string in `admin/index.html`.
 7. Send one `kimi-k3.2-flash` completion and check that the response, `/v1/models`, and `/api/log/self` show only the public id. Confirm the Kimi row on `/status/` turns healthy.
 
-Enable Kimi only for Go and Go Plus accounts by passing their ids in `--channels`. A Kimi-only 403 disables just the Kimi clone, and the reaper restores it once a Kimi probe succeeds. After adding a new source channel, rerun `enable-kimi-model.py --apply` with that id.
+A Kimi-only 403 disables just the Kimi clone, and the reaper restores it once a Kimi probe succeeds.
+
+Once Kimi is enabled, `od-channel-add.sh` and `od-channel-add-from-key.sh` create the clone for a new account before restarting `new-api`. The reaper also runs `enable-kimi-model.py --sync` on every pass, so an account added another way on the same upstream host gets a clone too, and existing clones follow their source's key, groups, and priority.
+
+Each request is logged and charged once, on the channel that served it. Clones start with zero usage and balance. The channel snapshot counts each account once and reports the pair's combined usage as `account_used_quota` on the source row.

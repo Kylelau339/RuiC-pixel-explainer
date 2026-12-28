@@ -751,23 +751,26 @@ export async function syncNewApiGroupRatio(pricing, now = new Date()) {
     }
     const nextKimi = result.model_ratio[KIMI_MODEL];
     const prevKimi = Number(currentModelRatio?.[KIMI_MODEL]);
+    const accepted = (put) => {
+      try {
+        if (JSON.parse(put.text)?.success === false) return false;
+      } catch {
+        /* non-JSON body: trust the status */
+      }
+      return put.ok;
+    };
     const syncModelRatio = async () => {
       if (!currentModelRatio) return "ModelRatio unavailable";
       if (prevKimi === nextKimi) return null;
       const put = await putOption("ModelRatio", { ...currentModelRatio, ...result.model_ratio });
-      let accepted = put.ok;
-      try {
-        if (JSON.parse(put.text)?.success === false) accepted = false;
-      } catch {
-        /* non-JSON body: trust the status */
-      }
-      return accepted ? null : `ModelRatio option_put_${put.status}: ${put.text.slice(0, 200)}`;
+      return accepted(put) ? null : `ModelRatio option_put_${put.status}: ${put.text.slice(0, 200)}`;
     };
 
-    // Apply whichever increase comes first so Kimi is never briefly discounted.
-    const modelFirst = !(prevKimi > nextKimi);
+    // Apply the decrease first so a failed second write never overcharges Kimi.
+    const modelFirst = prevKimi > nextKimi;
     let modelError = modelFirst ? await syncModelRatio() : null;
     const putRes = await putOption("GroupRatio", merged);
+    putRes.ok = accepted(putRes);
     if (!modelFirst) modelError = putRes.ok ? await syncModelRatio() : null;
     result.ok = putRes.ok && !modelError;
     result.model_ratio_ok = !modelError && putRes.ok;
@@ -792,7 +795,7 @@ export async function syncNewApiGroupRatio(pricing, now = new Date()) {
  */
 let _windowTimer = null;
 let _lastFlippedWindow = null;
-let _retryModelRatio = false;
+let _retrySync = false;
 
 export function getPricingWindowSyncStatus() {
   return {
@@ -808,7 +811,7 @@ export async function runPricingWindowSyncOnce(opts = {}) {
   const cfg = readPricing(now);
   const window = cfg.active_window;
   const prevWindow = cfg.billing_hook.last_window || _lastFlippedWindow;
-  if (!force && prevWindow === window && !_retryModelRatio) {
+  if (!force && prevWindow === window && !_retrySync) {
     return {
       flipped: false,
       window,
@@ -818,7 +821,7 @@ export async function runPricingWindowSyncOnce(opts = {}) {
   }
 
   const sync = await syncNewApiGroupRatio(cfg, now);
-  _retryModelRatio = Boolean(sync.model_ratio_error);
+  _retrySync = sync.attempted && !sync.ok;
   const hooked = {
     ...cfg,
     etag: cfg.etag || "pricing-v3-half-official",

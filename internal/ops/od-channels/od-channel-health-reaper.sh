@@ -131,6 +131,14 @@ print("changed", changed or "none")
 PY
 
 CHANGED=$(cat /tmp/od-channel-reaper.changed 2>/dev/null || true)
+KIMI_PY="$(dirname "$0")/enable-kimi-model.py"
+if [[ -f "$KIMI_PY" ]]; then
+  KIMI_CHANGED="$(python3 "$KIMI_PY" --sync --db "$DB" || true)"
+  if [[ -n "$KIMI_CHANGED" ]]; then
+    echo "kimi clone synced: $KIMI_CHANGED"
+    CHANGED="${CHANGED:+$CHANGED,}$KIMI_CHANGED"
+  fi
+fi
 rm -f /tmp/od-channel-reaper.changed
 if [[ -n "${CHANGED}" ]]; then
   echo "restarting new-api to refresh ability cache (changed=$CHANGED)"

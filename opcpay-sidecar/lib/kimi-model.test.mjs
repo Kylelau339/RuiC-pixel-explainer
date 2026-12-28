@@ -23,6 +23,7 @@ const options = {
   CacheRatio: { [FLASH]: 0.02, [ECO]: 0.02 },
 };
 let hideModelRatio = false;
+let rejectKey = null;
 const puts = [];
 const server = http.createServer((req, res) => {
   const chunks = [];
@@ -31,6 +32,10 @@ const server = http.createServer((req, res) => {
     res.setHeader("content-type", "application/json");
     if (req.method === "PUT") {
       const { key, value } = JSON.parse(Buffer.concat(chunks).toString());
+      if (key === rejectKey) {
+        res.end('{"success":false}');
+        return;
+      }
       options[key] = JSON.parse(value);
       puts.push(key);
       res.end('{"success":true}');
@@ -86,6 +91,24 @@ try {
     assert.deepEqual([k.input_miss, k.input_cache_hit, k.output], [0.15, 0.003, 0.6]);
   }
 
+  for (const [now, key] of [[offPeak, "ModelRatio"], [peak, "GroupRatio"]]) {
+    rejectKey = key;
+    const partial = await pricing.syncNewApiGroupRatio(pricing.defaultPricing(now), now);
+    assert.equal(partial.ok, false);
+    assert.ok(billed(KIMI)[0] <= 0.15, "a failed write never overcharges Kimi");
+    rejectKey = null;
+    assert.equal((await pricing.syncNewApiGroupRatio(pricing.defaultPricing(now), now)).ok, true);
+    assert.deepEqual(billed(KIMI), [0.15, 0.003, 0.6]);
+  }
+
+  rejectKey = "GroupRatio";
+  assert.equal((await pricing.runPricingWindowSyncOnce({ force: true })).sync.ok, false);
+  rejectKey = null;
+  const retried = await pricing.runPricingWindowSyncOnce();
+  assert.equal(retried.sync?.ok, true, "failed sync is retried");
+  assert.equal((await pricing.runPricingWindowSyncOnce()).flipped, false);
+  assert.deepEqual(billed(KIMI), [0.15, 0.003, 0.6]);
+
   hideModelRatio = true;
   puts.length = 0;
   const failed = await pricing.syncNewApiGroupRatio(pricing.defaultPricing(offPeak), offPeak);
@@ -116,6 +139,10 @@ try {
   const agg = aggregateConsumeLogs([log(FLASH), log(ECO), kimiLogs[1]]);
   assert.deepEqual(agg.models.map((m) => [m.id, m.requests]), [[FLASH, 1], [ECO, 1], [KIMI, 1]]);
   assert.equal(agg.totals.requests, 3);
+  const freeHit = { cache_tokens: 1_000_000, cache_ratio: 0 };
+  const forgone = aggregateConsumeLogs([log(FLASH, freeHit), log(KIMI, freeHit)]).forgone_global;
+  assert.equal(forgone.hit_tokens, 2_000_000);
+  assert.equal(forgone.forgone_usd, 0.0045);
   console.log("kimi-model ok");
 } finally {
   server.close();

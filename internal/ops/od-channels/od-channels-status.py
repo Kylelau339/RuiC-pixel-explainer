@@ -68,6 +68,19 @@ for cid, name, status, priority, weight, tag, base, other_info, used_quota, mode
             "reset_at": info.get("reset_at"),
         }
     )
+# One upstream account backs each source/clone pair: report the account's
+# combined usage once, on the source row.
+by_id = {c["id"]: c for c in channels}
+for k in kimi_channels:
+    src_id = str(k["tag"])[len("cd-kimi-"):]
+    src = by_id.get(int(src_id)) if src_id.isdigit() else None
+    if src is None:
+        continue
+    k["source_channel_id"] = src["id"]
+    src["kimi_channel_id"] = k["id"]
+    src["kimi_state"] = k["state"]
+    src["kimi_used_quota"] = k["used_quota"] or 0
+    src["account_used_quota"] = (src["used_quota"] or 0) + src["kimi_used_quota"]
 active = sum(1 for c in channels if c["state"] == "active")
 exhausted = sum(1 for c in channels if c["state"] == "exhausted")
 payload = {

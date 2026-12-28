@@ -69,6 +69,7 @@ export const PACK = {
 
 /** Sell cache-hit list rate USD / 1M (standard half off-peak). */
 export const SELL_CACHE_HIT_USD_PER_1M = 0.0015;
+export const KIMI_SELL_CACHE_HIT_USD_PER_1M = 0.003;
 
 /** Normal New API cache_ratio when launch promo is off. */
 export const NORMAL_CACHE_RATIO = 0.02;
@@ -117,9 +118,9 @@ export function burnUsdFromLog(log) {
 }
 
 /** Forgone sell revenue when hit was free (USD). */
-export function forgoneSellUsdFromHitTokens(hitTokens) {
+export function forgoneSellUsdFromHitTokens(hitTokens, rate = SELL_CACHE_HIT_USD_PER_1M) {
   const t = Math.max(0, Number(hitTokens) || 0);
-  return (t / 1e6) * SELL_CACHE_HIT_USD_PER_1M;
+  return (t / 1e6) * rate;
 }
 
 function emptyModelAgg(id, label, packCredit) {
@@ -244,6 +245,7 @@ export function aggregateConsumeLogs(items, { siteCacheHitFree = false } = {}) {
 
   let forgoneGlobalHitTokens = 0;
   let forgoneGlobalRows = 0;
+  let forgoneKimiHitTokens = 0;
 
   for (const log of items || []) {
     if (Number(log.type) !== 2 && log.type != null) continue;
@@ -264,6 +266,7 @@ export function aggregateConsumeLogs(items, { siteCacheHitFree = false } = {}) {
     // Launch promo: CacheRatio=0 → hit was free at New API; estimate forgone sell.
     if (cacheTok > 0 && (cacheRatio === 0 || (siteCacheHitFree && cacheRatio === 0))) {
       forgoneGlobalHitTokens += cacheTok;
+      if (bucket === "kimi") forgoneKimiHitTokens += cacheTok;
       forgoneGlobalRows += 1;
     }
   }
@@ -279,7 +282,9 @@ export function aggregateConsumeLogs(items, { siteCacheHitFree = false } = {}) {
       Math.round((row.pack_credit_usd - row.est_burn_usd) * 1e4) / 1e4;
   }
 
-  const forgone_global_usd = forgoneSellUsdFromHitTokens(forgoneGlobalHitTokens);
+  const forgone_global_usd =
+    forgoneSellUsdFromHitTokens(forgoneGlobalHitTokens - forgoneKimiHitTokens) +
+    forgoneSellUsdFromHitTokens(forgoneKimiHitTokens, KIMI_SELL_CACHE_HIT_USD_PER_1M);
   return {
     models: [flash, eco].concat(kimi.requests ? [kimi] : [], other.requests ? [other] : []),
     totals: {
@@ -296,6 +301,7 @@ export function aggregateConsumeLogs(items, { siteCacheHitFree = false } = {}) {
       forgone_usd: Math.round(forgone_global_usd * 1e6) / 1e6,
       forgone_deep: Math.round((forgone_global_usd / 0.1) * 100) / 100,
       sell_cache_hit_usd_per_1m: SELL_CACHE_HIT_USD_PER_1M,
+      kimi_sell_cache_hit_usd_per_1m: KIMI_SELL_CACHE_HIT_USD_PER_1M,
     },
   };
 }

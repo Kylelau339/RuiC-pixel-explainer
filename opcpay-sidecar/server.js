@@ -48,6 +48,7 @@ import {
   mergeSiteConfig,
   writeSiteConfig,
   syncNewApiCacheRatio,
+  startCacheRatioRetry,
 } from "./lib/site-config.js";
 import {
   readPricing,
@@ -111,7 +112,7 @@ import {
   runFreeCardBillingOnce,
 } from "./lib/free-card-billing.js";
 import { consoleAuthorized, isConsoleRoute } from "./lib/console-auth.js";
-import { normalizeConsoleModels, readConsoleModels, writeConsoleModels } from "./lib/console-models.js";
+import { normalizeConsoleModels, readConsoleModels, writeConsoleModels, normalizeConsoleTiers, readConsoleTiers, writeConsoleTiers } from "./lib/console-models.js";
 import { createRefund, fullyRefunded, readRefunds, updateRefund } from "./lib/refunds.js";
 import { allHolidayRanges, allMakeupWorkdays, coveredHolidayYears, extraHolidayYears, writeHolidayYear } from "./lib/cn-holidays.js";
 import {
@@ -3820,6 +3821,7 @@ async function handler(req, res) {
         max_uses: body.max_uses ?? body.maxUses ?? body.count,
         name: body.name,
         note: body.note,
+        expires_at: body.expires_at,
       });
       if (!result.ok) {
         return send(req, res, result.status || 400, {
@@ -3915,7 +3917,7 @@ async function handler(req, res) {
     if (req.method === "GET" && pathname === "/admin/console-ops") {
       const me = await requireAdminOrSend(req, res);
       if (!me) return;
-      return send(req, res, 200, { ok: true, features: ["refunds", "group_ratio", "holidays", "model_pricing"] });
+      return send(req, res, 200, { ok: true, features: ["refunds", "group_ratio", "holidays", "model_pricing", "tier_ratio", "promo_expiry"] });
     }
     if (req.method === "GET" && pathname === "/admin/refunds") {
       const me = await requireAdminOrSend(req, res);
@@ -3941,6 +3943,18 @@ async function handler(req, res) {
       }
       const result = await patchNewApiGroupRatio(patch);
       return send(req, res, result.ok ? 200 : 502, result);
+    }
+    if (pathname === "/admin/group-ratio/tiers" && (req.method === "GET" || req.method === "PUT")) {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      if (req.method === "GET") return send(req, res, 200, { ok: true, tiers: readConsoleTiers() });
+      const tiers = normalizeConsoleTiers((await readJson(req))?.tiers);
+      if (!tiers) return send(req, res, 400, { ok: false, error: "invalid_tiers" });
+      writeConsoleTiers(tiers);
+      const sync = await syncNewApiGroupRatio(readPricing());
+      const cfg = readPricing();
+      writePricing({ ...cfg, billing_hook: { ...cfg.billing_hook, last_sync: new Date().toISOString(), last_error: sync.ok ? null : sync.detail } });
+      return send(req, res, sync.ok ? 200 : 502, { ok: sync.ok, tiers, error: sync.ok ? undefined : sync.detail });
     }
     if (pathname === "/admin/console-models" && (req.method === "GET" || req.method === "PUT")) {
       const me = await requireAdminOrSend(req, res);
@@ -4027,6 +4041,7 @@ server.listen(PORT, BIND, () => {
   startSettleRecover(pay);
   startStatusHistoryJob(Number(process.env.CD_STATUS_PROBE_INTERVAL_MS || 60000));
   startPricingWindowSync();
+  startCacheRatioRetry();
   // API-134: keep GroupRatio=0 inside free window; restore when it ends.
   startFreeApiPromoSync({ syncGroupRatio: syncNewApiGroupRatio });
 });

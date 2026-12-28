@@ -50,14 +50,26 @@ export function createApp(cfg) {
   const network = createNetwork({ cfg, ledger, gateway, upstream });
   const notify = createNotify({ cfg, store });
   const writer = createLedgerWriter(cfg);
-  const actions = createActions({ cfg, ledger, gateway, writer, upstream, passes, store });
   const routing = createRouting({ cfg, gateway });
+  const actions = createActions({ cfg, ledger, gateway, writer, upstream, passes, store, routing, modelPricing: (m) => models.pricingOf(m) });
   const models = createModels({ store, ledger, gateway, actions, routing, upstream });
-  const membership = createMembership({ cfg, store, ledger, gateway, actions, finance, writer });
+  const membership = createMembership({ cfg, store, ledger, gateway, actions, finance });
   const campaigns = createCampaigns({ cfg, store, ledger, actions, notify });
   const refunds = createRefunds({ store, ledger, gateway, actions, passes });
   const publicDir = path.join(APP_ROOT, "public");
 
+  const AUDIT_TARGET = { pricing: "售價設定", site: "網站設定", routing: "路由閘道", network: "網絡策略", finance: "財務設定", notify: "通知設定", membership: "會員設定", passes: "通行證", broadcast: "客戶郵件" };
+  const auditTarget = (action, body, out) => {
+    const o = out && typeof out === "object" ? out : {};
+    const name = body.name || body.code || body.label || body.group || body.username || o.name || o.code || o.promo?.code || o.label;
+    const idv = o.id ?? o.campaign?.id;
+    if (name) return str(`${name}${idv != null && String(idv) !== String(name) ? ` (${idv})` : ""}`, 120);
+    if (Array.isArray(body.tiers)) return str(body.tiers.map((t) => `${t?.priority}: ${(t?.ids || []).join(",")}`).join(" / "), 120);
+    if (Array.isArray(body.ids)) return str(body.ids.join(","), 120);
+    if (body.userId) return str(`#${body.userId}`, 120);
+    if (idv != null) return String(idv);
+    return AUDIT_TARGET[action.split(".")[0]] || "";
+  };
   const routes = [];
   /**
    * opts.role: minimum role. opts.live: mutates production systems and needs CD_ADMIN_WRITES.
@@ -111,7 +123,7 @@ export function createApp(cfg) {
   const userSnap = ({ params }) => { const u = ledger.user(params.id); return u && { username: u.username, status: u.status, group: u.group, balanceDeep: round(u.balanceDeep, 2), displayName: u.displayName, remark: u.remark }; };
   const channelSnap = ({ params }) => { const c = ledger.channels().find((x) => x.id === Number(params.id)); return c && { name: c.name, state: c.state, priority: c.routePriority, weight: c.routeWeight, models: c.models, groups: c.groups, mapping: c.mapping, baseUrl: c.baseUrl, tag: c.tag }; };
   const tokenSnap = ({ params }) => { const t = ledger.one(`SELECT name, status, expired_time, remain_quota, unlimited_quota, "group", model_limits, allow_ips FROM tokens WHERE id = ? AND deleted_at IS NULL`, Number(params.id)); return t ? { ...t } : null; };
-  const pricingSnap = () => { const p = ledger.conf("pricing.json", {}) || {}; return { peak: p.standard?.peak?.group_ratio, offPeak: p.standard?.off_peak?.group_ratio, promo: p.promo?.group_ratio }; };
+  const pricingSnap = () => { const p = ledger.conf("pricing.json", {}) || {}; return { peak: p.standard?.peak?.group_ratio, offPeak: p.standard?.off_peak?.group_ratio, promo: p.promo?.group_ratio, headline: p.headline?.["zh-Hant"] }; };
   const siteSnap = () => { const s = ledger.conf("site.json", {}) || {}; return { cacheHitFree: s.promo?.cacheHitFree, welcomeDeep: s.welcome_deep, label: s.promo?.label, announcement: s.announcement?.enabled }; };
 
   let packsAt = 0;
@@ -165,7 +177,7 @@ export function createApp(cfg) {
     return {
       gateway: gateway.configured, missingScopes: scopes ? required.filter((s) => !scopes.includes(s)) : [], mail: Boolean(cfg.resendKey), vision: Boolean(cfg.visionKey), writes: cfg.writes,
       secretKey: Boolean(cfg.secretKey), requireTotp: cfg.requireTotp, host: cfg.allowedHost, sidecar: await gateway.knownFeatures(), backups: backups.slice(0, 3),
-      caps: { perAction: cfg.operatorMaxDeep, daily: cfg.operatorDailyDeep },
+      caps: { perAction: cfg.operatorMaxDeep, daily: cfg.operatorDailyDeep }, jobs: Object.entries(jobs).map(([name, j]) => ({ name, ...j })),
     };
   }, owner());
   get("/system/export", () => ({ file: { name: `cachedeep-admin-${dayKey(Date.now() / 1000)}.json`, type: "application/json", body: JSON.stringify({ exportedAt: new Date().toISOString(), docs: store.exportDocs() }, null, 2) } }), owner({ audit: "system.export" }));
@@ -201,10 +213,27 @@ export function createApp(cfg) {
   }
 
   const SEVERITY = { critical: 0, warning: 1, info: 2 };
+  const stuckRefunds = () => Object.entries(finance.refunds()).filter(([, r]) => r.status === "needs_review" || (["processing", "provider_pending", "debiting"].includes(r.status) && Date.now() - Date.parse(r.updatedAt || r.createdAt || 0) > 10 * 60e3));
+  const jobs = {};
+  const JOB_LABELS = { scan: "告警掃描", campaigns: "活動排程", membership: "會員同步", quota: "額度估算", models: "模型同步", passes: "通行證同步", backup: "備份" };
+  async function runJob(name, fn) {
+    const j = (jobs[name] ||= { label: JOB_LABELS[name] || name, lastOk: null, lastError: null, error: null, failures: 0 });
+    try {
+      const r = await fn();
+      Object.assign(j, { lastOk: new Date().toISOString(), error: null, failures: 0 });
+      return r;
+    } catch (e) {
+      Object.assign(j, { lastError: new Date().toISOString(), error: redact(e.message || String(e)).slice(0, 300), failures: j.failures + 1 });
+      console.error(JSON.stringify({ level: "error", job: name, error: j.error }));
+      if (j.failures >= 3) await notify.push({ key: `job:${name}`, level: "critical", title: `背景工作「${j.label}」連續失敗`, body: j.error, mail: true, link: "#/settings" }).catch(() => {});
+      return null;
+    }
+  }
   function attention(up, status, services, host) {
     const out = [];
     for (const s of services) if (!s.ok) out.push({ level: "critical", title: `${s.label} 異常`, detail: s.status ? `HTTP ${s.status}` : s.error || "", link: "#/network" });
     if (status.state !== "ok") out.push({ level: status.state === "down" ? "critical" : "warning", title: { down: "服務探測失敗", degraded: "服務品質下降", stale: "服務探測已停止更新", unknown: "沒有服務探測資料" }[status.state] || "服務狀態異常", detail: status.latest?.error || "", link: "#/network" });
+    if (status.kimi && status.kimi.state !== "ok") out.push({ level: status.kimi.state === "down" ? "critical" : "warning", title: { down: "Kimi 探測失敗", degraded: "Kimi 服務品質下降", stale: "Kimi 探測已停止更新" }[status.kimi.state] || "Kimi 狀態異常", detail: status.kimi.error || "", link: "#/models" });
     if (status.day.uptime != null && status.day.uptime < 0.99) out.push({ level: status.day.uptime < 0.95 ? "critical" : "warning", title: `24 小時可用率 ${(status.day.uptime * 100).toFixed(2)}%`, detail: `${status.day.samples} 次探測`, link: "#/network" });
     for (const a of up.accounts) {
       if (a.archived) continue;
@@ -218,7 +247,8 @@ export function createApp(cfg) {
     if (up.unmappedModels.length) out.push({ level: "warning", title: `${up.unmappedModels.length} 個上游模型缺少成本倍率`, detail: up.unmappedModels.join("、"), link: "#/upstream?tab=pools" });
     if (up.unconfirmed) out.push({ level: "info", title: `${up.unconfirmed} 個上游帳號的方案與月費待確認`, detail: "", link: "#/upstream" });
     if (!finance.settings().confirmed) out.push({ level: "info", title: "內部帳號清單待確認", detail: "", link: "#/finance" });
-    for (const [oid, r] of Object.entries(finance.refunds())) if (r.status === "needs_review") out.push({ level: "critical", title: "退款需要人工確認", detail: oid, link: `#/orders?q=${encodeURIComponent(oid)}&status=all` });
+    for (const [oid, r] of stuckRefunds()) out.push({ level: "critical", title: r.status === "needs_review" ? "退款需要人工確認" : "退款處理中斷", detail: oid, link: `#/orders?q=${encodeURIComponent(oid)}&status=all` });
+    for (const j of Object.values(jobs)) if (j.failures >= 3) out.push({ level: "critical", title: `背景工作「${j.label}」失敗`, detail: j.error, link: "#/settings" });
     for (const c of campaigns.list()) if (c.status === "ending" || c.status === "failed") out.push({ level: "critical", title: `活動「${c.name}」${c.status === "ending" ? "結束失敗" : "開始失敗"}`, detail: c.error || "", link: "#/pricing?tab=campaigns" });
     return out.sort((a, b) => SEVERITY[a.level] - SEVERITY[b.level]);
   }
@@ -257,40 +287,54 @@ export function createApp(cfg) {
       },
       channels: { active: up.channels.filter((c) => !c.sourceId && c.state === "active").length, total: up.channels.filter((c) => !c.sourceId).length },
       alerts: alertCount(accounts),
-      accounts: accounts.map((a) => ({ id: a.id, label: a.label, pool: a.poolName, tier: a.tierLabel, remainingPct: a.estimate.remainingPct, resetsAt: a.estimate.resetsAt, confidence: a.estimate.confidence, alerts: a.estimate.alerts, state: a.channel?.state || "none" })),
+      accounts: accounts.map((a) => ({ id: a.id, label: a.label, pool: a.poolName, tier: a.tierLabel, remainingPct: a.estimate.remainingPct, limiting: a.estimate.limiting, resetsAt: a.estimate.limiting === "short" ? a.estimate.short?.resetsAt || null : a.estimate.resetsAt, confidence: a.estimate.confidence, alerts: a.estimate.alerts, state: a.channel?.state || "none" })),
       recentOrders: finance.orderList().filter((o) => !o.intent && (o.kind === "payment" || o.kind === "pass")).slice(0, 6),
       concurrency: network.concurrency(svc.routing?.inflight),
       host,
+      refundsRemote: await refunds.remote().catch(() => false),
     };
   });
 
   // ---------- upstream ----------
-  get("/upstream", () => {
+  const hideOverrides = (c) => c && { ...c, setting: "", settings: "", paramOverride: "", headerOverride: "" };
+  get("/upstream", ({ session }) => {
     const v = upstream.view();
     v.accounts.sort(bySeverity);
-    return { ...v, alerts: alertCount(v.accounts), retryTimes: num(ledger.options().RetryTimes), groups: Object.keys(ledger.optionMap("GroupRatio")) };
+    if (!isOwner(session)) {
+      v.channels = v.channels.map(hideOverrides);
+      v.accounts = v.accounts.map((a) => ({ ...a, channel: hideOverrides(a.channel), kimiChannel: hideOverrides(a.kimiChannel) }));
+      v.pools = v.pools.map((p) => ({ ...p, profile: { ...p.profile, setting: "", settings: "" } }));
+    }
+    const drafts = store.doc("models", []).filter((m) => !m.preset && ["draft", "testing", "retired"].includes(m.status)).map((m) => ({ name: m.name, label: m.label || m.name, poolId: m.poolId }));
+    return { ...v, drafts, heldClones: store.doc("clone_held", {}), alerts: alertCount(v.accounts), retryTimes: num(ledger.options().RetryTimes), groups: Object.keys(ledger.optionMap("GroupRatio")) };
   });
-  const poolSnap = ({ params }) => { const p = upstream.state().pools.find((x) => x.id === params.id); return p && { name: p.name, multipliers: p.multipliers, monthlyUsd: p.monthlyUsd, concurrency: p.concurrency, windowDays: p.windowDays }; };
+  const poolSnap = ({ params }) => { const p = upstream.state().pools.find((x) => x.id === params.id); return p && { name: p.name, multipliers: p.multipliers, tiers: p.tiers, defaultTier: p.defaultTier, monthlyUsd: p.monthlyUsd, concurrency: p.concurrency, windowDays: p.windowDays, profile: p.profile }; };
   const accSnap = ({ params }) => { const a = upstream.state().accounts.find((x) => x.id === params.id); return a && { label: a.label, tier: a.tier, weeklyCredits: a.weeklyCredits, monthlyUsd: a.monthlyUsd, channelId: a.channelId, confirmed: a.confirmed, archived: a.archived }; };
-  post("/pools", ({ body }) => upstream.savePool(body), own("pool.create"));
-  put("/pools/:id", async ({ params, body, session }) => {
+  post("/pools", ({ body }) => upstream.savePool(body), own("pool.create", owner()));
+  put("/pools/:id", async ({ params, body }) => {
     const p = upstream.savePool(body, params.id);
-    if (body.multipliers && cfg.writes && isOwner(session) && upstream.state().pools[0].id === p.id) await syncPassMultipliers(p).catch(() => {});
+    if (body.multipliers && cfg.writes && upstream.state().pools[0].id === p.id) await runJob("passes", () => syncPassMultipliers(p));
     return p;
-  }, own("pool.update", { before: poolSnap }));
-  del("/pools/:id", ({ params }) => (upstream.deletePool(params.id), { ok: true }), own("pool.delete"));
-  post("/accounts", ({ body, session }) => upstream.saveAccount(body, null, who(session)), own("account.create"));
-  put("/accounts/:id", ({ params, body, session }) => upstream.saveAccount(body, params.id, who(session)), own("account.update", { before: accSnap }));
-  del("/accounts/:id", ({ params }) => (upstream.deleteAccount(params.id), { ok: true }), own("account.delete"));
-  post("/accounts/:id/payments", ({ params, body, session }) => upstream.addPayment(params.id, body, who(session)), own("account.payment"));
-  del("/accounts/:id/payments/:pid", ({ params }) => (upstream.removePayment(params.id, params.pid), { ok: true }), own("account.payment_delete"));
+  }, own("pool.update", owner({ before: poolSnap })));
+  del("/pools/:id", ({ params }) => (upstream.deletePool(params.id), { ok: true }), own("pool.delete", owner({ before: poolSnap })));
+  post("/accounts", ({ body, session }) => upstream.saveAccount(body, null, who(session)), own("account.create", owner()));
+  put("/accounts/:id", ({ params, body, session }) => {
+    if (!isOwner(session) && Object.keys(body).some((k) => !["label", "notes", "resetAnchor"].includes(k))) needOwner(session, "修改帳號的方案、費用或綁定需要擁有者權限");
+    return upstream.saveAccount(body, params.id, who(session));
+  }, own("account.update", { before: accSnap }));
+  del("/accounts/:id", ({ params }) => (upstream.deleteAccount(params.id), { ok: true }), own("account.delete", owner({ before: accSnap })));
+  post("/accounts/:id/payments", ({ params, body, session }) => upstream.addPayment(params.id, body, who(session)), own("account.payment", owner()));
+  del("/accounts/:id/payments/:pid", ({ params }) => (upstream.removePayment(params.id, params.pid), { ok: true }), own("account.payment_delete", owner()));
   post("/accounts/:id/quota-reset", ({ params }) => {
     const a = upstream.state().accounts.find((x) => x.id === params.id);
     if (!a?.channelId) throw bad("invalid_channel", "此帳號沒有綁定渠道");
     upstream.quota.reset(a.channelId);
     return { ok: true };
   }, own("account.quota_reset"));
-  post("/accounts/:id/snapshot", ({ params, body, session }) => upstream.snapshot(params.id, body, who(session)), own("account.snapshot"));
+  post("/accounts/:id/snapshot", ({ params, body, session }) => {
+    if (body.expiresAt) needOwner(session, "修改方案到期日需要擁有者權限");
+    return upstream.snapshot(params.id, body, who(session));
+  }, own("account.snapshot"));
   post("/snapshot/read", ({ body }) => readScreenshot(cfg, body.image), live("account.screenshot", { maxBody: 6 * 1024 * 1024 }));
   post("/channels", ({ body, session }) => actions.createChannel(body, who(session)), live("channel.create", owner()));
   post("/channels/order", async ({ body }) => {
@@ -310,7 +354,7 @@ export function createApp(cfg) {
   }, live("channel.batch", owner({ stepUp: (body) => body.action === "delete" })));
   post("/channels/fix", () => actions.fixChannels(), live("channel.fix", owner()));
   put("/channels/:id", ({ params, body, session }) => {
-    const sensitive = ["key", "baseUrl", "setting", "settings", "paramOverride", "headerOverride", "models", "force"].some((k) => body[k] != null && body[k] !== "");
+    const sensitive = ["key", "baseUrl", "setting", "settings", "paramOverride", "headerOverride", "models", "mapping", "force"].some((k) => Object.hasOwn(body, k));
     if (sensitive) needOwner(session, "修改渠道的金鑰、網址、模型或進階設定需要擁有者權限");
     return actions.updateChannel(params.id, body);
   }, live("channel.update", { before: channelSnap }));
@@ -321,6 +365,10 @@ export function createApp(cfg) {
 
   // ---------- finance ----------
   get("/finance", ({ q }) => finance.report(q.get("range") || "30d"));
+  get("/finance/export", ({ q }) => {
+    const r = finance.report(q.get("range") || "30d");
+    return { file: { name: `finance-${r.range}-${dayKey(Date.now() / 1000)}.csv`, type: "text/csv; charset=utf-8", body: csv([["時間", "at"], ["收入 USD", "revenue"], ["手續費 USD", "fees"], ["訂閱分攤成本 USD", "cost"], ["淨利 USD", "profit"], ["實收收入 USD", "recognized"], ["客戶用量成本 USD", "customerCost"], ["內部用量成本 USD", "internalCost"], ["請求", "requests"], ["快取命中率", "cacheHitRate"]], r.daily) } };
+  }, { role: "operator", audit: "finance.export" });
   get("/finance/settings", () => {
     const s = finance.settings();
     const idx = ledger.userIndex();
@@ -407,6 +455,7 @@ export function createApp(cfg) {
       },
       groups: Object.entries(groups).map(([name, ratio]) => ({ name, ratio, served: served.has(name), users: all.filter((u) => u.group === name).length })),
       tiers: tierList(),
+      membershipEnabled: membership.state().enabled,
     };
   });
 
@@ -449,13 +498,18 @@ export function createApp(cfg) {
       inviter: inviter && { id: inviter.id, username: inviter.username },
       invitees: ledger.users().filter((x) => x.inviterId === uid).map((x) => ({ id: x.id, username: x.username })),
       logs: ledger.logs({ userId: uid, limit: 20 }).items,
+      errorCount: ledger.logStats({ userId: uid, start: w.start, end: w.end, type: 5 }).errors,
     };
   });
   post("/customers", ({ body }) => actions.createUser(body), live("customer.create", owner({ stepUp: true })));
   const guardAdmin = (uid, session) => { if ((ledger.user(uid)?.role ?? 0) >= 10) needOwner(session, "修改管理員帳號需要擁有者權限"); };
-  post("/customers/:id/balance", ({ params, body, session }) => (guardAdmin(params.id, session), spend(session, "balance", body.deep, () => actions.adjustBalance(params.id, body.deep, body.note, { force: Boolean(body.force) }))), live("customer.balance", { idem: true, before: userSnap }));
-  post("/customers/:id/balance-set", ({ params, body }) => actions.overrideBalance(params.id, body.deep, body.note, { force: Boolean(body.force) }), live("customer.balance_set", owner({ idem: true, stepUp: true, before: userSnap })));
-  put("/customers/:id", ({ params, body, session }) => (guardAdmin(params.id, session), actions.updateUser(params.id, body)), live("customer.update", { before: userSnap }));
+  post("/customers/:id/balance", ({ params, body, session }) => (guardAdmin(params.id, session), spend(session, "balance", body.deep, () => actions.adjustBalance(params.id, body.deep, body.note, { force: Boolean(body.force), by: who(session) }))), live("customer.balance", { idem: true, before: userSnap }));
+  post("/customers/:id/balance-set", ({ params, body, session }) => actions.overrideBalance(params.id, body.deep, body.note, { force: Boolean(body.force), by: who(session) }), live("customer.balance_set", owner({ idem: true, stepUp: true, before: userSnap })));
+  put("/customers/:id", ({ params, body, session }) => {
+    guardAdmin(params.id, session);
+    if (body.group != null && str(body.group, 40) !== ledger.user(params.id)?.group) needOwner(session, "修改計費群組需要擁有者權限");
+    return actions.updateUser(params.id, body);
+  }, live("customer.update", { before: userSnap }));
   post("/customers/:id/status", ({ params, body }) => actions.userStatus(params.id, Boolean(body.enabled)), live("customer.status", { stepUp: true, before: userSnap }));
   del("/customers/:id", ({ params }) => actions.deleteUser(params.id), live("customer.delete", owner({ stepUp: true, before: userSnap })));
   post("/customers/:id/reset-2fa", ({ params }) => actions.resetTwoFactor(params.id), live("customer.reset_2fa", owner({ stepUp: true })));
@@ -469,6 +523,7 @@ export function createApp(cfg) {
   post("/membership/sync", () => membership.sync(), live("membership.sync", owner()));
 
   // ---------- orders ----------
+  const settledOrder = (o) => ["paid", "partially_refunded", "refund_requested"].includes(o.status) && !o.intent && !o.internal;
   function orderRows(q, session) {
     const range = q.get("range") || "all";
     const w = rangeWindow(range);
@@ -478,9 +533,12 @@ export function createApp(cfg) {
     const status = q.get("status") || "payments";
     const user = num(q.get("user"), 0);
     const isPay = (o) => o.kind === "payment" || o.kind === "pass";
+    const bonusRail = rail && !["opcpay", "stripe", "payment", "pass"].includes(rail);
     const match = (o) => {
       if (status === "all") return true;
-      if (status === "payments") return isPay(o) && o.status !== "expired";
+      if (status === "payments") return bonusRail || (isPay(o) && o.status !== "expired");
+      if (status === "settled") return settledOrder(o);
+      if (status === "granted") return o.status === "granted" || o.status === "reversed";
       if (status === "refunds") return Boolean(o.refund);
       return o.status === status;
     };
@@ -495,18 +553,23 @@ export function createApp(cfg) {
     const { all, rows } = orderRows(q, session);
     const counts = {};
     for (const o of all) counts[o.status] = (counts[o.status] || 0) + 1;
-    const paid = all.filter((o) => o.status === "paid" && !o.intent && !o.internal);
+    const paid = all.filter(settledOrder);
+    const fu = ledger.user(num(q.get("user"), 0));
     const { limit, offset, page: p } = page(q);
     return {
       total: rows.length, page: p, items: rows.slice(offset, offset + limit), counts,
-      summary: { paid: paid.length, revenueUsd: round(paid.reduce((t, o) => t + o.grossUsd, 0), 2), pending: counts.pending || 0, expired: counts.expired || 0, granted: counts.granted || 0, refunds: all.filter((o) => o.refund).length },
+      summary: { paid: paid.length, revenueUsd: round(paid.reduce((t, o) => t + (o.netUsd ?? o.grossUsd), 0), 2), pending: counts.pending || 0, expired: counts.expired || 0, granted: (counts.granted || 0) + (counts.reversed || 0), refunds: all.filter((o) => o.refund).length },
       rails: [...new Set(all.map((o) => o.rail))],
+      user: fu ? { id: fu.id, username: fu.username } : null,
       refundsRemote: await refunds.remote().catch(() => false),
     };
   });
   get("/orders/export", ({ q, session }) => {
     const { rows } = orderRows(q, session);
-    return { file: { name: `orders-${dayKey(Date.now() / 1000)}.csv`, type: "text/csv; charset=utf-8", body: csv([["時間", "at"], ["訂單", "id"], ["客戶 ID", "userId"], ["客戶", "username"], ["付款方式", "rail"], ["類型", "kind"], ["狀態", "status"], ["方案", "label"], ["Deep", "deep"], ["幣別", "currency"], ["金額", "gross"], ["手續費", "fee"], ["美元", "grossUsd"], ["參考編號", "reference"]], rows) } };
+    const RAILS = { opcpay: "OPCPay", stripe: "Stripe", redeem: "兌換碼", first_topup_bonus: "首充獎勵", invitee_first_topup: "受邀首充獎勵", promo: "優惠碼", invite: "邀請獎勵", welcome: "迎新贈送", signup_invite: "註冊邀請", manual: "手動調整", pass: "通行證", bonus: "贈送", payment: "付款" };
+    const STATES = { paid: "已付款", pending: "待付款", expired: "已過期", void: "已作廢", refunded: "已退款", partially_refunded: "部分退款", refund_requested: "退款申請中", refund_review: "退款待確認", granted: "已發放", reversed: "已扣回" };
+    const out = rows.map((o) => ({ ...o, rail: RAILS[o.rail] || o.rail, kind: RAILS[o.kind] || o.kind, status: STATES[o.status] || o.status, refundAmount: o.refund?.amount ?? "", refundAt: o.refund ? o.refund.refundedAt || o.refund.createdAt || o.refund.at || "" : "", refundId: o.refund?.providerRefundId || "", refundNote: o.refund?.note || "", net: o.netUsd ?? o.grossUsd, internalLabel: o.internal ? "是" : "" }));
+    return { file: { name: `orders-${dayKey(Date.now() / 1000)}.csv`, type: "text/csv; charset=utf-8", body: csv([["時間", "at"], ["訂單", "id"], ["客戶 ID", "userId"], ["客戶", "username"], ["內部帳號", "internalLabel"], ["付款方式", "rail"], ["類型", "kind"], ["狀態", "status"], ["方案", "label"], ["Deep", "deep"], ["幣別", "currency"], ["金額", "gross"], ["手續費", "fee"], ["美元", "grossUsd"], ["退款金額", "refundAmount"], ["退款時間", "refundAt"], ["退款編號", "refundId"], ["退款說明", "refundNote"], ["淨額美元", "net"], ["參考編號", "reference"]], out) } };
   }, { role: "operator", audit: "orders.export" });
   post("/orders/:id/refund", ({ params, body, session }) => refunds.create(params.id, body, who(session)), live("order.refund", owner({ idem: true, stepUp: true })));
   put("/orders/:id/refund", ({ params, body, session }) => refunds.update(params.id, body, who(session)), live("order.refund_update", owner()));
@@ -555,6 +618,25 @@ export function createApp(cfg) {
       for (const k of ["requests", "success", "latency", "ttft", "ttftN", "output", "gen"]) m[k] += r[k] || 0;
       perf.set(r.model, m);
     }
+    const perfRow = (m) => ({
+      model: m.model,
+      requests: m.requests,
+      successRate: m.requests ? round(m.success / m.requests, 4) : null,
+      avgLatencyMs: m.requests ? Math.round(m.latency / m.requests) : null,
+      ttftMs: m.ttftN ? Math.round(m.ttft / m.ttftN) : null,
+      tokensPerSec: m.gen ? round(m.output / (m.gen / 1000), 1) : null,
+    });
+    const combined = new Map();
+    for (const r of perf.values()) {
+      const name = ledger.usage.publicOf(r.model, "", "");
+      const m = combined.get(name) || { model: name, requests: 0, success: 0, latency: 0, ttft: 0, ttftN: 0, output: 0, gen: 0, routes: [] };
+      for (const k of ["requests", "success", "latency", "ttft", "ttftN", "output", "gen"]) m[k] += r[k];
+      m.routes.push(r);
+      combined.set(name, m);
+    }
+    const range = days === 1 ? "today" : days === 30 ? "30d" : "7d";
+    const money = new Map(finance.modelReport(range).map((m) => [m.model, m]));
+    const labels = new Map(finance.publicModels().map((m) => [m.name, m.label]));
     const channels = ledger.channels();
     let issues = null;
     if (gateway.configured) { try { issues = (await gateway.newApi("/api/option/model_pricing/issues", { timeout: 5000 })).data || []; } catch {} }
@@ -562,10 +644,12 @@ export function createApp(cfg) {
     const std = ledger.conf("pricing.json", {})?.standard || {};
     const peak = num(std.peak?.group_ratio, LOCKED.peakGroupRatio), offPeak = num(std.off_peak?.group_ratio, LOCKED.offPeakGroupRatio);
     const at = (g) => ({ input: round(LOCKED.face.input * g, 6), cache: round(LOCKED.face.cache * g, 6), output: round(LOCKED.face.output * g, 6) });
-    const pool0 = upstream.state().pools[0];
+    const { pool: pool0, unit: unit0 } = upstream.poolUnit();
+    const baseUp = channels.find((c) => !c.sourceId && c.state === "active" && c.models.includes(PUBLIC_MODEL))?.mapping[PUBLIC_MODEL] || PUBLIC_MODEL;
+    const baseMult = multiplierFor(pool0, baseUp).plan;
     return {
       publicModel: PUBLIC_MODEL,
-      base: { label: "DeepSeek V4.1 Flash", faceUsd: LOCKED.face, sellUsd: { flat: false, peak: at(peak), offPeak: at(offPeak) } },
+      base: { label: "DeepSeek V4.1 Flash", cacheFreeNow: Boolean(ledger.conf("site.json", {})?.promo?.cacheHitFree), faceUsd: LOCKED.face, sellUsd: { flat: false, peak: at(peak), offPeak: at(offPeak) }, cost: { plan: baseMult, unitUsd: round(unit0, 4), upstream: baseUp, cashUsd: at(baseMult * unit0) } },
       internal: ledger.ratios().map((r) => ({
         ...r,
         role: r.model === PUBLIC_MODEL ? "public" : "internal",
@@ -575,14 +659,12 @@ export function createApp(cfg) {
           return { id: c.id, name: c.name, state: c.state, upstream: up, multiplier: multiplierFor(pool0, up).plan };
         }),
       })),
-      perf: [...perf.values()].map((m) => ({
-        model: m.model,
-        requests: m.requests,
-        successRate: m.requests ? round(m.success / m.requests, 4) : null,
-        avgLatencyMs: m.requests ? Math.round(m.latency / m.requests) : null,
-        ttftMs: m.ttftN ? Math.round(m.ttft / m.ttftN) : null,
-        tokensPerSec: m.gen ? round(m.output / (m.gen / 1000), 1) : null,
-      })),
+      range,
+      perf: [...combined.values()].sort((a, b) => b.requests - a.requests).map((m) => {
+        const f = money.get(m.model);
+        return { ...perfRow(m), label: labels.get(m.model) || m.model, customerRequests: f?.requests || 0, recognizedUsd: f?.recognizedUsd || 0, marginUsd: f?.marginUsd || 0, marginPct: f?.marginPct ?? null,
+          routes: m.routes.length > 1 ? m.routes.sort((a, b) => b.requests - a.requests).map((r) => ({ ...perfRow(r), label: r.model === ECO_MODEL ? "Eco 路由" : r.model === PUBLIC_MODEL ? "完整路由" : r.model })) : [] };
+      }),
       routing: network.routeMix(days),
       registry: models.view(),
       kimiProbe: network.kimiProbe(),
@@ -601,7 +683,10 @@ export function createApp(cfg) {
     if (m?.status === "published" && !cfg.writes) throw new HttpError(423, "readonly", "目前為唯讀模式，無法修改已上線模型");
     return models.save(body, params.id, { canPublish: isOwner(session) });
   }, own("model.update", { before: ({ params }) => { const m = models.list().find((x) => x.id === params.id); return m && { name: m.name, upstreamModel: m.upstreamModel, modelRatio: m.modelRatio, completionRatio: m.completionRatio, cacheRatio: m.cacheRatio, costMultiplier: m.costMultiplier, sell: m.sell, groups: m.groups }; } }));
-  del("/models/:id", ({ params }) => models.remove(params.id), own("model.delete"));
+  del("/models/:id", ({ params, session }) => {
+    if (models.list().find((x) => x.id === params.id)?.everPublished) needOwner(session, "刪除曾上線的模型需要擁有者權限");
+    return models.remove(params.id);
+  }, own("model.delete"));
   post("/models/:id/test", ({ params, session }) => models.test(params.id, who(session)), live("model.test"));
   post("/models/:id/publish", ({ params, session }) => models.publish(params.id, who(session)), live("model.publish", owner()));
   post("/models/:id/unpublish", ({ params, session }) => models.unpublish(params.id, who(session)), live("model.unpublish", owner()));
@@ -620,13 +705,22 @@ export function createApp(cfg) {
   // ---------- logs & tokens ----------
   const logFilter = (q) => {
     const w = rangeWindow(q.get("range") || "24h");
-    return { start: w.start, end: w.end, type: num(q.get("type"), 0) || undefined, userId: num(q.get("user"), 0) || undefined, channel: num(q.get("channel"), 0) || undefined, q: str(q.get("q"), 100), model: str(q.get("model"), 100) || undefined };
+    const at = (k) => { const t = Date.parse(q.get(k) || ""); return Number.isFinite(t) ? Math.floor(t / 1000) : null; };
+    const opt = (k) => (q.get(k) ? num(q.get(k), null) ?? undefined : undefined);
+    const from = at("from"), to = at("to");
+    return {
+      start: from ?? w.start, end: to ?? (from != null ? Math.floor(Date.now() / 1000) + 1 : w.end),
+      type: num(q.get("type"), 0) || undefined, userId: num(q.get("user"), 0) || undefined, channel: num(q.get("channel"), 0) || undefined, q: str(q.get("q"), 100), model: str(q.get("model"), 100) || undefined,
+      minSec: opt("min"), maxSec: opt("max"), error: str(q.get("error"), 80) || undefined, status: num(q.get("status"), 0) || undefined,
+      flag: str(q.get("flag"), 20) || undefined, exclude: q.get("scope") === "customers" ? [...finance.internalSet()] : [],
+      sort: q.get("sort") === "slow" ? "slow" : undefined,
+    };
   };
   get("/logs", ({ q }) => {
     const pg = page(q);
     const f = logFilter(q);
     const u = f.userId ? ledger.user(f.userId) : null;
-    return { ...ledger.logs({ ...pg, ...f }), stats: ledger.logStats(f), user: u && { id: u.id, username: u.username }, page: pg.page, channels: ledger.channels().map((c) => ({ id: c.id, name: c.name })), models: finance.publicModels() };
+    return { ...ledger.logs({ ...pg, ...f }), stats: ledger.logStats(f), user: u && { id: u.id, username: u.username }, page: pg.page, channels: ledger.channels().filter((c) => !c.sourceId).map((c) => ({ id: c.id, name: c.name })), models: finance.publicModels() };
   });
   get("/logs/export", ({ q }) => {
     const { items } = ledger.logs({ ...logFilter(q), limit: 10000 });
@@ -638,22 +732,24 @@ export function createApp(cfg) {
     const r = ledger.tokens({ ...pg, q: str(q.get("q"), 80), userId });
     const denied = new Set(routing.read().denied_tokens || []);
     const modes = new Map(passes.billingModes().filter((m) => m.tokenId).map((m) => [m.tokenId, m.mode]));
-    return { ...r, items: r.items.map((t) => ({ ...t, denied: denied.has(t.id), billingMode: modes.get(t.id) || null })), page: pg.page, serviceUserId: Number(cfg.newApiUserId), groups: actions.servedGroups(), models: [PUBLIC_MODEL, ...models.list().filter((m) => ["published", "external"].includes(m.status)).map((m) => m.name)] };
+    return { ...r, items: r.items.map((t) => ({ ...t, denied: denied.has(t.id), billingMode: modes.get(t.id) || null, groups: actions.tokenGroups(t.userId) })), page: pg.page, serviceUserId: Number(cfg.newApiUserId), groups: actions.tokenGroups(userId || cfg.newApiUserId), models: [PUBLIC_MODEL, ...models.list().filter((m) => ["published", "external"].includes(m.status)).map((m) => m.name)] };
   });
-  post("/tokens", ({ body }) => actions.createToken(body), live("token.create", owner()));
-  put("/tokens/:id", ({ params, body }) => actions.updateToken(params.id, body), live("token.update", { before: tokenSnap }));
+  get("/token-groups", ({ q }) => ({ groups: actions.tokenGroups(num(q.get("user"), 0)) }));
+  post("/tokens", ({ body }) => actions.createToken(body), live("token.create", owner({ stepUp: true })));
+  put("/tokens/:id", ({ params, body, session }) => {
+    if ("group" in body && str(body.group, 40) !== (tokenSnap({ params })?.group || "")) needOwner(session, "修改金鑰的計費群組需要擁有者權限");
+    return actions.updateToken(params.id, body);
+  }, live("token.update", { before: tokenSnap }));
   post("/tokens/:id/status", ({ params, body }) => actions.tokenStatus(params.id, Boolean(body.enabled)), live("token.status", { before: tokenSnap }));
   post("/tokens/:id/deny", async ({ params, body }) => {
     const tid = Number(params.id);
-    const t = ledger.one("SELECT id, name FROM tokens WHERE id = ? AND deleted_at IS NULL", tid);
-    if (!t) throw new HttpError(404, "not_found", "找不到金鑰");
-    if (cfg.protectedTokens.some((p) => String(t.name || "").startsWith(p))) throw bad("protected_token", "此金鑰供系統服務使用，不能在後台修改");
+    actions.tokenRow(tid);
     await routing.requireSupport();
     await routing.write((d) => { d.denied_tokens = d.denied_tokens.filter((x) => x !== tid); if (body.denied) d.denied_tokens.push(tid); });
     return { id: tid, denied: Boolean(body.denied) };
   }, live("token.deny"));
-  post("/tokens/:id/rotate", ({ params }) => actions.rotateToken(params.id), live("token.rotate", owner()));
-  del("/tokens/:id", ({ params }) => actions.deleteToken(params.id), live("token.delete", owner({ before: tokenSnap })));
+  post("/tokens/:id/rotate", ({ params }) => actions.rotateToken(params.id), live("token.rotate", owner({ stepUp: true })));
+  del("/tokens/:id", ({ params }) => actions.deleteToken(params.id), live("token.delete", owner({ stepUp: true, before: tokenSnap })));
 
   // ---------- pricing & promos ----------
   get("/pricing", async ({ session }) => {
@@ -666,19 +762,34 @@ export function createApp(cfg) {
     const users = ledger.users();
     const viewer = !roleAtLeast(session.operator.role, "operator");
     const hide = (c) => (viewer ? mask(c) : c);
-    const promos = Object.values(ledger.pay("promos.json", {}).promos || {}).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).map((p) => ({ ...p, code: hide(p.code) }));
+    const idx = ledger.userIndex();
+    const promoUse = new Map();
+    for (const [k, v] of Object.entries(ledger.pay("credits.json", {}).creditedKeys || {})) {
+      if (!k.startsWith("promo:") || v?.pending) continue;
+      const cut = k.lastIndexOf(":");
+      const code = k.slice(6, cut), uid = userIdOf(k.slice(cut + 1));
+      if (!promoUse.has(code)) promoUse.set(code, []);
+      promoUse.get(code).push({ userId: uid, username: idx.get(uid)?.username || "", at: v?.at || v?.createdAt || null });
+    }
+    const promos = Object.values(ledger.pay("promos.json", {}).promos || {}).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).map((p) => ({ ...p, code: hide(p.code), users: (promoUse.get(String(p.code).toUpperCase()) || []).slice(0, 200) }));
+    const features = await gateway.knownFeatures();
     const signup = ledger.conf("signup-invites.json", null);
     const ladder = ledger.pay("invite-ladder.json", {});
     const outbox = ledger.pay("invite-outbox.json", {}).events || [];
     const freeApi = ledger.conf("free-api-promo.json", null);
-    const idx = ledger.userIndex();
     const relations = Object.values(ladder.relations || {}).map((r) => ({
       inviterId: userIdOf(r.inviter_user_id ?? r.inviter_id ?? r.inviterId),
       inviteeId: userIdOf(r.invitee_user_id ?? r.invitee_id ?? r.inviteeId),
       status: r.status || r.state || "",
       at: r.created_at || r.bound_at || null,
     }));
-    const pool = upstream.state().pools[0];
+    const { pool, unit, accounts: unitAccounts } = upstream.poolUnit();
+    const active = ledger.channels().filter((c) => !c.sourceId && c.state === "active");
+    const flashUp = active.find((c) => c.models.includes(PUBLIC_MODEL))?.mapping[PUBLIC_MODEL] || PUBLIC_MODEL;
+    const ecoUp = active.find((c) => c.models.includes(ECO_MODEL))?.mapping[ECO_MODEL] || ECO_MODEL;
+    const cash = (up) => { const m = multiplierFor(pool, up).plan; return { upstream: up, multiplier: m, ...Object.fromEntries(Object.entries(LOCKED.face).map(([k, v]) => [k, round(v * m * unit, 6)])) }; };
+    const mem = membership.state();
+    const tierGroups = new Set(mem.enabled ? mem.tiers.filter((t) => !t.base).map((t) => t.group) : []);
     return {
       pricing,
       site,
@@ -686,10 +797,11 @@ export function createApp(cfg) {
       ratios: ledger.ratios(models.list().filter((m) => ["published", "external"].includes(m.status)).map((m) => m.name)),
       models: models.view().map((m) => ({ id: m.id, name: m.name, label: m.label, status: m.status, upstreamModel: m.upstreamModel, sellUsd: m.sellUsd, faceUsd: m.faceUsd, cost: m.cost, live: m.live, cacheFree: m.cacheFree !== false, cacheFreeNow: m.cacheFreeNow })),
       locked: { modelRatio: LOCKED.modelRatio, completionRatio: LOCKED.completionRatio, cacheRatio: LOCKED.cacheRatio, peak: LOCKED.peakGroupRatio, offPeak: LOCKED.offPeakGroupRatio, face: LOCKED.face },
-      groups: Object.entries(groups).map(([name, ratio]) => ({ name, ratio, managed: ["default", "standard", "promo"].includes(name), served: served.has(name), users: users.filter((u) => u.group === name).length })),
+      groups: Object.entries(groups).map(([name, ratio]) => ({ name, ratio, managed: ["default", "standard", "promo"].includes(name) || tierGroups.has(name), tier: tierGroups.has(name), served: served.has(name), users: users.filter((u) => u.group === name).length })),
       packs: finance.packList(),
-      costHelper: { multipliers: pool.multipliers, tiers: pool.tiers, monthlyUsd: pool.monthlyUsd },
-      holidays: { ...(pricing?.schedule?.cn_holidays || {}), extra: ledger.conf("cn-holidays.json", {})?.years || {}, gap: holidayGap(), editable: (await gateway.knownFeatures()).includes("holidays") },
+      costHelper: { multipliers: pool.multipliers, tiers: pool.tiers, monthlyUsd: pool.monthlyUsd, unitUsd: round(unit, 4), accounts: unitAccounts, flash: cash(flashUp), eco: cash(ecoUp) },
+      holidays: { ...(pricing?.schedule?.cn_holidays || {}), extra: ledger.conf("cn-holidays.json", {})?.years || {}, gap: holidayGap(), editable: features.includes("holidays") },
+      promoExpiry: features.includes("promo_expiry"),
       campaigns: campaigns.list(),
       freeApi: freeApi && { enabled: freeApi.enabled, startsAt: freeApi.starts_at, endsAt: freeApi.ends_at, active: Boolean(override.free_api_active), reason: override.free_api_reason || "" },
       promos,
@@ -701,7 +813,11 @@ export function createApp(cfg) {
         relations: relations.map((r) => ({ ...r, inviter: idx.get(r.inviterId)?.username || "", invitee: idx.get(r.inviteeId)?.username || "" })),
         rewards: (ladder.ledger || []).slice(0, 50).map((r) => ({ id: r.id, userId: userIdOf(r.user_id), username: idx.get(userIdOf(r.user_id))?.username || "", deep: num(r.amount_deep), reason: r.reason || "", status: r.status || "", at: r.created_at })),
         legacy: users.filter((u) => u.inviterId).map((u) => ({ inviteeId: u.id, invitee: u.username, inviterId: u.inviterId, inviter: idx.get(u.inviterId)?.username || "" })),
-        outbox: outbox.slice(-30).reverse().map((e) => ({ id: e.id, type: e.type, status: e.status, attempts: e.attempts, error: e.last_error, at: e.updated_at || e.created_at, inviteeId: userIdOf(e.payload?.invitee_id) })),
+        outbox: outbox.slice(-30).reverse().map((e) => {
+          const pl = e.payload || {};
+          const uid = userIdOf(pl.user_id ?? pl.invitee_id ?? pl.inviter_id);
+          return { id: e.id, type: e.type, status: e.status, attempts: e.attempts, error: e.last_error || pl.error_code || null, at: e.updated_at || e.created_at, inviteeId: userIdOf(pl.invitee_id), userId: uid, username: idx.get(uid)?.username || "" };
+        }),
       },
     };
   });
@@ -709,14 +825,14 @@ export function createApp(cfg) {
     const off = (peak != null && peak !== "" && Number(peak) !== LOCKED.peakGroupRatio) || (offPeak != null && offPeak !== "" && Number(offPeak) !== LOCKED.offPeakGroupRatio);
     if (off && !ok) throw new HttpError(409, "unlocked_ratio", `倍率偏離既定的尖峰 ${LOCKED.peakGroupRatio}／離峰 ${LOCKED.offPeakGroupRatio}，請再次確認`);
   };
-  put("/pricing", async ({ body }) => { confirmUnlocked(body.peak, body.offPeak, body.confirmUnlocked); const r = await actions.setPricing({ peak: body.peak, offPeak: body.offPeak, promo: body.promo }); await models.reconcile().catch(() => {}); return r; }, live("pricing.update", owner({ before: pricingSnap })));
+  put("/pricing", async ({ body }) => { confirmUnlocked(body.peak, body.offPeak, body.confirmUnlocked); const r = await actions.setPricing({ peak: body.peak, offPeak: body.offPeak, promo: body.promo, headline: body.headline }); await runJob("models", () => models.reconcile()); return { ...r, warning: jobs.models.error }; }, live("pricing.update", owner({ before: pricingSnap })));
   post("/pricing/sync", async () => { const r = await gateway.sidecar("/api/pricing/sync", { method: "POST", body: {} }); ledger.invalidate(); return { ok: true, detail: r.billing_sync?.detail }; }, live("pricing.sync"));
   put("/groups/:name", ({ params, body }) => actions.setGroupRatio(params.name, body.ratio, { attach: body.attach !== false }), live("group.ratio", owner({ before: ({ params }) => ({ ratio: ledger.optionMap("GroupRatio")[params.name] ?? null }) })));
   post("/groups/:name/attach", async ({ params }) => ({ attached: await actions.attachGroup(params.name) }), live("group.attach", owner()));
   put("/site", async ({ body, session }) => {
     if (body.cacheHitFree != null || body.welcomeDeep != null) needOwner(session, "修改快取計費或新用戶贈送需要擁有者權限");
     const r = await actions.setSite(body);
-    if (body.cacheHitFree != null) await models.reconcile().catch(() => {});
+    if (body.cacheHitFree != null) { await runJob("models", () => models.reconcile()); return { ...r, warning: jobs.models.error }; }
     return r;
   }, live("site.update", { before: siteSnap }));
   put("/holidays", async ({ body }) => {
@@ -755,10 +871,17 @@ export function createApp(cfg) {
     return campaigns.end(params.id);
   }, own("campaign.end"));
 
-  post("/promos", ({ body, session }) => {
+  post("/promos", async ({ body, session }) => {
     const deep = amount(body.deep, { label: "Deep" });
     const max = Math.trunc(amount(body.maxUses, { min: 1, max: 1e6, label: "次數上限" }));
-    return spend(session, "promo", deep * max, () => gateway.sidecar("/api/pay/admin/promos", { method: "POST", body: { code: str(body.code, 64), deep, max_uses: max, name: str(body.name, 64), note: str(body.note, 200) } }));
+    let expires;
+    if (body.expiresAt) {
+      const t = Date.parse(body.expiresAt);
+      if (!(t > Date.now())) throw bad("invalid_expiry", "到期時間必須晚於現在");
+      if (!(await gateway.sidecarFeatures()).includes("promo_expiry")) throw new HttpError(409, "unsupported", "付款服務尚未支援優惠碼到期時間");
+      expires = new Date(t).toISOString();
+    }
+    return spend(session, "promo", deep * max, () => gateway.sidecar("/api/pay/admin/promos", { method: "POST", body: { code: str(body.code, 64), deep, max_uses: max, name: str(body.name, 64), note: str(body.note, 200), expires_at: expires } }));
   }, live("promo.create", { idem: true }));
   post("/promos/:code/revoke", ({ params }) => gateway.sidecar(`/api/pay/admin/promos/${encodeURIComponent(params.code)}/revoke`, { method: "POST", body: {} }), live("promo.revoke"));
   post("/redemptions", ({ body, session }) => spend(session, "redemption", num(body.deep) * num(body.count, 1), () => actions.createRedemptions(body)), live("redemption.create", { idem: true }));
@@ -766,7 +889,7 @@ export function createApp(cfg) {
   post("/signup-invites", ({ body, session }) => {
     const deep = amount(body.deep, { max: 1000, label: "Deep" });
     return spend(session, "signup_invite", deep, () => gateway.sidecar("/api/pay/admin/signup-invites", { method: "POST", body: { code: str(body.code, 64), deep, note: str(body.note, 200) } }));
-  }, live("signup_invite.save", { idem: true }));
+  }, live("signup_invite.save", owner({ idem: true })));
   del("/signup-invites/:code", ({ params }) => gateway.sidecar(`/api/pay/admin/signup-invites/${encodeURIComponent(params.code)}`, { method: "DELETE" }), live("signup_invite.delete"));
   put("/invite-program", ({ body }) => {
     const p = {};
@@ -788,7 +911,7 @@ export function createApp(cfg) {
 
   // ---------- notifications ----------
   get("/notifications", () => ({ items: notify.list(200), rules: notify.rules(), target: notify.target(), unread: notify.unread(), broadcasts: notify.broadcasts(), groups: Object.keys(ledger.optionMap("GroupRatio")) }));
-  put("/notifications/rules", ({ body }) => notify.saveRules(body), own("notify.rules"));
+  put("/notifications/rules", ({ body }) => notify.saveRules(body), own("notify.rules", owner({ before: () => notify.rules() })));
   post("/notifications/read", ({ body }) => (notify.markRead(body.id), { ok: true }), { role: "viewer" });
   post("/notifications/test", ({ session }) => notify.push({ key: "test", title: "測試通知", body: `由 ${who(session)} 發送`, mail: true, force: true, link: "#/notifications" }), own("notify.test"));
   post("/notifications/scan", async () => ({ created: await scan() }), own("notify.scan"));
@@ -809,7 +932,7 @@ export function createApp(cfg) {
       if (a.archived) continue;
       for (const al of a.estimate.alerts) {
         const rule = al.code === "channel_missing" || al.code === "channel_down" || al.code === "kimi_down" ? "channel_down" : al.code === "low_confidence" ? "stale" : "low";
-        if ((al.level === "critical" || al.code === "low_confidence" || (al.code === "kimi_down" && a.kimiChannel?.state === "auto_disabled")) && r[rule]) add({ key: `${al.code}:${a.id}`, level: al.level, title: `${a.label}：${al.text}`, body: `帳號池 ${a.poolName}，渠道 ${a.channelId ?? "未綁定"}${a.estimate.resetsAt ? `，預計重置 ${new Date(a.estimate.resetsAt).toLocaleString("zh-TW", { timeZone: "Asia/Hong_Kong" })}` : ""}`, link: `#/upstream?account=${a.id}` });
+        if ((al.level === "critical" || al.code === "low_confidence" || (al.code === "kimi_down" && a.kimiChannel?.state === "auto_disabled")) && r[rule]) add({ key: `${al.code}:${a.id}`, level: al.level, ...(al.code === "low_confidence" ? { mail: false, cooldownHours: 168 } : {}), title: `${a.label}：${al.text}`, body: `帳號池 ${a.poolName}，渠道 ${a.channelId ?? "未綁定"}${a.estimate.resetsAt ? `，預計重置 ${new Date(Date.parse(a.estimate.resetsAt) + 8 * 36e5).toISOString().slice(0, 16).replace("T", " ")}` : ""}`, link: `#/upstream?account=${a.id}` });
       }
     }
     if (r.channel_down) for (const c of up.channels) if (c.state === "auto_disabled" && up.unlinkedChannels.includes(c.id)) add({ key: `chan:${c.id}`, title: `渠道 ${c.name} 被自動停用`, body: c.reason, link: "#/upstream?tab=channels" });
@@ -817,11 +940,12 @@ export function createApp(cfg) {
     if (r.service_down) for (const s of svc.list) if (!s.ok) add({ key: `svc:${s.key}`, title: `${s.label} 無法連線`, body: `回應 ${s.status || s.error}`, link: "#/network" });
     const st = network.status();
     if (r.probe && (st.state === "down" || st.state === "stale")) add({ key: "probe", title: st.state === "down" ? "服務探測失敗" : "服務探測已停止更新", body: st.latest?.error || `最後一次探測在 ${st.ageSec ?? "?"} 秒前`, link: "#/network" });
-    if (r.probe && st.kimi?.state === "down") add({ key: "probe:kimi", title: "Kimi 探測失敗", body: st.kimi.error || "", link: "#/models" });
+    if (r.probe && st.state === "degraded" && st.recent.slice(-5).filter((p) => p.state !== "ok").length >= 3) add({ key: "probe:degraded", level: "warning", title: "服務品質下降", body: st.latest?.error || "", link: "#/network" });
+    if (r.probe && st.kimi && st.kimi.state !== "ok") add({ key: "probe:kimi", level: st.kimi.state === "down" ? "critical" : "warning", title: { down: "Kimi 探測失敗", degraded: "Kimi 服務品質下降", stale: "Kimi 探測已停止更新" }[st.kimi.state] || "Kimi 狀態異常", body: st.kimi.error || `最後一次探測 ${st.kimi.at}`, link: "#/models" });
     const nowSec = Math.floor(Date.now() / 1000);
     if (r.errors || r.latency) {
       const l = network.latency({ range: "1h", start: nowSec - 3600, end: nowSec + 1 });
-      if (r.errors && l.requests + l.errors >= 20 && l.errorRate >= r.errorRate) add({ key: "errors", title: `近一小時錯誤率 ${(l.errorRate * 100).toFixed(1)}%`, body: l.errorGroups[0]?.sample || "", link: "#/logs?type=5&range=24h" });
+      if (r.errors && l.requests + l.serverErrors >= 20 && l.serverErrorRate >= r.errorRate) add({ key: "errors", title: `近一小時錯誤率 ${(l.serverErrorRate * 100).toFixed(1)}%`, body: l.errorGroups.find((g) => !g.client)?.sample || "", link: "#/logs?type=5&range=24h" });
       if (r.latency && l.requests >= 20 && l.p95 >= r.latencySeconds) add({ key: "latency", level: "warning", title: `近一小時 P95 延遲 ${l.p95} 秒`, body: `P50 ${l.p50} 秒`, link: "#/network?tab=speed" });
     }
     const host = ledger.instance();
@@ -833,7 +957,7 @@ export function createApp(cfg) {
       const pay = await network.payments();
       if (pay && pay.ok === false && svc.list.find((s) => s.key === "sidecar")?.ok) add({ key: "paystatus", level: "warning", title: "無法讀取付款服務狀態", body: pay.error, link: "#/network" });
       if (pay?.free_cards && !pay.free_cards.admin_token_present) add({ key: "paytoken", title: "付款服務缺少 New API 管理權杖", link: "#/network" });
-      for (const [oid, rf] of Object.entries(finance.refunds())) if (rf.status === "needs_review") add({ key: `refund:${oid}`, title: "退款需要人工確認", body: oid, link: `#/orders?q=${encodeURIComponent(oid)}&status=all` });
+      for (const [oid, rf] of stuckRefunds()) add({ key: `refund:${oid}`, title: rf.status === "needs_review" ? "退款需要人工確認" : "退款處理中斷", body: oid, link: `#/orders?q=${encodeURIComponent(oid)}&status=all` });
       const settled = pay?.settle_recover?.last_run;
       if (settled?.settled > 0 && store.doc("settle_seen", "") !== settled.at) {
         store.putDoc("settle_seen", settled.at);
@@ -964,7 +1088,7 @@ export function createApp(cfg) {
         if (r.audit) {
           let after = null;
           if (r.before) { try { after = r.before(ctx) ?? null; } catch {} }
-          store.audit({ operator, action: r.audit, target, ip, detail: r.before ? { input: body, before: snap, after } : body });
+          store.audit({ operator, action: r.audit, target: target || auditTarget(r.audit, body, out), ip, detail: r.before ? { input: body, before: snap, after } : body });
         }
         if (out?.file) {
           res.writeHead(200, { ...SECURITY_HEADERS, "Content-Type": out.file.type, "Content-Disposition": `attachment; filename="${out.file.name}"`, "Cache-Control": "no-store" });
@@ -973,7 +1097,7 @@ export function createApp(cfg) {
         return send(res, 200, out ?? { ok: true });
       } catch (e) {
         if (idem && e.status && e.status < 500 && e.code !== "step_up_required" && e.code !== "invalid_totp" && e.code !== "confirm_failed") store.db.prepare("DELETE FROM idempotency WHERE key = ? AND status = 'running'").run(idem);
-        if (r.audit && e.code !== "step_up_required") store.audit({ operator, action: r.audit, target, ip, ok: false, detail: { ...body, error: e.message } });
+        if (r.audit && !["step_up_required", "last_channel", "pass_hold", "unlocked_ratio"].includes(e.code)) store.audit({ operator, action: r.audit, target: target || auditTarget(r.audit, body), ip, ok: false, detail: { ...body, error: e.message } });
         throw e;
       }
     }
@@ -996,24 +1120,24 @@ export function createApp(cfg) {
     routing.init();
     setTimeout(() => { try { ledger.usage.refresh(true); } catch {} }, 50).unref();
     if (!cfg.jobs) return;
-    const every = (ms, fn) => {
-      const run = () => Promise.resolve().then(fn).catch((e) => console.error(JSON.stringify({ level: "error", job: e.message })));
+    const every = (name, ms, fn) => {
+      const run = () => runJob(name, fn);
       const t = setInterval(run, ms);
       t.unref();
       timers.push(t);
       setTimeout(run, 5000).unref();
     };
-    every(5 * 60000, scan);
-    every(30000, () => campaigns.tick());
-    every(60000, () => membership.tick());
-    every(60000, () => upstream.quota.scan());
-    every(60000, () => { models.adoptExternal(); return cfg.writes ? models.reconcile() : null; });
-    every(15 * 60000, () => (cfg.writes ? passes.syncResets(upstream.view().accounts) : null));
-    every(6 * 3600e3, () => store.backup());
+    every("scan", 5 * 60000, scan);
+    every("campaigns", 30000, () => campaigns.tick());
+    every("membership", 60000, () => membership.tick());
+    every("quota", 60000, () => upstream.quota.scan());
+    every("models", 60000, () => { models.adoptExternal(); return cfg.writes ? models.reconcile() : null; });
+    every("passes", 15 * 60000, () => (cfg.writes ? passes.syncResets(upstream.view().accounts) : null));
+    every("backup", 6 * 3600e3, () => store.backup());
   }
 
   return {
-    server, store, auth, ledger, campaigns, membership, models, upstream, finance, scan, startJobs,
+    server, store, auth, ledger, campaigns, membership, models, upstream, finance, scan, startJobs, runJob, jobs,
     close() {
       timers.forEach(clearInterval);
       server.closeAllConnections?.();

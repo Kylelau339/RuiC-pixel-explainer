@@ -23,12 +23,15 @@ export function createModels({ store, ledger, gateway, actions, routing, upstrea
     return m;
   };
   let index = new Map();
+  const costOf = (m) => {
+    const input = m.modelRatio * 2;
+    const cacheRatio = m.sell ? m.sell.cache / m.sell.input : m.cacheRatio;
+    return { face: m.face || { input, cache: input * m.cacheRatio, output: input * m.completionRatio }, multiplier: m.costMultiplier ?? 1, upstream: m.upstreamModel, cacheRatio };
+  };
+  const archived = () => store.doc("models_archived", []);
+  const hasUsage = (name) => ledger.usage.refresh().some((r) => r.model === name);
   function reindex() {
-    index = new Map(list().map((m) => {
-      const input = m.modelRatio * 2;
-      const cacheRatio = m.sell ? m.sell.cache / m.sell.input : m.cacheRatio;
-      return [m.name, { face: m.face || { input, cache: input * m.cacheRatio, output: input * m.completionRatio }, multiplier: m.costMultiplier ?? 1, upstream: m.upstreamModel, cacheRatio }];
-    }));
+    index = new Map([...archived(), ...list()].map((m) => [m.name, { ...costOf(m), costHistory: m.costHistory || [] }]));
   }
   const builtIn = (m) => m.preset === "kimi" || m.name === KIMI_PUBLIC;
   const own = () => list().filter((m) => !builtIn(m));
@@ -163,7 +166,7 @@ export function createModels({ store, ledger, gateway, actions, routing, upstrea
 
   const fingerprint = (m) => JSON.stringify([m.name, m.upstreamModel, [...channelsFor(m)].sort((a, b) => a - b)]);
 
-  const served = (models) => models.filter((m) => !builtIn(m) && m.status === "published").map((m) => ({ id: m.name, groups: m.groups || [], max_tokens: m.maxTokens || null }));
+  const served = (models) => models.filter((m) => !builtIn(m) && m.status === "published").map((m) => ({ id: m.name, groups: m.groups || [], max_tokens: m.maxTokens || null, ...(m.upstreamModel && m.upstreamModel !== m.name ? { upstream: m.upstreamModel } : {}) }));
   async function syncRouting(models) {
     return routing.write((d) => {
       d.models = served(models);
@@ -177,6 +180,7 @@ export function createModels({ store, ledger, gateway, actions, routing, upstrea
   /** A channel that serves only this model keeps its mapping and is disabled instead of emptied. */
   async function release(c, m) {
     if (c.models.some((x) => x !== m.name)) {
+      if (parked()[c.id] === m.name) return;
       await actions.patchChannelLists(c.id, ({ models, groups, mapping }) => {
         delete mapping[m.name];
         return { models: models.filter((x) => x !== m.name), groups, mapping };
@@ -211,7 +215,7 @@ export function createModels({ store, ledger, gateway, actions, routing, upstrea
         if (target) mapping[m.name] = target; else delete mapping[m.name];
         return { models, groups, mapping };
       });
-      if (parked()[c.id] === m.name) {
+      if (parked()[c.id] === m.name && m.status === "published") {
         await actions.channelStatus(c.id, true);
         unpark(c.id);
       }
@@ -258,6 +262,14 @@ export function createModels({ store, ledger, gateway, actions, routing, upstrea
     if (prev.status === "publishing") throw new HttpError(409, "publishing", "上線尚未完成，請先繼續或取消上線");
     const m = normalize(input, prev);
     if (prev.name && m.name !== prev.name && heldBy(prev.name).length) throw bad("model_held", `請先刪除或改用渠道 #${heldBy(prev.name)[0][0]}`);
+    if (prev.name && (prev.everPublished || hasUsage(prev.name))) {
+      if (m.name !== prev.name) throw bad("model_used", "已有用量的模型不能更改 ID");
+      const before = costOf(prev), after = costOf(m);
+      if (JSON.stringify(before) !== JSON.stringify(after)) {
+        if (!canPublish) throw new HttpError(403, "forbidden", "修改已有用量模型的成本需要擁有者權限");
+        m.costHistory = [...(prev.costHistory || []), { until: Math.floor(Date.now() / 1000), values: before }];
+      }
+    }
     if (prev.status === "published") {
       if (!canPublish) throw new HttpError(403, "forbidden", "修改已上線模型需要擁有者權限");
       await routing.requireSupport();
@@ -327,6 +339,7 @@ export function createModels({ store, ledger, gateway, actions, routing, upstrea
     if (m.status === "published") throw bad("model_published", "模型已上線");
     if (m.status !== "publishing" && (!m.test?.ok || m.test.fingerprint !== fingerprint(m))) throw bad("test_required", "上線前請先通過模型測試");
     await routing.requireSupport();
+    if (!(await gateway.sidecarFeatures()).includes("model_pricing")) throw new HttpError(409, "sidecar_unsupported", "付款服務尚未支援模型定價同步，請先更新付款服務");
     // The publishing state is persisted first so an interrupted publish can be resumed or rolled back.
     const pending = put({ ...m, status: "publishing", publishError: null, publishStartedAt: m.publishStartedAt || now() });
     const next = { ...pending, status: "published", everPublished: true, provisional: false, publishedAt: now(), publishedBy: by, publishError: null };
@@ -362,6 +375,7 @@ export function createModels({ store, ledger, gateway, actions, routing, upstrea
     if (m.detachPending) throw bad("detach_pending", "渠道尚未移除完成，請稍後再試");
     const held = heldBy(m.name);
     if (held.length) throw bad("model_held", `請先刪除或改用渠道 #${held[0][0]}`);
+    if (hasUsage(m.name)) store.putDoc("models_archived", [...archived().filter((x) => x.name !== m.name), { ...m, deletedAt: now() }]);
     store.putDoc("models", list().filter((x) => x.id !== mid));
     reindex();
     return { ok: true };
@@ -370,7 +384,6 @@ export function createModels({ store, ledger, gateway, actions, routing, upstrea
   function view() {
     adoptExternal();
     const chans = ledger.channels();
-    const pools = upstream.state().pools;
     const mr = ledger.optionMap("ModelRatio"), cr = ledger.optionMap("CompletionRatio"), kr = ledger.optionMap("CacheRatio");
     return list().sort((a, b) => Boolean(b.preset) - Boolean(a.preset)).map((m) => {
       const targets = channelsFor(m);
@@ -386,8 +399,11 @@ export function createModels({ store, ledger, gateway, actions, routing, upstrea
         faceUsd: index.get(m.name)?.face,
         sellUsd: sellOf(m),
         cost: (() => {
-          const t = multiplierFor(pools.find((p) => p.id === m.poolId) || pools[0], m.upstreamModel);
-          return t.known ? { plan: t.plan, wallet: t.wallet, source: "pool" } : { plan: m.costMultiplier ?? 1, wallet: m.costMultiplier ?? 1, source: "model" };
+          const { pool, unit } = upstream.poolUnit(m.poolId);
+          const t = multiplierFor(pool, m.upstreamModel);
+          const c = t.known ? { plan: t.plan, wallet: t.wallet, source: "pool" } : { plan: m.costMultiplier ?? 1, wallet: m.costMultiplier ?? 1, source: "model" };
+          const f = index.get(m.name)?.face || LOCKED.face;
+          return { ...c, unitUsd: round(unit, 4), cashUsd: Object.fromEntries(Object.entries(f).map(([k, v]) => [k, round(v * c.plan * unit, 6)])) };
         })(),
         live: ["published", "external"].includes(m.status) ? { modelRatio: mr[m.name] ?? null, completionRatio: cr[m.name] ?? null, cacheRatio: kr[m.name] ?? null } : null,
         tested: Boolean(m.test?.ok && m.test.fingerprint === fingerprint(m)),
@@ -414,9 +430,10 @@ export function createModels({ store, ledger, gateway, actions, routing, upstrea
     }
     const xs = list();
     if (xs.some((m) => m.status === "publishing" || m.detachPending)) { if (failure) throw failure; return; }
-    const want = served(xs).map((m) => m.id).sort().join();
+    const sig = (ms) => ms.map((m) => `${m.id}>${m.upstream || ""}`).sort().join();
+    const want = sig(served(xs));
     const doc = routing.read();
-    const have = (doc.models || []).map((m) => m.id).sort().join();
+    const have = sig(doc.models || []);
     const stale = (doc.hidden_models || []).includes(KIMI_PUBLIC);
     if ((want !== have || stale) && (await routing.live())) await syncRouting(xs);
     if (failure) throw failure;
@@ -430,5 +447,5 @@ export function createModels({ store, ledger, gateway, actions, routing, upstrea
     return next;
   }
 
-  return { view, list, adoptExternal, settings, saveSettings: serial(saveSettings), reconcile: serial(reconcile), save: serial(save), test: serial(test), publish: serial(publish), unpublish: serial(unpublish), remove: serial(remove) };
+  return { view, list, adoptExternal, pricingOf, settings, saveSettings: serial(saveSettings), reconcile: serial(reconcile), save: serial(save), test: serial(test), publish: serial(publish), unpublish: serial(unpublish), remove: serial(remove) };
 }

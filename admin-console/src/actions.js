@@ -14,7 +14,7 @@ const MANAGED_GROUPS = new Set(["default", "standard", "promo"]);
 const MODEL_ID = /^[\w.:/-]+$/;
 const list = (v) => [...new Set((Array.isArray(v) ? v : String(v || "").split(",")).map((x) => str(x, 120)).filter(Boolean))];
 
-export function createActions({ cfg, ledger, gateway, writer, upstream, passes, store }) {
+export function createActions({ cfg, ledger, gateway, writer, upstream, passes, store, routing, modelPricing }) {
   const done = (r) => { ledger.invalidate(); return r; };
 
   function channelRow(cid) {
@@ -53,6 +53,18 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
     return r.data?.ids?.[0] ?? ledger.channels().find((c) => c.sourceId === cid)?.id ?? null;
   }
 
+  const heldClone = (c) => store.doc("clone_held", {})[c.id] || null;
+  const holdClone = (cid, reason) => store.updateDoc("clone_held", {}, (d) => { if (reason) d[cid] = reason; else delete d[cid]; });
+
+  /** Tests a new Kimi clone and keeps it off when it fails or the plan's Kimi support is unconfirmed. */
+  async function checkClone(cid, cloneId, tier) {
+    if (!cloneId) return null;
+    const t = await testChannel(cloneId, KIMI_PUBLIC);
+    const reason = !t.ok ? `Kimi 測試失敗：${t.error}` : ["pro", "max"].includes(tier) ? "此方案是否支援 Kimi Eco 尚未確認，確認後可手動啟用" : null;
+    holdClone(cid, reason);
+    return { ...t, held: reason };
+  }
+
   /** Groups that at least one active channel serves. */
   function servedGroups() {
     const ratios = ledger.optionMap("GroupRatio");
@@ -86,7 +98,16 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
     const c = channelRow(cid);
     if (c.sourceId && enabled && ledger.channels().find((x) => x.id === c.sourceId)?.state === "disabled") throw new HttpError(409, "source_disabled", `請先啟用來源渠道 #${c.sourceId}`);
     const k = cloneOf(c);
+    if (enabled && !c.sourceId) {
+      const held = heldClone(c);
+      if (k && k.state === "disabled" && held) {
+        const t = await testChannel(k.id, KIMI_PUBLIC);
+        if (!t.ok || held.startsWith("此方案")) { await setStatus(c.id, true); return done({ id: c.id, enabled, cloneId: k.id, cloneHeld: t.ok ? held : t.error }); }
+        holdClone(c.id, null);
+      }
+    }
     if (!enabled && !force) guardCoverage(new Map([c, k].filter(Boolean).map((x) => [x.id, { state: "disabled" }])));
+    if (c.sourceId && enabled) holdClone(c.sourceId, null);
     if (k && !enabled) await setStatus(k.id, false);
     await setStatus(c.id, enabled);
     if (k && enabled && k.state === "disabled") await setStatus(k.id, true);
@@ -215,6 +236,7 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
     const mapping = Object.fromEntries(Object.entries(input.mapping || { ...p.mapping, ...Object.fromEntries(extra.filter((m) => m.upstreamModel !== m.name).map((m) => [m.name, m.upstreamModel])) }).filter(([k, v]) => models.includes(k) && v));
     const account = input.account || null;
     if (account && account.tier && !pool.tiers[account.tier]) throw bad("invalid_tier", "此帳號池沒有這個方案");
+    if (account?.monthlyUsd != null && !(Number(account.monthlyUsd) >= 0)) throw bad("invalid_fee", "月費無效");
     const channel = {
       type: p.type || 1, name, key, base_url: baseUrl, models: models.join(","), group: groups.join(","),
       model_mapping: Object.keys(mapping).length ? JSON.stringify(mapping) : "",
@@ -222,20 +244,50 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
       priority: Math.trunc(num(input.priority, 0)), weight: Math.max(0, Math.trunc(num(input.weight, 0))),
       tag: str(input.tag, 60), auto_ban: 1, status: 2,
     };
+    const drafts = (store.doc("models", []) || []).filter((m) => !m.preset && models.includes(m.name) && ["draft", "testing", "retired"].includes(m.status));
+    if (drafts.length > 1) throw bad("invalid_model", "新渠道一次只能暫存一個草稿模型");
+    if (drafts.length) {
+      const m = drafts[0];
+      if (!mapping[m.name] && m.upstreamModel && m.upstreamModel !== m.name) {
+        mapping[m.name] = m.upstreamModel;
+        channel.model_mapping = JSON.stringify(mapping);
+      }
+      await routing.requireSupport();
+      await routing.write((d) => { if (!d.hidden_models.includes(m.name)) d.hidden_models.push(m.name); });
+    }
     const r = await gateway.newApi("/api/channel/", { method: "POST", body: { mode: "single", channel } });
     ledger.invalidate();
     const cid = r.data?.ids?.[0] ?? ledger.channels().filter((c) => c.name === name).at(-1)?.id;
     if (!cid) throw new HttpError(502, "channel_unknown", "渠道已建立但無法取得編號");
+    if (drafts.length) {
+      const m = drafts[0];
+      store.updateDoc("model_staged", {}, (d) => { d[cid] = m.name; });
+      store.updateDoc("models", [], (xs) => {
+        const x = xs.find((y) => y.id === m.id);
+        if (x && (x.channelIds?.length || !account || x.poolId !== pool.id)) x.channelIds = [...new Set([...(x.channelIds?.length ? x.channelIds : upstream.state().accounts.filter((a) => a.poolId === x.poolId && !a.archived && a.channelId).map((a) => a.channelId)), cid])];
+      });
+      await gateway.setModelPricing(m.name, modelPricing(m));
+    }
     upstream.quota.reset(cid);
     let accountId = null;
     if (account) accountId = upstream.saveAccount({ ...account, poolId: pool.id, channelId: cid, label: account.label || name }, null, by).id;
     const tests = [];
     for (const m of models) tests.push({ model: m, ...(await testChannel(cid, m)) });
     const passed = tests.every((t) => t.ok);
-    const enabled = passed && input.enable !== false;
+    const staged = drafts.length > 0;
+    if (staged && passed && input.enable !== false) {
+      // Publishing the draft model turns this channel on.
+      store.updateDoc("model_parked", {}, (d) => { d[cid] = drafts[0].name; });
+      store.updateDoc("model_staged", {}, (d) => { delete d[cid]; });
+    }
+    const enabled = passed && input.enable !== false && !staged;
     const cloneId = await addClone(cid, channel);
-    if (enabled) await channelStatus(cid, true);
-    return done({ id: cid, cloneId, accountId, enabled, tests, unmapped: unmapped(pool, models, mapping) });
+    const kimi = await checkClone(cid, cloneId, account?.tier || pool.defaultTier);
+    if (enabled) {
+      await setStatus(cid, true);
+      if (cloneId && !kimi.held) await setStatus(cloneId, true);
+    }
+    return done({ id: cid, cloneId, kimi, accountId, enabled, staged, tests, unmapped: unmapped(pool, models, mapping) });
   }
 
   async function testChannel(cid, model) {
@@ -257,7 +309,14 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
     const r = await gateway.newApi(`/api/channel/copy/${c.id}`, { method: "POST", query: { suffix: "-copy", reset_balance: "true" } });
     const nid = r.data?.id;
     if (nid && c.state === "active") await gateway.newApi(`/api/channel/${nid}/status`, { method: "POST", body: { status: 2 } });
-    return done({ id: nid ?? null });
+    let cloneId = null;
+    if (nid && c.cloneId) {
+      const row = ledger.one("SELECT * FROM channels WHERE id = ?", nid);
+      const { id: _i, used_quota: _u, balance: _b, test_time: _t, response_time: _r, other_info: _o, created_time: _c, balance_updated_time: _bu, ...copy } = row;
+      cloneId = await addClone(nid, copy);
+      if (cloneId) await checkClone(nid, cloneId, upstream.resolver()(c.id).acc?.tier);
+    }
+    return done({ id: nid ?? null, cloneId });
   }
 
   async function deleteChannels(ids, { force = false } = {}) {
@@ -269,9 +328,8 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
     if (!force) guardCoverage(new Map(rows.map((c) => [c.id, { state: "disabled" }])));
     await gateway.newApi("/api/channel/batch", { method: "POST", body: { ids: rows.map((c) => c.id) } });
     for (const c of rows) {
-      const acc = upstream.state().accounts.find((a) => a.channelId === c.id);
-      if (acc) upstream.saveAccount({ channelId: null }, acc.id);
-      upstream.quota.reset(c.id);
+      upstream.retireChannel(c.id);
+      holdClone(c.id, null);
     }
     return done({ ids: rows.map((c) => c.id) });
   }
@@ -282,7 +340,7 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
     if (enabled) for (const c of picked) if (c.sourceId && !picked.some((x) => x.id === c.sourceId) && ledger.channels().find((x) => x.id === c.sourceId)?.state === "disabled") throw new HttpError(409, "source_disabled", `請先啟用來源渠道 #${c.sourceId}`);
     const rows = [...new Map(picked.flatMap((c) => {
       const k = cloneOf(c);
-      return [c, k && (!enabled || k.state === "disabled") ? k : null];
+      return [c, k && (!enabled || (k.state === "disabled" && !heldClone(c))) ? k : null];
     }).filter(Boolean).map((c) => [c.id, c])).values()];
     if (!enabled && !force) guardCoverage(new Map(rows.map((c) => [c.id, { state: "disabled" }])));
     await gateway.newApi("/api/channel/status/batch", { method: "POST", body: { ids: rows.map((c) => c.id), status: enabled ? 1 : 2 } });
@@ -300,7 +358,12 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
     if (!force && passes?.openHold?.(uid)) throw new HttpError(409, "pass_hold", "此客戶目前有進行中的通行證額度暫扣，調整餘額可能造成帳務不一致");
   }
 
-  async function adjustBalance(uid, deep, note, { force = false } = {}) {
+  function noteCredit(uid, deep, note, by) {
+    if (!(deep > 0)) return;
+    store.updateDoc("manual_credits", [], (xs) => [...xs, { userId: uid, deep, note: str(note, 200), by: by || "", at: new Date().toISOString() }].slice(-5000));
+  }
+
+  async function adjustBalance(uid, deep, note, { force = false, by } = {}) {
     const u = ledger.user(uid);
     if (!u) throw new HttpError(404, "not_found", "找不到客戶");
     const d = Number(deep);
@@ -309,16 +372,18 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
     checkHold(u.id, force);
     const value = Math.round(Math.abs(d) * QUOTA_PER_DEEP);
     await gateway.newApi("/api/user/manage", { method: "POST", body: { id: u.id, action: "add_quota", mode: d > 0 ? "add" : "subtract", value } });
+    noteCredit(u.id, d, note, by);
     return done({ id: u.id, deep: d, before: u.balanceDeep });
   }
 
-  async function overrideBalance(uid, deep, note, { force = false } = {}) {
+  async function overrideBalance(uid, deep, note, { force = false, by } = {}) {
     const u = ledger.user(uid);
     if (!u) throw new HttpError(404, "not_found", "找不到客戶");
     const d = amount(deep, { min: 0, max: 100000, label: "Deep" });
     if (!str(note)) throw bad("note_required", "請填寫調整原因");
     checkHold(u.id, force);
     await gateway.newApi("/api/user/manage", { method: "POST", body: { id: u.id, action: "add_quota", mode: "override", value: Math.round(d * QUOTA_PER_DEEP) } });
+    noteCredit(u.id, d - u.balanceDeep, note, by);
     return done({ id: u.id, deep: d, before: u.balanceDeep });
   }
 
@@ -337,6 +402,12 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
         remark: patch.remark != null ? str(patch.remark, 255) : u.remark,
       },
     });
+    if (group !== u.group) {
+      const usable = new Set(ledger.usableGroups(group));
+      for (const t of ledger.all(`SELECT DISTINCT "group" AS g FROM tokens WHERE user_id = ? AND deleted_at IS NULL AND "group" != ''`, u.id)) {
+        if (t.g === u.group || !usable.has(t.g)) writer.unpinTokens(u.id, t.g);
+      }
+    }
     return done({ id: u.id, group });
   }
 
@@ -378,6 +449,8 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
     const g = str(group, 40);
     if (!/^[a-z0-9_-]{2,32}$/.test(g)) throw bad("invalid_group", "群組名稱只能使用小寫英數、底線或連字號");
     if (MANAGED_GROUPS.has(g)) throw bad("managed_group", "此群組倍率由售價設定管理");
+    const tiers = store.doc("membership", {});
+    if (tiers.enabled && (tiers.tiers || []).some((t) => !t.base && t.group === g)) throw bad("managed_group", "此群組倍率由會員等級管理");
     const r = amount(ratio, { min: 0.01, max: 5, label: "倍率" });
     const isNew = !Object.hasOwn(ledger.optionMap("GroupRatio"), g);
     await gateway.patchOptionMap("GroupRatio", { [g]: r });
@@ -407,6 +480,9 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
     if (input.offPeak != null && input.offPeak !== "") std.off_peak = { group_ratio: amount(input.offPeak, { min: 0.01, max: 2, label: "離峰倍率" }) };
     if (Object.keys(std).length) body.standard = std;
     if (input.promo != null && input.promo !== "") body.promo = { group_ratio: amount(input.promo, { min: 0.01, max: 2, label: "優惠倍率" }) };
+    if (input.headline && typeof input.headline === "object") {
+      body.headline = Object.fromEntries(["zh-Hant", "zh-Hans", "en"].filter((k) => str(input.headline[k], 120)).map((k) => [k, str(input.headline[k], 120)]));
+    }
     if ("campaign" in input) body.active_campaign = input.campaign ? { name: str(input.campaign.name, 80), badge_label: str(input.campaign.badge || input.campaign.name, 40) } : null;
     const r = await gateway.sidecar("/api/pricing", { method: "PUT", body });
     if (r.billing_sync && !r.billing_sync.ok) throw new HttpError(502, "sync_failed", `售價已儲存但同步 New API 失敗：${r.billing_sync.detail}`);
@@ -452,7 +528,7 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
   async function setPolicy(input) {
     const policy = {};
     const writes = [];
-    if (input.retryTimes != null) policy.RetryTimes = String(Math.trunc(amount(input.retryTimes, { min: 2, max: 10, label: "重試次數" })));
+    if (input.retryTimes != null && Number(input.retryTimes) !== num(ledger.options().RetryTimes, 0)) policy.RetryTimes = String(Math.trunc(amount(input.retryTimes, { min: 2, max: 10, label: "重試次數" })));
     if (input.retryCodes != null) policy.AutomaticRetryStatusCodes = statusCodes(input.retryCodes, "重試狀態碼");
     if (input.autoDisableCodes != null) policy.AutomaticDisableStatusCodes = statusCodes(input.autoDisableCodes, "自動停用狀態碼");
     if (input.autoDisableKeywords != null) policy.AutomaticDisableKeywords = String(input.autoDisableKeywords).split("\n").map((s) => s.trim()).filter(Boolean).join("\n").slice(0, 4000);
@@ -507,7 +583,14 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
     return row;
   }
 
-  function tokenFields(input) {
+  function tokenGroups(uid) {
+    const u = ledger.user(uid);
+    if (!u) return [];
+    const served = new Set(servedGroups());
+    return ledger.usableGroups(u.group).filter((g) => served.has(g));
+  }
+
+  function tokenFields(input, uid) {
     const f = {};
     if (input.name != null) {
       const name = str(input.name, 50);
@@ -549,7 +632,10 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
     }
     if ("group" in input) {
       const g = str(input.group, 40);
-      if (g) requireServed(g);
+      if (g) {
+        requireServed(g);
+        if (!tokenGroups(uid).includes(g)) throw bad("group_unusable", `此客戶不能使用群組 ${g}`);
+      }
       Object.assign(f, { group: g, cross_group_retry: 0, auto_groups: "" });
     }
     return f;
@@ -562,7 +648,7 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
     if (!u) throw new HttpError(404, "not_found", "找不到客戶");
     if (u.role >= 10 && String(u.id) !== cfg.newApiUserId) throw bad("protected_user", "不能為管理員帳號建立金鑰");
     if (!str(input.name)) throw bad("name_required", "請填寫金鑰名稱");
-    const fields = tokenFields({ deep: null, ...input });
+    const fields = tokenFields({ deep: null, ...input }, u.id);
     const key = newTokenKey();
     const tid = writer.insertToken({ ...fields, userId: u.id, key });
     if (fields.group) writer.updateToken(tid, { group: fields.group });
@@ -571,7 +657,7 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
 
   async function updateToken(tid, input) {
     const row = tokenRow(tid);
-    const fields = tokenFields(input);
+    const fields = tokenFields(input, row.user_id);
     if (row.status === 3 && fields.expired_time != null) fields.status = 1;
     if (row.status === 4 && (fields.unlimited_quota || fields.remain_quota > 0)) fields.status = 1;
     writer.updateToken(row.id, fields);
@@ -602,7 +688,7 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
   }
 
   return {
-    servedGroups, requireServed, attachGroup, copyChannel, deleteChannels, batchChannelStatus, fixChannels, overrideBalance, createUser, deleteUser, resetTwoFactor, sendPasswordReset,
+    tokenRow, tokenGroups, servedGroups, requireServed, attachGroup, copyChannel, deleteChannels, batchChannelStatus, fixChannels, overrideBalance, createUser, deleteUser, resetTwoFactor, sendPasswordReset,
     channelStatus, updateChannel, createChannel, testChannel, adjustBalance, updateUser, userStatus,
     setGroupRatio, setPricing, setSite, setPolicy, createRedemptions, revokeRedemption, createToken, updateToken, tokenStatus, rotateToken, deleteToken, patchChannelLists,
     locked: LOCKED,

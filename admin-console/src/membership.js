@@ -21,7 +21,7 @@ const DEFAULTS = {
  * Membership tiers. Each tier above the base maps to a New API group whose
  * ratio follows the standard price minus the tier discount.
  */
-export function createMembership({ cfg, store, ledger, gateway, actions, finance, writer }) {
+export function createMembership({ cfg, store, ledger, gateway, actions, finance }) {
   const state = () => ({ ...structuredClone(DEFAULTS), ...store.doc(DOC, {}) });
   const save = (s) => store.putDoc(DOC, s);
   const sorted = (s) => [...s.tiers].sort((a, b) => a.rank - b.rank);
@@ -35,7 +35,8 @@ export function createMembership({ cfg, store, ledger, gateway, actions, finance
 
   function paidByUser() {
     const paid = new Map();
-    for (const o of finance.paidOrders()) paid.set(o.uid, (paid.get(o.uid) || 0) + num(o.deep));
+    const rf = finance.refunds();
+    for (const o of finance.paidOrders()) paid.set(o.uid, (paid.get(o.uid) || 0) + num(o.deep) * (1 - finance.refundShare(o, rf[o.id])));
     return paid;
   }
 
@@ -112,7 +113,7 @@ export function createMembership({ cfg, store, ledger, gateway, actions, finance
     };
     if (prev.base) return { ...prev, name, perks: str(pick("perks", ""), 300) };
     const group = str(pick("group", ""), 40) || `tier_${id("g").slice(2, 8)}`;
-    if (!/^[a-z0-9_-]{2,40}$/.test(group) || RESERVED.has(group)) throw bad("invalid_group", "群組名稱無效或已被保留");
+    if (!/^[a-z0-9_-]{2,32}$/.test(group) || RESERVED.has(group)) throw bad("invalid_group", "群組名稱無效或已被保留");
     if (s.tiers.some((t) => t.group === group && t.id !== prev.id)) throw bad("group_taken", "此群組已用於其他等級");
     if (prev.group && group !== prev.group && Object.values(s.managed).includes(prev.group)) throw bad("group_in_use", "已有會員使用此群組，不能更改群組名稱");
     if (!prev.group || group !== prev.group) {
@@ -155,7 +156,7 @@ export function createMembership({ cfg, store, ledger, gateway, actions, finance
     s.tiers = s.tiers.filter((x) => x.id !== tid);
     for (const [uid, a] of Object.entries(s.assignments)) if (a.tierId === tid) delete s.assignments[uid];
     save(s);
-    if (inUse) await syncNow();
+    if (inUse || (s.enabled && cfg.writes)) await syncNow();
     return { ok: true };
   }
 
@@ -176,17 +177,35 @@ export function createMembership({ cfg, store, ledger, gateway, actions, finance
     return resolver()(ledger.user(u.id));
   }
 
+  /** Hands tier discounts to the sidecar so they move in the same GroupRatio write as default. */
+  async function pushTiers(tiers) {
+    if (!(await gateway.sidecarFeatures()).includes("tier_ratio")) return false;
+    const want = Object.fromEntries(tiers.map((t) => [t.group, t.discountPct]));
+    const key = (m) => JSON.stringify(Object.entries(m || {}).sort(([a], [b]) => a.localeCompare(b)));
+    const have = ledger.conf("console-tiers.json", {})?.tiers || {};
+    let stale = key(have) !== key(want);
+    if (!stale && tiers.length) {
+      const ratios = ledger.optionMap("GroupRatio");
+      stale = tiers.some((t) => ratios[t.group] !== ratioFor(t, num(ratios.default, 0)));
+    }
+    if (stale) await gateway.sidecar("/api/pay/admin/group-ratio/tiers", { method: "PUT", body: { tiers: want } });
+    return true;
+  }
+
   async function ensureGroups(s) {
     const tiers = s.tiers.filter((t) => !t.base);
+    const managed = await pushTiers(tiers);
     if (!tiers.length) return;
-    const ratios = parseJson(await gateway.getOption("GroupRatio"), {});
-    const base = num(ratios.default, 0);
-    const patch = {};
-    for (const t of tiers) {
-      const want = ratioFor(t, base);
-      if (ratios[t.group] !== want) patch[t.group] = want;
+    if (!managed) {
+      const ratios = parseJson(await gateway.getOption("GroupRatio"), {});
+      const base = num(ratios.default, 0);
+      const patch = {};
+      for (const t of tiers) {
+        const want = ratioFor(t, base);
+        if (ratios[t.group] !== want) patch[t.group] = want;
+      }
+      if (Object.keys(patch).length) await gateway.patchOptionMap("GroupRatio", patch);
     }
-    if (Object.keys(patch).length) await gateway.patchOptionMap("GroupRatio", patch);
 
     const limits = parseJson(await gateway.getOption("ModelRequestRateLimitGroup"), {});
     const nextLimits = { ...limits };
@@ -206,7 +225,6 @@ export function createMembership({ cfg, store, ledger, gateway, actions, finance
 
   async function moveUser(u, group) {
     await actions.updateUser(u.id, { group });
-    writer.unpinTokens(u.id, u.group);
   }
 
   async function syncNow({ only } = {}) {
@@ -238,6 +256,7 @@ export function createMembership({ cfg, store, ledger, gateway, actions, finance
         errors.push({ userId: u.id, error: e.message });
       }
     }
+    if (!s.enabled && !Object.keys(s.managed).length && Object.keys(ledger.conf("console-tiers.json", {})?.tiers || {}).length) await pushTiers([]);
     s.lastSync = { at: new Date().toISOString(), moved, errors: errors.slice(0, 10) };
     save(s);
     ledger.invalidate();
@@ -262,7 +281,7 @@ export function createMembership({ cfg, store, ledger, gateway, actions, finance
   async function tick() {
     if (!cfg.writes) return;
     const s = state();
-    if (!s.enabled && !Object.keys(s.managed).length) return;
+    if (!s.enabled && !Object.keys(s.managed).length && !Object.keys(ledger.conf("console-tiers.json", {})?.tiers || {}).length) return;
     const r = await syncNow();
     if (r.moved || r.errors.length) store.audit({ action: "membership.sync", ok: !r.errors.length, detail: r });
   }

@@ -1,6 +1,11 @@
 import { LOCKED, PUBLIC_MODEL } from "./config.js";
 import { iso, num, parseJson, round, tailLines } from "./util.js";
 
+const at = (obj, t) => {
+  const e = obj?.costHistory?.find((x) => t < x.until);
+  return e ? { ...obj, ...e.values } : obj;
+};
+
 const DOC = "quota";
 const H5 = 5 * 3600;
 const sec = (v) => (v ? Math.floor(Date.parse(v) / 1000) : 0);
@@ -28,40 +33,57 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
   let lastScan = 0;
   let cache = null;
 
-  const load = () => (cache ||= store.doc(DOC, { cursor: 0, channels: {}, reaperSize: 0 }));
+  const load = () => {
+    if (cache) return cache;
+    cache = store.doc(DOC, { cursor: 0, channels: {}, reaperSize: 0, version: 2 });
+    if (cache.version !== 2) {
+      // Replay logs once so earlier exhaustion events are calibrated per window.
+      for (const c of Object.values(cache.channels)) Object.assign(c, { k: 1, samples: c.samples.filter((x) => x.kind === "snapshot"), exhausted: null, events: [], calibratedAt: {}, survived: 0 });
+      for (const c of Object.values(cache.channels)) { delete c.calibrated; delete c.earlyRecovery; }
+      Object.assign(cache, { cursor: 0, version: 2 });
+    }
+    return cache;
+  };
   const save = () => store.putDoc(DOC, cache);
   const chan = (q, cid) => (q.channels[cid] ||= { k: 1, samples: [], anchor: 0, anchorAt: 0, short: 0, shortAt: 0, exhausted: null, events: [], keyPrint: "", since: 0 });
 
   function rowCredits(r, pool) {
     const face = ledger.usage.face(r);
-    const custom = r.model !== PUBLIC_MODEL ? ledger.usage.modelPricing(r.model) : null;
-    let c = 0;
+    const custom = r.model !== PUBLIC_MODEL ? at(ledger.usage.modelPricing(r.model), r.t) : null;
+    pool = at(pool, r.t);
+    let c = 0, w = 0;
     for (const [up, share] of ledger.usage.parts(r)) {
       const m = multiplierFor(pool, up);
       c += face * share * (custom && !m.known ? custom.multiplier : m.plan);
+      w += face * share * (custom && !m.known ? custom.multiplier : m.wallet);
     }
-    return c;
+    return [c, w];
   }
 
   // Per-channel prefix sums keep window queries cheap.
   let sums = { n: -1, key: "", map: new Map() };
   function series(cid) {
     const rows = ledger.usage.refresh();
-    const key = ledger.usage.cloneKey() + JSON.stringify(state().pools.map((p) => p.multipliers));
+    const s0 = state();
+    const key = ledger.usage.cloneKey() + JSON.stringify([s0.pools.map((p) => [p.multipliers, p.costHistory?.length]), s0.accounts.map((a) => [a.channelId, a.pastChannels, a.poolId])]);
     if (sums.n !== rows.length || sums.key !== key) {
       const map = new Map();
-      const s = state();
+      const s = s0;
       const pools = new Map(s.pools.map((p) => [p.id, p]));
-      const byCh = new Map(s.accounts.map((a) => [a.channelId, pools.get(a.poolId)]));
+      const byCh = new Map();
+      for (const a of s.accounts) for (const x of a.pastChannels || []) byCh.set(x, a);
+      for (const a of s.accounts) if (a.channelId) byCh.set(a.channelId, a);
       for (const r of rows) {
         let e = map.get(r.channel);
-        if (!e) { e = { t: [], c: [0] }; map.set(r.channel, e); }
+        if (!e) { e = { t: [], c: [0], w: [0] }; map.set(r.channel, e); }
+        const [c, w] = rowCredits(r, pools.get(at(byCh.get(r.channel), r.t)?.poolId) || s.pools[0]);
         e.t.push(r.t);
-        e.c.push(e.c[e.c.length - 1] + rowCredits(r, byCh.get(r.channel) || s.pools[0]));
+        e.c.push(e.c[e.c.length - 1] + c);
+        e.w.push(e.w[e.w.length - 1] + w);
       }
       sums = { n: rows.length, key, map };
     }
-    return sums.map.get(cid) || { t: [], c: [0] };
+    return sums.map.get(cid) || { t: [], c: [0], w: [0] };
   }
   const idx = (arr, t) => { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] < t) lo = m + 1; else hi = m; } return lo; };
   function used(cid, from, to) {
@@ -79,7 +101,7 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
 
   function context(cid) {
     const s = state();
-    const acc = s.accounts.find((a) => a.channelId === cid);
+    const acc = s.accounts.find((a) => a.channelId === cid) || s.accounts.find((a) => a.pastChannels?.includes(cid));
     const pool = s.pools.find((p) => p.id === acc?.poolId) || s.pools[0];
     return { acc, pool, len: (pool?.windowDays || 7) * 86400 };
   }
@@ -95,53 +117,99 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
   }
 
   function anchorOf(acc, c) {
-    const snap = (acc.history || []).find((h) => h.windowResetsAt && sec(h.at) >= (c.since || 0));
-    if (c.anchor && (!snap || c.anchorAt >= sec(snap.at))) return { at: c.anchor, source: c.anchorSource || "402" };
-    if (snap) return { at: sec(snap.windowResetsAt), source: "snapshot" };
-    if (acc.resetAnchor) return { at: sec(acc.resetAnchor), source: "manual" };
-    return null;
+    const since = c.since || 0;
+    const snap = (acc.history || []).find((h) => h.windowResetsAt && sec(h.at) >= since);
+    const manualAt = sec(acc.resetAnchorAt);
+    const options = [
+      c.anchor && { at: c.anchor, source: c.anchorSource || "402", seen: c.anchorAt },
+      snap && { at: sec(snap.windowResetsAt), source: "snapshot", seen: sec(snap.at) },
+      acc.resetAnchor && (manualAt >= since || (!c.anchor && !snap)) && { at: sec(acc.resetAnchor), source: "manual", seen: manualAt },
+    ].filter(Boolean).sort((a, b) => b.seen - a.seen);
+    return options[0] ? { at: options[0].at, source: options[0].source } : null;
   }
 
   function baseline(acc, start, at, c) {
-    const h = (acc.history || []).find((x) => sec(x.at) >= Math.max(start, c.since || 0) && sec(x.at) <= at);
-    return h ? { at: sec(h.at), pct: h.remainingPct, snap: h } : { at: start, pct: 100, snap: null };
+    const from = Math.max(start, c.since || 0);
+    const h = (acc.history || []).find((x) => sec(x.at) >= from && sec(x.at) <= at);
+    const r = (c.recoveries || []).find((x) => x >= from && x <= at);
+    if (r && (!h || r > sec(h.at))) return { at: r, pct: 100, snap: null };
+    return h ? { at: sec(h.at), pct: h.remainingPct, snap: h } : { at: from, pct: 100, snap: null };
   }
 
-  const hasWallet = (acc, at, start = at - 7 * 86400) => {
-    const h = (acc.history || []).find((x) => sec(x.at) <= at);
-    return (h && sec(h.at) >= start && num(h.paygUsd) > 0) || num(acc.bonusCredits) > 0;
+  /** Bonus credits are spent once, after the plan budget of each window runs out. */
+  function bonusLeft(acc, cid, c, until) {
+    let left = num(acc.bonusCredits);
+    if (!left || !cid) return 0;
+    const from = sec(acc.bonusAt) || sec(acc.createdAt);
+    const { len } = context(cid);
+    const a = anchorOf(acc, c);
+    for (let start = a ? windowStart(a.at, from, len) : from; start < until && left > 0; start += len) {
+      const end = Math.min(start + len, until);
+      const b = baseline(acc, start, end - 1, c);
+      const budget = (at(acc, start).weeklyCredits * b.pct) / 100;
+      const over = c.k * used(cid, b.at, end) - budget;
+      if (over > 0) left -= over;
+    }
+    return Math.max(0, left);
+  }
+
+  const hasWallet = (acc, cid, c, t, start) => {
+    const h = (acc.history || []).find((x) => sec(x.at) <= t);
+    if (h && sec(h.at) >= start && num(h.paygUsd) > 0) return true;
+    if ((acc.payments || []).some((p) => p.kind === "wallet" && sec(p.at) >= start && sec(p.at) <= t)) return true;
+    return num(acc.bonusCredits) > 0 && bonusLeft(acc, cid, c, start) > 0;
   };
+
+  function calibrateExhaustion(c, cid, t, reset, moved) {
+    const { acc, len } = context(cid);
+    if (!acc || !c.anchor || !reset || moved) return;
+    const short = Boolean(reset - t <= H5 && acc.fiveHourCredits);
+    const start = short ? reset - H5 : windowStart(c.anchor, t, len);
+    const kind = short ? "short" : "week";
+    c.calibratedAt ||= {};
+    if (hasWallet(acc, cid, c, t, start) || c.calibratedAt[kind] === start) return;
+    c.calibratedAt[kind] = start;
+    const budget = short ? acc.fiveHourCredits : acc.weeklyCredits;
+    const b = short ? { at: Math.max(start, c.since || 0), pct: 100 } : baseline(acc, start, t, c);
+    const u = used(cid, b.at, t);
+    if (u > 0 && b.pct >= 10) addSample(c, (budget * b.pct) / 100 / u, "exhaustion", t);
+  }
+
+  function learnReset(c, cid, reset) {
+    const e = c.exhausted;
+    if (!e || e.resetAt || !reset || reset <= e.at) return;
+    e.resetAt = reset;
+    if (c.events[0]?.at === e.at) c.events[0].resetAt = reset;
+    calibrateExhaustion(c, cid, e.at, reset, false);
+  }
 
   function exhaust(q, cid, at, reset, source) {
     const c = chan(q, cid);
     if (at < (c.since || 0)) return;
-    const { acc, len } = context(cid);
+    const { len } = context(cid);
     const before = c.anchor;
     observeAnchor(c, reset, at, len);
     const moved = before && before !== c.anchor;
     if (c.exhausted) {
-      if (reset && !c.exhausted.resetAt) c.exhausted.resetAt = reset;
+      learnReset(c, cid, reset);
       c.exhausted.last = at;
       return;
     }
     c.exhausted = { at, last: at, resetAt: reset || 0, source };
     c.events = [{ at, resetAt: reset || 0, source }, ...c.events].slice(0, 20);
-    if (!acc || !c.anchor || !reset || moved) return;
-    const short = reset - at <= H5 && acc.fiveHourCredits;
-    const start = short ? reset - H5 : windowStart(c.anchor, at, len);
-    if (hasWallet(acc, at, start) || c.calibrated === start) return;
-    c.calibrated = start;
-    const budget = short ? acc.fiveHourCredits : acc.weeklyCredits;
-    const b = short ? { at: start, pct: 100 } : baseline(acc, start, at, c);
-    const u = used(cid, b.at, at);
-    if (u > 0 && b.pct >= 10) addSample(c, (budget * b.pct) / 100 / u, "exhaustion", at);
+    calibrateExhaustion(c, cid, at, reset, moved);
   }
 
   function recover(q, cid, at) {
     const c = q.channels[cid];
     if (!c?.exhausted || at <= c.exhausted.last) return;
     const e = c.exhausted;
-    if (e.resetAt && at < e.resetAt - 60) c.earlyRecovery = { at, resetAt: e.resetAt };
+    if (e.resetAt && at < e.resetAt - 60) {
+      c.earlyRecovery = { at, resetAt: e.resetAt };
+      const { acc } = context(cid);
+      if (acc && e.resetAt - e.at <= H5 && acc.fiveHourCredits) c.shortRecoveries = [at, ...(c.shortRecoveries || [])].slice(0, 20);
+      else c.recoveries = [at, ...(c.recoveries || [])].slice(0, 20);
+    }
     c.exhausted = null;
   }
 
@@ -197,11 +265,13 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
       if (ch.state !== "active" && /402|insufficient_balance/.test(ch.reason)) {
         const at = sec(ch.statusAt) || Math.floor(Date.now() / 1000);
         const c = chan(q, cid);
-        if (!c.exhausted && lastUse(cid) <= at && c.events[0]?.at !== at) exhaust(q, cid, at, sec(ch.resetAt) || resetFrom(ch.reason), "channel");
+        const r = sec(ch.resetAt) || resetFrom(ch.reason);
+        if (c.exhausted) { if (r && !c.exhausted.resetAt) { observeAnchor(c, r, c.exhausted.at, context(cid).len); learnReset(c, cid, r); } }
+        else if (lastUse(cid) <= at && c.events[0]?.at !== at) exhaust(q, cid, at, r, "channel");
       } else if (ch.resetAt) {
         const c = chan(q, cid);
         const r = sec(ch.resetAt);
-        if (r > Date.now() / 1000 && c.reaperReset !== r) { c.reaperReset = r; observeAnchor(c, r, Math.floor(Date.now() / 1000), context(cid).len); }
+        if (r > Date.now() / 1000 && c.reaperReset !== r) { c.reaperReset = r; observeAnchor(c, r, c.exhausted?.at || Math.floor(Date.now() / 1000), context(cid).len); learnReset(c, cid, r); }
       }
     }
     const tail = tailLines(cfg.reaperLog, 256 * 1024);
@@ -215,7 +285,7 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
         if (!r || !at) continue;
         const cid = src(Number(m[2]));
         const c = chan(q, cid);
-        if (at > (c.reaperAt || 0)) { c.reaperAt = at; observeAnchor(c, r, at, context(cid).len); }
+        if (at > (c.reaperAt || 0)) { c.reaperAt = at; observeAnchor(c, r, at, context(cid).len); if (c.exhausted && at >= c.exhausted.at - 600) learnReset(c, cid, r); }
       }
     }
     const now = Math.floor(Date.now() / 1000);
@@ -226,7 +296,7 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
       const a = anchorOf(acc, c);
       if (!a || c.exhausted) continue;
       const start = windowStart(a.at, now, len);
-      if (hasWallet(acc, now, start)) continue;
+      if (hasWallet(acc, acc.channelId, c, now, start)) continue;
       const b = baseline(acc, start, now, c);
       const u = used(acc.channelId, b.at, now + 1);
       const budget = (acc.weeklyCredits * b.pct) / 100;
@@ -258,7 +328,7 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
     const a = anchorOf(acc, c);
     if (cur && prev && a) {
       const t1 = sec(prev.at), t2 = sec(cur.at);
-      if (windowStart(a.at, t1, len) === windowStart(a.at, t2, len) && prev.remainingPct - cur.remainingPct >= 10) {
+      if (t1 >= (c.since || 0) && !(c.recoveries || []).some((x) => x > t1 && x <= t2) && windowStart(a.at, t1, len) === windowStart(a.at, t2, len) && prev.remainingPct - cur.remainingPct >= 10) {
         const u = used(acc.channelId, t1, t2);
         if (u > 0) addSample(c, (((prev.remainingPct - cur.remainingPct) / 100) * acc.weeklyCredits) / u, "snapshot", t2);
       }
@@ -267,38 +337,63 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
     save();
   }
 
-  /** Hourly share of usage that ran past the plan budget while a wallet was recorded. */
+  /** Hourly share of usage paid from the API wallet, capped at the balance carried across windows. */
   let overflowCache = { key: "", map: new Map() };
   function overflowIndex() {
     const s = state();
     const rows = ledger.usage.refresh();
-    const key = `${rows.length}|${JSON.stringify(s.accounts.map((a) => [a.channelId, a.weeklyCredits, a.history?.length, a.bonusCredits]))}`;
+    const q = load();
+    const key = `${rows.length}|${q.cursor}|${JSON.stringify(s.accounts.map((a) => [a.channelId, a.pastChannels, a.weeklyCredits, a.costHistory?.length, a.history?.[0]?.at, a.bonusCredits, a.resetAnchor, (a.payments || []).length, q.channels[a.channelId]?.recoveries?.length]))}`;
     if (overflowCache.key !== key) {
       const map = new Map();
-      const q = load();
       for (const acc of s.accounts) {
-        if (!acc.channelId || !(acc.history || []).some((h) => h.paygUsd > 0)) continue;
-        const c = chan(q, acc.channelId);
-        const { len } = context(acc.channelId);
+        const cid = acc.channelId || acc.pastChannels?.at(-1);
+        if (!cid) continue;
+        const events = [
+          ...(acc.history || []).map((h) => ({ t: sec(h.at), set: num(h.paygUsd) })),
+          ...(acc.payments || []).filter((p) => p.kind === "wallet").map((p) => ({ t: sec(p.at), add: num(p.usd) })),
+        ].sort((x, y) => x.t - y.t);
+        if (!events.some((x) => x.set > 0 || x.add > 0)) continue;
+        const c = chan(q, cid);
+        const { len } = context(cid);
         const a = anchorOf(acc, c);
         if (!a) continue;
-        const e = series(acc.channelId);
+        const e = series(cid);
         if (!e.t.length) continue;
-        for (let start = windowStart(a.at, e.t[0], len); start <= e.t[e.t.length - 1]; start += len) {
+        let balance = 0, ei = 0;
+        let bonus = num(acc.bonusCredits);
+        const bonusFrom = sec(acc.bonusAt) || sec(acc.createdAt);
+        const first = Math.max(e.t[0], c.since || 0);
+        for (let start = windowStart(a.at, first, len); start <= e.t[e.t.length - 1]; start += len) {
           const end = start + len;
-          const snaps = (acc.history || []).filter((h) => sec(h.at) >= start && sec(h.at) < end).reverse();
-          if (!snaps.some((h) => h.paygUsd > 0)) continue;
-          const b = snaps[0];
-          const budget = (acc.weeklyCredits * b.remainingPct) / 100 / c.k + num(acc.bonusCredits);
-          const i0 = idx(e.t, sec(b.at));
-          const base = e.c[i0];
-          for (let i = i0; i < e.t.length && e.t[i] < end; i++) {
-            const before = e.c[i] - base, after = e.c[i + 1] - base;
-            const hour = Math.floor(e.t[i] / 3600) * 3600;
-            const k = `${acc.channelId}|${hour}`;
+          const weekly = at(acc, start).weeklyCredits;
+          let i = idx(e.t, Math.max(start, c.since || 0));
+          let b = baseline(acc, start, Math.max(start, c.since || 0), c);
+          let spent = 0;
+          for (; i < e.t.length && e.t[i] < end; i++) {
+            const t = e.t[i];
+            while (ei < events.length && events[ei].t <= t) { const ev = events[ei++]; balance = ev.set != null ? ev.set : balance + ev.add; }
+            const nb = baseline(acc, start, t, c);
+            if (nb.at !== b.at) { b = nb; spent = 0; }
+            const budget = (weekly * b.pct) / 100;
+            const cr = e.c[i + 1] - e.c[i];
+            const before = spent;
+            spent += cr * c.k;
+            const hour = Math.floor(t / 3600) * 3600;
+            const k = `${cid}|${hour}`;
             const m = map.get(k) || { over: 0, total: 0 };
-            m.total += after - before;
-            if (after > budget) m.over += after - Math.max(before, budget);
+            m.total += cr;
+            if (spent > budget && cr > 0) {
+              let over = spent - Math.max(before, budget);
+              if (bonus > 0 && t >= bonusFrom) { const x = Math.min(bonus, over); bonus -= x; over -= x; }
+              const share = over / (cr * c.k);
+              const want = (e.w[i + 1] - e.w[i]) * share;
+              if (want > 0 && balance > 0) {
+                const paid = Math.min(want, balance);
+                balance -= paid;
+                m.over += cr * share * (paid / want);
+              }
+            }
             map.set(k, m);
           }
         }
@@ -306,7 +401,7 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
       overflowCache = { key, map };
     }
     const map = overflowCache.map;
-    return (cid, hour) => { const m = map.get(`${cid}|${hour}`); return m && m.total > 0 ? m.over / m.total : 0; };
+    return (cid, hour) => { const m = map.get(`${cid}|${hour}`); return m && m.total > 0 ? Math.min(1, m.over / m.total) : 0; };
   }
 
   function estimate(acc, pool, channel, nowMs = Date.now()) {
@@ -320,15 +415,19 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
     const c = chan(load(), acc.channelId);
     const a = anchorOf(acc, c);
     const start = a ? windowStart(a.at, now, len) : now - len;
-    const b = a ? baseline(acc, start, now, c) : { at: start, pct: 100, snap: null };
+    const from = Math.max(start, c.since || 0);
+    const b = a ? baseline(acc, start, now, c) : { at: from, pct: 100, snap: null };
     const u = used(acc.channelId, b.at, now + 1);
-    const windowUsed = used(acc.channelId, start, now + 1);
+    const windowUsed = used(acc.channelId, from, now + 1);
+    const bonus = num(acc.bonusCredits) > 0 ? bonusLeft(acc, acc.channelId, c, start) : 0;
     let remaining = (budget * b.pct) / 100 - c.k * u;
+    const bonusNow = Math.max(0, bonus + Math.min(0, remaining));
     let pctLeft = clamp((remaining / budget) * 100, 0, 100);
     let short = null;
     if (acc.fiveHourCredits) {
       const anchored = c.short && c.short > now;
-      const s0 = anchored ? c.short - H5 : now - H5;
+      let s0 = Math.max(anchored ? c.short - H5 : now - H5, c.since || 0);
+      s0 = Math.max(s0, (c.shortRecoveries || [])[0] || 0, (c.recoveries || [])[0] || 0);
       const su = used(acc.channelId, s0, now + 1) * c.k;
       const left = Math.max(0, acc.fiveHourCredits - su);
       short = { budget: acc.fiveHourCredits, used: round(su), remaining: round(left), pct: round((left / acc.fiveHourCredits) * 100, 1), resetsAt: anchored ? iso(c.short) : null };
@@ -336,7 +435,7 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
     const exhausted = c.exhausted && (!c.exhausted.resetAt || c.exhausted.resetAt > now) ? c.exhausted : null;
     let st = "ok";
     if (exhausted) { remaining = 0; pctLeft = 0; st = "exhausted"; }
-    else if (remaining <= 0) { st = now - lastUse(acc.channelId) < 3600 ? "overflow" : "empty"; }
+    else if (remaining + bonus <= 0) { st = now - lastUse(acc.channelId) < 3600 ? "overflow" : "empty"; }
     const shown = short && !exhausted ? Math.min(pctLeft, short.pct) : pctLeft;
     const recent = c.samples.filter((x) => now - x.at < 30 * 86400).length;
     const confidence = !a ? "low" : b.snap && now - b.at < 2 * 86400 ? "high" : recent >= 2 ? "high" : recent === 1 || b.snap ? "medium" : "low";
@@ -348,13 +447,21 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
     if (acc.expiresAt && Date.parse(acc.expiresAt) < nowMs) alerts.push({ code: "expired", level: "warning", text: "方案已過到期日" });
     if (!channel) alerts.push({ code: "channel_missing", level: "critical", text: "找不到對應渠道" });
     else if (channel.state !== "active") alerts.push({ code: "channel_down", level: channel.state === "auto_disabled" ? "critical" : "warning", text: channel.state === "auto_disabled" ? "渠道被自動停用" : "渠道已手動停用" });
+    const burnFrom = Math.max(now - 86400, c.since || 0);
+    const perDay = now - burnFrom >= 3600 ? (used(acc.channelId, burnFrom, now + 1) * c.k * 86400) / (now - burnFrom) : 0;
+    const left = Math.max(0, remaining) + bonusNow;
+    const runsOut = perDay > 0 && left > 0 ? now + (left / perDay) * 86400 : null;
     return {
       state: st,
       budget,
+      burnPerDay: round(perDay),
+      runsOutAt: runsOut && runsOut - now < 60 * 86400 ? iso(Math.round(runsOut)) : null,
       usedCredits: round(windowUsed * c.k),
       remainingCredits: round(Math.max(0, remaining)),
       remainingPct: round(shown, 1),
       weeklyPct: round(pctLeft, 1),
+      limiting: short && !exhausted && short.pct < pctLeft ? "short" : "week",
+      bonusCredits: round(bonusNow),
       short,
       windowStart: iso(start),
       resetsAt: exhausted?.resetAt ? iso(exhausted.resetAt) : a ? iso(start + len) : null,

@@ -74,10 +74,10 @@ export const DEFAULT_MULTIPLIERS = Object.freeze({
 });
 
 export const DEFAULT_TIERS = Object.freeze({
-  go: { label: "Go", weekly: 15, fiveHour: 5, monthly: 60 },
-  plus: { label: "Plus", weekly: 20, fiveHour: null, monthly: 80 },
-  pro: { label: "Pro", weekly: 45, fiveHour: null, monthly: 180 },
-  max: { label: "Max", weekly: 75, fiveHour: null, monthly: 300 },
+  go: { label: "Go", weekly: 15, fiveHour: 5, monthly: 60, feeUsd: 7 },
+  plus: { label: "Plus", weekly: 20, fiveHour: null, monthly: 80, feeUsd: 14 },
+  pro: { label: "Pro", weekly: 45, fiveHour: null, monthly: 180, feeUsd: 70 },
+  max: { label: "Max", weekly: 75, fiveHour: null, monthly: 300, feeUsd: 140 },
 });
 
 export const DEFAULT_INTERNAL_USERS = Object.freeze([3, 10, 43, 72, 77]);

@@ -36,6 +36,7 @@ export function createCampaigns({ cfg, store, ledger, actions, notify }) {
     return c;
   };
   const now = () => new Date().toISOString();
+  const tell = (n) => (notify.rules().campaigns ? notify.push(n) : null);
 
   function current() {
     const pricing = ledger.conf("pricing.json", {}) || {};
@@ -95,6 +96,8 @@ export function createCampaigns({ cfg, store, ledger, actions, notify }) {
   const badgeOf = (c) => ({ name: c.name, badge: c.effects.badge || c.name });
   const annOf = (e) => ({ enabled: true, text_zh: e.announcementZh, text_en: e.announcementEn, link: "", severity: "success" });
   const hasAnn = (e) => Boolean(e.announcementZh || e.announcementEn);
+  const annKey = (a) => JSON.stringify([Boolean(a?.enabled), a?.text_zh || "", a?.text_en || "", a?.link || "", a?.severity || "info"]);
+  const sameAnn = (a, b) => annKey(a) === annKey(b);
   const showsBadge = (e) => e.showBadge ?? true;
 
   /** Restores only the values that still hold what this campaign set. */
@@ -117,11 +120,26 @@ export function createCampaigns({ cfg, store, ledger, actions, notify }) {
       else if (cur.welcomeDeep !== b.welcomeDeep) kept.push("welcomeDeep");
     }
     if (hasAnn(e)) {
-      if (cur.announcement?.text_zh === e.announcementZh && (cur.announcement?.text_en || "") === (e.announcementEn || "")) s.announcement = b.announcement || { enabled: false, text_zh: "", text_en: "" };
-      else kept.push("announcement");
+      const restored = b.announcement || { enabled: false, text_zh: "", text_en: "" };
+      if (sameAnn(cur.announcement, annOf(e))) s.announcement = restored;
+      else if (!sameAnn(cur.announcement, restored)) kept.push("announcement");
     }
-    if (Object.keys(p).length) await actions.setPricing(p);
-    if (Object.keys(s).length) await actions.setSite(s);
+    // The sidecar saves its files before syncing New API, so a retry must resend values that already look restored.
+    const pricingFailed = Boolean(ledger.conf("pricing.json", {})?.billing_hook?.last_error);
+    const siteFailed = Boolean(ledger.conf("site.json", {})?.billing_hook?.last_error);
+    const usesPricing = e.peakRatio != null || e.offPeakRatio != null || e.promoRatio != null;
+    if (e.cacheHitFree != null && s.cacheHitFree == null && (siteFailed || c.pending?.site)) s.cacheHitFree = cur.cacheHitFree;
+    if (Object.keys(p).length || (usesPricing && (pricingFailed || c.pending?.pricing))) {
+      c.pending = { ...c.pending, pricing: true };
+      await actions.setPricing(p);
+      c.pending.pricing = false;
+    }
+    if (Object.keys(s).length) {
+      c.pending = { ...c.pending, site: true };
+      await actions.setSite(s);
+      c.pending.site = false;
+    }
+    delete c.pending;
     return kept;
   }
 
@@ -152,13 +170,13 @@ export function createCampaigns({ cfg, store, ledger, actions, notify }) {
       c.error = err.message;
       try { await restore(c); c.status = "failed"; } catch (rerr) { c.status = "ending"; c.attempts = 1; c.retryAt = Date.now() + 60e3; c.error = `${err.message}；回復失敗：${rerr.message}`; }
       save(xs);
-      await notify.push({ key: `cmp:${c.id}:fail`, level: "critical", title: `活動開始失敗：${c.name}`, body: c.error, mail: true, force: true, link: "#/pricing?tab=campaigns" });
+      await tell({ key: `cmp:${c.id}:fail`, level: "critical", title: `活動開始失敗：${c.name}`, body: c.error, mail: true, force: true, link: "#/pricing?tab=campaigns" });
       throw err;
     }
     c.status = "active";
     c.error = null;
     save(xs);
-    await notify.push({ key: `cmp:${c.id}:start`, title: `活動已開始：${c.name}`, force: true, link: "#/pricing?tab=campaigns" });
+    await tell({ key: `cmp:${c.id}:start`, title: `活動已開始：${c.name}`, force: true, link: "#/pricing?tab=campaigns" });
     return c;
   }
 
@@ -179,12 +197,12 @@ export function createCampaigns({ cfg, store, ledger, actions, notify }) {
       c.attempts = (c.attempts || 0) + 1;
       c.retryAt = Date.now() + Math.min(30 * 60e3, 60e3 * 2 ** (c.attempts - 1));
       save(xs);
-      if (c.attempts === 1 || c.attempts % 5 === 0) await notify.push({ key: `cmp:${c.id}:endfail`, level: "critical", title: `活動結束失敗：${c.name}`, body: err.message, mail: true, force: true, link: "#/pricing?tab=campaigns" });
+      if (c.attempts === 1 || c.attempts % 5 === 0) await tell({ key: `cmp:${c.id}:endfail`, level: "critical", title: `活動結束失敗：${c.name}`, body: err.message, mail: true, force: true, link: "#/pricing?tab=campaigns" });
       throw err;
     }
     Object.assign(c, { status: "ended", endedAt: now(), error: null, attempts: 0, retryAt: null });
     save(xs);
-    await notify.push({ key: `cmp:${c.id}:end`, title: `活動已結束：${c.name}`, body: c.kept.length ? `保留了活動期間手動修改的設定：${c.kept.join("、")}` : "", force: true, link: "#/pricing?tab=campaigns" });
+    await tell({ key: `cmp:${c.id}:end`, title: `活動已結束：${c.name}`, body: c.kept.length ? `保留了活動期間手動修改的設定：${c.kept.join("、")}` : "", force: true, link: "#/pricing?tab=campaigns" });
     return c;
   }
 

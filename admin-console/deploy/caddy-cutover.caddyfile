@@ -1,13 +1,12 @@
 # Apply only after the console has been proven against live data and cutover is approved.
 # Edit /opt/cachedeep/caddy/Caddyfile in place: it is a single-file bind mount.
 
-# 1. Inside cachedeep.com, replace the @adminHtml block.
-	@adminConsole path /admin /admin/*
+# 1. Inside cachedeep.com, replace the @adminHtml block. The console is served only on admin.cachedeep.com.
+	@adminConsole path /admin /admin/* /admin.html
 	handle @adminConsole {
-		reverse_proxy 127.0.0.1:8795 {
-			import cd_upstream_client_ip
-		}
+		respond 404
 	}
+#    Append caddy-admin-host.caddyfile to the end of the Caddyfile.
 
 # 2. Inside cachedeep.com, remove the old /api/providers*, /api/admin-gate* and /api/admin* blocks and add:
 	handle /api/admin* {
@@ -22,6 +21,17 @@
 	handle /api/pay/admin* {
 		respond 404
 	}
+	handle /api/ext/trial/revoke* {
+		respond 404
+	}
+#    Replace the @newapi matcher line with:
+	@newapi path /api/user/login /api/user/login/* /api/user/auth/* /api/user/self /api/user/self/groups /api/user/aff /api/user/reset /api/user/topup /api/user/sessions /api/user/sessions/* /api/user/models /api/token* /api/verify* /api/status /api/log/* /api/data/*
+#    Then add these lines at the top of the "handle @newapi" block:
+		@adminTopup {
+			path /api/user/topup
+			not method POST OPTIONS
+		}
+		respond @adminTopup 404
 #    Then add these lines at the top of each of the "handle /api/pricing*" and "handle /api/site-config*" blocks:
 		@readOnly not method GET HEAD OPTIONS
 		respond @readOnly 404
@@ -36,6 +46,9 @@
 	handle /pay/admin* {
 		respond 404
 	}
+	handle /ext/trial/revoke* {
+		respond 404
+	}
 #    And add these lines at the top of the "handle /pay*" block:
 		@inviteWrite {
 			path /pay/invite-program*
@@ -44,5 +57,10 @@
 		respond @inviteWrite 404
 
 # 4. Inside api.cachedeep.com, replace "handle /api* {" with these lines and keep its body.
-	@clientApi path /api/user/* /api/token /api/token/* /api/verify /api/verify/* /api/status /api/log/ /api/log/self* /api/log/token* /api/data/self* /api/usage/token*
+	@clientApi path /api/user/login /api/user/login/* /api/user/auth/* /api/user/self /api/user/self/groups /api/user/aff /api/user/reset /api/user/topup /api/user/sessions /api/user/sessions/* /api/user/models /api/token /api/token/* /api/verify /api/verify/* /api/status /api/log/ /api/log/self* /api/log/token* /api/data/self* /api/usage/token*
 	handle @clientApi {
+		@adminTopup {
+			path /api/user/topup
+			not method POST OPTIONS
+		}
+		respond @adminTopup 404

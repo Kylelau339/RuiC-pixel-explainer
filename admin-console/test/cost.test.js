@@ -74,3 +74,29 @@ describe("cost and quota accounting", () => {
     assert.equal(two.events[0].source, "retry");
   });
 });
+
+describe("cost history and access", () => {
+  let f, c;
+  before(async () => { f = await fixture(); c = await f.operator(); });
+  after(() => f.close());
+
+  test("a later multiplier change keeps earlier costs", async () => {
+    f.log(f.now - 40, { upstream: UP });
+    f.app.ledger.invalidate();
+    const pool = f.app.upstream.state().pools[0];
+    f.app.upstream.savePool({ multipliers: { ...pool.multipliers, [UP]: { ...pool.multipliers[UP], plan: 0.8 } } }, pool.id);
+    assert.equal(f.app.upstream.state().pools[0].multipliers[UP].plan, 0.8);
+    assert.equal((await c("GET", "/finance?range=24h")).json.customer.credits, 0.126);
+  });
+
+  test("operators cannot change billing groups, cost inputs or channel overrides", async () => {
+    const o = await f.operator("oper3", "operator");
+    const a = f.app.upstream.state().accounts[0];
+    assert.equal((await o("PUT", "/customers/2", { group: "vip" })).status, 403);
+    assert.equal((await o("PUT", `/accounts/${a.id}`, { monthlyUsd: 1 })).status, 403);
+    assert.equal((await o("PUT", `/accounts/${a.id}`, { notes: "ok" })).status, 200);
+    assert.equal((await o("PUT", "/channels/1", { mapping: {} })).status, 403);
+    assert.equal((await o("PUT", "/channels/1", { setting: "" })).status, 403);
+    assert.equal((await o("POST", "/pools", { name: "x" })).status, 403);
+  });
+});

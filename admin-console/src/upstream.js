@@ -3,7 +3,7 @@ import { createQuota } from "./quota.js";
 import { HttpError, bad, id, iso, num, round, str } from "./util.js";
 
 const DOC = "upstream";
-const VERSION = 4;
+const VERSION = 5;
 const EMPTY = { pools: [], accounts: [], seeded: false };
 const SEED_TIERS = { 1: "plus", 2: "plus", 4: "go", 5: "go", 6: "go" };
 
@@ -34,9 +34,9 @@ const clone = (v) => structuredClone(v);
 export function multiplierFor(pool, model) {
   const table = pool?.multipliers || DEFAULT_MULTIPLIERS;
   if (table[model]) return { ...table[model], known: true };
-  // Unknown models never inherit a discounted rate from their name.
-  const fallback = table[UPSTREAM_1214] || DEFAULT_MULTIPLIERS[UPSTREAM_1214];
-  return { plan: fallback.plan, wallet: 1, known: false };
+  // Unknown models are costed at full price or the highest known rate until one is set.
+  const all = Object.values(table);
+  return { plan: Math.max(1, ...all.map((m) => m.plan || 0)), wallet: Math.max(1, ...all.map((m) => m.wallet || 0)), known: false };
 }
 
 export function creditsOf(bucket, pool) {
@@ -47,6 +47,36 @@ export function tierOf(pool, tier) {
   const tiers = pool?.tiers || DEFAULT_TIERS;
   return tiers[tier] || tiers.plus || DEFAULT_TIERS.plus;
 }
+
+export function feeOf(pool, tier) {
+  return tierOf(pool, tier).feeUsd ?? pool?.monthlyUsd ?? LOCKED.newAccountMonthlyUsd;
+}
+
+/** The cost inputs in effect at unix second `t`. History entries hold the values that applied before `until`. */
+export function at(obj, t) {
+  const h = obj?.costHistory;
+  if (!h?.length || t == null) return obj;
+  const e = h.find((x) => t < x.until);
+  return e ? { ...obj, ...e.values } : obj;
+}
+
+function recordChange(prev, next, keys, effectiveAt) {
+  const history = [...(prev.costHistory || [])];
+  if (keys.every((k) => JSON.stringify(prev[k]) === JSON.stringify(next[k]))) return history;
+  const until = Math.floor(effectiveAt / 1000);
+  const kept = history.filter((x) => x.until < until);
+  const values = Object.fromEntries(keys.map((k) => [k, clone(at(prev, until)[k] ?? null)]));
+  if (values.multipliers) {
+    // A multiplier set for the first time applies to that model's earlier usage too.
+    const added = Object.fromEntries(Object.entries(next.multipliers).filter(([m]) => !prev.multipliers[m]));
+    for (const h of kept) h.values.multipliers = { ...added, ...h.values.multipliers };
+    if (Object.keys(prev.multipliers).every((m) => JSON.stringify(prev.multipliers[m]) === JSON.stringify(next.multipliers[m]))) return kept;
+    values.multipliers = { ...added, ...values.multipliers };
+  }
+  kept.push({ until, values });
+  return kept;
+}
+const ACC_COST = ["poolId", "tier", "weeklyCredits", "fiveHourCredits", "monthlyUsd"];
 
 export function capacityOf(acc) {
   return 4 * (acc.weeklyCredits || 0);
@@ -88,8 +118,16 @@ export function amortizedSubscription(acc, start, end) {
   let stop = Infinity;
   if (acc.archived && acc.archivedAt) stop = Date.parse(acc.archivedAt) / 1000;
   if (acc.expiresAt && !acc.autoRenew) stop = Math.min(stop, Date.parse(acc.expiresAt) / 1000);
-  const overlap = Math.min(end, stop) - Math.max(start, begin);
-  return overlap > 0 ? ((acc.monthlyUsd || 0) * overlap) / MONTH : 0;
+  let from = Math.max(start, begin);
+  const to = Math.min(end, stop);
+  let total = 0;
+  for (const h of acc.costHistory || []) {
+    if (h.until <= from) continue;
+    const cut = Math.min(to, h.until);
+    if (cut > from) { total += ((h.values.monthlyUsd || 0) * (cut - from)) / MONTH; from = cut; }
+    if (from >= to) return total;
+  }
+  return to > from ? total + ((acc.monthlyUsd || 0) * (to - from)) / MONTH : total;
 }
 
 function defaultProfile(channel) {
@@ -137,6 +175,7 @@ export function createUpstream({ cfg, ledger, store }) {
       p.multipliers ||= clone(DEFAULT_MULTIPLIERS);
       for (const [m, v] of Object.entries(DEFAULT_MULTIPLIERS)) if (m.startsWith("kimi-") && !p.multipliers[m]) p.multipliers[m] = clone(v);
       p.tiers ||= clone(DEFAULT_TIERS);
+      for (const [k, t] of Object.entries(p.tiers)) t.feeUsd ??= p.id === "pool_od" ? DEFAULT_TIERS[k]?.feeUsd ?? p.monthlyUsd : p.monthlyUsd;
       p.defaultTier ||= "plus";
       const member = s.accounts.find((a) => a.poolId === p.id && a.channelId);
       p.profile ||= defaultProfile(channels.find((c) => c.id === member?.channelId));
@@ -153,6 +192,11 @@ export function createUpstream({ cfg, ledger, store }) {
       a.payments ||= [];
       a.confirmed ??= false;
       a.bonusCredits ??= 0;
+      if ((s.version || 0) < 5 && !a.confirmed && p.id === "pool_od") {
+        if (a.monthlyUsd === LOCKED.newAccountMonthlyUsd) a.monthlyUsd = feeOf(p, a.tier);
+        if (a.expiresAt && Date.parse(a.expiresAt) < Date.now() && a.autoRenew) a.expiresAt = null;
+      }
+      if (a.resetAnchor && !a.resetAnchorAt) a.resetAnchorAt = a.createdAt;
       delete a.windowBudgetUsd;
     }
     s.version = VERSION;
@@ -183,8 +227,9 @@ export function createUpstream({ cfg, ledger, store }) {
         channelId: c.id,
         label: match?.label || c.name,
         plan: match?.plan || "Go Plus",
-        monthlyUsd: num(match?.monthlyUsdCost, pool.monthlyUsd),
-        expiresAt: iso(match?.periodEndsAt),
+        tier: SEED_TIERS[c.id] || "plus",
+        monthlyUsd: DEFAULT_TIERS[SEED_TIERS[c.id] || "plus"].feeUsd,
+        expiresAt: Date.parse(match?.periodEndsAt) > Date.now() ? iso(match.periodEndsAt) : null,
         notes: match?.notes || "",
         archived: false,
         snapshot: null,
@@ -211,7 +256,9 @@ export function createUpstream({ cfg, ledger, store }) {
   function resolver() {
     const s = state();
     const pools = new Map(s.pools.map((p) => [p.id, p]));
-    const byChannel = new Map(s.accounts.filter((a) => a.channelId).map((a) => [a.channelId, a]));
+    const byChannel = new Map();
+    for (const a of s.accounts) for (const cid of a.pastChannels || []) byChannel.set(cid, a);
+    for (const a of s.accounts) if (a.channelId) byChannel.set(a.channelId, a);
     const fallback = s.accounts.find((a) => !a.archived) || s.accounts[0] || null;
     const clones = ledger.cloneMap();
     return (channelId) => {
@@ -225,9 +272,13 @@ export function createUpstream({ cfg, ledger, store }) {
   function coster() {
     const resolve = resolver();
     const overflow = quota.overflowIndex();
+    const pools = new Map(state().pools.map((p) => [p.id, p]));
     return (b) => {
-      const { acc, pool } = resolve(b.channel);
-      const custom = b.model !== PUBLIC_MODEL ? ledger.usage.modelPricing(b.model) : null;
+      const r = resolve(b.channel);
+      const t = b.t ?? b.hour;
+      const acc = at(r.acc, t);
+      const pool = at(pools.get(acc?.poolId) || r.pool, t);
+      const custom = b.model !== PUBLIC_MODEL ? at(ledger.usage.modelPricing(b.model), t) : null;
       const table = multiplierFor(pool, b.upstream);
       const m = custom && !table.known ? { plan: custom.multiplier, wallet: custom.multiplier, known: true } : table;
       const credits = b.face * m.plan;
@@ -255,7 +306,7 @@ export function createUpstream({ cfg, ledger, store }) {
       w.credits += c.credits; w.cost += c.cost; w.sell += b.sellUsd; w.requests += b.requests;
       week.set(b.channel, w);
     }
-    const accounts = s.accounts.map((a) => {
+    const accounts = s.accounts.filter((a) => !a.deleted).map((a) => {
       const pool = pools.get(a.poolId) || s.pools[0];
       const channel = chMap.get(a.channelId) || null;
       const estimate = quota.estimate(a, pool, channel);
@@ -322,7 +373,7 @@ export function createUpstream({ cfg, ledger, store }) {
       if (!/^[a-z0-9_-]+$/.test(key)) throw bad("invalid_tier", "方案代號無效");
       const weekly = positive(v?.weekly, 0, "每週點數");
       if (!weekly) throw bad("invalid_tier", "每週點數需大於 0");
-      out[key] = { label: str(v.label, 30) || key, weekly, fiveHour: positive(v.fiveHour, null, "5 小時點數") || null, monthly: weekly * 4 };
+      out[key] = { label: str(v.label, 30) || key, weekly, fiveHour: positive(v.fiveHour, null, "5 小時點數") || null, monthly: weekly * 4, feeUsd: positive(v.feeUsd, prev?.[key]?.feeUsd ?? DEFAULT_TIERS[key]?.feeUsd ?? null, "方案月費") };
     }
     if (!Object.keys(out).length) throw bad("invalid_tier", "至少需要一個方案");
     return out;
@@ -353,6 +404,8 @@ export function createUpstream({ cfg, ledger, store }) {
     };
   }
 
+  const effective = (input) => (input.effectiveAt ? Date.parse(iso(input.effectiveAt) || "") || Date.now() : Date.now());
+
   function savePool(input, poolId) {
     const s = state();
     const prev = poolId ? s.pools.find((p) => p.id === poolId) : null;
@@ -375,6 +428,7 @@ export function createUpstream({ cfg, ledger, store }) {
       notes: str(input.notes ?? prev?.notes, 1000),
       createdAt: prev?.createdAt || new Date().toISOString(),
     };
+    pool.costHistory = prev ? recordChange(prev, pool, ["multipliers"], effective(input)) : [];
     if (prev) Object.assign(prev, pool); else s.pools.push(pool);
     store.putDoc(DOC, s);
     return pool;
@@ -382,7 +436,7 @@ export function createUpstream({ cfg, ledger, store }) {
 
   function deletePool(poolId) {
     const s = state();
-    if (s.accounts.some((a) => a.poolId === poolId)) throw bad("pool_in_use", "請先移走此池內的帳號");
+    if (s.accounts.some((a) => a.poolId === poolId || (a.costHistory || []).some((h) => h.values.poolId === poolId))) throw bad("pool_in_use", "請先移走此池內的帳號");
     if (s.pools.length <= 1) throw bad("last_pool", "至少保留一個帳號池");
     s.pools = s.pools.filter((p) => p.id !== poolId);
     store.putDoc(DOC, s);
@@ -391,7 +445,7 @@ export function createUpstream({ cfg, ledger, store }) {
   function saveAccount(input, accId, by = "") {
     const s = state();
     const prev = accId ? s.accounts.find((a) => a.id === accId) : null;
-    if (accId && !prev) throw new HttpError(404, "not_found", "找不到上游帳號");
+    if (accId && (!prev || prev.deleted)) throw new HttpError(404, "not_found", "找不到上游帳號");
     const pool = s.pools.find((p) => p.id === (input.poolId ?? prev?.poolId)) || s.pools[0];
     const label = str(input.label ?? prev?.label, 120);
     if (!label) throw bad("label_required", "請填寫帳號名稱");
@@ -417,7 +471,7 @@ export function createUpstream({ cfg, ledger, store }) {
       tier,
       weeklyCredits: positive(input.weeklyCredits, retier ? t.weekly : prev.weeklyCredits, "每週點數") || t.weekly,
       fiveHourCredits: input.fiveHourCredits === undefined ? (retier ? t.fiveHour : prev.fiveHourCredits) : positive(input.fiveHourCredits, null, "5 小時點數") || null,
-      monthlyUsd: positive(input.monthlyUsd, prev?.monthlyUsd ?? pool.monthlyUsd, "月費"),
+      monthlyUsd: positive(input.monthlyUsd, retier ? feeOf(pool, tier) : prev.monthlyUsd, "月費"),
       billingStart: input.billingStart === undefined ? prev?.billingStart ?? new Date().toISOString() : iso(input.billingStart) || prev?.billingStart || new Date().toISOString(),
       autoRenew: input.autoRenew === undefined ? prev?.autoRenew ?? true : Boolean(input.autoRenew),
       resetAnchor: input.resetAnchor === undefined ? prev?.resetAnchor ?? null : iso(input.resetAnchor),
@@ -433,6 +487,12 @@ export function createUpstream({ cfg, ledger, store }) {
       history: prev?.history ?? [],
       createdAt: prev?.createdAt || new Date().toISOString(),
     };
+    const stamp = new Date().toISOString();
+    acc.resetAnchorAt = !acc.resetAnchor ? null : acc.resetAnchor === prev?.resetAnchor ? prev.resetAnchorAt || stamp : stamp;
+    acc.bonusAt = !acc.bonusCredits ? null : acc.bonusCredits === prev?.bonusCredits ? prev.bonusAt || stamp : stamp;
+    acc.pastChannels = [...new Set([...(prev?.pastChannels || []), ...(prev?.channelId && prev.channelId !== channelId ? [prev.channelId] : [])])].filter((c) => c !== channelId);
+    // Confirming a seeded account corrects its original values, so that first edit applies to its history.
+    acc.costHistory = prev ? (prev.confirmed ? recordChange(prev, acc, ACC_COST, effective(input)) : prev.costHistory || []) : [];
     if (prev) Object.assign(prev, acc); else s.accounts.push(acc);
     store.putDoc(DOC, s);
     return acc;
@@ -440,8 +500,33 @@ export function createUpstream({ cfg, ledger, store }) {
 
   function deleteAccount(accId) {
     const s = state();
-    s.accounts = s.accounts.filter((a) => a.id !== accId);
+    const a = s.accounts.find((x) => x.id === accId && !x.deleted);
+    if (!a) throw new HttpError(404, "not_found", "找不到上游帳號");
+    if (a.channelId || a.pastChannels?.length || a.payments?.length) {
+      // Keep the cost inputs so past usage stays costed with this account.
+      if (a.channelId) a.pastChannels = [...new Set([...(a.pastChannels || []), a.channelId])];
+      Object.assign(a, { channelId: null, archived: true, archivedAt: a.archivedAt || new Date().toISOString(), deleted: true });
+    } else s.accounts = s.accounts.filter((x) => x !== a);
     store.putDoc(DOC, s);
+  }
+
+  function retireChannel(cid) {
+    const s = state();
+    const a = s.accounts.find((x) => x.channelId === cid);
+    if (!a) return;
+    a.pastChannels = [...new Set([...(a.pastChannels || []), cid])];
+    Object.assign(a, { channelId: null, archived: true, archivedAt: a.archivedAt || new Date().toISOString() });
+    store.putDoc(DOC, s);
+  }
+
+  /** Cash cost per credit across a pool's active accounts, weighted by capacity. */
+  function poolUnit(poolId) {
+    const s = state();
+    const pool = s.pools.find((p) => p.id === poolId) || s.pools[0];
+    const members = s.accounts.filter((a) => a.poolId === pool.id && !a.archived && capacityOf(a) > 0);
+    const cap = members.reduce((t, a) => t + capacityOf(a), 0);
+    const unit = cap > 0 ? members.reduce((t, a) => t + (a.monthlyUsd || 0), 0) / cap : unitOf({ monthlyUsd: feeOf(pool, pool.defaultTier), weeklyCredits: tierOf(pool, pool.defaultTier).weekly });
+    return { pool, unit, accounts: members.length };
   }
 
   function addPayment(accId, input, by) {
@@ -492,7 +577,7 @@ export function createUpstream({ cfg, ledger, store }) {
     return acc;
   }
 
-  return { state, view, resolver, coster, quota, savePool, deletePool, saveAccount, deleteAccount, snapshot, addPayment, removePayment };
+  return { state, view, resolver, coster, quota, savePool, deletePool, saveAccount, deleteAccount, retireChannel, poolUnit, snapshot, addPayment, removePayment };
 }
 
 const VISION_PROMPT = `Read this OpenDesign billing / Coding Plan screenshot and answer with JSON only:

@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { redact } from "./util.js";
 
 const SECRET_KEYS = /pass(word|wd|phrase)|secret|token|key|totp|image|^current$|^next$|^code$|^currentCode$/i;
+const OVERRIDE_KEYS = /^(headerOverride|header_override|paramOverride|param_override|setting|settings)$/;
 const COUNT_KEYS = new Set(["maxTokens", "max_tokens", "max_tokens_cap", "input_tokens"]);
 
 function scrub(value, depth = 0) {
@@ -13,7 +14,7 @@ function scrub(value, depth = 0) {
   if (typeof value === "object") {
     const out = {};
     for (const [k, v] of Object.entries(value)) {
-      out[k] = SECRET_KEYS.test(k) && !(COUNT_KEYS.has(k) && (v == null || typeof v === "number")) ? "[redacted]" : scrub(v, depth + 1);
+      out[k] = OVERRIDE_KEYS.test(k) && v && (typeof v === "string" || /override/i.test(k)) ? "[redacted]" : SECRET_KEYS.test(k) && !(COUNT_KEYS.has(k) && (v == null || typeof v === "number")) ? "[redacted]" : scrub(v, depth + 1);
     }
     return out;
   }

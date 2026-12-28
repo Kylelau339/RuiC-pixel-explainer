@@ -60,3 +60,37 @@ BEGIN
     END
   WHERE id = NEW.id;
 END;
+
+-- Any other mapped public model: hide the upstream id the same way.
+DROP TRIGGER IF EXISTS cd_scrub_mapped_log_insert;
+CREATE TRIGGER cd_scrub_mapped_log_insert
+AFTER INSERT ON logs
+FOR EACH ROW
+WHEN COALESCE(NEW.model_name, '') NOT IN ('', 'deepseek-v4.1-flash', 'kimi-k3.2-flash')
+  AND NEW.model_name NOT LIKE '%-eco'
+  AND NEW.model_name NOT LIKE '%-1214'
+  AND CASE WHEN json_valid(NEW.other) AND json_type(NEW.other) = 'object' THEN
+    COALESCE(json_extract(NEW.other, '$.upstream_model_name'), json_extract(NEW.other, '$.response_model.upstream_model'), NEW.model_name) NOT IN ('', NEW.model_name)
+    OR COALESCE(json_extract(NEW.other, '$.response_model.returned_model'), NEW.model_name) NOT IN ('', NEW.model_name)
+  ELSE 0 END
+BEGIN
+  UPDATE logs SET
+    content = CASE
+      WHEN instr(NEW.model_name, COALESCE(json_extract(NEW.other, '$.upstream_model_name'), json_extract(NEW.other, '$.response_model.upstream_model'), '')) > 0 THEN NEW.content
+      ELSE replace(COALESCE(NEW.content, ''),
+        COALESCE(json_extract(NEW.other, '$.upstream_model_name'), json_extract(NEW.other, '$.response_model.upstream_model')),
+        NEW.model_name)
+    END,
+    other = json_set(
+      CASE
+        WHEN instr(NEW.model_name, COALESCE(json_extract(NEW.other, '$.upstream_model_name'), json_extract(NEW.other, '$.response_model.upstream_model'), '')) > 0
+          THEN json_remove(NEW.other, '$.is_model_mapped', '$.upstream_model_name', '$.response_model')
+        ELSE replace(
+          json_remove(NEW.other, '$.is_model_mapped', '$.upstream_model_name', '$.response_model'),
+          COALESCE(json_extract(NEW.other, '$.upstream_model_name'), json_extract(NEW.other, '$.response_model.upstream_model')),
+          NEW.model_name)
+      END,
+      '$.admin_info.cd_upstream_model',
+      COALESCE(json_extract(NEW.other, '$.upstream_model_name'), json_extract(NEW.other, '$.response_model.upstream_model'), NEW.model_name))
+  WHERE id = NEW.id;
+END;

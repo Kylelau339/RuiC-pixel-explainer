@@ -1,5 +1,5 @@
 import { act, api, banner, bar, btn, card, compact, confirmRun, dec, deep, dialog, duration, empty, errorBox, formDialog, h, int, kpi, kv, localList, mount, pill, select, skeleton, tabView, table, time, toast, usd } from "../ui.js";
-import { customerLink, lookupCustomer, mono, sub } from "./shared.js";
+import { customerLink, customerPicker, lookupCustomer, mono, sub } from "./shared.js";
 import { MODE } from "./tokens.js";
 
 const ST = { intent: ["待付款", "warn"], paid_unredeemed: ["已付款未兌換", "info"], active: ["使用中", "ok"], expired: ["已過期", ""], failed: ["失敗", "bad"], paused: ["已暫停", "warn"], revoked: ["已撤銷", "bad"] };
@@ -18,7 +18,7 @@ export default async function (ctx) {
   const grant = (userId) => formDialog("發放通行證", [
     { k: "userId", label: "客戶 ID", type: "number", min: 1, step: 1, value: userId, required: true },
     { k: "planId", label: "方案", type: "select", value: plans[0]?.id, options: plans.map((p) => [p.id, p.name]) },
-  ], async (v, idempotencyKey) => { await act("/passes/grant", { body: { ...v, idempotencyKey } }); toast("已發放通行證"); ctx.reload(); }, { ok: "發放", review: async (v) => {
+  ], async (v, idempotencyKey) => { await act("/passes/grant", { body: { ...v, idempotencyKey } }); toast("已發放通行證"); ctx.reload(); }, { ok: "發放", extra: customerPicker("userId", userId), review: async (v) => {
     const p = plans.find((x) => x.id === v.planId);
     if (!p) throw new Error("請選擇方案");
     const c = await lookupCustomer(v.userId);

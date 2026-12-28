@@ -124,7 +124,7 @@ export function createFinance({ cfg, ledger, store, upstream, passes }) {
       if (o.product === "pass") { pass.orders += 1; pass.revenueUsd += gross; pass.feesUsd += m.feeUsd; }
       const pk = o.packId || o.packLabel || "other";
       const pm = mix.get(pk) || { pack: pk, label: o.packLabel || pk, orders: 0, deep: 0, usd: 0 };
-      pm.orders += 1; pm.deep += num(o.deep); pm.usd += gross; mix.set(pk, pm);
+      pm.orders += 1; pm.deep += num(o.deep) * (1 - back); pm.usd += gross; mix.set(pk, pm);
       const d = at(t);
       d.revenue += gross;
       d.fees += m.feeUsd;
@@ -149,13 +149,13 @@ export function createFinance({ cfg, ledger, store, upstream, passes }) {
       let pm = byPublic.get(r.model);
       if (!pm) byPublic.set(r.model, (pm = publicRow(r.model)));
       for (const [up, share] of ledger.usage.parts(r)) {
-        const x = cost({ channel: r.channel, hour, model: r.model, upstream: up, face: face * share });
-        c += x.cost; cr += x.credits; wallet += x.wallet;
+        const x = cost({ channel: r.channel, hour, t: r.t, model: r.model, upstream: up, face: face * share });
+        c += x.cost; cr += x.credits; wallet += x.wallet; at(r.t).cost += x.wallet;
         if (r.cacheFree && r.hit) cacheCost += cacheFace * share * x.multiplier * x.unit;
         pm.upstreams.add(up);
         const mm = byModel.get(up) || { model: up, requests: 0, face: 0, credits: 0, cost: 0, multiplier: x.multiplier, known: x.known };
         mm.requests += share; mm.face += face * share; mm.credits += x.credits; mm.cost += x.cost; byModel.set(up, mm);
-        if (!internal.has(r.user)) { const rt = r.route || routeOf(up); cust[r.model !== PUBLIC_MODEL ? "otherFace" : rt === "eco" ? "ecoFace" : "flashFace"] += face * share; }
+        if (!internal.has(r.user) && !r.trial && !waived.has(r.id)) { const rt = r.route || routeOf(up); cust[r.model !== PUBLIC_MODEL ? "otherFace" : rt === "eco" ? "ecoFace" : "flashFace"] += face * share; }
       }
       total += 1;
       if (!r.upstream && !r.route && r.model === PUBLIC_MODEL) estimated += 1;
@@ -177,7 +177,7 @@ export function createFinance({ cfg, ledger, store, upstream, passes }) {
       pm.requests += 1; pm.tokens += r.prompt + r.out; pm.faceUsd += face; pm.credits += cr; pm.costUsd += c; pm.sellUsd += sell;
       cust.requests += 1; cust.tokens += r.prompt + r.out; cust.prompt += r.prompt; cust.cache += r.hit;
       cust.face += face; cust.credits += cr; cust.cost += c; cust.sell += sell;
-      if (r.cacheFree) cust.forgone += ledger.usage.forgone(r);
+      if (r.cacheFree) { const f = ledger.usage.forgone(r); cust.forgone += f; pm.forgoneUsd += f; }
       d.customerCost += c; d.requests += 1; d.prompt += r.prompt; d.cache += r.hit;
       if (r.zero) { promo.zeroPrice += c; continue; }
       const s = fund.splits.get(r.id);
@@ -198,7 +198,7 @@ export function createFinance({ cfg, ledger, store, upstream, passes }) {
     for (let t = slot(start); t < w.end; t += step) {
       const d = at(t);
       const a = Math.max(t, start), b = Math.min(t + step, w.end);
-      d.cost = st.accounts.reduce((s, acc) => s + amortizedSubscription(acc, a, b), 0);
+      d.cost += st.accounts.reduce((s, acc) => s + amortizedSubscription(acc, a, b), 0);
     }
     const payments = st.accounts.flatMap((a) => (a.payments || []).filter((p) => inRange(Date.parse(p.at) / 1000)).map((p) => ({ ...p, account: a.label })));
     const grants = {};
@@ -235,8 +235,14 @@ export function createFinance({ cfg, ledger, store, upstream, passes }) {
     }
     let previous = null;
     if (w.start > 0) {
-      const span = w.end - w.start;
-      const p = compute({ range: w.range, start: w.start - span, end: w.start });
+      const shift = { today: 86400, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400 }[w.range] || w.end - w.start;
+      let prev = { start: w.start - shift, end: w.end - shift };
+      if (w.range === "mtd") {
+        const [y, m] = dayKey(w.start).split("-").map(Number);
+        const ps = Date.parse(`${m === 1 ? y - 1 : y}-${String(m === 1 ? 12 : m - 1).padStart(2, "0")}-01T00:00:00+08:00`) / 1000;
+        prev = { start: ps, end: Math.min(w.start, ps + (w.end - w.start)) };
+      }
+      const p = compute({ range: w.range, ...prev });
       previous = { revenueUsd: round(p.revenue), feesUsd: round(p.fees), costUsd: round(p.amortized), profitUsd: round(p.revenue - p.fees - p.amortized), recognizedUsd: round(p.cust.recognized), marginUsd: round(p.cust.recognized - p.cust.cost) };
     }
     const passUsage = passes.usageBetween(w.start, w.end);
@@ -277,7 +283,7 @@ export function createFinance({ cfg, ledger, store, upstream, passes }) {
       liabilityUsd: round(liability, 2),
       paidLiabilityUsd: round(paidLiability, 2),
       channels: [...x.byChannel.values()].sort((a, b) => b.cost - a.cost).map((c) => {
-        const acc = x.st.accounts.find((a) => a.channelId === c.channel);
+        const acc = x.st.accounts.find((a) => a.channelId === c.channel) || x.st.accounts.find((a) => a.pastChannels?.includes(c.channel));
         return { ...r4(c), name: acc?.label || names.get(c.channel) || `渠道 ${c.channel}`, unitUsd: round(unitOf(acc)) };
       }),
       publicModels: publicList(x.byPublic),
@@ -295,13 +301,13 @@ export function createFinance({ cfg, ledger, store, upstream, passes }) {
   }
 
   function publicModels() {
-    const reg = store.doc("models", []);
+    const reg = [...store.doc("models", []), ...store.doc("models_archived", []).map((m) => ({ ...m, status: "deleted" }))];
     return [{ name: PUBLIC_MODEL, label: "DeepSeek V4.1 Flash", status: "published", listed: true }, ...reg.map((m) => ({ name: m.name, label: m.label || m.name, status: m.status, listed: Boolean(m.preset) || ["published", "publishing", "external"].includes(m.status) }))];
   }
-  const publicRow = (model) => ({ model, requests: 0, tokens: 0, faceUsd: 0, credits: 0, sellUsd: 0, recognizedUsd: 0, costUsd: 0, internalCostUsd: 0, internalRequests: 0, upstreams: new Set() });
+  const publicRow = (model) => ({ model, requests: 0, tokens: 0, faceUsd: 0, credits: 0, sellUsd: 0, recognizedUsd: 0, costUsd: 0, forgoneUsd: 0, internalCostUsd: 0, internalRequests: 0, upstreams: new Set() });
   function publicList(map) {
     const labels = new Map(publicModels().map((m) => [m.name, m]));
-    return [...map.values()].map((m) => ({ ...r4({ ...m, marginUsd: m.recognizedUsd - m.costUsd }), label: labels.get(m.model)?.label || m.model, status: labels.get(m.model)?.status || "", upstreams: [...m.upstreams].sort() }));
+    return [...map.values()].map((m) => ({ ...r4({ ...m, marginUsd: m.recognizedUsd - m.costUsd }), marginPct: m.recognizedUsd > 0 ? round((m.recognizedUsd - m.costUsd) / m.recognizedUsd, 4) : null, label: labels.get(m.model)?.label || m.model, status: labels.get(m.model)?.status || "", upstreams: [...m.upstreams].sort() }));
   }
 
   function customerMargin(uid, w) {
@@ -317,14 +323,14 @@ export function createFinance({ cfg, ledger, store, upstream, passes }) {
       let pm = byPublic.get(r.model);
       if (!pm) byPublic.set(r.model, (pm = publicRow(r.model)));
       for (const [up, share] of ledger.usage.parts(r)) {
-        const x = cost({ channel: r.channel, hour, model: r.model, upstream: up, face: face * share });
+        const x = cost({ channel: r.channel, hour, t: r.t, model: r.model, upstream: up, face: face * share });
         c += x.cost; credits += x.credits;
         pm.costUsd += x.cost; pm.credits += x.credits; pm.upstreams.add(up);
       }
       const s = waived.has(r.id) ? 0 : r.quota / LOCKED.quotaPerUsd;
       const rec = fund.splits.get(r.id)?.revenue || 0;
       sell += s; recognized += rec;
-      pm.requests += 1; pm.tokens += r.prompt + r.out; pm.faceUsd += face; pm.sellUsd += s; pm.recognizedUsd += rec;
+      pm.requests += 1; pm.tokens += r.prompt + r.out; pm.faceUsd += face; pm.sellUsd += s; pm.recognizedUsd += rec; if (r.cacheFree) pm.forgoneUsd += ledger.usage.forgone(r);
     }
     return { ...r4({ recognizedUsd: recognized, costUsd: c, credits, sellUsd: sell, marginUsd: recognized - c }), models: publicList(byPublic) };
   }
@@ -338,11 +344,13 @@ export function createFinance({ cfg, ledger, store, upstream, passes }) {
     const rf = refunds();
     const cny = fx();
     const internal = internalSet();
-    const who = (uid) => ({ userId: uid, username: users.get(uid)?.username || "", email: users.get(uid)?.email || "", internal: internal.has(uid) });
+    const who = (uid) => ({ userId: uid, username: users.get(uid)?.username || "", email: users.get(uid)?.email || "", internal: internal.has(uid), balanceDeep: users.has(uid) ? round(users.get(uid).balanceDeep, 2) : null });
+    const reversed = new Set();
+    for (const r of Object.values(rf)) for (const d of r.debits || []) if (d.kind === "bonus" && d.state === "done") reversed.add(d.orderId);
     const settled = new Set();
     const orders = ledger.orders();
     const related = new Map();
-    for (const o of orders) if (o.relatedOrderId) related.set(o.relatedOrderId, [...(related.get(o.relatedOrderId) || []), { id: o.id, label: o.packLabel || o.rail, deep: num(o.deep), userId: o.uid, username: users.get(o.uid)?.username || "", paid: o.status === "paid" }]);
+    for (const o of orders) if (o.relatedOrderId) related.set(o.relatedOrderId, [...(related.get(o.relatedOrderId) || []), { id: o.id, label: o.packLabel || o.rail, deep: num(o.deep), userId: o.uid, username: users.get(o.uid)?.username || "", balanceDeep: users.has(o.uid) ? round(users.get(o.uid).balanceDeep, 2) : null, paid: o.status === "paid", reversed: reversed.has(o.id) }]);
     const rows = orders.map((o) => {
       if (o.idempotencyKey) settled.add(`${o.userId}::${o.idempotencyKey}`);
       const paid = isPaidRail(o.rail);
@@ -350,7 +358,7 @@ export function createFinance({ cfg, ledger, store, upstream, passes }) {
       const r = rf[o.id];
       const back = refundShare(o, r);
       let status = o.status;
-      if (!paid && status === "paid") status = "granted";
+      if (!paid && status === "paid") status = reversed.has(o.id) ? "reversed" : "granted";
       if (r) status = r.status === "refunded" ? (back < 1 ? "partially_refunded" : "refunded") : r.status === "requested" ? "refund_requested" : "refund_review";
       return {
         id: o.id,
@@ -366,6 +374,7 @@ export function createFinance({ cfg, ledger, store, upstream, passes }) {
         gross: m.gross,
         fee: round(m.fee, 2),
         grossUsd: round(m.grossUsd),
+        netUsd: round(m.grossUsd * (1 - back)),
         reference: o.tradeNo || o.checkoutSessionId || o.redeemCode || "",
         note: o.note || "",
         relatedOrderId: o.relatedOrderId || null,
@@ -403,5 +412,6 @@ export function createFinance({ cfg, ledger, store, upstream, passes }) {
     return rows.sort((a, b) => String(b.at).localeCompare(String(a.at)));
   }
 
-  return { report, orderList, paidOrders, refunds, refundShare, money, settings, saveSettings, internalSet, customerMargin, publicModels, fundingOf, setPacks, packList };
+  const modelReport = (range) => publicList(compute(rangeWindow(range)).byPublic);
+  return { report, modelReport, orderList, paidOrders, refunds, refundShare, money, settings, saveSettings, internalSet, customerMargin, publicModels, fundingOf, setPacks, packList };
 }

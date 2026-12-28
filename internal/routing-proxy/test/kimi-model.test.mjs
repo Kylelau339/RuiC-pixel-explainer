@@ -151,7 +151,7 @@ test("Kimi errors hide the upstream id", async () => {
 
 test("Kimi on completions and responses points to chat completions", async () => {
   for (const p of ["/v1/completions", "/v1/responses", "/v1/messages", `/v1beta/models/${KIMI}:generateContent`]) {
-    const { res, text } = await call(KIMI, {}, p);
+    const { res, text } = await call(KIMI, { max_output_tokens: 90000, max_tokens: 90000 }, p);
     assert.equal(res.status, 400);
     assert.equal(JSON.parse(text).error.code, "unsupported_endpoint");
     assert.equal(seen.length, 0);
@@ -300,4 +300,11 @@ test("Kimi output defaults to its limit and folds case-variant keys", async () =
   await call(KIMI, { Max_Output_Tokens: 90000 });
   assert.equal(seen[0].max_tokens, 32000);
   assert.equal(seen[0].Max_Output_Tokens, undefined);
+  await call(FLASH, { max_completion_tokens: 40, max_output_tokens: 900 });
+  assert.equal(seen[0].max_completion_tokens, 40);
+  assert.equal(seen[0].max_tokens, undefined);
+  assert.equal(seen[0].max_output_tokens, undefined);
+  await call(KIMI, { max_completion_tokens: 100, max_output_tokens: 90000 });
+  assert.equal(seen[0].max_completion_tokens, 100);
+  assert.equal(seen[0].max_tokens, undefined);
 });

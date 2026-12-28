@@ -18,6 +18,16 @@ export function createNetwork({ cfg, ledger, gateway, upstream }) {
     });
   }
 
+  function kimiProbe() {
+    return cache.get("kimi-probe", () => {
+      const t = tailLines(path.join(cfg.statusDir, "probes-kimi.jsonl"), 256 * 1024);
+      const p = t?.lines.map((l) => parseJson(l, null)).filter((x) => x?.at).at(-1);
+      if (!p) return null;
+      const stale = Date.now() - Date.parse(p.at) > 45 * 60000;
+      return { at: p.at, state: stale ? "stale" : p.state, ms: p.ms ?? null, error: p.error ? redact(p.error) : undefined };
+    });
+  }
+
   function status() {
     const list = probes();
     const latest = list[list.length - 1] || null;
@@ -65,6 +75,7 @@ export function createNetwork({ cfg, ledger, gateway, upstream }) {
       recent: list.slice(-90).map((p) => ({ at: p.at, ms: p.ms, state: p.state })),
       incidents: incidents.slice(-12).reverse(),
       alertState: readJsonFile(path.join(cfg.statusDir, "alert-state.json"), null),
+      kimi: kimiProbe(),
     };
   }
 
@@ -254,5 +265,5 @@ export function createNetwork({ cfg, ledger, gateway, upstream }) {
     };
   }
 
-  return { status, routeMix, services, report, latency, concurrency, payments, healLog, invalidate: () => cache.clear() };
+  return { status, kimiProbe, routeMix, services, report, latency, concurrency, payments, healLog, invalidate: () => cache.clear() };
 }

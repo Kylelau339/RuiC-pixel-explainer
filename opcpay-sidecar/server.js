@@ -110,6 +110,7 @@ import {
   getBillingStatus,
   runFreeCardBillingOnce,
 } from "./lib/free-card-billing.js";
+import { normalizeConsoleModels, readConsoleModels, writeConsoleModels } from "./lib/console-models.js";
 import { createRefund, fullyRefunded, readRefunds, updateRefund } from "./lib/refunds.js";
 import { allHolidayRanges, allMakeupWorkdays, coveredHolidayYears, extraHolidayYears, writeHolidayYear } from "./lib/cn-holidays.js";
 import {
@@ -3912,7 +3913,7 @@ async function handler(req, res) {
     if (req.method === "GET" && pathname === "/admin/console-ops") {
       const me = await requireAdminOrSend(req, res);
       if (!me) return;
-      return send(req, res, 200, { ok: true, features: ["refunds", "group_ratio", "holidays"] });
+      return send(req, res, 200, { ok: true, features: ["refunds", "group_ratio", "holidays", "model_pricing"] });
     }
     if (req.method === "GET" && pathname === "/admin/refunds") {
       const me = await requireAdminOrSend(req, res);
@@ -3938,6 +3939,18 @@ async function handler(req, res) {
       }
       const result = await patchNewApiGroupRatio(patch);
       return send(req, res, result.ok ? 200 : 502, result);
+    }
+    if (pathname === "/admin/console-models" && (req.method === "GET" || req.method === "PUT")) {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      if (req.method === "GET") return send(req, res, 200, { ok: true, models: readConsoleModels() });
+      const models = normalizeConsoleModels((await readJson(req))?.models);
+      if (!models) return send(req, res, 400, { ok: false, error: "invalid_models" });
+      writeConsoleModels(models);
+      const group = await syncNewApiGroupRatio(readPricing());
+      const cache = await syncNewApiCacheRatio(Boolean(readSiteConfig().promo?.cacheHitFree));
+      const ok = group.ok && cache.ok;
+      return send(req, res, ok ? 200 : 502, { ok, models, error: ok ? undefined : (group.ok ? cache.detail : group.detail) });
     }
     if (pathname === "/admin/holidays" && (req.method === "GET" || req.method === "PUT")) {
       const me = await requireAdminOrSend(req, res);
@@ -4010,7 +4023,7 @@ server.listen(PORT, BIND, () => {
   );
   startFreeCardBilling();
   startSettleRecover(pay);
-  startStatusHistoryJob();
+  startStatusHistoryJob(Number(process.env.CD_STATUS_PROBE_INTERVAL_MS || 60000));
   startPricingWindowSync();
   // API-134: keep GroupRatio=0 inside free window; restore when it ends.
   startFreeApiPromoSync({ syncGroupRatio: syncNewApiGroupRatio });

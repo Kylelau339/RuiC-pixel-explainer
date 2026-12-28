@@ -36,6 +36,8 @@ export function createRefunds({ store, ledger, gateway, actions, passes }) {
   const saveLocal = (rec) => { store.updateDoc("refunds", {}, (d) => { d[rec.orderId] = { ...rec, updatedAt: new Date().toISOString() }; }); return rec; };
 
   async function local(o, input) {
+    const shared = ledger.pay("refunds.json", {}).refunds?.[o.id];
+    if (shared && shared.status !== "cancelled") throw new HttpError(409, "refund_exists", ERRORS.refund_exists);
     const prev = store.doc("refunds", {})[o.id];
     if (prev && prev.status !== "cancelled") {
       if (input.idempotencyKey && prev.idempotencyKey === input.idempotencyKey) return prev;
@@ -80,7 +82,7 @@ export function createRefunds({ store, ledger, gateway, actions, passes }) {
       const input = { amount, debit: !isPass && Boolean(body.debit), reverseBonus: !isPass && Boolean(body.reverseBonus), viaStripe: Boolean(body.viaStripe), providerRefundId: str(body.providerRefundId, 120), note, by, idempotencyKey: str(body.idempotencyKey, 80) };
       const localPrev = store.doc("refunds", {})[o.id];
       if (localPrev && localPrev.status !== "cancelled" && localPrev.idempotencyKey !== input.idempotencyKey) throw new HttpError(409, "refund_exists", ERRORS.refund_exists);
-      const refund = (await remote()) && !localPrev
+      const refund = (await remote()) && (!localPrev || localPrev.status === "cancelled")
         ? (await wrap(() => gateway.sidecar(`/api/pay/admin/refunds/${encodeURIComponent(o.id)}`, { method: "POST", body: input, timeout: 60000 }))).refund
         : await local(o, input);
       let passRevoked = null;
@@ -97,7 +99,7 @@ export function createRefunds({ store, ledger, gateway, actions, passes }) {
       if (!["cancel", "resolve", "note"].includes(action)) throw bad("invalid_action", "不支援的操作");
       const payload = { action, by, debitApplied: Boolean(body.debitApplied), note: body.note == null ? undefined : str(body.note, 300), providerRefundId: body.providerRefundId == null ? undefined : str(body.providerRefundId, 120) };
       const rec = store.doc("refunds", {})[orderId];
-      if (!rec) return (await wrap(() => gateway.sidecar(`/api/pay/admin/refunds/${encodeURIComponent(orderId)}`, { method: "PATCH", body: payload }))).refund;
+      if (!rec || (rec.status === "cancelled" && ledger.pay("refunds.json", {}).refunds?.[orderId])) return (await wrap(() => gateway.sidecar(`/api/pay/admin/refunds/${encodeURIComponent(orderId)}`, { method: "PATCH", body: payload }))).refund;
       if (rec.status === "cancelled") throw new HttpError(404, "refund_not_found", ERRORS.refund_not_found);
       const debits = rec.debits || (rec.debited ? [{ deep: rec.debited, state: "done" }] : []);
       if (action === "cancel") {

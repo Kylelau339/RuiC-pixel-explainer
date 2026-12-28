@@ -3,7 +3,7 @@ import { createQuota } from "./quota.js";
 import { HttpError, bad, id, iso, num, round, str } from "./util.js";
 
 const DOC = "upstream";
-const VERSION = 3;
+const VERSION = 4;
 const EMPTY = { pools: [], accounts: [], seeded: false };
 const SEED_TIERS = { 1: "plus", 2: "plus", 4: "go", 5: "go", 6: "go" };
 
@@ -123,6 +123,16 @@ export function jsonObject(v, label) {
 export function createUpstream({ cfg, ledger, store }) {
   function migrate(s) {
     const channels = ledger.channels();
+    // A Kimi clone shares its source channel's upstream account.
+    for (const a of [...s.accounts]) {
+      const src = channels.find((c) => c.id === a.channelId)?.sourceId;
+      if (!src) continue;
+      const home = s.accounts.find((x) => x.channelId === src);
+      if (!home) { a.channelId = src; continue; }
+      home.payments = [...(home.payments || []), ...(a.payments || [])];
+      if (!home.snapshot && a.snapshot) { home.snapshot = a.snapshot; home.history = a.history || []; }
+      s.accounts = s.accounts.filter((x) => x !== a);
+    }
     for (const p of s.pools) {
       p.multipliers ||= clone(DEFAULT_MULTIPLIERS);
       for (const [m, v] of Object.entries(DEFAULT_MULTIPLIERS)) if (m.startsWith("kimi-") && !p.multipliers[m]) p.multipliers[m] = clone(v);
@@ -153,7 +163,7 @@ export function createUpstream({ cfg, ledger, store }) {
     const s = store.doc(DOC, EMPTY);
     if (s.seeded) return s.version === VERSION ? s : migrate(s);
     const legacy = ledger.conf("providers.json", {}) || {};
-    const channels = ledger.channels();
+    const channels = ledger.channels().filter((c) => !c.sourceId);
     const pool = {
       id: "pool_od",
       name: "OpenDesign",
@@ -203,9 +213,11 @@ export function createUpstream({ cfg, ledger, store }) {
     const pools = new Map(s.pools.map((p) => [p.id, p]));
     const byChannel = new Map(s.accounts.filter((a) => a.channelId).map((a) => [a.channelId, a]));
     const fallback = s.accounts.find((a) => !a.archived) || s.accounts[0] || null;
+    const clones = ledger.cloneMap();
     return (channelId) => {
-      const acc = byChannel.get(channelId) || fallback;
-      return { acc, pool: pools.get(acc?.poolId) || s.pools[0], linked: byChannel.has(channelId) };
+      const cid = clones.get(channelId) || channelId;
+      const acc = byChannel.get(cid) || fallback;
+      return { acc, pool: pools.get(acc?.poolId) || s.pools[0], linked: byChannel.has(cid) };
     };
   }
 
@@ -249,12 +261,16 @@ export function createUpstream({ cfg, ledger, store }) {
       const estimate = quota.estimate(a, pool, channel);
       const w = week.get(a.channelId) || { credits: 0, cost: 0, sell: 0, requests: 0 };
       estimate.week = { credits: round(w.credits), costUsd: round(w.cost), sellUsd: round(w.sell), requests: Math.round(w.requests) };
-      return { ...a, history: (a.history || []).slice(0, 10), poolName: pool?.name, tierLabel: tierOf(pool, a.tier).label, unitUsd: round(unitOf(a), 4), channel, estimate };
+      const kimiChannel = channel?.cloneId ? chMap.get(channel.cloneId) || null : null;
+      if (kimiChannel && channel.state === "active" && kimiChannel.state !== "active") {
+        estimate.alerts.push({ code: "kimi_down", level: "warning", text: kimiChannel.state === "auto_disabled" ? "Kimi 渠道被自動停用" : "Kimi 渠道已手動停用" });
+      }
+      return { ...a, history: (a.history || []).slice(0, 10), poolName: pool?.name, tierLabel: tierOf(pool, a.tier).label, unitUsd: round(unitOf(a), 4), channel, kimiChannel, estimate };
     });
     const linked = new Set(s.accounts.map((a) => a.channelId));
     const unmapped = new Set();
     for (const c of channels) {
-      const acc = s.accounts.find((a) => a.channelId === c.id);
+      const acc = s.accounts.find((a) => a.channelId === (c.sourceId || c.id));
       const pool = pools.get(acc?.poolId) || s.pools[0];
       for (const m of c.models) {
         const up = c.mapping[m] || m;
@@ -278,7 +294,7 @@ export function createUpstream({ cfg, ledger, store }) {
       }),
       accounts,
       channels,
-      unlinkedChannels: channels.filter((c) => !linked.has(c.id)).map((c) => c.id),
+      unlinkedChannels: channels.filter((c) => !c.sourceId && !linked.has(c.id)).map((c) => c.id),
       unmappedModels: [...unmapped],
       unconfirmed: accounts.filter((a) => !a.archived && !a.confirmed).length,
       rules: { lowPct: LOCKED.lowRemainingPct, face: LOCKED.face },
@@ -381,7 +397,9 @@ export function createUpstream({ cfg, ledger, store }) {
     if (!label) throw bad("label_required", "請填寫帳號名稱");
     const channelId = input.channelId === undefined ? prev?.channelId ?? null : input.channelId ? Number(input.channelId) : null;
     if (channelId) {
-      if (!ledger.channels().some((c) => c.id === channelId)) throw bad("invalid_channel", "找不到此渠道");
+      const ch = ledger.channels().find((c) => c.id === channelId);
+      if (!ch) throw bad("invalid_channel", "找不到此渠道");
+      if (ch.sourceId) throw bad("clone_channel", `此渠道是 Kimi 分身，請綁定來源渠道 #${ch.sourceId}`);
       if (s.accounts.some((a) => a.channelId === channelId && a.id !== prev?.id)) throw bad("channel_taken", "此渠道已綁定其他帳號");
     }
     const tier = str(input.tier ?? prev?.tier ?? pool.defaultTier, 20);

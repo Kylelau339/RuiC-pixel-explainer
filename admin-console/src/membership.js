@@ -1,5 +1,4 @@
 import { amount } from "./actions.js";
-import { PUBLIC_MODEL } from "./config.js";
 import { HttpError, bad, id, iso, num, parseJson, round, str } from "./util.js";
 
 const DOC = "membership";
@@ -198,7 +197,7 @@ export function createMembership({ cfg, store, ledger, gateway, actions, finance
     if (JSON.stringify(nextLimits) !== JSON.stringify(limits)) await gateway.setOption("ModelRequestRateLimitGroup", nextLimits);
 
     for (const c of ledger.channels()) {
-      if (!c.groups.includes("default") || !c.models.includes(PUBLIC_MODEL)) continue;
+      if (c.sourceId || !c.groups.includes("default")) continue;
       const missing = tiers.map((t) => t.group).filter((g) => !c.groups.includes(g));
       if (missing.length) await actions.patchChannelLists(c.id, (x) => ({ ...x, groups: [...new Set([...x.groups, ...missing])] }));
     }

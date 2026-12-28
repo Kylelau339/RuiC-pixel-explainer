@@ -62,7 +62,8 @@ export function createCampaigns({ cfg, store, ledger, actions, notify }) {
     const c = find(xs, cid);
     if (!["draft", "scheduled", "failed"].includes(c.status)) throw bad("not_editable", "只有草稿或排程中的活動可以修改");
     Object.assign(c, normalize(input, c));
-    if (c.status === "failed") { c.status = "draft"; c.error = null; }
+    // An edited campaign must be reviewed and scheduled again.
+    c.status = "draft"; c.error = null;
     save(xs);
     return c;
   }

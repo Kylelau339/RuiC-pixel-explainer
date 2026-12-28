@@ -47,7 +47,11 @@ export async function openCustomer(id, { after, onClose } = {}) {
       { k: "expiresAt", label: "到期時間", type: "datetime-local", value: toLocalInput(u.tier.expiresAt), when: (v) => v.tierId, hint: "留空表示永久" },
       { k: "note", label: "備註", value: u.tier.note, when: (v) => v.tierId },
     ], async (v) => { await act(`${base}/tier`, { method: "PUT", body: v }); toast("已更新等級"); refresh(); },
-    { intro: d.membershipEnabled ? null : banner("info", "會員等級尚未啟用，指派結果暫不影響計費。") });
+    { ok: "指派等級", intro: d.membershipEnabled ? null : banner("info", "會員等級尚未啟用，指派結果暫不影響計費。"),
+      review: d.membershipEnabled ? (v) => {
+        const t = d.tiers.find((x) => x.id === v.tierId);
+        return { rows: [["會員等級", u.tier.name, t ? t.name : "依門檻自動判定"], ...(t ? [["計費群組", u.group, t.group || "default"], ["折扣", "—", `${t.discountPct}%`], ["到期時間", u.tier.expiresAt ? time(u.tier.expiresAt) : "—", v.expiresAt ? time(v.expiresAt) : "永久"]] : [])], note: "會員等級已啟用，此客戶的計費群組會立即更新。" };
+      } : false });
     const tokenMeta = async () => { const t = await api(`/tokens?user=${u.id}&limit=50`); return t; };
 
     const body = h("div", { class: "stack" });
@@ -123,7 +127,10 @@ async function membershipView(ctx) {
     formDialog(t.id ? "編輯等級" : "新增等級", fields, async (v) => {
       await act(t.id ? `/membership/tiers/${t.id}` : "/membership/tiers", { method: t.id ? "PUT" : "POST", body: v });
       toast("等級已儲存"); ctx.reload();
-    }, { wide: !t.base, review: Boolean(t.id && m.enabled) });
+    }, { wide: !t.base, review: !m.enabled ? false : t.id ? true : (v) => ({
+      summary: [["等級名稱", v.name], ["排序", v.rank], ["計費群組", v.group || "自動產生"], ["折扣", `${v.discountPct || 0}%`], ["累計付款門檻", `${dec(v.minPaidDeep || 0)} Deep`], ["累計消耗門檻", `${dec(v.minUsedDeep || 0)} Deep`], ["門檻條件", v.match === "all" ? "兩項皆符合" : "符合其中一項"], ["請求上限", `${v.rpmTotal ?? "預設"} / ${v.rpmSuccess ?? "預設"}`]],
+      note: "會員等級已啟用。符合門檻的客戶會立即移至此等級的計費群組。",
+    }) });
   };
   const toggle = async () => {
     const on = !m.enabled;

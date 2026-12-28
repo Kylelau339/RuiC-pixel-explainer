@@ -21,7 +21,11 @@ function refundForm(o, remote, after) {
     ok: "確認退款", danger: true,
     preview: (v) => (v.debit && v.amount ? `將扣回 ${dec((o.deep * v.amount) / o.gross)} Deep` : null),
     review: (v) => ({
-      rows: [["退款金額", gross(o), `${o.currency} ${v.amount.toFixed(2)}`], ...(v.debit ? [["扣回", "—", deep((o.deep * v.amount) / o.gross)]] : [])],
+      rows: [
+        ["退款金額", gross(o), `${o.currency} ${v.amount.toFixed(2)}`],
+        ...(isPass ? [["通行證", "保留", v.revokePass ? "撤銷" : "保留"]] : [["扣回 Deep", "—", v.debit ? deep((o.deep * v.amount) / o.gross) : "不扣回"]]),
+        ...(isPass ? [] : (o.related || []).filter((r) => r.paid !== false && r.deep > 0).map((r) => [`${r.label}（${r.username || `#${r.userId}`}）`, "—", v.reverseBonus ? `扣回 ${deep(r.deep)}` : "不扣回"])),
+      ],
       note: v.viaStripe ? "款項會透過 Stripe 退回客戶。" : "此操作只記錄退款。請另行在付款商後台退回款項。",
     }),
   });

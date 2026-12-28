@@ -334,6 +334,25 @@ describe("OpenDesign quota schedule and staleness", () => {
     assert.equal(shown("a1").liveQuota.state, "live");
   });
 
+  test("a shared workspace keeps another credential's rejection", async () => {
+    next = "auth";
+    await advance(40 * MIN);
+    next = null;
+    assert.equal(shown("a1").liveQuota.paused, true);
+    s.add("twin", "ws_one");
+    now += 11 * MIN;
+    assert.equal((await q.connect("a2", "twin", "owner", { force: true })).state, "live");
+    const v = shown("a1").liveQuota;
+    assert.equal(v.paused, true);
+    assert.equal(v.state, "error");
+    await assert.rejects(q.refresh("a1"), { code: "od_quota_auth" });
+    assert.equal(await advance(31 * MIN), "a2");
+    await q.disconnect("a2");
+    s.add("one", "ws_one");
+    now += MIN;
+    assert.equal(await q.tick(), "a1");
+  });
+
   test("a changed channel key stops reads until reconnected", async () => {
     prints.set(1, "k9");
     assert.equal(shown("a1").liveQuota.error.code, "channel_changed");
@@ -491,7 +510,7 @@ describe("OpenDesign credential vault and workspaces", () => {
 });
 
 describe("OpenDesign login inside the console", () => {
-  let s, store, q, now, listing, accounts, observed;
+  let s, store, q, now, listing, accounts, observed, hold;
   const until = async (id, login, states) => {
     for (let i = 0; i < 200; i++) {
       const v = q.loginStatus(id, login, "owner");
@@ -518,7 +537,7 @@ describe("OpenDesign login inside the console", () => {
       cfg: s.cfg, store, ledger: { channelKeyPrints: () => new Map() }, state: () => ({ pools: [], accounts }), clock: () => now,
       quota: { observeLive: (acc, r) => observed.push([acc.id, r.remainingPct]), forgetLive: () => {} },
       workspaces: async (k) => { assert.equal(k, FAKE_SECRET); return listing.error ? { ok: false, error: listing.error } : { ok: true, items: listing }; },
-      reader: async (p) => parsePreflight(preflight((x) => { x.workspaceId = x.codingPlan.workspaceId = p.workspaceId; }, now), p.workspaceId, now),
+      reader: async (p) => (hold && await hold(p), parsePreflight(preflight((x) => { x.workspaceId = x.codingPlan.workspaceId = p.workspaceId; }, now), p.workspaceId, now)),
     });
   });
   after(() => { q.close(); store.close(); s.close(); });
@@ -577,6 +596,23 @@ describe("OpenDesign login inside the console", () => {
     assert.equal(again.workspaces.length, 2);
     assert.equal(q.cancelLogin("a3", v.loginId, "owner").state, "cancelled");
     assert.equal(q.view("a3").connected, false);
+  });
+
+  test("disconnecting while a login saves discards it", async () => {
+    for (const fail of [false, true]) {
+      const v = await begin("a3", [ws("ws_x"), ws("ws_y", "team")]);
+      let go, home;
+      hold = (p) => { home = p.plainHome; return new Promise((r, j) => { go = () => (fail ? j(new OdError("timeout")) : r()); }); };
+      const saving = q.finishLogin("a3", v.loginId, "owner", { workspaceId: "ws_x" });
+      await q.disconnect("a3");
+      go();
+      assert.equal((await saving).state, "cancelled");
+      hold = null;
+      assert.equal(q.view("a3").connected, false);
+      assert.equal(fs.readdirSync(s.dir).length, 1);
+      for (let i = 0; i < 100 && fs.existsSync(home); i++) await new Promise((r) => setTimeout(r, 20));
+      assert.ok(!fs.existsSync(home));
+    }
   });
 });
 
@@ -638,5 +674,21 @@ describe("OpenDesign login API and estimate calibration", () => {
     assert.equal((acc.history || []).length, 0);
     up.quota.forgetLive(acc);
     assert.equal(up.quota.estimate(acc, pool, { state: "active" }, now).baseline, null);
+  });
+
+  test("bonus spend follows live readings of earlier windows", () => {
+    const up = f.app.upstream;
+    const base = up.state().accounts.find((a) => a.channelId === 2);
+    const pool = up.state().pools.find((p) => p.id === base.poolId);
+    const now = Date.now();
+    const acc = { ...base, bonusCredits: base.weeklyCredits, bonusAt: new Date(now - 6 * 3600e3).toISOString() };
+    const reset = new Date(now + 3600e3).toISOString();
+    const reading = (pct) => ({ windows: [{ durationSeconds: 604800, remainingPct: pct, resetsAt: reset }] });
+    up.quota.observeLive(acc, reading(0), now - 2 * 3600e3);
+    const during = up.quota.estimate(acc, pool, { state: "active" }, now);
+    assert.ok(during.bonusCredits < acc.bonusCredits);
+    const later = up.quota.estimate(acc, pool, { state: "active" }, now + 2 * 3600e3);
+    assert.equal(later.bonusCredits, during.bonusCredits);
+    up.quota.forgetLive(acc);
   });
 });

@@ -303,6 +303,13 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
   const load = () => {
     const d = store.doc(DOC, EMPTY);
     d.accounts ||= {}; d.limits ||= {}; d.global ||= { ...EMPTY.global };
+    d.rejected ||= {};
+    for (const l of Object.values(d.limits)) {
+      if (!("paused" in l)) continue;
+      const i = String(l.paused || "").indexOf(":");
+      if (i > 0) d.rejected[l.paused.slice(0, i)] = l.paused.slice(i + 1);
+      delete l.paused;
+    }
     return d;
   };
   const save = (d) => { if (!closed) store.putDoc(DOC, d); };
@@ -321,10 +328,11 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
   };
   const workspaceOf = (conn) => conn.workspaceId || profile(conn.profile).workspaceId || "";
   const limitKey = (conn) => `ws:${workspaceOf(conn) || conn.profile}`;
-  const pauseKey = (p) => `${p.name}:${p.revision}`;
+  /** A rejection belongs to one credential revision, even when a workspace is shared. */
+  const rejected = (d, p) => Boolean(p.ok && d.rejected[p.name] === p.revision);
 
   function limitOf(d, key, now) {
-    const l = (d.limits[key] ||= { lastAt: 0, nextAt: 0, failures: 0, day: "", count: 0, paused: "" });
+    const l = (d.limits[key] ||= { lastAt: 0, nextAt: 0, failures: 0, day: "", count: 0 });
     const day = dayKey(Math.floor(now / 1000));
     if (l.day !== day) { l.day = day; l.count = 0; }
     return l;
@@ -334,7 +342,7 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
   function blocked(d, key, p, now, manual) {
     const l = limitOf(d, key, now);
     if (d.global.pauseUntil > now) return { code: "paused", until: d.global.pauseUntil };
-    if (l.paused && l.paused === pauseKey(p)) return { code: "auth", until: 0 };
+    if (rejected(d, p)) return { code: "auth", until: 0 };
     if (l.count >= OD_SCHEDULE.dailyCap) return { code: "cap", until: 0 };
     const spacing = d.global.lastAt ? d.global.lastAt + OD_SCHEDULE.spacingMs : 0;
     if (manual) {
@@ -376,14 +384,20 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
   function settle(after, key, p, reading, code, end) {
     const lim = limitOf(after, key, end);
     if (reading) {
-      Object.assign(lim, { failures: 0, paused: "", nextAt: end + OD_SCHEDULE.intervalMs + Math.floor(random() * OD_SCHEDULE.jitterMs) });
+      Object.assign(lim, { failures: 0, nextAt: end + OD_SCHEDULE.intervalMs + Math.floor(random() * OD_SCHEDULE.jitterMs) });
       after.global.failures = 0;
+      return;
+    }
+    if (PAUSING.has(code)) {
+      after.rejected[p.name] = p.revision;
+      // Another credential on the same workspace may take over this read.
+      const other = Object.values(after.accounts).some((c) => c.profile !== p.name && limitKey(c) === key && !rejected(after, profile(c.profile)));
+      if (other) lim.nextAt = end;
       return;
     }
     lim.failures += 1;
     lim.nextAt = end + Math.min(OD_SCHEDULE.backoffMaxMs, OD_SCHEDULE.intervalMs * 2 ** lim.failures);
-    if (PAUSING.has(code)) lim.paused = pauseKey(p);
-    else if (code === "rate_limited") after.global.pauseUntil = end + OD_SCHEDULE.rateLimitPauseMs;
+    if (code === "rate_limited") after.global.pauseUntil = end + OD_SCHEDULE.rateLimitPauseMs;
     else if (!LOCAL.has(code) && code !== "no_plan") {
       after.global.failures += 1;
       if (after.global.failures >= OD_SCHEDULE.outageFailures) {
@@ -413,7 +427,8 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
     const l = limitOf(d, key, now);
     if (conn.revision && conn.revision !== p.revision) {
       // A replaced credential may belong to another OpenDesign account.
-      Object.assign(l, { paused: "", failures: 0, nextAt: 0 });
+      delete d.rejected[p.name];
+      Object.assign(l, { failures: 0, nextAt: 0 });
       conn.reading = null; conn.okAt = 0; conn.error = null; conn.errorAt = 0;
       quota?.forgetLive?.(acc);
     }
@@ -448,7 +463,7 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
       for (const [other, c] of Object.entries(after.accounts)) {
         if (other === accId || workspaceOf(c) !== p.workspaceId || c.error === "channel_changed") continue;
         const op = profile(c.profile);
-        if (!op.ok || c.revision !== op.revision) continue;
+        if (!op.ok || c.revision !== op.revision || rejected(after, op)) continue;
         Object.assign(c, { reading, okAt: end, triedAt: now, error: null, errorAt: 0 });
         updated.push(other);
       }
@@ -521,7 +536,9 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
 
   async function forget(name) {
     if (!dirOk || !PROFILE_RE.test(name || "")) return;
-    if (Object.values(load().accounts).some((c) => c.profile === name)) return;
+    const d = load();
+    if (Object.values(d.accounts).some((c) => c.profile === name)) return;
+    if (d.rejected[name]) { delete d.rejected[name]; save(d); }
     try { await withCredential(vault, name, (home) => runVela(cfg.odQuotaBin, ["logout"], home, { timeoutMs: 10e3 })); } catch {}
     vault.remove(name);
   }
@@ -552,8 +569,8 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
     const now = clock();
     const key = `ws:${p.workspaceId}`;
     const l = limitOf(d, key, now);
-    if (l.paused && l.paused === pauseKey(p)) throw new HttpError(409, "od_quota_auth", BLOCK_TEXT.auth);
-    if (l.paused) Object.assign(l, { paused: "", failures: 0, nextAt: 0 });
+    if (rejected(d, p)) throw new HttpError(409, "od_quota_auth", BLOCK_TEXT.auth);
+    delete d.rejected[name];
     const prev = attach(d, acc, name, p, by, now);
     // The first read waits for the cooldown, then the scheduler picks it up.
     if (!l.failures) l.nextAt = l.lastAt ? Math.max(now, l.lastAt + OD_SCHEDULE.manualCooldownMs) : now;
@@ -624,7 +641,9 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
       child.cancel();
       child.done.finally(() => dropHome(home));
     }
-    release(s);
+    // finishLogin releases the credential once its read has stopped.
+    if (s.reading) { clearTimeout(s.timer); s.reading.abort(); }
+    else release(s);
     if (error !== "cancelled") audit(s.by, "account.od_login_failed", s.accId, { error }, false);
   }
 
@@ -731,7 +750,11 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
 
   function cancelLogin(accId, loginId, by) {
     const s = ownLogin(accId, loginId, by);
-    if (s.state === "saving") throw new HttpError(409, "od_login_state", "正在保存，請稍候");
+    if (s.state === "saving") {
+      // A save already under way may finish; a failed one is not offered again.
+      s.abandoned = true;
+      return loginView(s);
+    }
     endLogin(s, "cancelled");
     return loginView(s);
   }
@@ -760,21 +783,38 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
     clearTimeout(s.timer);
     reserve(d, key, now);
     save(d);
-    let reading;
+    const retry = () => {
+      if (s.abandoned) { endLogin(s, "cancelled"); return; }
+      s.state = "choose";
+      arm(s, CHOOSE_MS);
+    };
+    let reading, failure;
+    s.reading = new AbortController();
     try {
-      reading = await exclusive(() => read({ name: "", workspaceId: ws.id, plainHome: s.home }, { signal: abort.signal, now: clock }));
+      const signal = AbortSignal.any([abort.signal, s.reading.signal]);
+      reading = await exclusive(() => read({ name: "", workspaceId: ws.id, plainHome: s.home }, { signal, now: clock }));
     } catch (e) {
-      const code = e instanceof OdError ? e.code : "unavailable";
-      if (code === "auth" || code === "rate_limited") {
-        if (code === "rate_limited") { const x = load(); x.global.pauseUntil = clock() + OD_SCHEDULE.rateLimitPauseMs; save(x); }
-        endLogin(s, code);
+      failure = e instanceof OdError ? e.code : "unavailable";
+    }
+    s.reading = null;
+    if (failure === "rate_limited" && !closed) { const x = load(); x.global.pauseUntil = clock() + OD_SCHEDULE.rateLimitPauseMs; save(x); }
+    if (closed || s.state !== "saving") {
+      release(s, { revoke: !closed });
+      dropHome(s.leftover);
+      return closed ? { loginId: s.id, state: "cancelled", workspaces: [], error: { code: "cancelled", text: loginText("cancelled") } } : loginView(s);
+    }
+    if (failure) {
+      if (failure === "auth" || failure === "rate_limited") {
+        endLogin(s, failure);
         return loginView(s);
       }
-      s.state = "choose";
-      s.error = code;
-      arm(s, CHOOSE_MS);
-      throw Object.assign(new HttpError(422, `od_${code}`, OD_ERRORS[code]), { odCode: code });
+      retry();
+      if (s.state !== "choose") return loginView(s);
+      s.error = failure;
+      throw Object.assign(new HttpError(422, `od_${failure}`, OD_ERRORS[failure]), { odCode: failure });
     }
+    const target = state().accounts.find((x) => x.id === accId && !x.deleted && !x.archived);
+    if (!target) { endLogin(s, "cancelled"); return loginView(s); }
     const cred = readVelaConfig(s.home);
     if (!cred) { endLogin(s, "login_failed"); return loginView(s); }
     const name = `od-${randomBytes(6).toString("hex")}`;
@@ -782,14 +822,14 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
       vault.save(name, cred.raw, { workspaceId: ws.id, workspaceName: ws.name, workspaceType: ws.type, account: cred.account });
     } catch {
       vault.remove(name);
-      s.state = "choose";
-      arm(s, CHOOSE_MS);
+      retry();
+      if (s.state !== "choose") return loginView(s);
       throw new HttpError(500, "od_store_failed", "無法把憑證保存到伺服器，請檢查憑證目錄的權限");
     }
     const end = clock();
     const after = load();
     const p = profile(name);
-    const prev = attach(after, account(accId), name, p, by, end);
+    const prev = attach(after, target, name, p, by, end);
     settle(after, key, p, reading, null, end);
     Object.assign(after.accounts[accId], { reading, okAt: end, triedAt: now });
     save(after);
@@ -815,7 +855,7 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
     if (!enabled) c = { ...conn, error: null };
     const l = d.limits[limitKey(conn)] || {};
     const r = c.reading;
-    const paused = Boolean(l.paused) && p.ok && l.paused === pauseKey(p);
+    const paused = rejected(d, p);
     const nextAt = paused || c.error === "channel_changed" || !enabled ? 0 : Math.max(l.nextAt || 0, d.global.pauseUntil || 0);
     const refreshAt = Math.max(l.lastAt ? l.lastAt + OD_SCHEDULE.manualCooldownMs : 0, l.failures ? l.nextAt || 0 : 0, d.global.pauseUntil || 0);
     const ws = workspaceOf(conn);
@@ -892,6 +932,7 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
       s.state = "cancelled";
       s.child?.cancel();
       s.child = null;
+      s.leftover = s.reading ? s.home : null;
       release(s, { revoke: false });
     }
     abort.abort();

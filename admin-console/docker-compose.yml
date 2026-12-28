@@ -16,7 +16,7 @@ services:
       CD_SELF_HEAL_LOG: /var/log/cachedeep/self-heal.log
       CD_REAPER_LOG: /var/log/cachedeep/od-channel-reaper.log
       TZ: Asia/Hong_Kong
-      CD_OD_QUOTA_DIR: /run/od-quota
+      CD_OD_QUOTA_DIR: /var/lib/cachedeep-od-quota
     volumes:
       - /opt/cachedeep/data/admin-console:/var/lib/cachedeep-admin
       # Written only for customer status and API token changes, and only when CD_ADMIN_WRITES=1.
@@ -28,11 +28,7 @@ services:
       - /opt/cachedeep/data/status-history:/opt/cachedeep/data/status-history:ro
       - /var/log/cachedeep:/var/log/cachedeep:ro
       # Encrypted OpenDesign quota credentials. Unused while CD_OD_QUOTA=0.
-      - type: bind
-        source: /opt/cachedeep/secrets/od-quota
-        target: /run/od-quota
-        bind:
-          create_host_path: false
+      - od-quota:/var/lib/cachedeep-od-quota
     read_only: true
     tmpfs:
       - /tmp:size=32m,mode=1777
@@ -47,3 +43,7 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+
+volumes:
+  od-quota:
+    name: cachedeep-od-quota

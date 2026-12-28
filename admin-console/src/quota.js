@@ -137,17 +137,20 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
   }
 
   /** Bonus credits are spent once, after the plan budget of each window runs out. */
-  function bonusLeft(acc, cid, c, until) {
+  function bonusLeft(acc, cid, c, until, live = null) {
     let left = num(acc.bonusCredits);
     if (!left || !cid) return 0;
     const from = sec(acc.bonusAt) || sec(acc.createdAt);
     const { len } = context(cid);
-    const a = anchorOf(acc, c);
+    const a = live ? live.anchor : anchorOf(acc, c);
+    const k = live ? live.k : c.k;
     for (let start = a ? windowStart(a.at, from, len) : from; start < until && left > 0; start += len) {
       const end = Math.min(start + len, until);
-      const b = baseline(acc, start, end - 1, c);
+      let b = baseline(acc, start, end - 1, c);
+      const w = live?.weeks.find((x) => x.at >= Math.max(start, c.since || 0) && x.at < end);
+      if (w && w.at >= b.at) b = w;
       const budget = (at(acc, start).weeklyCredits * b.pct) / 100;
-      const over = c.k * used(cid, b.at, end) - budget;
+      const over = k * used(cid, b.at, end) - budget;
       if (over > 0) left -= over;
     }
     return Math.max(0, left);
@@ -366,6 +369,14 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
         }
         live.ref = cur;
       }
+      // One baseline per window for replaying bonus spend. A reading of 0% hides
+      // spend before it, so the last positive reading of that window is kept.
+      const weeks = live.weeks || (live.week ? [live.week] : []);
+      const head = weeks[0];
+      const sameWeek = head && (head.reset && reset ? Math.abs(head.reset - reset) <= 600 : t - head.at < len);
+      if (!sameWeek) weeks.unshift(cur);
+      else if (cur.pct > 0 || head.pct === 0) weeks[0] = cur.pct === 0 ? head : cur;
+      live.weeks = weeks.slice(0, 60);
       live.week = cur;
       if (reset) live.anchor = { at: reset, seen: t };
     }
@@ -470,9 +481,16 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
     if (a && lw && lw.at >= from && lw.at <= now && lw.at >= b.at) b = { at: lw.at, pct: lw.pct, snap: { at: iso(lw.at) }, live: true };
     const u = used(acc.channelId, b.at, now + 1);
     const windowUsed = used(acc.channelId, from, now + 1);
-    const bonus = num(acc.bonusCredits) > 0 ? bonusLeft(acc, acc.channelId, c, start) : 0;
+    const weeks = live ? live.weeks || (lw ? [lw] : []) : [];
+    const bonus = num(acc.bonusCredits) > 0 ? bonusLeft(acc, acc.channelId, c, start, live ? { anchor: a, k, weeks } : null) : 0;
     let remaining = (budget * b.pct) / 100 - k * u;
-    const bonusNow = Math.max(0, bonus + Math.min(0, remaining));
+    let over = Math.min(0, remaining);
+    if (bonus > 0 && b.live && b.pct === 0) {
+      const w = weeks.find((x) => x.at >= from && x.at < b.at);
+      const earlier = w ? Math.min(0, (budget * w.pct) / 100 - k * used(acc.channelId, w.at, now + 1)) : over;
+      over = Math.min(over, earlier);
+    }
+    const bonusNow = Math.max(0, bonus + over);
     let pctLeft = clamp((remaining / budget) * 100, 0, 100);
     let short = null;
     if (acc.fiveHourCredits) {
@@ -488,7 +506,7 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
     const exhausted = c.exhausted && (!c.exhausted.resetAt || c.exhausted.resetAt > now) ? c.exhausted : null;
     let st = "ok";
     if (exhausted) { remaining = 0; pctLeft = 0; st = "exhausted"; }
-    else if (remaining + bonus <= 0) { st = now - lastUse(acc.channelId) < 3600 ? "overflow" : "empty"; }
+    else if (Math.max(0, remaining) + bonusNow <= 0) { st = now - lastUse(acc.channelId) < 3600 ? "overflow" : "empty"; }
     const shown = short && !exhausted ? Math.min(pctLeft, short.pct) : pctLeft;
     const samples = live?.samples?.length ? [...live.samples, ...c.samples].sort((x, y) => y.at - x.at) : c.samples;
     const recent = samples.filter((x) => now - x.at < 30 * 86400).length;

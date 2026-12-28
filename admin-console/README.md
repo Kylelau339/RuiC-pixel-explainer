@@ -36,7 +36,7 @@ The console reads the New API ledger (`one-api.db`) and the pay sidecar's record
 
 ## OpenDesign quota reads
 
-Off by default. Set `CD_OD_QUOTA=1` in `/opt/cachedeep/secrets/admin-console.env` and run `docker compose up -d --force-recreate`. The normal image already includes OpenDesign's Vela CLI 0.1.15, and `deploy/prepare-host.sh` creates the credential directory.
+Off by default. Set `CD_OD_QUOTA=1` in `/opt/cachedeep/secrets/admin-console.env` and run `docker compose up -d --force-recreate`. The normal image already includes OpenDesign's Vela CLI 0.1.15, and `docker compose up` creates the `cachedeep-od-quota` volume for credentials.
 
 An owner connects an account from the 上游 page with 連接 OpenDesign. Starting the login requires the owner's two-factor code. The console shows the OpenDesign link, the code, and a 15-minute countdown, and continues once the login is approved. With one workspace it connects directly. With several, the owner picks one. With none, the login is discarded. Attaching a workspace that another account already uses needs confirmation and leaves a warning on both accounts.
 
@@ -44,10 +44,10 @@ An owner connects an account from the 上游 page with 連接 OpenDesign. Starti
 - Vela has no command that lists workspaces. While connecting, the console makes the one directory read that the OpenDesign daemon uses (`GET /api/v1/workspaces`).
 - Only `remainingCredits / limitCredits` is stored, as a percentage with one decimal. Raw credit units are discarded and no unit conversion is applied. With several windows, the lowest one is shown.
 - A reading is live for up to 75 minutes. It becomes stale after that, once a window resets, or when the logs report exhaustion. A failed read keeps the previous reading but marks it invalid. In every one of these cases the console shows the estimate, labelled 估算.
-- Each live reading becomes the baseline of the estimate and sets its reset time. When the reading drops by at least 10 points within one window, the estimate's calibration factor is updated. Snapshot history and cost accounting are not changed.
+- Each live reading becomes the baseline of the estimate and sets its reset time. When the reading drops by at least 10 points within one window, the estimate's calibration factor is updated. The estimated bonus balance uses the same readings and factor. Snapshot history and cost accounting are not changed.
 - Each workspace is read every 30 minutes plus up to 3 minutes of jitter. The plan window is 7 days, so this is 48 reads a day per workspace. Only one read runs at a time and reads are at least 60 seconds apart. Manual reads wait 10 minutes, each workspace is capped at 60 reads a day, and the schedule is stored so restarts do not add reads.
 - Failures back off to 1, 2, 4, and then 6 hours. A 429 pauses all reads for 2 hours, and three consecutive failures pause them for 1 hour. A rejected credential stops until an owner signs in again, and raises an alert. The console never signs in by itself.
-- Credentials are encrypted with AES-256-GCM, using a key derived from `CD_ADMIN_SECRET_KEY`, in `/opt/cachedeep/secrets/od-quota/<profile>/credential.enc`. A decrypted copy exists only in `/tmp` while Vela runs. CLI output is reduced to an error code and is never logged. Disconnecting deletes the credential.
+- Credentials are encrypted with AES-256-GCM, using a key derived from `CD_ADMIN_SECRET_KEY`, in the `cachedeep-od-quota` Docker volume as `<profile>/credential.enc`, apart from the console data. A decrypted copy exists only in `/tmp` while Vela runs. CLI output is reduced to an error code and is never logged. Disconnecting deletes the credential.
 - Logins, connections, disconnections, manual reads, and rejected credentials are recorded in the audit log.
 
 As a fallback, `docker exec -it cachedeep-admin node --disable-warning=ExperimentalWarning bin/od-quota.js login <profile>` stores a credential from the server shell. It then appears under 使用伺服器上已保存的憑證 in the connect dialog. `list`, `check`, `workspace`, and `remove` manage those profiles.

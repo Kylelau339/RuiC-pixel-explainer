@@ -223,7 +223,10 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
     return kimiState === "down" || kimiState === "degraded";
   }
 
+  let probing = false;
   async function runProbe() {
+    if (probing) return;
+    probing = true;
     cancelKimiFollowUp();
     const seq = probeSeq;
     checkBtn.disabled = true;
@@ -238,7 +241,6 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
         credentials: "same-origin",
       });
       const json = await res.json().catch(() => null);
-      if (seq !== probeSeq) return;
       if (!res.ok || !json) throw new Error("HTTP " + res.status);
       if (json.history) {
         historyLeadMode = "default";
@@ -264,14 +266,14 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
       checkNote.textContent = t(lastProbeNoteKey);
       followKimiProbe(json.history, seq);
     } catch {
-      if (seq !== probeSeq) return;
       historyLeadMode = "default";
       setOverall("down");
       liveMs.textContent = t("status.live.fail");
       lastProbeNoteKey = "status.probe.fail";
       checkNote.textContent = t(lastProbeNoteKey);
     } finally {
-      if (seq === probeSeq) checkBtn.disabled = false;
+      probing = false;
+      checkBtn.disabled = false;
     }
   }
 

@@ -9,6 +9,25 @@ export const KIMI_MAX_OUTPUT = 32_000;
 const IGNORED_PARAMS = ["logprobs", "top_logprobs", "thinking", "enable_thinking"];
 
 /**
+ * Structured output cannot be enforced upstream, so refuse it up front.
+ * @returns {{ status: number, body: object } | null}
+ */
+export function kimiUnsupportedRequest(payload) {
+  if (payload.response_format?.type !== "json_schema") return null;
+  return {
+    status: 400,
+    body: {
+      error: {
+        message: "kimi-k3.2-flash does not support response_format json_schema. Use json_object instead.",
+        type: "invalid_request_error",
+        param: "response_format",
+        code: "unsupported_parameter",
+      },
+    },
+  };
+}
+
+/**
  * Mutates payload in place.
  * @returns {{ ignored: string[], clamped: boolean }}
  */
@@ -50,7 +69,7 @@ export function kimiClientError(status, text) {
   } catch {
     message = String(text || "");
   }
-  if (/context[ _-]?(length|window|limit)|too long|maximum context|input.{0,20}(too long|exceed)|exceed.{0,30}(context|input)/i.test(message)) {
+  if (/context[ _-]?(length|window|limit|budget)|maximum context|(input|prompt)( is| tokens?)?( is)? too long|(input|prompt)( length| tokens?)? exceeds?|exceeds?.{0,30}(context|input token)/i.test(message)) {
     return {
       status: 400,
       body: {
@@ -62,7 +81,7 @@ export function kimiClientError(status, text) {
       },
     };
   }
-  if (/unsupported|not supported|unrecognized|unknown (field|parameter)|invalid (parameter|value)/i.test(message)) {
+  if (/unsupported|not supported|unrecognized (request )?(argument|field|parameter)|unknown (field|parameter)/i.test(message)) {
     return {
       status: 400,
       body: {

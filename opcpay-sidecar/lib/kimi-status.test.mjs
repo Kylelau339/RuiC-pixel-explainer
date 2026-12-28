@@ -10,6 +10,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cd-kimi-status-"));
 
 let publicModels = [FLASH, KIMI];
 let kimiDown = false;
+let healthDown = false;
 const calls = [];
 
 const server = http.createServer((req, res) => {
@@ -20,6 +21,7 @@ const server = http.createServer((req, res) => {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     };
+    if (req.url === "/health" && healthDown) return send(503, {});
     if (req.url === "/health") return send(200, { ok: true, public_model: FLASH, public_models: publicModels });
     if (req.url === "/api/status") return send(200, { data: {} });
     const body = JSON.parse(raw);
@@ -95,6 +97,10 @@ try {
   assert.equal((await status.runKimiProbeIfDue("cron")).state, "ok");
   assert.equal(alerts.length, 2);
   assert.equal(status.getStatusHistoryJobStatus().last_kimi_probe.state, "ok");
+
+  healthDown = true;
+  assert.equal((await status.probeModelGateway(KIMI)).state, "degraded");
+  healthDown = false;
 
   publicModels = undefined;
   calls.length = 0;

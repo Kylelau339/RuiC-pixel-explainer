@@ -25,12 +25,13 @@ The routing proxy handles Kimi requests in `internal/routing-proxy/lib/kimi.js`:
 
 - `max_tokens` and `max_completion_tokens` above 32,000 are lowered to 32,000.
 - `n` other than 1, `logprobs`, `top_logprobs`, `thinking`, and `enable_thinking` are dropped and listed in `x-cd-ignored-params`.
+- `response_format: json_schema` is refused with `unsupported_parameter`, because upstream does not enforce the schema.
 - Upstream context and parameter rejections become `context_length_exceeded` and `unsupported_parameter`.
 - `/v1/responses` and `/v1/completions` return `unsupported_endpoint` for Kimi. Unknown model ids on those paths pass through as they do live, and internal ids are rejected.
 
 ## Status probes
 
-`status-history.js` sends a separate 64-token Kimi completion every 15 minutes (`CD_STATUS_KIMI_PROBE_INTERVAL_MS`). A failing probe is rechecked after a minute, and a visitor's check refreshes Kimi at most every 5 minutes. Results go to `probes-kimi.jsonl` and alerts to `alert-state-kimi.json`, so a Kimi outage alerts on its own and leaves DeepSeek status unchanged. The probe is skipped when the proxy's `/health` does not list Kimi.
+`status-history.js` sends a separate 64-token Kimi completion every 15 minutes (`CD_STATUS_KIMI_PROBE_INTERVAL_MS`). A failing probe is rechecked after a minute, and a visitor's check refreshes Kimi at most every 5 minutes. Results go to `probes-kimi.jsonl` and alerts to `alert-state-kimi.json`, so a Kimi outage alerts on its own and leaves DeepSeek status unchanged. The probe is skipped when the proxy's `/health` answers without listing Kimi.
 
 ## Deploy on the VPS
 

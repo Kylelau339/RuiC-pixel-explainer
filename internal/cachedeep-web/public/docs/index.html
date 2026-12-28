@@ -668,7 +668,7 @@ console.log(r.choices[0].message.content);</pre>
           </table>
           <p class="cd-docs_note" data-i18n="docs.kimi.caps">支援文字與圖像輸入、串流輸出及工具呼叫，僅提供 /v1/chat/completions。</p>
           <p class="cd-docs_note" data-i18n="docs.kimi.limits">kimi-k3.2-flash 的上下文預算為 232,000 tokens，單次輸出上限為 32,000 tokens。max_tokens 超過上限時會自動調降為 32,000。</p>
-          <p class="cd-docs_note" data-i18n="docs.kimi.params">n、logprobs、top_logprobs、thinking 與 enable_thinking 會被忽略，並列於回應標頭 x-cd-ignored-params。其他不支援的參數回傳 400 unsupported_parameter；輸入過長回傳 400 context_length_exceeded。</p>
+          <p class="cd-docs_note" data-i18n="docs.kimi.params">n、logprobs、top_logprobs、thinking 與 enable_thinking 會被忽略，並列於回應標頭 x-cd-ignored-params。response_format 的 json_schema 與其他不支援的參數回傳 400 unsupported_parameter；輸入過長回傳 400 context_length_exceeded。</p>
         </div>
         <p class="cd-docs_note" data-i18n="docs.cache.hook" data-i18n-mode="html">
           活動「命中完全不計費」開啟時，快取命中輸入免計費；未命中與輸出照常。活動結束後，命中輸入恢復為表列價格。

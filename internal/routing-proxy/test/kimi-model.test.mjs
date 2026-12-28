@@ -225,6 +225,27 @@ test("Kimi limit and parameter errors are explained", async () => {
   }
 });
 
+test("Kimi refuses json_schema and keeps ordinary validation errors", async () => {
+  const refused = await call(KIMI, { response_format: { type: "json_schema", json_schema: { name: "r" } } });
+  assert.equal(refused.res.status, 400);
+  assert.equal(JSON.parse(refused.text).error.code, "unsupported_parameter");
+  assert.equal(seen.length, 0);
+  await call(KIMI, { response_format: { type: "json_object" } });
+  assert.deepEqual(seen[0].response_format, { type: "json_object" });
+
+  mode = "400";
+  try {
+    for (const message of ["invalid value for temperature", "tool name is too long"]) {
+      errorMessage = message;
+      const { text } = await call(KIMI);
+      assert.equal(JSON.parse(text).error.code, undefined);
+    }
+  } finally {
+    mode = "ok";
+    errorMessage = "bad request for";
+  }
+});
+
 test("Kimi completion ids are rewritten consistently", async () => {
   completionId = "chatcmpl-od-abc";
   try {

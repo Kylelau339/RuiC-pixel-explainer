@@ -83,6 +83,7 @@ export async function probeModelGateway(probeModel = PUBLIC_MODEL) {
   let statusMs = null;
   let completionMs = null;
   let error = null;
+  let legacyGateway = false;
 
   const gwStarted = Date.now();
   try {
@@ -94,6 +95,7 @@ export async function probeModelGateway(probeModel = PUBLIC_MODEL) {
     gatewayMs = Date.now() - gwStarted;
     if (res.ok) {
       const json = await res.json().catch(() => null);
+      legacyGateway = isKimi && Boolean(json?.ok) && !(Array.isArray(json.public_models) && json.public_models.includes(KIMI_MODEL));
       gatewayOk = Boolean(
         json?.ok &&
           (isKimi
@@ -128,7 +130,7 @@ export async function probeModelGateway(probeModel = PUBLIC_MODEL) {
   if (!probeKey) {
     completionOk = false;
     error = error || "probe_key_missing";
-  } else if (isKimi && !gatewayOk) {
+  } else if (legacyGateway) {
     // An older proxy would route Kimi to DeepSeek and bill it as DeepSeek.
     completionOk = false;
     error = error || "kimi_gateway_unavailable";
@@ -264,7 +266,7 @@ function listDayKeys(days, endMs = Date.now()) {
 export function buildHistory(opts = {}) {
   const primary = buildModelHistory(PUBLIC_MODEL, readProbes(), lastProbe, opts);
   const kimi = buildModelHistory(KIMI_MODEL, readProbes(50_000, kimiProbesPath()), lastKimiProbe, opts);
-  return { ...primary, models: [primary, kimi] };
+  return { ...primary, models: [primary, kimi], kimi_pending: Boolean(kimiProbing) };
 }
 
 function buildModelHistory(model, probes, last, opts) {

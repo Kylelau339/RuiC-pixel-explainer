@@ -193,6 +193,33 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
     return res.json();
   }
 
+  let kimiFollowUp = null;
+  function followKimiProbe(history, tries = 0) {
+    clearTimeout(kimiFollowUp);
+    if (!history?.kimi_pending || tries >= 10) return;
+    kimiFollowUp = setTimeout(async () => {
+      try {
+        const next = await fetchHistory();
+        applyHistory(next);
+        if (lastSample) {
+          const state = lastSample.state || "down";
+          setOverall(state);
+          if (state === "ok") {
+            lastProbeNoteKey = kimiAffected() ? "status.probe.partial" : "status.probe.ok";
+            checkNote.textContent = t(lastProbeNoteKey);
+          }
+        }
+        followKimiProbe(next, tries + 1);
+      } catch {
+        /* the next scheduled check refreshes it */
+      }
+    }, 4000);
+  }
+
+  function kimiAffected() {
+    return kimiState === "down" || kimiState === "degraded";
+  }
+
   async function runProbe() {
     checkBtn.disabled = true;
     checkNote.removeAttribute("data-i18n");
@@ -210,6 +237,7 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
       if (json.history) {
         historyLeadMode = "default";
         applyHistory(json.history);
+        followKimiProbe(json.history);
       }
       const sample = json.sample || {};
       lastSample = sample;
@@ -222,7 +250,7 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
           : t("status.live.dash");
       lastProbeNoteKey =
         state === "ok"
-          ? kimiState === "down" || kimiState === "degraded"
+          ? kimiAffected()
             ? "status.probe.partial"
             : "status.probe.ok"
           : state === "degraded"

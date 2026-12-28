@@ -45,7 +45,7 @@ import dns from "node:dns";
 import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { decidePool } from "./lib/score.js";
-import { normalizeKimiRequest, kimiClientError } from "./lib/kimi.js";
+import { normalizeKimiRequest, kimiClientError, kimiUnsupportedRequest } from "./lib/kimi.js";
 import { applyPayloadLastUserDebugPrefix } from "./lib/debug-prefix.js";
 import { recordRoute, snapshot, aggregateJsonlSince } from "./lib/counters.js";
 import {
@@ -1553,6 +1553,12 @@ async function handleChat(req, res) {
     return;
   }
 
+  const kimiRefused = isKimi ? kimiUnsupportedRequest(next) : null;
+  if (kimiRefused) {
+    res.writeHead(kimiRefused.status, { "content-type": "application/json" });
+    res.end(JSON.stringify(kimiRefused.body));
+    return;
+  }
   const kimiShape = isKimi ? normalizeKimiRequest(next) : null;
   if (kimiShape?.clamped) maxTok.clamped = true;
 

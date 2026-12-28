@@ -103,11 +103,13 @@ Separate 一人付 project. Sidecar routes live under `/api/pay/pass/*` and use 
 
 - `/v1/*` and `/v1beta/models/*` POST requests can use a pass. Other relay routes (`/mj`, `/suno`, `/pg`, `/kling`, `/jimeng`, and the rest) take a PAYG lease, so they cannot spend an open pass hold, and `pass_only` keys are refused there.
 - Keys are read the way New API reads them (`Authorization`, `x-api-key`, `x-goog-api-key`, `?key=`, `mj-api-secret`, websocket protocol). A `-suffix` is ignored everywhere.
-- If the sidecar is unreachable, `pass_only` keys and users listed in `pass-active-users.json` get 503. Everyone else continues as PAYG.
+- If the sidecar is unreachable, everyone without an active pass continues as PAYG. `pass_only` keys and users listed in `pass-active-users.json` wait up to `CD_PASS_OUTAGE_WAIT_MS` for it to return, then get 503 with `Retry-After`. They do not fall back to PAYG, because that would charge Deep for usage the pass covers and could spend the temporary quota of a pass request that is still open. While the breaker is open the proxy checks the sidecar's `/health` in the background and admits again as soon as it answers.
 - Failed upstream requests release their hold. Failed settlements are retried by the proxy and by the sidecar.
-- Limited tokens: with `CD_PASS_TOKEN_DB_PATH`, `remain_quota` is raised for the request and restored afterwards. Without it, the request is sent with an unlimited token of the same user that has identical restrictions, if one exists.
+- Requests are always sent with the key the client used. Limited tokens: with `CD_PASS_TOKEN_DB_PATH`, `remain_quota` is raised for the request and restored afterwards. Without it, the key's own limit applies and pass usage counts toward it.
 - `multipliers.eco_served_by_1214` (default `true`) charges eco at the 1214 multiplier.
-- The pool budget is `window_7d_credits_usd × pool.accounts` (default 5), or `pool.total_7d_credits_usd` when set. The 5h window works the same way.
+- The pool budget is `pool.total_7d_credits_usd` when set, else `window_7d_credits_usd` × accounts. The account count is `pool.accounts` when set, else the active OpenDesign channels in `CD_UPSTREAM_CHANNELS_STATUS`, else 5 when that snapshot is missing or older than 24 hours. In automatic mode, usage of channels that are not counted is left out. No active channel means no budget, so passes are refused. The 5h window works the same way and applies to the `go` plan only.
+- Budget and usage are in Coding Plan credits (official face × multiplier). A Go Plus account has 20 per 7 days, which OpenDesign advertises as $74 of Eco face value at 0.27×. A Go account has 15.
+- The usage scan is saved to `pass-pool-scan.json`. After a restart it is used until the first refresh finishes.
 
 | Variable | Where | Default | Purpose |
 |---|---|---|---|
@@ -117,7 +119,9 @@ Separate 一人付 project. Sidecar routes live under `/api/pay/pass/*` and use 
 | `CD_PAY_DATA_DIR` | both | `/opt/cachedeep/opcpay-sidecar/data` on the proxy | Pay data directory. The proxy reads `pass-billing-modes.json` and `pass-active-users.json` from it. |
 | `CD_PASS_ADMIT_TIMEOUT_MS` | routing proxy | `4000` | Admission timeout. |
 | `CD_PASS_BREAKER_FAILURES` | routing proxy | `3` | Consecutive sidecar failures that open the circuit breaker. |
-| `CD_PASS_BREAKER_COOLDOWN_MS` | routing proxy | `15000` | How long the breaker stays open before one probe. |
+| `CD_PASS_BREAKER_COOLDOWN_MS` | routing proxy | `5000` | Longest time the breaker stays open before one trial request. |
+| `CD_PASS_BREAKER_PROBE_MS` | routing proxy | `500` | Interval of the background health check while the breaker is open. |
+| `CD_PASS_OUTAGE_WAIT_MS` | routing proxy | `5000` | How long a protected request waits for the sidecar before 503. `0` refuses at once. |
 | `CD_PASS_SETTLE_RETRY_MS` | routing proxy | `2000` | Base delay for retrying failed settle and release calls. |
 | `CD_PASS_TOKEN_DB_PATH` | routing proxy | unset | Writable path to the New API SQLite database, used to top up and restore `remain_quota` on limited tokens. |
 | `CD_ROUTING_PROXY_URL` | sidecar | `http://127.0.0.1:8788` | Routing proxy used for token ownership and token quota. |

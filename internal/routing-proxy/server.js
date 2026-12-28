@@ -55,10 +55,8 @@ import {
 } from "./lib/free-api-rpm.js";
 import {
   resolveRequestIdentity,
-  swapRequestKey,
   tokenOwner,
   tokenQuota,
-  unlimitedSiblingKey,
 } from "./lib/newapi-identity.js";
 import { adjustTokenQuota, tokenQuotaWritable } from "./lib/pass-token-quota.js";
 import {
@@ -1236,7 +1234,9 @@ function requestIdentity(req, url) {
 }
 
 function writePassReject(res, decision) {
-  res.writeHead(decision.http_status || 403, { "content-type": "application/json" });
+  const headers = { "content-type": "application/json" };
+  if (decision.retry_after) headers["retry-after"] = String(decision.retry_after);
+  res.writeHead(decision.http_status || 403, headers);
   res.end(
     JSON.stringify({
       error: {
@@ -1263,7 +1263,6 @@ function createPassSession(res, identity, { payload, model, nonChat = false } = 
     upstreamOk: false,
     requestId: null,
     usageText: "",
-    swapKey: null,
     get active() {
       return s.decision?.billing === "pass";
     },
@@ -1314,12 +1313,9 @@ function createPassSession(res, identity, { payload, model, nonChat = false } = 
     },
     async admit(opts = {}) {
       let token = null;
-      if (passEnabled() && identity.userId && identity.tokenKey && !opts.paygOnly) {
+      // Without a writable token table the key's own limit applies to pass requests too.
+      if (passEnabled() && identity.userId && identity.tokenKey && !opts.paygOnly && tokenQuotaWritable()) {
         token = tokenQuota(identity.tokenKey);
-        if (token && !token.unlimited && !tokenQuotaWritable()) {
-          s.swapKey = unlimitedSiblingKey(identity.tokenKey);
-          token = null;
-        }
       }
       s.decision = await admitPass({
         userId: identity.userId,
@@ -1328,9 +1324,9 @@ function createPassSession(res, identity, { payload, model, nonChat = false } = 
         billingModel: model,
         anyModel: nonChat && !model,
         token,
+        cancelled: () => s.closed,
         ...opts,
       });
-      if (!s.active) s.swapKey = null;
       if (s.closed) {
         s.cleanup();
         return false;
@@ -1379,16 +1375,10 @@ function createPassSession(res, identity, { payload, model, nonChat = false } = 
 
 async function proxy(req, res, { rewriteBody, filterModels, pass } = {}) {
   const url = new URL(req.url || "/", `http://${req.headers.host}`);
-  let search = url.search;
   const clientLocale = resolveClientLocale(req.headers["accept-language"]);
 
-  let headers = { ...req.headers };
-  if (pass?.swapKey) {
-    const swapped = swapRequestKey(headers, url, pass.swapKey);
-    headers = swapped.headers;
-    search = swapped.search;
-  }
-  const target = `${UPSTREAM}${url.pathname}${search}`;
+  const headers = { ...req.headers };
+  const target = `${UPSTREAM}${url.pathname}${url.search}`;
   delete headers.host;
   delete headers["content-length"];
   stripClientForceHeaders(headers);
@@ -1605,7 +1595,7 @@ async function handleChat(req, res) {
   const url = new URL(req.url || "/", `http://${req.headers.host}`);
   const target = `${UPSTREAM}${url.pathname}${url.search}`;
 
-  const headers = pass.swapKey ? swapRequestKey(req.headers, reqUrl, pass.swapKey).headers : { ...req.headers };
+  const headers = { ...req.headers };
   delete headers.host;
   stripClientForceHeaders(headers);
   headers["content-type"] = "application/json";

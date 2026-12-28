@@ -125,7 +125,9 @@ Also available as `https://api.cachedeep.com/pay/*` and `https://api.cachedeep.c
 | `CD_PAY_DATA_DIR` | both | `/opt/cachedeep/opcpay-sidecar/data` on the proxy | Pay data directory. The proxy reads `pass-billing-modes.json` and `pass-active-users.json` from it. |
 | `CD_PASS_ADMIT_TIMEOUT_MS` | routing proxy | `4000` | Admission timeout. |
 | `CD_PASS_BREAKER_FAILURES` | routing proxy | `3` | Consecutive sidecar failures that open the circuit breaker. |
-| `CD_PASS_BREAKER_COOLDOWN_MS` | routing proxy | `15000` | How long the breaker stays open before one probe. |
+| `CD_PASS_BREAKER_COOLDOWN_MS` | routing proxy | `5000` | Longest time the breaker stays open before one trial request. |
+| `CD_PASS_BREAKER_PROBE_MS` | routing proxy | `500` | Interval of the background health check while the breaker is open. |
+| `CD_PASS_OUTAGE_WAIT_MS` | routing proxy | `5000` | How long a protected request waits for the sidecar before 503. `0` refuses at once. |
 | `CD_PASS_SETTLE_RETRY_MS` | routing proxy | `2000` | Base delay for retrying failed settle and release calls. |
 | `CD_PASS_TOKEN_DB_PATH` | routing proxy | unset | Writable path to the New API SQLite database, used to top up and restore `remain_quota` on limited tokens. |
 | `CD_ROUTING_PROXY_URL` | sidecar | `http://127.0.0.1:8788` | Routing proxy used for token ownership and token quota. |

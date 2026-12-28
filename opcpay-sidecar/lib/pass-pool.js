@@ -2,9 +2,14 @@
  * One shared Coding Plan pool. Flash 1214 and Eco debit the same 1× credits.
  * Pool burn comes from New API consume logs so PAYG and pass share the window.
  * Logs are scanned in the background and kept as 5-minute buckets, so
- * admission only reads the latest totals.
+ * admission only reads the latest totals. The scan is saved after every
+ * refresh, so a restart continues from it instead of refusing passes.
  */
-import { ecoMultiplier, poolBudget, readPassEngineConfig, windowMs } from "./pass-engine-config.js";
+import path from "node:path";
+import { dataDir } from "./env.js";
+import { poolAccounts } from "./pass-accounts.js";
+import { ecoMultiplier, poolBudget, poolTotalOverride, readPassEngineConfig, windowMs } from "./pass-engine-config.js";
+import { readLedger, writeLedger } from "./pass-ledger-file.js";
 import { poolBurn, readUsageRows } from "./pass-usage-ledger.js";
 import { microToUsd, usdToMicro } from "./pass-cost.js";
 import { hasNewApiAdmin, listConsumeLogs } from "./newapi.js";
@@ -15,11 +20,50 @@ const MIN_SLICE_MS = 60_000;
 const OVERLAP_MS = 10 * 60_000;
 
 let state = emptyState();
+let restored = false;
 let inflight = null;
 let timer = null;
 
 function emptyState() {
   return { ok: false, at: 0, coveredTo: 0, buckets: new Map(), seen: new Map(), signature: "", error: null };
+}
+
+export function poolScanPath() {
+  return path.join(dataDir(), "pass-pool-scan.json");
+}
+
+function saveScan() {
+  try {
+    const { at, coveredTo, buckets, seen, signature } = state;
+    writeLedger(poolScanPath(), { version: 1, at, coveredTo, signature, buckets: Object.fromEntries(buckets), seen: Object.fromEntries(seen) });
+  } catch (e) {
+    console.error(JSON.stringify({ level: "error", msg: "pass_pool_scan_save", error: e.message }));
+  }
+}
+
+/** Continue from the scan the previous process saved. An unreadable one is rebuilt from the logs. */
+function restoreScan(nowMs) {
+  if (restored) return;
+  restored = true;
+  let saved;
+  try {
+    saved = readLedger(poolScanPath(), null);
+  } catch {
+    return;
+  }
+  if (saved?.version !== 1 || !(saved.at > 0) || saved.at > nowMs || !(saved.coveredTo > nowMs - windowMs("7d"))) return;
+  const numbers = (value) => new Map(Object.entries(value || {}).filter(([, n]) => Number.isFinite(n)));
+  state = {
+    ...emptyState(),
+    ok: true,
+    // Usable at any age until the first refresh of this process has finished.
+    resumed: true,
+    at: saved.at,
+    coveredTo: saved.coveredTo,
+    buckets: numbers(saved.buckets),
+    seen: numbers(saved.seen),
+    signature: String(saved.signature || ""),
+  };
 }
 
 function refreshMs() {
@@ -54,25 +98,26 @@ async function scanSlice(list, fromMs, toMs, out) {
 
 export function refreshPoolLogs(config = readPassEngineConfig(), nowMs = Date.now(), deps = {}) {
   if (inflight) return inflight;
+  restoreScan(nowMs);
   inflight = (async () => {
     const list = deps.listLogs || listConsumeLogs;
     const { codingCreditsFromLog } = await import("./route-mix.js");
     const signature = JSON.stringify([config.multipliers, config.official_usd_per_1m]);
     const base = state.signature === signature && state.ok ? state : emptyState();
     const start = nowMs - windowMs("7d");
-    const from = base.coveredTo ? Math.max(start, base.coveredTo - OVERLAP_MS) : start;
+    const from = Math.floor((base.coveredTo ? Math.max(start, base.coveredTo - OVERLAP_MS) : start) / 1000) * 1000;
     const items = [];
     try {
-      for (let at = Math.floor(from / 1000) * 1000; at <= nowMs; at += SLICE_MS + 1000) {
+      for (let at = from; at <= nowMs; at += SLICE_MS + 1000) {
         await scanSlice(list, at, Math.min(nowMs, at + SLICE_MS), items);
       }
     } catch (e) {
-      state = { ...state, error: e.message || "log_fetch_failed" };
+      state = { ...state, resumed: false, error: e.message || "log_fetch_failed" };
       return state;
     }
     const buckets = new Map(base.buckets);
     const seen = new Map();
-    for (const [id, at] of base.seen) if (at >= nowMs - OVERLAP_MS * 2) seen.set(id, at);
+    for (const [id, at] of base.seen) if (at >= from) seen.set(id, at);
     for (const log of items) {
       const at = logMs(log);
       if (!Number.isFinite(at) || at < start || at > nowMs) continue;
@@ -81,12 +126,13 @@ export function refreshPoolLogs(config = readPassEngineConfig(), nowMs = Date.no
         if (seen.has(id)) continue;
         seen.set(id, at);
       }
-      const bucket = Math.floor(at / BUCKET_MS) * BUCKET_MS;
+      const bucket = `${Math.floor(at / BUCKET_MS) * BUCKET_MS}:${log.channel ?? log.channel_id ?? ""}`;
       buckets.set(bucket, (buckets.get(bucket) || 0) + codingCreditsFromLog(log, config).credits);
     }
-    for (const bucket of buckets.keys()) if (bucket + BUCKET_MS <= start) buckets.delete(bucket);
+    for (const bucket of buckets.keys()) if (parseInt(bucket, 10) + BUCKET_MS <= start) buckets.delete(bucket);
     for (const [id, at] of seen) if (at < nowMs - OVERLAP_MS * 2) seen.delete(id);
     state = { ok: true, at: nowMs, coveredTo: nowMs, buckets, seen, signature, error: null };
+    saveScan();
     return state;
   })().finally(() => {
     inflight = null;
@@ -94,9 +140,12 @@ export function refreshPoolLogs(config = readPassEngineConfig(), nowMs = Date.no
   return inflight;
 }
 
-function burnSince(sinceMs) {
+function burnSince(sinceMs, inactive) {
   let credits = 0;
-  for (const [bucket, value] of state.buckets) if (bucket + BUCKET_MS > sinceMs) credits += value;
+  for (const [bucket, value] of state.buckets) {
+    const [at, channel] = bucket.split(":");
+    if (Number(at) + BUCKET_MS > sinceMs && !inactive.has(channel)) credits += value;
+  }
   return usdToMicro(credits);
 }
 
@@ -110,32 +159,37 @@ export function startPoolRefresh() {
 
 export function resetPoolCache() {
   state = emptyState();
+  restored = false;
 }
 
-function cachedLogBurn(config, nowMs) {
+function cachedLogBurn(config, nowMs, inactive) {
   if (!hasNewApiAdmin()) return { ok: false, reason: "no_admin_token" };
+  restoreScan(nowMs);
   if (!timer && (!state.ok || nowMs - state.at >= refreshMs())) {
     void refreshPoolLogs(config, nowMs).catch(() => {});
   }
   if (!state.ok) return { ok: false, reason: state.error || "warming" };
-  if (nowMs - state.at > staleMs()) return { ok: false, reason: "stale" };
+  if (!state.resumed && nowMs - state.at > staleMs()) return { ok: false, reason: "stale" };
   return {
     ok: true,
     at: state.at,
-    burn7: burnSince(nowMs - windowMs("7d")),
-    burn5: burnSince(nowMs - windowMs("5h")),
+    burn7: burnSince(nowMs - windowMs("7d"), inactive),
+    burn5: burnSince(nowMs - windowMs("5h"), inactive),
   };
 }
 
 export async function sharedPoolState(config = readPassEngineConfig(), nowMs = Date.now(), rows = readUsageRows(), deps = {}) {
   const pass7 = poolBurn("7d", nowMs, rows);
   const pass5 = poolBurn("5h", nowMs, rows);
-  const logs = deps.logBurn || cachedLogBurn(config, nowMs);
+  const accounts = poolAccounts(config, nowMs);
+  const total = poolTotalOverride(config, "7d");
+  // An explicit total covers every channel, so all measured usage counts against it.
+  const logs = deps.logBurn || cachedLogBurn(config, nowMs, total ? new Set() : accounts.inactive);
   const measured = logs.ok === true;
   const burn7 = measured ? Math.max(pass7.upstream_micro_usd, logs.burn7 || 0) : pass7.upstream_micro_usd;
   const burn5 = measured ? Math.max(pass5.upstream_micro_usd, logs.burn5 || 0) : pass5.upstream_micro_usd;
-  const budgetUsd7 = poolBudget(config, "7d");
-  const budgetUsd5 = poolBudget(config, "5h");
+  const budgetUsd7 = poolBudget(config, "7d", accounts);
+  const budgetUsd5 = poolBudget(config, "5h", accounts);
   const budget7 = usdToMicro(budgetUsd7);
   const budget5 = usdToMicro(budgetUsd5);
   const remain7 = Math.max(0, budget7 - burn7);
@@ -151,7 +205,8 @@ export async function sharedPoolState(config = readPassEngineConfig(), nowMs = D
   return {
     shared: true,
     plan: config.pool.plan,
-    accounts: config.pool.accounts,
+    accounts: accounts.count,
+    budget_source: total ? "total" : accounts.source,
     burn_source: measured ? "consume_logs" : "pass_usage",
     burn_measured_at: measured && logs.at ? new Date(logs.at).toISOString() : null,
     burn_status: measured ? "ok" : logs.reason || "unmeasured",

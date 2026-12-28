@@ -43,10 +43,10 @@ export const SUPPLIER_USD_PER_1M = {
  * Legacy split fields stay for older admin payloads; remaining math uses shared_pool.
  */
 export const PACK = {
-  flash_credit_usd: 74,
-  eco_credit_usd: 74,
+  flash_credit_usd: 20,
+  eco_credit_usd: 20,
   shared_extra_usd: 0,
-  shared_pool_credits_usd: 74,
+  shared_pool_credits_usd: 20,
   monthly_reset_usd: 14,
 };
 

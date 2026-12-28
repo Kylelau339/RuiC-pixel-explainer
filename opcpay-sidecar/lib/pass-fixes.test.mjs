@@ -12,7 +12,9 @@ process.env.CD_PAY_DATA_DIR = tmp;
 process.env.CD_PASS_ENGINE_PATH = path.join(tmp, "pass-engine.json");
 process.env.opcpay_pass_api_key = "test-pass-placeholder";
 process.env.CD_NEWAPI_DB_PATH = path.join(tmp, "none.db");
+process.env.CD_UPSTREAM_CHANNELS_STATUS = path.join(tmp, "channels.json");
 delete process.env.CD_NEWAPI_ADMIN_TOKEN;
+process.env.CD_NEWAPI_BASE = "http://127.0.0.1:1";
 
 const wallet = await import("./pass-wallet.js");
 const settle = await import("./pass-settle.js");
@@ -206,8 +208,9 @@ assert.ok(wallet.passClaimedLogIds().has("2"));
 // Pool budget scales and scans run in the background.
 {
   const cfg = config.readPassEngineConfig();
-  assert.equal(config.poolBudget(cfg), 74 * 5);
-  assert.equal(config.poolBudget({ ...cfg, pool: { ...cfg.pool, accounts: 2 } }), 148);
+  assert.equal(cfg.pool.accounts, null);
+  assert.equal(config.poolBudget(cfg), 20 * 5);
+  assert.equal(config.poolBudget({ ...cfg, pool: { ...cfg.pool, accounts: 2 } }), 40);
   assert.equal(config.poolBudget({ ...cfg, pool: { ...cfg.pool, total_7d_credits_usd: 500 } }), 500);
   const t = Date.now();
   const sample = { id: 1, created_at: Math.floor(t / 1000) - 60, model_name: "deepseek-v4.1-flash", prompt_tokens: 1_000_000, completion_tokens: 0 };
@@ -217,6 +220,83 @@ assert.ok(wallet.passClaimedLogIds().has("2"));
   const total = [...state.buckets.values()].reduce((a, b) => a + b, 0);
   assert.ok(Math.abs(total - 0.3 * 0.42) < 1e-9, "overlap is not double counted");
   pool.resetPoolCache();
+  fs.rmSync(pool.poolScanPath());
+}
+
+// The budget follows the enabled Coding Plan channels unless an admin sets it.
+{
+  const cfg = config.readPassEngineConfig();
+  const channels = [
+    { id: 1, provider: "od", state: "active", status: 1 },
+    { id: 2, provider: "od", state: "exhausted", status: 3 },
+    { id: 3, provider: "od", state: "manual_disabled", status: 2 },
+    { id: 4, provider: "od", state: "active", status: 1 },
+    { id: 5, provider: "other", state: "active", status: 1 },
+    { id: 6, provider: "od", state: "active", status: 1, tag: "cd-kimi-1" },
+  ];
+  const snapshot = (list, at = new Date().toISOString()) => fs.writeFileSync(process.env.CD_UPSTREAM_CHANNELS_STATUS, JSON.stringify({ ok: true, at, channels: list }));
+  snapshot(channels);
+  assert.equal(config.poolBudget(cfg), 40);
+  assert.equal(config.poolBudget(cfg, "5h"), 10);
+  assert.equal(config.poolBudget({ ...cfg, pool: { ...cfg.pool, accounts: 3 } }), 60);
+
+  // Usage of an account outside the budget does not reduce it. Unknown channels count.
+  process.env.CD_NEWAPI_ADMIN_TOKEN = "test";
+  // As in the running sidecar, the timer owns refreshes and reads never start one.
+  pool.startPoolRefresh();
+  await pool.refreshPoolLogs();
+  pool.resetPoolCache();
+  const t = Date.now();
+  const log = (id, channel) => ({ id, channel, created_at: Math.floor(t / 1000) - 60, model_name: "deepseek-v4.1-flash", prompt_tokens: 10_000_000, completion_tokens: 0 });
+  const items = [log(1, 1), log(2, 2), log(3, 6), log(4, undefined)];
+  const listLogs = async ({ startTimestamp, endTimestamp }) => ({ ok: true, items: items.filter((l) => l.created_at >= startTimestamp && l.created_at <= endTimestamp) });
+  await pool.refreshPoolLogs(cfg, t, { listLogs });
+  const each = 3 * 0.42;
+  const remaining = async (c, at = t) => (await pool.sharedPoolState(c, at, [])).window_7d.remaining_credits_usd;
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-3, `${a} vs ${b}`);
+  const auto = await pool.sharedPoolState(cfg, t, []);
+  assert.equal(auto.accounts, 2);
+  assert.equal(auto.budget_source, "channels");
+  near(auto.window_7d.remaining_credits_usd, 40 - 3 * each);
+  near(await remaining({ ...cfg, pool: { ...cfg.pool, total_7d_credits_usd: 50 } }), 50 - 4 * each);
+
+  snapshot(channels.map((c) => ({ ...c, state: "exhausted", status: 3 })));
+  assert.equal((await pool.sharedPoolState(cfg, t, [])).pass_blocked, true, "no enabled account");
+  snapshot(channels, new Date(t - 25 * 3600_000).toISOString());
+  assert.equal((await pool.sharedPoolState(cfg, t, [])).budget_source, "default", "old snapshot");
+  fs.rmSync(process.env.CD_UPSTREAM_CHANNELS_STATUS);
+
+  // A restart continues from the saved scan, however old, until its first refresh finishes.
+  const later = t + 60 * 60_000;
+  assert.equal((await pool.sharedPoolState(cfg, later, [])).pass_blocked, true, "stale while running");
+  pool.resetPoolCache();
+  const resumed = await pool.sharedPoolState(cfg, later, []);
+  assert.equal(resumed.burn_status, "ok");
+  assert.equal(resumed.pass_blocked, false);
+  near(resumed.window_7d.remaining_credits_usd, 100 - 4 * each);
+
+  // The first refresh after the gap adds only new logs, including late ones in the overlap.
+  items.push(log(5, 1));
+  const scanned = [];
+  await pool.refreshPoolLogs(cfg, later, { listLogs: async (q) => (scanned.push(q.startTimestamp), listLogs(q)) });
+  assert.ok(Math.min(...scanned) * 1000 >= t - 11 * 60_000, "incremental after a restart");
+  near(await remaining(cfg, later), 100 - 5 * each);
+
+  // A failed first refresh falls back to the normal stale limit.
+  pool.resetPoolCache();
+  assert.equal((await pool.sharedPoolState(cfg, later + 3600_000, [])).burn_status, "ok");
+  await pool.refreshPoolLogs(cfg, later + 3600_000, { listLogs: async () => ({ ok: false, reason: "down" }) }).catch(() => {});
+  assert.equal((await pool.sharedPoolState(cfg, later + 3600_000, [])).pass_blocked, true);
+
+  // Unreadable or week-old scans are ignored.
+  pool.resetPoolCache();
+  assert.equal((await pool.sharedPoolState(cfg, t + 8 * 86400_000, [])).pass_blocked, true);
+  fs.writeFileSync(pool.poolScanPath(), "{broken");
+  pool.resetPoolCache();
+  assert.equal((await pool.sharedPoolState(cfg, t, [])).pass_blocked, true);
+  pool.resetPoolCache();
+  fs.rmSync(pool.poolScanPath());
+  delete process.env.CD_NEWAPI_ADMIN_TOKEN;
 }
 
 // meterUserPass keeps a concurrent pause.

@@ -113,6 +113,7 @@ function sidecarFallback(tokenKey, sidecar, userId) {
       http_status: 503,
       error: "pass_billing_unavailable",
       message: "通行證計費暫時無法確認，請稍後再試。",
+      retry_after: 2,
       sidecar,
     };
   }
@@ -130,12 +131,16 @@ export function resetBillingModeCache() {
   }
 }
 
-const breaker = { failures: 0, openUntil: 0, probing: false };
+const breaker = { failures: 0, openUntil: 0, probing: false, checked: false };
+let probeTimer = null;
 
 export function resetPassBreaker() {
   breaker.failures = 0;
   breaker.openUntil = 0;
   breaker.probing = false;
+  breaker.checked = false;
+  clearTimeout(probeTimer);
+  probeTimer = null;
 }
 
 export function passBreakerState() {
@@ -146,19 +151,44 @@ function breakerAllows() {
   if (!breaker.openUntil) return true;
   if (Date.now() < breaker.openUntil || breaker.probing) return false;
   breaker.probing = true;
-  return true;
+  return "trial";
 }
 
 function breakerSuccess() {
   resetPassBreaker();
 }
 
-function breakerFailure() {
+function breakerFailure(trial) {
+  // A request sent before the breaker opened says nothing new when it fails late.
+  if (breaker.openUntil && !trial) return;
   breaker.probing = false;
   breaker.failures += 1;
-  if (breaker.openUntil || breaker.failures >= envNum("CD_PASS_BREAKER_FAILURES", 3, 1)) {
-    breaker.openUntil = Date.now() + envNum("CD_PASS_BREAKER_COOLDOWN_MS", 15_000, 1);
-  }
+  if (!breaker.openUntil && breaker.failures < envNum("CD_PASS_BREAKER_FAILURES", 3, 1)) return;
+  breaker.openUntil = Date.now() + envNum("CD_PASS_BREAKER_COOLDOWN_MS", 5000, 1);
+  // Admission failed although the health check passed, so only the cooldown can reopen it.
+  if (breaker.checked) breaker.checked = false;
+  else scheduleProbe();
+}
+
+/** Checks the sidecar in the background so recovery does not wait out the cooldown. */
+function scheduleProbe() {
+  if (probeTimer) return;
+  probeTimer = setTimeout(async () => {
+    let up = false;
+    try {
+      const res = await fetch(`${SIDECAR}/health`, { signal: AbortSignal.timeout(1000) });
+      up = res.ok;
+      await res.body?.cancel();
+    } catch {
+      /* still down */
+    }
+    probeTimer = null;
+    if (!breaker.openUntil || breaker.openUntil <= Date.now()) return;
+    if (!up) return scheduleProbe();
+    breaker.checked = true;
+    breaker.openUntil = Date.now();
+  }, envNum("CD_PASS_BREAKER_PROBE_MS", 500, 10));
+  probeTimer.unref?.();
 }
 
 function internalHeaders() {
@@ -184,16 +214,35 @@ async function post(pathname, body, timeoutMs = 4000) {
   return { status: res.status, data };
 }
 
-export async function admitPass({ userId, tokenKey, payload, billingModel, anyModel, paygOnly, token }) {
+const OUTAGE_RETRY_MS = 200;
+
+/**
+ * During a sidecar outage a user with an active pass is held briefly, then refused.
+ * PAYG would charge Deep for usage the pass covers, and could spend the temporary
+ * quota of a pass request that is still open.
+ */
+export async function admitPass(input) {
+  const deadline = Date.now() + envNum("CD_PASS_OUTAGE_WAIT_MS", 5000);
+  for (;;) {
+    const decision = await admitPassOnce(input);
+    // A timed-out admission may still be running in the sidecar, so it is not sent again.
+    const outage = decision.sidecar && decision.sidecar !== "timeout" && decision.billing === "reject";
+    if (!outage || Date.now() + OUTAGE_RETRY_MS >= deadline || input.cancelled?.()) return decision;
+    await new Promise((resolve) => setTimeout(resolve, OUTAGE_RETRY_MS));
+  }
+}
+
+async function admitPassOnce({ userId, tokenKey, payload, billingModel, anyModel, paygOnly, token }) {
   if (!passEnabled()) return { billing: "payg", ok: true, sidecar: "disabled" };
   if (!userId && !tokenKey) return { billing: "payg", ok: true };
   const key = normalizeTokenKey(tokenKey);
-  if (!breakerAllows()) return sidecarFallback(key, "circuit_open", userId);
+  const allowed = breakerAllows();
+  if (!allowed) return sidecarFallback(key, "circuit_open", userId);
   const suffix = randomUUID().replace(/-/g, "").slice(0, 20);
   const paygLeaseId = `payg_${suffix}`;
   const leaseId = `lease_${suffix}`;
   const abandon = (reason) => {
-    breakerFailure();
+    breakerFailure(allowed === "trial");
     void releasePass(leaseId, paygLeaseId);
     return sidecarFallback(key, reason, userId);
   };
@@ -217,8 +266,8 @@ export async function admitPass({ userId, tokenKey, payload, billingModel, anyMo
     if (!data || !data.billing) return abandon("empty");
     breakerSuccess();
     return data;
-  } catch {
-    return abandon("unreachable");
+  } catch (e) {
+    return abandon(e?.name === "TimeoutError" ? "timeout" : "unreachable");
   }
 }
 

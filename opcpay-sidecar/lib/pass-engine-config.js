@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { dataDir } from "./env.js";
+import { poolAccounts } from "./pass-accounts.js";
 
 const WINDOW_MS = {
   "5h": 5 * 60 * 60 * 1000,
@@ -13,6 +14,12 @@ const WINDOW_MS = {
   "7d": 7 * 24 * 60 * 60 * 1000,
   "30d": 30 * 24 * 60 * 60 * 1000,
 };
+
+/**
+ * Coding Plan credits per account, in the unit burn is measured in (official face × multiplier).
+ * OpenDesign advertises the same limits as Eco face value: $74 × 0.27 = 20 on Go Plus, $55 × 0.27 = 15 on Go.
+ */
+const ACCOUNT_WINDOW_CREDITS = { plus: { "7d": 20, "5h": 5 }, go: { "7d": 15, "5h": 5 } };
 
 export const PASS_WINDOWS = Object.freeze(Object.keys(WINDOW_MS));
 
@@ -48,11 +55,11 @@ export function defaultPassEngineConfig() {
     reset_card_cost_usd: 0,
     pool: {
       plan: "plus",
-      accounts: 5,
+      accounts: null,
       total_7d_credits_usd: null,
       total_5h_credits_usd: null,
-      window_7d_credits_usd: 74,
-      window_5h_credits_usd: 18,
+      window_7d_credits_usd: ACCOUNT_WINDOW_CREDITS.plus["7d"],
+      window_5h_credits_usd: ACCOUNT_WINDOW_CREDITS.plus["5h"],
       shield_7d_credits_usd: 4,
       shield_5h_credits_usd: 2,
       alert_pct: 80,
@@ -237,6 +244,8 @@ export function validatePassEngineConfig(input) {
     });
   }
   const alert = num(src.pool?.alert_pct, base.pool.alert_pct);
+  const poolPlan = src.pool?.plan === "go" ? "go" : "plus";
+  const accounts = Math.floor(num(src.pool?.accounts, 0));
   const config = {
     version: 1,
     multipliers,
@@ -248,12 +257,12 @@ export function validatePassEngineConfig(input) {
     monthly_fee_usd: Math.max(0, num(src.monthly_fee_usd, base.monthly_fee_usd)),
     reset_card_cost_usd: Math.max(0, num(src.reset_card_cost_usd, base.reset_card_cost_usd)),
     pool: {
-      plan: src.pool?.plan === "go" ? "go" : "plus",
-      accounts: Math.max(1, Math.floor(positive(src.pool?.accounts, base.pool.accounts))),
+      plan: poolPlan,
+      accounts: accounts > 0 ? accounts : null,
       total_7d_credits_usd: positive(src.pool?.total_7d_credits_usd, null),
       total_5h_credits_usd: positive(src.pool?.total_5h_credits_usd, null),
-      window_7d_credits_usd: positive(src.pool?.window_7d_credits_usd, base.pool.window_7d_credits_usd),
-      window_5h_credits_usd: positive(src.pool?.window_5h_credits_usd, base.pool.window_5h_credits_usd),
+      window_7d_credits_usd: positive(src.pool?.window_7d_credits_usd, ACCOUNT_WINDOW_CREDITS[poolPlan]["7d"]),
+      window_5h_credits_usd: positive(src.pool?.window_5h_credits_usd, ACCOUNT_WINDOW_CREDITS[poolPlan]["5h"]),
       shield_7d_credits_usd: Math.max(0, num(src.pool?.shield_7d_credits_usd, base.pool.shield_7d_credits_usd)),
       shield_5h_credits_usd: Math.max(0, num(src.pool?.shield_5h_credits_usd, base.pool.shield_5h_credits_usd)),
       alert_pct: Math.min(100, Math.max(1, alert)),
@@ -381,11 +390,13 @@ export function ecoMultiplier(config) {
   return config.multipliers.eco_served_by_1214 === false ? config.multipliers.eco : config.multipliers.flash_1214;
 }
 
-/** Whole-pool budget: an explicit total, else the per-account window times the account count. */
-export function poolBudget(config, window = "7d") {
-  const pool = config.pool;
-  const accounts = Math.max(1, Math.floor(Number(pool.accounts) || 5));
-  const explicit = Number(pool[`total_${window}_credits_usd`]);
-  if (Number.isFinite(explicit) && explicit > 0) return explicit;
-  return Number(pool[`window_${window}_credits_usd`]) * accounts;
+/** Whole-pool budget: an explicit total, else the per-account window times the enabled accounts. */
+export function poolBudget(config, window = "7d", accounts = poolAccounts(config)) {
+  const explicit = poolTotalOverride(config, window);
+  return explicit || Number(config.pool[`window_${window}_credits_usd`]) * accounts.count;
+}
+
+export function poolTotalOverride(config, window = "7d") {
+  const explicit = Number(config.pool[`total_${window}_credits_usd`]);
+  return Number.isFinite(explicit) && explicit > 0 ? explicit : null;
 }

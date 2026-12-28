@@ -9,6 +9,7 @@ process.env.CD_PAY_DATA_DIR = tmp;
 process.env.CD_PASS_SIDECAR_URL = "http://127.0.0.1:1";
 process.env.CD_PASS_ENABLED = "1";
 process.env.CD_PASS_BREAKER_FAILURES = "1000";
+process.env.CD_PASS_OUTAGE_WAIT_MS = "0";
 
 const { admitPass, resetBillingModeCache, usageFromSseText, estimatePromptTokens } = await import("../lib/pass-bridge.js");
 const { isPassAdmitPath, isChatCompletions, normalizePathname } = await import("../lib/pass-paths.js");

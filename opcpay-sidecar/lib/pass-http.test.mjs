@@ -50,6 +50,7 @@ let logSeq = 0;
 let mode = "ok";
 let hold = null;
 let logDelay = 0;
+let logsDown = false;
 
 function addLog(row) {
   logs.unshift({ id: ++logSeq, created_at: Math.floor(Date.now() / 1000), ...row });
@@ -85,6 +86,7 @@ const newApi = http.createServer((req, res) => {
       return json(200, { success: true });
     }
     if (url.pathname === "/api/log/") {
+      if (logsDown) return json(500, { success: false });
       const q = url.searchParams;
       const items = logs.filter((l) =>
         (!q.get("type") || String(l.type) === q.get("type")) &&
@@ -196,7 +198,7 @@ try {
     CD_NEWAPI_BASE: `http://127.0.0.1:${apiPort}`,
     CD_PASS_INTERNAL_SECRET: "internal-test",
   };
-  const sidecar = await start(sidecarRoot, ["--import", pathToFileURL(stub).href, "server.js"], {
+  const startSidecar = () => start(sidecarRoot, ["--import", pathToFileURL(stub).href, "server.js"], {
     ...common,
     PORT: String(sidePort),
     CD_PAY_BIND: "127.0.0.1",
@@ -207,6 +209,7 @@ try {
     CD_CADDY_PROBE_URL: `http://127.0.0.1:${apiPort}/api/status`,
     OPCPAY_ENV_FILE: path.join(tmp, "none"),
   });
+  const sidecar = await startSidecar();
   await start(proxyRoot, ["server.js"], {
     ...common,
     PORT: String(proxyPort),
@@ -217,6 +220,8 @@ try {
     CD_PASS_SIDECAR_URL: side,
     CD_PASS_SETTLE_RETRY_MS: "50",
     CD_PASS_BREAKER_FAILURES: "2",
+    CD_PASS_BREAKER_COOLDOWN_MS: "60000",
+    CD_PASS_OUTAGE_WAIT_MS: "4000",
     CD_ROUTE_MIX_DIR: "",
     CD_FREE_API_PROMO_PATH: path.join(tmp, "promo.json"),
     CD_FREE_API_USAGE_PATH: path.join(tmp, "usage.json"),
@@ -386,9 +391,32 @@ try {
   await until(() => readJson("pass-active-users.json").users["7"], "snapshot", 15_000);
   sidecar.kill("SIGKILL");
   await sleep(100);
-  assert.equal((await relay("/v1/chat/completions", chat)).status, 503);
+  const relayed = seen.length;
+  const refused = await fetch(`${proxy}/v1/chat/completions`, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer sk-alicekey" }, body: JSON.stringify(chat) });
+  assert.equal(refused.status, 503);
+  assert.ok(Number(refused.headers.get("retry-after")) > 0);
+  assert.equal(seen.length, relayed, "nothing was sent as PAYG");
+  assert.equal(users[7].quota, 1000);
   for (let i = 0; i < 3; i++) assert.equal((await relay("/v1/chat/completions", chat, { authorization: "Bearer sk-carolkey" })).status, 200);
   assert.equal((await (await fetch(`${proxy}/health`)).json()).pass.breaker.open, true);
+
+  // A restart is a short delay: the waiting request is served as a pass, long before the cooldown,
+  // and the saved pool scan is used although New API refuses to list logs.
+  const scan = readJson("pass-pool-scan.json");
+  assert.ok(scan.at > 0);
+  logsDown = true;
+  const before = holds().length;
+  const restart = startSidecar();
+  const waiting = relay("/v1/chat/completions", chat);
+  await restart;
+  const resumed = await waiting;
+  assert.equal(resumed.status, 200, resumed.text);
+  assert.equal(holds().length, before + 1);
+  assert.equal(readJson("pass-pool-scan.json").at, scan.at);
+  logsDown = false;
+  assert.equal((await (await fetch(`${proxy}/health`)).json()).pass.breaker.open, false);
+  await until(() => openHolds().length === 0, "settle after restart", 20_000);
+  assert.equal(users[7].quota, 1000);
   console.log("pass-http ok");
 } finally {
   for (const c of children) c.kill("SIGKILL");

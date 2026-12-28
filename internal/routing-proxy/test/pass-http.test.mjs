@@ -109,7 +109,7 @@ const upstreamCalls = [];
 let upstreamGate = null;
 const upstream = http.createServer(async (req, res) => {
   const b = await body(req);
-  upstreamCalls.push({ path: req.url, auth: req.headers.authorization, body: b });
+  upstreamCalls.push({ path: req.url, headers: req.headers, body: b });
   if (upstreamGate) await upstreamGate;
   res.writeHead(200, { "content-type": "application/json", "x-oneapi-request-id": `up${upstreamCalls.length}` });
   res.end(JSON.stringify({ choices: [{ message: { content: "ok" } }], usage: { prompt_tokens: 5, completion_tokens: 2 } }));
@@ -170,9 +170,23 @@ try {
   assert.match(of("/internal/pass/settle")[0].request_id, /^up/);
   assert.equal(of("/internal/pass/settle")[0].plan_id, "day_std");
 
-  // A limited token without a writable DB uses the user's unlimited sibling.
-  assert.equal((await send(on, "/v1/chat/completions", { headers: { "content-type": "application/json", authorization: "Bearer sk-limited" } })).status, 200);
-  assert.equal(upstreamCalls.at(-1).auth, "Bearer sk-unlimited");
+  // The requesting key is always the one sent upstream, even when its quota cannot be raised.
+  for (const [p, headers] of [
+    ["/v1/chat/completions", { authorization: "Bearer sk-limited" }],
+    ["/v1/responses", { authorization: "Bearer sk-limited-7" }],
+    ["/v1/messages", { "x-api-key": "sk-limited" }],
+    ["/v1beta/models/deepseek-v4.1-flash:generateContent", { "x-goog-api-key": "sk-limited" }],
+    ["/v1beta/models/deepseek-v4.1-flash:generateContent?key=sk-limited", {}],
+  ]) {
+    assert.equal((await send(on, p, { headers: { "content-type": "application/json", ...headers } })).status, 200, p);
+    const admit = of("/internal/pass/admit").at(-1);
+    assert.equal(admit.token_key, "limited", p);
+    assert.equal(admit.token, undefined, p);
+    const up = upstreamCalls.at(-1);
+    assert.equal(up.path, p);
+    for (const [name, value] of Object.entries(headers)) assert.equal(up.headers[name], value, `${p} ${name}`);
+    assert.ok(!JSON.stringify(up).includes("unlimited"), p);
+  }
 
   // Abort during admission releases the lease and never reaches upstream.
   for (const kind of ["pass", "payg"]) {

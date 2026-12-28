@@ -3443,9 +3443,10 @@ async function loadPassEngine() {
   const data = await payAdminFetch("/admin/passes/engine");
   const cfg = data.config || {};
   const pool = data.pool || {};
-  if ($("#passPoolRemain")) $("#passPoolRemain").textContent = String(pool.window_7d?.remaining_credits_usd ?? "—");
-  if ($("#passPool1214")) $("#passPool1214").textContent = String(pool.remaining_face_usd?.flash_1214 ?? "—");
-  if ($("#passPoolEco")) $("#passPoolEco").textContent = String(pool.remaining_face_usd?.eco ?? "—");
+  const creditText = (n) => (n == null ? "—" : String(Math.round(n * 100) / 100));
+  if ($("#passPoolRemain")) $("#passPoolRemain").textContent = creditText(pool.window_7d?.remaining_credits_usd);
+  if ($("#passPool1214")) $("#passPool1214").textContent = creditText(pool.remaining_face_usd?.flash_1214);
+  if ($("#passPoolEco")) $("#passPoolEco").textContent = creditText(pool.remaining_face_usd?.eco);
   if ($("#passPoolReset")) {
     const ms = Number(pool.reset_countdown_ms);
     $("#passPoolReset").textContent = Number.isFinite(ms) && ms > 0 ? `${Math.ceil(ms / 3600000)} 小時` : "未有快照";
@@ -3457,9 +3458,20 @@ async function loadPassEngine() {
   if ($("#passMult1214")) $("#passMult1214").value = cfg.multipliers?.flash_1214 ?? "";
   if ($("#passMultEco")) $("#passMultEco").value = cfg.multipliers?.eco ?? "";
   if ($("#passEcoOn1214")) $("#passEcoOn1214").checked = cfg.multipliers?.eco_served_by_1214 !== false;
-  if ($("#passPoolAccounts")) $("#passPoolAccounts").value = cfg.pool?.accounts ?? 5;
+  if ($("#passPoolAccounts")) {
+    $("#passPoolAccounts").value = cfg.pool?.accounts ?? "";
+    $("#passPoolAccounts").placeholder = cfg.pool?.accounts ? "留空自動計算" : `自動 · ${pool.accounts ?? "—"}`;
+  }
   if ($("#passPoolTotal7d")) $("#passPoolTotal7d").value = cfg.pool?.total_7d_credits_usd ?? "";
-  if ($("#passPoolRemainSub")) $("#passPoolRemainSub").textContent = `共用池 · 預算 ${pool.window_7d?.budget_credits_usd ?? "—"}`;
+  if ($("#passPoolRemainSub")) {
+    const source = {
+      total: "手動總預算",
+      admin: `${pool.accounts} 個帳戶（手動）`,
+      channels: `${pool.accounts} 個啟用帳戶`,
+      default: `${pool.accounts} 個帳戶（未有通道快照）`,
+    }[pool.budget_source];
+    $("#passPoolRemainSub").textContent = `共用池 · 預算 ${pool.window_7d?.budget_credits_usd ?? "—"}${source ? ` · ${source}` : ""}`;
+  }
   if ($("#passFxCny")) $("#passFxCny").value = cfg.fx?.cny_per_usd ?? "";
   if ($("#passMonthlyFee")) $("#passMonthlyFee").value = cfg.monthly_fee_usd ?? "";
   if ($("#passResetCost")) $("#passResetCost").value = cfg.reset_card_cost_usd ?? "";
@@ -3531,7 +3543,7 @@ function collectPassEngineConfig() {
   cfg.reset_card_cost_usd = Number($("#passResetCost")?.value);
   cfg.pool = {
     ...(cfg.pool || {}),
-    accounts: Number($("#passPoolAccounts")?.value) || cfg.pool?.accounts || 5,
+    accounts: Number($("#passPoolAccounts")?.value) || null,
     total_7d_credits_usd: Number($("#passPoolTotal7d")?.value) || null,
     shield_7d_credits_usd: Number($("#passShield7d")?.value),
     shield_5h_credits_usd: Number($("#passShield5h")?.value),

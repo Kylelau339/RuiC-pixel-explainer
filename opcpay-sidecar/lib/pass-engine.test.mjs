@@ -62,7 +62,7 @@ assert.ok(Math.abs(eco.credits - 0.3 * 0.42) < 1e-9);
 const agg = aggregateConsumeLogs([flashLog, ecoLog]);
 const expected = 0.3 * 0.42 + 0.3 * 0.42;
 assert.ok(Math.abs(agg.totals.est_burn_usd - expected) < 1e-6);
-assert.ok(Math.abs(agg.totals.shared_remaining_credits_usd - (74 * 5 - expected)) < 1e-3);
+assert.ok(Math.abs(agg.totals.shared_remaining_credits_usd - (20 * 5 - expected)) < 1e-3);
 assert.equal(agg.models[0].pack_credit_usd, agg.models[1].pack_credit_usd);
 
 const seeded = readPassEngineConfig();
@@ -138,7 +138,7 @@ assert.equal(keyFingerprint("  sk-abc  "), keyFingerprint("abc"));
 
 const { sharedPoolState } = await import("./pass-pool.js");
 const blockedPool = await sharedPoolState(readPassEngineConfig(), Date.now(), [], {
-  logBurn: { ok: true, burn7: usdToMicro(74 * 5), burn5: 0 },
+  logBurn: { ok: true, burn7: usdToMicro(20 * 5), burn5: 0 },
 });
 assert.equal(blockedPool.pass_blocked, true);
 assert.equal(blockedPool.spill_to_api_wallet, false);

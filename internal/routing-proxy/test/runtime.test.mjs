@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { tokenDb } from "./token-db.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cd-route-"));
@@ -38,7 +39,7 @@ before(async () => {
   await new Promise((r) => tmp.close(r));
   proxy = spawn(process.execPath, ["server.js"], {
     cwd: ROOT,
-    env: { ...process.env, PORT: String(port), CD_ROUTE_BIND: "127.0.0.1", CD_NEWAPI_BASE: `http://127.0.0.1:${up}`, CD_ROUTE_MIX_DIR: dir, CD_NEWAPI_DB_PATH: path.join(dir, "none.db") },
+    env: { ...process.env, PORT: String(port), CD_ROUTE_BIND: "127.0.0.1", CD_NEWAPI_BASE: `http://127.0.0.1:${up}`, CD_ROUTE_MIX_DIR: dir, CD_NEWAPI_DB_PATH: tokenDb() },
     stdio: ["ignore", "pipe", "inherit"],
   });
   await new Promise((resolve, reject) => {
@@ -104,7 +105,7 @@ test("runtime settings and published models apply without restart", async () => 
 
   assert.equal((await chat("old-model")).status, 400);
   assert.equal((await chat("vip-model")).status, 400);
-  const other = await fetch(`${base}/v1/messages`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: "old-model" }) });
+  const other = await fetch(`${base}/v1/messages`, { method: "POST", headers: { "content-type": "application/json", "x-api-key": "sk-test" }, body: JSON.stringify({ model: "old-model" }) });
   assert.equal(other.status, 400);
   assert.deepEqual(await models(), ["deepseek-v4.1-flash", "kimi-k3.2-flash", "next-model"]);
 
@@ -136,7 +137,7 @@ test("published models hide upstream ids, cap omitted limits, and block alternat
     models: [{ id: "mapped-model", upstream: "vendor-x1", max_tokens: 40 }],
     hidden_models: ["old-model"],
   });
-  const post = (p, body, type = "application/json") => fetch(`${base}${p}`, { method: "POST", headers: { "content-type": type }, body });
+  const post = (p, body, type = "application/json") => fetch(`${base}${p}`, { method: "POST", headers: { "content-type": type, authorization: "Bearer sk-test" }, body });
   await chat("mapped-model");
   assert.equal(seen.at(-1).max_tokens, 40);
   await post("/v1/responses", JSON.stringify({ model: "mapped-model", input: "hi", max_output_tokens: 900 }));
@@ -144,10 +145,14 @@ test("published models hide upstream ids, cap omitted limits, and block alternat
   await post("/v1/responses", JSON.stringify({ model: "mapped-model", input: "hi" }));
   assert.equal(seen.at(-1).max_output_tokens, 40);
   assert.equal((await post("/v1/messages", JSON.stringify({ Model: "old-model" }), "text/plain")).status, 400);
-  assert.equal((await post("/v1/images/edits", "model=old-model", "application/x-www-form-urlencoded")).status, 400);
+  assert.equal((await post("/v1/messages", "model=old-model", "application/x-www-form-urlencoded")).status, 400);
+  assert.equal((await post("/v1/images/edits", "model=old-model", "application/x-www-form-urlencoded")).status, 404);
   const form = '--b\r\nContent-Disposition: form-data; name="model"\r\n\r\nold-model\r\n--b--\r\n';
-  assert.equal((await post("/v1/audio/transcriptions", form, "multipart/form-data; boundary=b")).status, 400);
-  assert.equal((await fetch(`${base}/v1/realtime?model=old-model`)).status, 400);
+  assert.equal((await post("/v1/audio/transcriptions", form, "multipart/form-data; boundary=b")).status, 404);
+  assert.equal((await fetch(`${base}/v1/realtime?model=old-model`)).status, 404);
+  assert.equal((await post("/v1beta/models/old-model:generateContent", "{}")).status, 400);
+  await post("/v1beta/models/mapped-model:generateContent", JSON.stringify({ generationConfig: { maxOutputTokens: 900 } }));
+  assert.equal(seen.at(-1).generationConfig.maxOutputTokens, 40);
   const listed = await (await fetch(`${base}/v1/models/vendor-x1`)).json();
   assert.equal(listed.error.code, "model_not_found");
   fs.rmSync(file);

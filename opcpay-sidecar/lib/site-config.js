@@ -13,6 +13,12 @@ const KIMI_MODEL = "kimi-k3.2-flash";
 const DEFAULT_CACHE_RATIO = 0.02;
 const FREE_CACHE_RATIO = 0;
 
+/** Announcement links are https URLs or same-site paths. */
+function safeLink(raw) {
+  const link = String(raw ?? "").trim();
+  return /^(https:\/\/[^/\\]|\/(?![/\\]))/.test(link) && !/[\s\\]/.test(link) ? link : "";
+}
+
 export function defaultSiteConfig() {
   return {
     announcement: {
@@ -90,7 +96,7 @@ export function normalizeSiteConfig(raw) {
       enabled: Boolean(ann.enabled),
       text_en: String(ann.text_en ?? ""),
       text_zh: String(ann.text_zh ?? ""),
-      link: String(ann.link ?? ""),
+      link: safeLink(ann.link),
       severity: String(ann.severity || "info"),
     },
     promo: {

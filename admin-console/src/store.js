@@ -104,6 +104,7 @@ export function openStore(dataDir) {
     );
   `);
 
+  db.exec(`UPDATE idempotency SET result = '{"codes":[],"replayed":true}' WHERE key LIKE '%:/redemptions:%' AND result LIKE '%"codes":["%'`);
   if (!db.prepare("PRAGMA table_info(notifications)").all().some((c) => c.name === "link")) db.exec("ALTER TABLE notifications ADD COLUMN link TEXT NOT NULL DEFAULT ''");
 
   const getDocStmt = db.prepare("SELECT value FROM docs WHERE name = ?");

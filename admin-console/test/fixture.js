@@ -138,7 +138,7 @@ export async function fixture(env = {}) {
     CD_ROOT: root, CD_ADMIN_DATA_DIR: path.join(root, "admin"), CD_SELF_HEAL_LOG: path.join(root, "none"), CD_REAPER_LOG: path.join(root, "none"),
     CD_NEWAPI_BASE: fakeUrl, CD_SIDECAR_BASE: fakeUrl, CD_ROUTING_PROXY_URL: fakeUrl, CD_EDGE_PROBE_URL: `${fakeUrl}/edge`, CD_SITE_PROBE_URL: fakeUrl,
     CD_ADMIN_NEWAPI_TOKEN: "test-token", CD_ADMIN_NEWAPI_USER_ID: "1", RESEND_API_KEY: "rk", CD_RESEND_URL: `${fakeUrl}/emails`,
-    CD_ADMIN_WRITES: "1", CD_ADMIN_JOBS: "0", CD_ADMIN_REQUIRE_TOTP: "0", ...env,
+    CD_ADMIN_WRITES: "1", CD_ADMIN_JOBS: "0", CD_ADMIN_REQUIRE_TOTP: "0", CD_ADMIN_UPSTREAM_HOSTS: "up.example,amr-link.open-design.ai", ...env,
   });
   const app = createApp(cfg);
   app.startJobs();

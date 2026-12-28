@@ -45,7 +45,7 @@ import dns from "node:dns";
 import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { decidePool } from "./lib/score.js";
-import { normalizeKimiRequest, kimiClientError, kimiUnsupportedRequest } from "./lib/kimi.js";
+import { foldKimiKeys, normalizeKimiRequest, kimiClientError, kimiUnsupportedRequest } from "./lib/kimi.js";
 import { applyPayloadLastUserDebugPrefix } from "./lib/debug-prefix.js";
 import { recordRoute, snapshot, aggregateJsonlSince } from "./lib/counters.js";
 import {
@@ -54,9 +54,9 @@ import {
   accountKeyFromIdentity,
   publicRpmTiers,
 } from "./lib/free-api-rpm.js";
-import { requestTokenKey, resolveNewApiGroup, resolveNewApiIdentity, resolveNewApiTokenId } from "./lib/newapi-identity.js";
+import { requestTokenKey, resolveNewApiGroup, resolveNewApiIdentity, lookupNewApiToken } from "./lib/newapi-identity.js";
 import { DEFAULT_WEIGHTS, routingConfig } from "./lib/config.js";
-import { GATEWAY_LIMITS, bodyModels, decodeBody, isModelKey, jsonModels, runtimeAuthorized, urlModels, watchRuntime } from "./lib/runtime.js";
+import { GATEWAY_LIMITS, bodyModels, isModelKey, jsonModels, runtimeAuthorized, urlModels, watchRuntime } from "./lib/runtime.js";
 import {
   addAccountTokens,
   tokensFromChatJson,
@@ -293,7 +293,8 @@ function inflightSnapshot() {
 /**
  * @returns {Promise<{ ok: true, queued: boolean } | { ok: false, reason: string }>}
  */
-async function acquireInflightSlot() {
+async function acquireInflightSlot(res) {
+  if (res?.destroyed) return { ok: false, reason: "client_closed" };
   if (MAX_INFLIGHT <= 0) return { ok: true, queued: false, uncapped: true };
   if (inflightCount < MAX_INFLIGHT) {
     inflightCount += 1;
@@ -303,16 +304,56 @@ async function acquireInflightSlot() {
     return { ok: false, reason: "queue_full" };
   }
   return new Promise((resolve) => {
+    const drop = (reason) => {
+      const i = inflightWaiters.indexOf(entry);
+      if (i < 0) return;
+      inflightWaiters.splice(i, 1);
+      clearTimeout(entry.timer);
+      entry.resolve({ ok: false, reason });
+    };
+    const onClose = () => drop("client_closed");
     const entry = {
-      resolve,
-      timer: setTimeout(() => {
-        const i = inflightWaiters.indexOf(entry);
-        if (i >= 0) inflightWaiters.splice(i, 1);
-        resolve({ ok: false, reason: "queue_timeout" });
-      }, INFLIGHT_WAIT_MS),
+      resolve: (v) => {
+        res?.off("close", onClose);
+        resolve(v);
+      },
+      timer: setTimeout(() => drop("queue_timeout"), INFLIGHT_WAIT_MS),
     };
     inflightWaiters.push(entry);
+    res?.once("close", onClose);
   });
+}
+
+/** Takes an inflight slot tied to the response. Returns false when the request must stop. */
+async function admitInflight(res, locale) {
+  const slot = await acquireInflightSlot(res);
+  if (!slot.ok) {
+    if (slot.reason === "client_closed" || res.destroyed) return false;
+    const soft = softUnavailableError({
+      status: 503,
+      detail: slot.reason === "queue_full" ? "busy_queue_full" : "busy_retry",
+      retryable: true,
+      locale,
+      retryAfter: 5,
+    });
+    soft.headers["x-cd-inflight"] = "shed";
+    res.writeHead(soft.status, soft.headers);
+    res.end(JSON.stringify(soft.body));
+    return false;
+  }
+  let done = false;
+  const releaseOnce = () => {
+    if (done) return;
+    done = true;
+    releaseInflightSlot(slot);
+  };
+  if (res.destroyed || res.writableEnded) {
+    releaseOnce();
+    return false;
+  }
+  res.on("close", releaseOnce);
+  res.on("finish", releaseOnce);
+  return true;
 }
 
 function releaseInflightSlot(slot) {
@@ -398,10 +439,7 @@ function requestBlocked(req, url, raw, payload) {
   if (!restrictsModels(rt)) return false;
   const ids = urlModels(url);
   if (raw?.length) {
-    const enc = req.headers["content-encoding"];
-    const body = enc ? decodeBody(raw, enc) : raw;
-    if (!body) return true;
-    ids.push(...(payload && body === raw ? jsonModels(body.toString("utf8"), payload) : bodyModels(body, req.headers["content-type"])));
+    ids.push(...(payload ? jsonModels(raw.toString("utf8"), payload) : bodyModels(raw, req.headers["content-type"])));
   }
   return ids.some((id) => modelBlocked(id, req));
 }
@@ -464,7 +502,7 @@ function sanitizeChatMaxTokens(payload, modelCap = null, field = "max_tokens") {
   if (modelCap) {
     keys.push("max_output_tokens");
     for (const k of Object.keys(payload)) {
-      const low = k.toLowerCase();
+      const low = k.toUpperCase().toLowerCase();
       if (k === low || !keys.includes(low)) continue;
       if (payload[low] == null) payload[low] = payload[k];
       delete payload[k];
@@ -512,27 +550,25 @@ function authFingerprint(authHeader) {
 }
 
 function isChatCompletions(pathname) {
-  return (
-    pathname === "/v1/chat/completions" ||
-    pathname === "/chat/completions"
-  );
+  return pathname === "/v1/chat/completions";
 }
 
-/** Heavy relay paths that can stampede shared upstream under concurrency. */
+const GEMINI_GENERATE = /^\/v1beta\/models\/[^/:]+(?::|%3[aA])(?:generateContent|streamGenerateContent)$/;
+
+/** Relay endpoints the gateway serves. Every one takes an inflight slot. */
 function isHeavyRelayPath(pathname) {
   return (
     isChatCompletions(pathname) ||
     pathname === "/v1/completions" ||
-    pathname === "/completions" ||
     pathname === "/v1/responses" ||
-    pathname === "/responses"
+    pathname === "/v1/messages" ||
+    GEMINI_GENERATE.test(pathname)
   );
 }
 
 function isModelsList(pathname) {
   return (
     pathname === "/v1/models" ||
-    pathname === "/models" ||
     pathname === "/v1beta/models" ||
     pathname === "/v1beta/openai/models"
   );
@@ -563,14 +599,102 @@ function isKimiInternalModel(id) {
   return m.startsWith(KIMI_UPSTREAM) || m.endsWith("/" + KIMI_UPSTREAM);
 }
 
-function readBody(req) {
+function envInt(name, fallback, min = 1) {
+  const n = Number(process.env[name] ?? fallback);
+  return Number.isFinite(n) && n >= min ? Math.floor(n) : fallback;
+}
+
+const CHAT_BODY_LIMIT = envInt("CD_CHAT_BODY_LIMIT", 32 << 20);
+const RELAY_BODY_LIMIT = envInt("CD_RELAY_BODY_LIMIT", 16 << 20);
+const BODY_TIMEOUT_MS = envInt("CD_BODY_TIMEOUT_MS", 60_000);
+const HEADERS_TIMEOUT_MS = envInt("CD_HEADERS_TIMEOUT_MS", 20_000);
+const IP_CONCURRENCY = envInt("CD_IP_CONCURRENCY", 48, 0);
+const IP_RPM = envInt("CD_IP_RPM", 1200, 0);
+
+class BodyError extends Error {
+  constructor(status, code) {
+    super(code);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function readBody(req, limit = RELAY_BODY_LIMIT) {
   return new Promise((resolve, reject) => {
+    if (Number(req.headers["content-length"]) > limit) {
+      reject(new BodyError(413, "request_too_large"));
+      return;
+    }
     const chunks = [];
-    req.on("data", (c) => chunks.push(c));
-    req.on("end", () => resolve(Buffer.concat(chunks)));
-    req.on("error", reject);
+    let size = 0;
+    const finish = (err) => {
+      clearTimeout(timer);
+      req.off("data", onData);
+      req.off("end", onEnd);
+      req.off("error", onError);
+      req.off("close", onClose);
+      if (err) {
+        chunks.length = 0;
+        req.on("error", () => {});
+        req.pause();
+        reject(err);
+      } else resolve(Buffer.concat(chunks, size));
+    };
+    const onData = (c) => {
+      size += c.length;
+      if (size > limit) finish(new BodyError(413, "request_too_large"));
+      else chunks.push(c);
+    };
+    const onEnd = () => finish();
+    const onError = () => finish(new BodyError(400, "request_aborted"));
+    const onClose = () => { if (!req.complete) finish(new BodyError(400, "request_aborted")); };
+    const timer = setTimeout(() => finish(new BodyError(408, "request_timeout")), BODY_TIMEOUT_MS);
+    req.on("data", onData);
+    req.on("end", onEnd);
+    req.on("error", onError);
+    req.on("close", onClose);
   });
 }
+
+function sendError(res, status, message, code, extra = {}) {
+  res.writeHead(status, { "content-type": "application/json", ...extra });
+  res.end(JSON.stringify({ error: { message, type: "invalid_request_error", code } }));
+}
+
+/** Per-client-IP limits. Only requests that came through Caddy carry X-CD-Client-IP. */
+const ipState = new Map();
+function admitClientIp(req, res) {
+  const ip = String(req.headers["x-cd-client-ip"] || "");
+  if (!ip || (!IP_CONCURRENCY && !IP_RPM)) return true;
+  const now = Date.now();
+  let st = ipState.get(ip);
+  if (!st) {
+    if (ipState.size >= 20_000) {
+      for (const [k, v] of ipState) if (!v.active && now - v.start >= 60_000) ipState.delete(k);
+      if (ipState.size >= 20_000) {
+        for (const [k, v] of ipState) if (!v.active) { ipState.delete(k); break; }
+      }
+    }
+    st = { active: 0, start: now, count: 0 };
+    ipState.set(ip, st);
+  }
+  if (now - st.start >= 60_000) { st.start = now; st.count = 0; }
+  st.count += 1;
+  if ((IP_CONCURRENCY && st.active >= IP_CONCURRENCY) || (IP_RPM && st.count > IP_RPM)) {
+    sendError(res, 429, "Too many requests. Please retry shortly.", "rate_limited", { "retry-after": "5", connection: "close" });
+    return false;
+  }
+  st.active += 1;
+  let done = false;
+  const release = () => { if (!done) { done = true; st.active -= 1; } };
+  res.on("close", release);
+  res.on("finish", release);
+  return true;
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of ipState) if (!v.active && now - v.start >= 60_000) ipState.delete(k);
+}, 60_000).unref();
 
 /**
  * Customer-facing API must never accept or expose internal *-eco ids.
@@ -597,6 +721,20 @@ function enforcePublicModelBody(raw, { normalize = true } = {}) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     return { ok: true, payload: null, body: raw, changed: false };
   }
+  let changed = false;
+  for (const k of Object.keys(payload)) {
+    if (k === "model" || !isModelKey(k)) continue;
+    if (payload.model != null && payload.model !== payload[k]) {
+      return {
+        ok: false,
+        status: 400,
+        body: { error: { message: "Conflicting model fields.", type: "invalid_request_error", param: "model" } },
+      };
+    }
+    payload.model = payload[k];
+    delete payload[k];
+    changed = true;
+  }
   const model = payload.model;
   if (
     typeof model === "string" &&
@@ -613,7 +751,6 @@ function enforcePublicModelBody(raw, { normalize = true } = {}) {
       },
     };
   }
-  let changed = false;
   const rt = runtime.get();
   if (normalize && typeof model === "string" && !PUBLIC_MODELS.includes(model) && !rt.models.has(model) && !rt.hidden.has(model)) {
     payload.model = PUBLIC_MODEL;
@@ -843,6 +980,9 @@ const UPSTREAM_HEADER_DROP = new Set([
   "x-new-api-version",
   "x-oneapi-request-id",
   "x-one-api-request-id",
+  "x-cd-route-pool",
+  "x-cd-route-reason",
+  "x-cd-upstream-model",
 ]);
 
 const OD_BODY_RE =
@@ -1457,9 +1597,9 @@ async function proxy(req, res, { rewriteBody, filterModels, publicModel } = {}) 
   stripClientForceHeaders(headers);
 
   let body = rewriteBody;
-  if (body == null && req.method !== "GET" && req.method !== "HEAD") {
-    body = await readBody(req);
-  }
+  delete headers["x-cd-client-ip"];
+  delete headers["x-cd-remote-ip"];
+  delete headers["transfer-encoding"];
   let scrubModel = publicModel || PUBLIC_MODEL;
   if (!publicModel && body && (body.includes(KIMI_MODEL) || runtime.get().models.size)) {
     try {
@@ -1592,32 +1732,8 @@ async function handleChat(req, res) {
   }
 
   // API-192: soft admit before we open another OD-bound stream
-  const slot = await acquireInflightSlot();
-  if (!slot.ok) {
-    const soft = softUnavailableError({
-      status: 503,
-      detail: slot.reason === "queue_full" ? "busy_queue_full" : "busy_retry",
-      retryable: true,
-      locale: clientLocale,
-      retryAfter: 5,
-    });
-    soft.headers["x-cd-inflight"] = "shed";
-    res.writeHead(soft.status, soft.headers);
-    res.end(JSON.stringify(soft.body));
-    return;
-  }
-  const releaseOnce = (() => {
-    let done = false;
-    return () => {
-      if (done) return;
-      done = true;
-      releaseInflightSlot(slot);
-    };
-  })();
-  res.on("close", releaseOnce);
-  res.on("finish", releaseOnce);
-
-  const raw = await readBody(req);
+  const raw = await readBody(req, CHAT_BODY_LIMIT);
+  if (!(await admitInflight(res, clientLocale))) return;
   const publicModel = enforcePublicModelBody(raw);
   if (!publicModel.ok) {
     res.writeHead(400, { "content-type": "application/json" });
@@ -1637,12 +1753,15 @@ async function handleChat(req, res) {
     }
   }
 
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    sendError(res, 400, "invalid_json", "invalid_json");
+    return;
+  }
   const clientModel = payload.model || PUBLIC_MODEL;
 
   // API-170: never honor client x-cd-force-pool / x-cd-force-* (eco/vision abuse)
   // Score on the **pre-prefix** payload so API-232 debug header cannot skew eco routing.
   if (modelBlocked(clientModel, req)) return rejectModel(res);
-  if (runtime.get().models.size) for (const k of Object.keys(payload)) if (k !== "model" && isModelKey(k)) delete payload[k];
   const isKimi = clientModel === KIMI_MODEL;
   const extra = isKimi ? undefined : runtime.get().models.get(clientModel);
   const decision = isKimi
@@ -1680,6 +1799,7 @@ async function handleChat(req, res) {
   }
 
   // API-171: no artificial clamp by default; sanitize garbage; reject only >1e9
+  if (isKimi) foldKimiKeys(next);
   const maxTok = sanitizeChatMaxTokens(next, extra?.maxTokens);
   if (!maxTok.ok) {
     res.writeHead(400, { "content-type": "application/json" });
@@ -1701,7 +1821,7 @@ async function handleChat(req, res) {
     res.end(JSON.stringify(kimiRefused.body));
     return;
   }
-  const kimiShape = isKimi ? normalizeKimiRequest(next) : null;
+  const kimiShape = isKimi ? normalizeKimiRequest(next, MAX_TOKENS_CAP || undefined) : null;
   if (kimiShape?.clamped) maxTok.clamped = true;
 
   const routeMeta = {
@@ -1721,6 +1841,9 @@ async function handleChat(req, res) {
 
   const headers = { ...req.headers };
   delete headers.host;
+  delete headers["x-cd-client-ip"];
+  delete headers["x-cd-remote-ip"];
+  delete headers["transfer-encoding"];
   stripClientForceHeaders(headers);
   headers["content-type"] = "application/json";
   headers["content-length"] = String(rewriteBody.length);
@@ -1772,8 +1895,6 @@ async function handleChat(req, res) {
   });
   stripUpstreamCorsHeaders(outHeaders);
   stripUpstreamProviderHeaders(outHeaders);
-  outHeaders["x-cd-route-pool"] = routeMeta.pool;
-  outHeaders["x-cd-upstream-model"] = upstreamModel;
   outHeaders["x-cd-max-tokens-cap"] =
     MAX_TOKENS_CAP == null ? "off" : String(MAX_TOKENS_CAP);
   if (routeMeta.max_tokens_clamped) {
@@ -2399,7 +2520,7 @@ async function handleChat(req, res) {
   res.end(outBuf);
 }
 
-const server = http.createServer(async (req, res) => {
+const server = http.createServer({ connectionsCheckingInterval: 5_000 }, async (req, res) => {
   try {
     const url = new URL(req.url || "/", `http://${req.headers.host}`);
     if (req.method === "GET" && url.pathname === "/health") {
@@ -2502,16 +2623,6 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    const denied = runtime.get().denied;
-    if (denied.size && url.pathname.startsWith("/v1")) {
-      const tid = resolveNewApiTokenId(clientAuth(req));
-      if (tid != null && denied.has(tid)) {
-        res.writeHead(403, { "content-type": "application/json" });
-        res.end(JSON.stringify({ error: { message: "This API key has been disabled.", type: "invalid_request_error" } }));
-        return;
-      }
-    }
-
     if (
       req.method === "GET" &&
       (url.pathname === "/route-mix" || url.pathname === "/internal/route-mix")
@@ -2588,27 +2699,67 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    if (req.method === "POST" && isChatCompletions(url.pathname)) {
+    const path = url.pathname;
+    const modelPrefix = ["/v1/models/", "/v1beta/models/", "/v1beta/openai/models/"].find((p) => path.startsWith(p));
+    const relay = req.method === "POST" && isHeavyRelayPath(path);
+    const listing = req.method === "GET" && (isModelsList(path) || Boolean(modelPrefix && path.length > modelPrefix.length));
+    if (!relay && !listing) {
+      sendError(res, 404, "Unsupported endpoint. Use /v1/chat/completions.", "unsupported_endpoint", { connection: "close" });
+      return;
+    }
+    if (!admitClientIp(req, res)) return;
+
+    const denied = runtime.get().denied;
+    const key = clientAuth(req);
+    if (relay && !key) {
+      sendError(res, 401, "Missing API key.", "invalid_api_key", { connection: "close" });
+      return;
+    }
+    if (key) {
+      const token = lookupNewApiToken(key);
+      if (!token.available && denied.size) {
+        const soft = softUnavailableError({ status: 503, detail: "token_check_unavailable", retryable: true, locale: resolveClientLocale(req.headers["accept-language"]) });
+        res.writeHead(soft.status, { ...soft.headers, connection: "close" });
+        res.end(JSON.stringify(soft.body));
+        return;
+      }
+      if (token.id != null && denied.has(token.id)) {
+        sendError(res, 403, "This API key has been disabled.", "token_disabled", { connection: "close" });
+        return;
+      }
+      if (relay && token.available && token.id == null) {
+        sendError(res, 401, "Invalid API key.", "invalid_api_key", { connection: "close" });
+        return;
+      }
+    }
+
+    if (relay) {
+      const enc = String(req.headers["content-encoding"] || "").trim().toLowerCase();
+      if (enc && enc !== "identity") {
+        sendError(res, 415, "Compressed request bodies are not supported.", "unsupported_encoding", { connection: "close" });
+        return;
+      }
+      delete req.headers["content-encoding"];
+    }
+
+    if (relay && isChatCompletions(path)) {
       await handleChat(req, res);
       return;
     }
 
-    if (req.method === "GET" && isModelsList(url.pathname)) {
+    if (listing && isModelsList(path)) {
       await proxy(req, res, { filterModels: true });
       return;
     }
 
-    const modelPrefix = ["/v1/models/", "/v1beta/models/", "/v1beta/openai/models/"].find((p) =>
-      url.pathname.startsWith(p)
-    );
-    if (req.method === "GET" && modelPrefix) {
-      let id = url.pathname.slice(modelPrefix.length);
+    if (listing) {
+      let id = path.slice(modelPrefix.length);
       try {
         id = decodeURIComponent(id);
       } catch {
         /* keep raw */
       }
-      if (isInternalModel(id) || publicForUpstream(id)) {
+      if (isInternalModel(id) || isKimiInternalModel(id) || publicForUpstream(id)) {
         res.writeHead(200, { "content-type": "application/json" });
         res.end(
           JSON.stringify({
@@ -2622,138 +2773,66 @@ const server = http.createServer(async (req, res) => {
         );
         return;
       }
-    }
-
-    // API-192: soft admit on other heavy relay paths (e.g. /v1/responses)
-    if (req.method === "POST" && isHeavyRelayPath(url.pathname)) {
-      const locale = resolveClientLocale(req.headers["accept-language"]);
-      const slot = await acquireInflightSlot();
-      if (!slot.ok) {
-        const soft = softUnavailableError({
-          status: 503,
-          detail: slot.reason === "queue_full" ? "busy_queue_full" : "busy_retry",
-          retryable: true,
-          locale,
-          retryAfter: 5,
-        });
-        soft.headers["x-cd-inflight"] = "shed";
-        res.writeHead(soft.status, soft.headers);
-        res.end(JSON.stringify(soft.body));
-        return;
-      }
-      const releaseOnce = (() => {
-        let done = false;
-        return () => {
-          if (done) return;
-          done = true;
-          releaseInflightSlot(slot);
-        };
-      })();
-      res.on("close", releaseOnce);
-      res.on("finish", releaseOnce);
-      // Public-model scrub (eco hide) + API-232 legacy `[cd-debug]` strip when messages[] present.
-      let rewriteBody = null;
-      let shownModel;
-      try {
-        let raw = await readBody(req);
-        const enc = req.headers["content-encoding"];
-        if (enc && raw.length && runtime.get().models.size) {
-          const plain = decodeBody(raw, enc);
-          if (plain && plain !== raw) { raw = plain; delete req.headers["content-encoding"]; }
-        }
-        const publicModel = enforcePublicModelBody(raw, { normalize: false });
-        if (!publicModel.ok) {
-          res.writeHead(publicModel.status, { "content-type": "application/json" });
-          res.end(JSON.stringify(publicModel.body));
-          return;
-        }
-        let payload = publicModel.payload;
-        if (payload == null && raw && raw.length) {
-          try {
-            payload = JSON.parse(raw.toString("utf8"));
-          } catch {
-            rewriteBody = publicModel.body;
-            payload = null;
-          }
-        }
-        if (requestBlocked(req, url, raw, publicModel.payload)) return rejectModel(res);
-        let extra = payload && runtime.get().models.get(payload.model);
-        if (payload && !extra) {
-          const alias = Object.keys(payload).find((k) => k !== "model" && isModelKey(k) && runtime.get().models.has(payload[k]));
-          if (alias) {
-            extra = runtime.get().models.get(payload[alias]);
-            for (const k of Object.keys(payload)) if (isModelKey(k)) delete payload[k];
-            payload.model = extra.id;
-            publicModel.changed = true;
-          }
-        }
-        shownModel = extra?.id;
-        if (extra?.maxTokens) {
-          const capped = sanitizeChatMaxTokens(payload, extra.maxTokens, url.pathname.endsWith("/responses") ? "max_output_tokens" : "max_tokens");
-          if (!capped.ok) {
-            res.writeHead(400, { "content-type": "application/json" });
-            res.end(JSON.stringify({ error: { message: capped.error, type: "invalid_request_error", code: "max_tokens_insane" } }));
-            return;
-          }
-          if (capped.clamped || capped.sanitized) publicModel.changed = true;
-        }
-        if (payload && Array.isArray(payload.messages)) {
-          const debug = applyPayloadLastUserDebugPrefix(payload);
-          if (debug.msgId) {
-            console.log(
-              JSON.stringify({
-                event: "cd_msg_debug",
-                ts: debug.ts,
-                msg: debug.msgId,
-                applied: debug.applied,
-                skipped: debug.skipped,
-                index: debug.index,
-                path: url.pathname,
-              })
-            );
-          }
-          rewriteBody = Buffer.from(JSON.stringify(debug.payload));
-        } else if (payload != null && publicModel.changed) {
-          rewriteBody = Buffer.from(JSON.stringify(payload));
-        } else {
-          rewriteBody = publicModel.body;
-        }
-      } catch {
-        /* fall through — proxy will read empty / fail open */
-      }
-      await proxy(req, res, rewriteBody != null ? { rewriteBody, publicModel: shownModel } : {});
+      if (requestBlocked(req, url, null)) return rejectModel(res);
+      await proxy(req, res);
       return;
     }
 
-    const rt = runtime.get();
-    const capsMessages = url.pathname.startsWith("/v1/messages") && [...rt.models.values()].some((m) => m.maxTokens);
-    if (restrictsModels(rt) || capsMessages) {
-      let body = req.method !== "GET" && req.method !== "HEAD" ? await readBody(req) : null;
-      const enc = req.headers["content-encoding"];
-      if (capsMessages && enc && body?.length) {
-        const plain = decodeBody(body, enc);
-        if (plain && plain !== body) { body = plain; delete req.headers["content-encoding"]; }
-      }
-      if (requestBlocked(req, url, body)) return rejectModel(res);
-      if (body) {
-        let out = body;
-        if (capsMessages && !req.headers["content-encoding"]) {
-          try {
-            const payload = JSON.parse(body.toString("utf8"));
-            const extra = payload && rt.models.get(payload.model);
-            if (extra?.maxTokens) {
-              const capped = sanitizeChatMaxTokens(payload, extra.maxTokens);
-              if (capped.ok && (capped.clamped || capped.sanitized)) out = Buffer.from(JSON.stringify(payload));
-            }
-          } catch { /* pass through */ }
-        }
-        await proxy(req, res, { rewriteBody: out });
-        return;
+    const locale = resolveClientLocale(req.headers["accept-language"]);
+    const raw = await readBody(req, RELAY_BODY_LIMIT);
+    if (!(await admitInflight(res, locale))) return;
+    const publicModel = enforcePublicModelBody(raw, { normalize: false });
+    if (!publicModel.ok) {
+      res.writeHead(publicModel.status, { "content-type": "application/json" });
+      res.end(JSON.stringify(publicModel.body));
+      return;
+    }
+    let payload = publicModel.payload;
+    if (payload == null) {
+      if (raw.length) return sendError(res, 400, "invalid_json", "invalid_json");
+      payload = {};
+    }
+    if (requestBlocked(req, url, raw, payload)) return rejectModel(res);
+    const gemini = GEMINI_GENERATE.test(path);
+    const pathModel = gemini ? urlModels(url)[0] : null;
+    if (gemini && (isInternalModel(pathModel) || isKimiInternalModel(pathModel) || publicForUpstream(pathModel))) return rejectModel(res);
+    const asked = gemini ? pathModel : payload.model;
+    const extra = runtime.get().models.get(asked);
+    if (extra?.maxTokens) {
+      if (gemini) {
+        const cfgKey = Object.keys(payload).find((k) => /^generation_?config$/i.test(k)) || "generationConfig";
+        const cfg = payload[cfgKey] && typeof payload[cfgKey] === "object" ? payload[cfgKey] : {};
+        const outKey = Object.keys(cfg).find((k) => /^max_?output_?tokens$/i.test(k)) || "maxOutputTokens";
+        const n = Math.floor(Number(cfg[outKey]));
+        const cap = MAX_TOKENS_CAP ? Math.min(extra.maxTokens, MAX_TOKENS_CAP) : extra.maxTokens;
+        for (const k of Object.keys(cfg)) if (/^max_?output_?tokens$/i.test(k)) delete cfg[k];
+        for (const k of Object.keys(payload)) if (/^generation_?config$/i.test(k)) delete payload[k];
+        cfg[outKey] = n > 0 ? Math.min(n, cap) : cap;
+        payload[cfgKey] = cfg;
+      } else {
+        const capped = sanitizeChatMaxTokens(payload, extra.maxTokens, path.endsWith("/responses") ? "max_output_tokens" : "max_tokens");
+        if (!capped.ok) return sendError(res, 400, capped.error, "max_tokens_insane");
       }
     }
-
-    await proxy(req, res);
+    if (Array.isArray(payload.messages)) {
+      const debug = applyPayloadLastUserDebugPrefix(payload);
+      if (debug.msgId) {
+        console.log(JSON.stringify({ event: "cd_msg_debug", ts: debug.ts, msg: debug.msgId, applied: debug.applied, skipped: debug.skipped, index: debug.index, path }));
+      }
+      payload = debug.payload;
+    }
+    // Reserialize so New API sees exactly the fields checked here.
+    const rewriteBody = Buffer.from(JSON.stringify(payload));
+    req.headers["content-type"] = "application/json";
+    await proxy(req, res, { rewriteBody, publicModel: asked === KIMI_MODEL ? KIMI_MODEL : extra?.id });
   } catch (e) {
+    if (e instanceof BodyError) {
+      if (res.destroyed || res.headersSent) { res.destroy(); return; }
+      const message = e.status === 413 ? "Request body is too large." : e.status === 408 ? "Timed out reading the request body." : "Request was aborted.";
+      res.on("finish", () => req.destroy());
+      sendError(res, e.status, message, e.code, { connection: "close" });
+      return;
+    }
     // API-228: never emit gateway 502 from the soft-error path (use 503).
     const soft = softUnavailableError({
       status: 503,
@@ -2899,9 +2978,11 @@ if (process.argv.includes("--smoke")) {
 }
 
 // API-180: Node 18+ defaults requestTimeout=300s — that forces "Continue" on long agent turns.
+// Body reads are bounded separately by readBody.
 server.requestTimeout = 0;
-server.headersTimeout = 0;
+server.headersTimeout = HEADERS_TIMEOUT_MS;
 server.timeout = 0;
+server.maxConnections = envInt("CD_MAX_CONNECTIONS", 1024);
 server.keepAliveTimeout = CLIENT_KEEPALIVE_MS;
 server.maxRequestsPerSocket = 0; // unlimited reuse
 

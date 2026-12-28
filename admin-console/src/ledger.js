@@ -293,8 +293,9 @@ export function openLedger(cfg, store = null) {
         completion_tokens, use_time, is_stream, channel_id, "group", request_id, other, ip, token_id, upstream_request_id FROM logs WHERE ${w}
         ORDER BY ${order} LIMIT ? OFFSET ?`, ...args, limit, offset).map((l) => {
       const o = parseJson(l.other, {});
-      const requested = o.response_model?.requested_model || (l.model_name !== PUBLIC_MODEL && isInternalModel(l.model_name) ? l.model_name : "");
-      const pub = l.model_name ? api.usage.publicOf(l.model_name, o.response_model?.requested_model || "", o.admin_info?.cd_upstream_model || o.upstream_model_name || "") : "";
+      const asked = o.admin_info?.cd_requested_model || o.response_model?.requested_model || "";
+      const requested = asked || (l.model_name !== PUBLIC_MODEL && isInternalModel(l.model_name) ? l.model_name : "");
+      const pub = l.model_name ? api.usage.publicOf(l.model_name, asked, o.admin_info?.cd_upstream_model || o.upstream_model_name || "") : "";
       const cacheTok = Math.min(num(l.prompt_tokens), num(o.cache_tokens));
       return {
         id: l.id,

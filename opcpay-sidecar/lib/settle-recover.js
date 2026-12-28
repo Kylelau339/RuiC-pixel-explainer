@@ -8,6 +8,7 @@
  */
 import {
   intentWithinAge,
+  isOpcPayIntent,
   listUnsettledIntents,
   settlePaid,
   SETTLE_RECOVER_MAX_AGE_MS,
@@ -61,7 +62,7 @@ export async function runSettleRecoverOnce() {
   try {
     if (payClient?.transactionQuery) {
       const unsettled = listUnsettledIntents()
-        .filter((i) => intentWithinAge(i, SETTLE_RECOVER_MAX_AGE_MS, now))
+        .filter((i) => isOpcPayIntent(i) && intentWithinAge(i, SETTLE_RECOVER_MAX_AGE_MS, now))
         .slice()
         .sort((a, b) =>
           String(b.createdAt || "").localeCompare(String(a.createdAt || ""))

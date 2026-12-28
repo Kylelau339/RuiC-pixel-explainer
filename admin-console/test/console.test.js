@@ -510,3 +510,48 @@ describe("read-only default", () => {
     } finally { f.close(); }
   });
 });
+
+describe("prelaunch hardening", () => {
+  let f, c, o;
+  const pw = { confirmPassword: "correct-horse-battery" };
+  before(async () => { f = await fixture(); c = await f.operator(); o = await f.operator("helper", "operator"); });
+  after(() => f.close());
+
+  test("changing an upstream URL needs step-up and an allowlisted https host", async () => {
+    assert.equal((await c("PUT", "/channels/1", { baseUrl: "https://up.example/v2" })).json.error, "step_up_required");
+    assert.equal((await c("PUT", "/channels/1", { baseUrl: "http://up.example", ...pw })).json.error, "invalid_url");
+    assert.equal((await c("PUT", "/channels/1", { baseUrl: "https://other.example", ...pw })).json.error, "upstream_host_not_allowed");
+    assert.equal((await c("PUT", "/channels/1", { baseUrl: "https://up.example/v2", ...pw })).status, 200);
+    assert.equal((await c("POST", "/channels", { name: "x", key: "k", baseUrl: "https://other.example" })).json.error, "upstream_host_not_allowed");
+  });
+
+  test("only owners change the service account's tokens", async () => {
+    f.db.prepare(`INSERT INTO tokens (id, user_id, name, status, created_time, accessed_time, expired_time, remain_quota, unlimited_quota, used_quota, "group", key, deleted_at) VALUES (50, 1, 'svc', 1, 0, 0, -1, 0, 1, 0, '', 'servicekeyservicekey', NULL)`).run();
+    assert.equal((await o("PUT", "/tokens/50", { name: "renamed" })).status, 403);
+    assert.equal((await o("POST", "/tokens/50/status", { enabled: false })).status, 403);
+    assert.equal((await o("POST", "/tokens/50/deny", { denied: true })).status, 403);
+    assert.equal((await o("POST", "/tokens/1/status", { enabled: true })).status, 200);
+    assert.equal((await c("POST", "/tokens/50/status", { enabled: false })).status, 200);
+  });
+
+  test("redemption codes are not kept in idempotency results", async () => {
+    f.fake.routes = { "/api/redemption/": () => ({ success: true, data: ["fresh-code-value"] }) };
+    const body = { name: "r", deep: 1, count: 1, idempotencyKey: "once" };
+    assert.deepEqual((await c("POST", "/redemptions", body)).json.codes, ["fresh-code-value"]);
+    const again = (await c("POST", "/redemptions", body)).json;
+    assert.deepEqual(again, { codes: [], count: 1, replayed: true });
+    assert.ok(!JSON.stringify(f.app.store.db.prepare("SELECT result FROM idempotency").all()).includes("fresh-code-value"));
+    f.fake.routes = null;
+  });
+
+  test("login attempts are counted up front and throttled per username and address", async () => {
+    const d = f.client();
+    const from = (ip) => ({ "x-cd-client-ip": ip });
+    const burst = await Promise.all(Array.from({ length: 8 }, () => d("POST", "/login", { username: "owner", password: "wrong" }, from("8.8.4.4"))));
+    assert.ok(burst.filter((r) => r.status === 401).length <= 4);
+    assert.ok(burst.some((r) => r.status === 429));
+    for (let i = 0; i < 5; i++) await d("POST", "/login", { username: "owner", password: "wrong" }, from("8.8.4.4"));
+    assert.equal((await d("POST", "/login", { username: "owner", password: "correct-horse-battery" }, from("8.8.4.4"))).status, 429);
+    assert.equal((await d("POST", "/login", { username: "owner", password: "correct-horse-battery" }, from("8.8.8.8"))).status, 200);
+  });
+});

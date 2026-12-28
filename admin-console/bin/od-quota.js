@@ -7,7 +7,7 @@
 import path from "node:path";
 import { loadConfig } from "../src/config.js";
 import { OD_ERRORS, OdError, PROFILE_RE, WORKSPACE_RE, checkSecretDir, createReader, inspectProfile, listProfiles, runVela, startDeviceLogin, withCredential } from "../src/od-quota.js";
-import { createVault, dropHome, ensureSecretDir, fetchWorkspaces, readVelaConfig, scratchHome } from "../src/od-vault.js";
+import { createVault, dropAllHomes, dropHome, ensureSecretDir, fetchWorkspaces, readVelaConfig, scratchHome } from "../src/od-vault.js";
 
 const cfg = loadConfig();
 const dir = path.resolve(cfg.odQuotaDir);
@@ -15,6 +15,7 @@ const vault = createVault(cfg);
 const read = createReader(cfg, { vault });
 const [cmd, name, ...rest] = process.argv.slice(2);
 
+let loggingIn = false;
 const fail = (msg) => { throw new Error(msg); };
 const needName = () => { if (!PROFILE_RE.test(name || "")) fail("profile names use lowercase letters, digits, - and _ (max 40)"); };
 const needWorkspace = (id) => { if (!WORKSPACE_RE.test(id || "")) fail("invalid workspace id"); return id; };
@@ -38,9 +39,11 @@ async function login() {
     onActivation: ({ url, code }) => console.log(`Open this link and approve within 15 minutes:\n  ${url}\nCode: ${code}\nWaiting for approval...`),
   });
   const onInt = () => attempt.cancel();
+  loggingIn = true;
   process.once("SIGINT", onInt);
   try {
     const r = await attempt.done;
+    loggingIn = false;
     if (!r.ok) fail(`login did not complete (${r.error})`);
     const cred = readVelaConfig(home);
     if (!cred) fail("login finished without storing a credential");
@@ -70,6 +73,14 @@ async function login() {
     process.off("SIGINT", onInt);
     dropHome(home);
   }
+}
+
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  process.on(sig, () => {
+    if (cmd === "login" && sig === "SIGINT" && loggingIn) return;
+    dropAllHomes();
+    process.exit(130);
+  });
 }
 
 try {

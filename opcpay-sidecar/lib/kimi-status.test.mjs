@@ -88,18 +88,27 @@ try {
   assert.deepEqual(history.models.map((m) => [m.model, m.overall]), [[FLASH, "ok"], [KIMI, "down"]]);
   assert.ok(!read("probes.jsonl").includes(KIMI));
   assert.ok(!fs.existsSync(path.join(dir, "alert-state.json")));
+  assert.equal(alerts.length, 0);
+  failed.at = new Date(Date.now() - 2 * 60_000).toISOString();
+  const again = await status.runKimiProbeIfDue("cron");
+  assert.equal(again.state, "down");
   assert.equal(JSON.parse(read("alert-state-kimi.json")).state, "down");
   assert.equal(alerts.length, 1);
   assert.ok(alerts[0].includes(KIMI));
 
   kimiDown = false;
-  failed.at = new Date(Date.now() - 2 * 60_000).toISOString();
-  assert.equal((await status.runKimiProbeIfDue("cron")).state, "ok");
+  again.at = new Date(Date.now() - 2 * 60_000).toISOString();
+  const recovered = await status.runKimiProbeIfDue("cron");
+  assert.equal(recovered.state, "ok");
   assert.equal(alerts.length, 2);
   assert.equal(status.getStatusHistoryJobStatus().last_kimi_probe.state, "ok");
 
   healthDown = true;
-  assert.equal((await status.probeModelGateway(KIMI)).state, "degraded");
+  recovered.at = new Date(Date.now() - 20 * 60_000).toISOString();
+  const degraded = await status.runKimiProbeIfDue("cron");
+  assert.equal(degraded.state, "degraded");
+  assert.equal(alerts.length, 2);
+  assert.equal(status.kimiProbeDue("cron", Date.parse(degraded.at) + 60_000), false);
   healthDown = false;
 
   publicModels = undefined;
@@ -107,6 +116,26 @@ try {
   const legacy = await status.probeModelGateway(KIMI);
   assert.equal(legacy.state, "down");
   assert.equal(calls.length, 0);
+  const before = read("probes-kimi.jsonl");
+  degraded.at = new Date(Date.now() - 20 * 60_000).toISOString();
+  await status.runKimiProbeIfDue("cron");
+  assert.equal(read("probes-kimi.jsonl"), before);
+  assert.equal(alerts.length, 2);
+  assert.equal(status.kimiProbeDue("cron"), false);
+
+  const file = path.join(dir, "prune.jsonl");
+  const now = Date.now();
+  const row = (daysAgo, state) => {
+    const t = now - daysAgo * 864e5;
+    return JSON.stringify({ at: new Date(t).toISOString(), day: status.dayKey(t), model: FLASH, state, ms: 10 });
+  };
+  fs.writeFileSync(file, [row(400, "ok"), row(40, "down"), row(40, "ok"), row(1, "ok"), row(0, "ok")].join("\n") + "\n");
+  assert.equal(status.pruneProbes(file, now), true);
+  const kept = status.readProbes(100, file);
+  assert.equal(kept.length, 3);
+  assert.equal(kept[0].samples, 2);
+  assert.equal(kept[0].state, "down");
+  assert.equal(status.pruneProbes(file, now), false);
   console.log("kimi-status ok");
 } finally {
   globalThis.fetch = realFetch;

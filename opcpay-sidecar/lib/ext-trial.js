@@ -77,6 +77,9 @@ export const CLAIMS_PER_IP_DAY = Number(
  * Soft fingerprint claim cap (same soft_fp across devices / day).
  * Raises the bar on scripted multi-profile farming from one browser fingerprint.
  */
+/** New trial grants per UTC day across all devices. */
+export const CLAIMS_PER_DAY = Number(process.env.CD_EXT_CLAIMS_PER_DAY || 50);
+
 export const CLAIMS_PER_SOFT_FP_DAY = Number(
   process.env.CD_EXT_CLAIMS_PER_SOFT_FP_DAY || 2
 );
@@ -344,6 +347,19 @@ export function claimDeviceTrial(input) {
         deviceHash: ownedHash,
         day,
       }),
+    };
+  }
+
+  let today = 0;
+  for (const [k, n] of Object.entries(store.ip_claims)) if (k.endsWith(`:${day}`)) today += Number(n) || 0;
+  if (today >= CLAIMS_PER_DAY) {
+    return {
+      ok: false,
+      error: "global_claim_rate_limited",
+      detail: "今日试用名额已发完，请登录后使用或明天再试",
+      retry_after_hours: 24,
+      need_login: true,
+      console_url: "https://cachedeep.com/console/?ext=1",
     };
   }
 
@@ -628,7 +644,8 @@ export async function trialChat(input) {
     if (!claimed.ok) {
       const rateLimited =
         claimed.error === "ip_claim_rate_limited" ||
-        claimed.error === "fp_claim_rate_limited";
+        claimed.error === "fp_claim_rate_limited" ||
+        claimed.error === "global_claim_rate_limited";
       return { ...claimed, status: rateLimited ? 429 : 400 };
     }
     // re-read after claim

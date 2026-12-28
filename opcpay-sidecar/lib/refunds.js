@@ -12,16 +12,29 @@ import { debitNewApiDeep, getUserById, QUOTA_PER_DEEP } from "./newapi.js";
 const file = () => path.join(dataDir(), "refunds.json");
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 
+/** Reads refunds for writing. A missing file is empty; an unreadable one throws. */
+export function loadRefunds() {
+  let raw;
+  try { raw = fs.readFileSync(file(), "utf8"); } catch (e) {
+    if (e.code === "ENOENT") return {};
+    throw e;
+  }
+  const refunds = JSON.parse(raw)?.refunds;
+  if (!refunds || typeof refunds !== "object" || Array.isArray(refunds)) throw new Error("refunds_unreadable");
+  return refunds;
+}
+
 export function readRefunds() {
   try {
-    return JSON.parse(fs.readFileSync(file(), "utf8")).refunds || {};
-  } catch {
+    return loadRefunds();
+  } catch (e) {
+    console.error("[refunds] cannot read refunds.json:", e.message);
     return {};
   }
 }
 
 function save(record) {
-  const refunds = readRefunds();
+  const refunds = loadRefunds();
   refunds[record.orderId] = { ...record, updatedAt: new Date().toISOString() };
   fs.mkdirSync(path.dirname(file()), { recursive: true });
   const tmp = `${file()}.${process.pid}.tmp`;
@@ -93,6 +106,7 @@ async function stripeRefund(order, amount, key) {
       { payment_intent: intent, amount: Math.round(amount * 100), metadata: { order_id: order.id } },
       { idempotencyKey: `refund_${key}` },
     );
+    if (refund.status === "failed" || refund.status === "canceled") return { ok: false, error: `stripe_refund_${refund.status}` };
     return { ok: true, id: refund.id, status: refund.status };
   } catch (e) {
     return { ok: false, error: String(e?.message || "stripe_refund_failed").slice(0, 200), unknown: uncertainStripeError(e) };
@@ -113,7 +127,9 @@ export function createRefund(orders, orderId, body = {}) {
     const amount = round2(body.amount == null || body.amount === "" ? gross : body.amount);
     if (!(amount > 0) || amount > gross) return fail(400, "invalid_amount");
 
-    const prev = readRefunds()[orderId];
+    if (body.viaStripe && rail !== "stripe") return fail(400, "not_stripe");
+    let prev;
+    try { prev = loadRefunds()[orderId]; } catch { return fail(500, "refunds_unreadable"); }
     if (prev && prev.status !== "cancelled") {
       if (body.idempotencyKey && prev.idempotencyKey === body.idempotencyKey) return { ok: true, refund: prev, replayed: true };
       return fail(409, "refund_exists");
@@ -149,7 +165,6 @@ export function createRefund(orders, orderId, body = {}) {
     });
 
     if (body.viaStripe) {
-      if (rail !== "stripe") { save({ ...rec, status: "cancelled", debits: [] }); return fail(400, "not_stripe"); }
       rec = save({ ...rec, status: "provider_pending" });
       const out = await stripeRefund(order, amount, orderId);
       if (!out.ok) {
@@ -179,7 +194,8 @@ export function createRefund(orders, orderId, body = {}) {
 /** Resolve a stuck refund or cancel one that moved no money. */
 export function updateRefund(orderId, body = {}) {
   return serial(orderId, async () => {
-    const rec = readRefunds()[orderId];
+    let rec;
+    try { rec = loadRefunds()[orderId]; } catch { return fail(500, "refunds_unreadable"); }
     if (!rec || rec.status === "cancelled") return fail(404, "refund_not_found");
     if (body.action === "cancel") {
       if (rec.debits?.some((d) => d.state !== "pending" && d.state !== "failed") || rec.providerStatus || rec.status === "provider_pending" || rec.status === "needs_review") {
@@ -189,8 +205,8 @@ export function updateRefund(orderId, body = {}) {
     }
     if (body.action === "resolve") {
       if (rec.status === "refunded") return fail(409, "refund_already_done");
-      const debits = (rec.debits || []).map((d) => (d.state === "debiting" || d.state === "unknown" ? { ...d, state: body.debitApplied ? "done" : "failed" } : d));
-      return { ok: true, refund: save({ ...rec, debits, status: "refunded", refundedAt: new Date().toISOString(), resolvedBy: String(body.by || ""), providerRefundId: body.providerRefundId || rec.providerRefundId }) };
+      const debits = (rec.debits || []).map((d) => (d.state === "debiting" || d.state === "unknown" ? { ...d, state: body.debitApplied ? "done" : "failed" } : d.state === "pending" ? { ...d, state: "skipped" } : d));
+      return { ok: true, refund: save({ ...rec, debits, status: "refunded", refundedAt: new Date().toISOString(), resolvedBy: String(body.by || ""), providerRefundId: rec.providerStatus ? rec.providerRefundId : String(body.providerRefundId || rec.providerRefundId || "").slice(0, 120) || null }) };
     }
     if (body.action === "note") {
       return { ok: true, refund: save({ ...rec, note: String(body.note ?? rec.note).slice(0, 300), providerRefundId: rec.providerStatus ? rec.providerRefundId : String(body.providerRefundId ?? rec.providerRefundId ?? "").slice(0, 120) || null }) };

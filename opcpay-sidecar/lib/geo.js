@@ -7,6 +7,7 @@
  * `trusted_proxies` (Cloudflare ranges only).
  */
 import net from "node:net";
+import { isCloudflareIp } from "./ext-trial-abuse.js";
 
 function normalizeIp(raw) {
   let s = String(raw || "").trim();
@@ -43,15 +44,16 @@ export function clientIp(req) {
 }
 
 export function countryFromRequest(req) {
-  const cf = String(req.headers["cf-ipcountry"] || "")
-    .trim()
-    .toUpperCase();
-  if (cf && cf !== "XX" && cf !== "T1") return cf;
-  // Optional override for local tests: ?cc=CN or header X-CD-Country
-  const hdr = String(req.headers["x-cd-country"] || "")
-    .trim()
-    .toUpperCase();
-  if (hdr) return hdr;
+  // CF-IPCountry is only meaningful when Caddy's peer was a Cloudflare edge.
+  if (isCloudflareIp(normalizeIp(req.headers["x-cd-remote-ip"]))) {
+    const cf = String(req.headers["cf-ipcountry"] || "")
+      .trim()
+      .toUpperCase();
+    if (cf && cf !== "XX" && cf !== "T1") return cf;
+  }
+  if (process.env.CD_GEO_TEST_HEADER === "1") {
+    return String(req.headers["x-cd-country"] || "").trim().toUpperCase();
+  }
   return "";
 }
 

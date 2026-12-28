@@ -215,6 +215,7 @@ export function parseActivation(stdout) {
   try {
     const u = new URL(url);
     if (u.protocol !== "https:" || u.username || u.password || url.length > 2048) return null;
+    if (u.port || !(u.hostname === "open-design.ai" || u.hostname.endsWith(".open-design.ai"))) return null;
   } catch { return null; }
   return { url, code };
 }
@@ -534,13 +535,17 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
     if (others.length && !force) throw new HttpError(409, "workspace_shared", `此 OpenDesign 工作區已連接到「${others.map((o) => o.label).join("、")}」。兩個帳號會顯示相同的額度，通常表示選錯了帳號。`);
   }
 
+  const forgetting = new Set();
   async function forget(name) {
-    if (!dirOk || !PROFILE_RE.test(name || "")) return;
+    if (!dirOk || !PROFILE_RE.test(name || "") || forgetting.has(name)) return;
     const d = load();
     if (Object.values(d.accounts).some((c) => c.profile === name)) return;
     if (d.rejected[name]) { delete d.rejected[name]; save(d); }
-    try { await withCredential(vault, name, (home) => runVela(cfg.odQuotaBin, ["logout"], home, { timeoutMs: 10e3 })); } catch {}
-    vault.remove(name);
+    forgetting.add(name);
+    try {
+      try { await withCredential(vault, name, (home) => runVela(cfg.odQuotaBin, ["logout"], home, { timeoutMs: 10e3 })); } catch {}
+      vault.remove(name);
+    } finally { forgetting.delete(name); }
   }
 
   function attach(d, acc, name, p, by, now) {
@@ -556,6 +561,7 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
     const acc = account(accId);
     if (acc.archived) throw bad("account_archived", "已封存的帳號不能連接");
     if (!PROFILE_RE.test(String(name || ""))) throw bad("invalid_profile", "憑證名稱無效");
+    if (forgetting.has(name)) throw new HttpError(409, "od_credential_missing", OD_ERRORS.credential_missing);
     const p = profile(name);
     if (!p.ok) throw bad(`od_${p.error}`, OD_ERRORS[p.error]);
     const d = load();
@@ -921,7 +927,7 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
     if (!profiles) return out;
     const d = load();
     const used = new Set(Object.values(d.accounts).map((c) => c.profile));
-    out.profiles = ready ? listProfiles(cfg.odQuotaDir).filter((p) => p.ok && !used.has(p.name)).map((p) => ({ name: p.name, account: p.account, workspace: p.workspaceName || p.workspaceId })) : [];
+    out.profiles = ready ? listProfiles(cfg.odQuotaDir).filter((p) => p.ok && !used.has(p.name) && !forgetting.has(p.name)).map((p) => ({ name: p.name, account: p.account, workspace: p.workspaceName || p.workspaceId })) : [];
     return out;
   }
 

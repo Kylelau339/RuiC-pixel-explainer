@@ -141,6 +141,7 @@ export function loadConfig(env = process.env) {
     operatorMaxDeep: Number(env.CD_ADMIN_OPERATOR_MAX_DEEP || 100),
     operatorDailyDeep: Number(env.CD_ADMIN_OPERATOR_DAILY_DEEP || 500),
     protectedTokens: String(env.CD_ADMIN_PROTECTED_TOKENS || "status-probe,ext-trial-pool,CacheDeep-Extension").split(",").map((x) => x.trim()).filter(Boolean),
+    upstreamHosts: String(env.CD_ADMIN_UPSTREAM_HOSTS || "amr-link.open-design.ai").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean),
     publicUrl: trimUrl(env.CD_ADMIN_PUBLIC_URL || "https://cachedeep.com/admin"),
     allowedHost: String(env.CD_ADMIN_HOST || "").toLowerCase(),
     edgeExpected: String(env.CD_EDGE_EXPECTED_STATUS || "401").split(",").map(Number),

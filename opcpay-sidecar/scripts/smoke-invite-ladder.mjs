@@ -628,7 +628,7 @@ assert(
   "lock timeout skips local wallet credit"
 );
 assert(
-  readInviteLadderStore().credited_keys[`opcpay:${lockBusyKey}`] == null,
+  readInviteLadderStore().credited_keys[`opcpay:901:${lockBusyKey}`] == null,
   "lock timeout never marks fence done/reserved"
 );
 
@@ -667,7 +667,7 @@ assert(
   "qualify lock fail still marks PAID (Round-14)"
 );
 assert(
-  readInviteLadderStore().credited_keys[`opcpay:${qualFailKey}`]?.status ===
+  readInviteLadderStore().credited_keys[`opcpay:912:${qualFailKey}`]?.status ===
     "done",
   "wallet fence stays done after qualify lock fail"
 );
@@ -721,7 +721,7 @@ assert(
   "crossing outbox marked done after recover payouts"
 );
 assert(
-  readInviteLadderStore().credited_keys[`opcpay:${qualFailKey}`]?.status ===
+  readInviteLadderStore().credited_keys[`opcpay:912:${qualFailKey}`]?.status ===
     "done",
   "recover keeps single paid fence done (no second reserve)"
 );

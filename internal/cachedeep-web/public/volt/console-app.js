@@ -49,7 +49,7 @@ import {
   sendAuthMail,
   startResendCountdown,
   otpCooldownSec,
-} from "./console-auth.js?v=api163";
+} from "./console-auth.js?v=prelaunch-01";
 import {
   loadApiSession,
   clearApiSession,
@@ -88,12 +88,12 @@ import {
   KIMI_MODEL,
   PUBLIC_MODELS,
   publicFacingModelName,
-} from "./console-api.js?v=kimi-01";
+} from "./console-api.js?v=prelaunch-01";
 import { formatDeep, usdToDeep, deepToUsd } from "./currency.js?v=deep-01";
-import { t, onLangChange } from "./i18n.js?v=api234b";
+import { t, onLangChange } from "./i18n.js?v=prelaunch-01";
 import { bindInviteReferralPoster } from "./invite-referral-popup.js?v=api209d";
 import { stripeChargeHkd } from "./finance-constants.js?v=api234b";
-import { getCachedSiteConfig } from "./site-announce.js?v=api99-revert-01";
+import { getCachedSiteConfig } from "./site-announce.js?v=prelaunch-01";
 
 const LIVE_REFRESH_MS = 8000;
 /** @type {ReturnType<typeof setInterval> | null} */

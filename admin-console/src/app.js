@@ -369,7 +369,7 @@ export function createApp(cfg) {
     const sensitive = ["key", "baseUrl", "setting", "settings", "paramOverride", "headerOverride", "models", "mapping", "force"].some((k) => Object.hasOwn(body, k));
     if (sensitive) needOwner(session, "修改渠道的金鑰、網址、模型或進階設定需要擁有者權限");
     return actions.updateChannel(params.id, body);
-  }, live("channel.update", { before: channelSnap }));
+  }, live("channel.update", { before: channelSnap, stepUp: (body) => body.baseUrl != null }));
   post("/channels/:id/status", ({ params, body, session }) => actions.channelStatus(params.id, Boolean(body.enabled), { force: Boolean(body.force) && isOwner(session) }), live("channel.status", { before: channelSnap }));
   post("/channels/:id/test", ({ params, body }) => actions.testChannel(params.id, str(body.model, 120) || undefined), live("channel.test"));
   post("/channels/:id/copy", ({ params }) => actions.copyChannel(params.id), live("channel.copy", owner()));
@@ -584,7 +584,7 @@ export function createApp(cfg) {
     return { file: { name: `orders-${dayKey(Date.now() / 1000)}.csv`, type: "text/csv; charset=utf-8", body: csv([["時間", "at"], ["訂單", "id"], ["客戶 ID", "userId"], ["客戶", "username"], ["內部帳號", "internalLabel"], ["付款方式", "rail"], ["類型", "kind"], ["狀態", "status"], ["方案", "label"], ["Deep", "deep"], ["幣別", "currency"], ["金額", "gross"], ["手續費", "fee"], ["美元", "grossUsd"], ["退款金額", "refundAmount"], ["退款時間", "refundAt"], ["退款編號", "refundId"], ["退款說明", "refundNote"], ["淨額美元", "net"], ["參考編號", "reference"]], out) } };
   }, { role: "operator", audit: "orders.export" });
   post("/orders/:id/refund", ({ params, body, session }) => refunds.create(params.id, body, who(session)), live("order.refund", owner({ idem: true, stepUp: true })));
-  put("/orders/:id/refund", ({ params, body, session }) => refunds.update(params.id, body, who(session)), live("order.refund_update", owner()));
+  put("/orders/:id/refund", ({ params, body, session }) => refunds.update(params.id, body, who(session)), live("order.refund_update", owner({ stepUp: (body) => body.action !== "note" })));
 
   // ---------- passes ----------
   async function syncPassMultipliers(pool) {
@@ -748,14 +748,18 @@ export function createApp(cfg) {
   });
   get("/token-groups", ({ q }) => ({ groups: actions.tokenGroups(num(q.get("user"), 0)) }));
   post("/tokens", ({ body }) => actions.createToken(body), live("token.create", owner({ stepUp: true })));
+  const guardToken = (params, session) => {
+    if (String(actions.tokenRow(params.id).user_id) === cfg.newApiUserId) needOwner(session, "修改服務帳號的金鑰需要擁有者權限");
+  };
   put("/tokens/:id", ({ params, body, session }) => {
+    guardToken(params, session);
     if ("group" in body && str(body.group, 40) !== (tokenSnap({ params })?.group || "")) needOwner(session, "修改金鑰的計費群組需要擁有者權限");
     return actions.updateToken(params.id, body);
   }, live("token.update", { before: tokenSnap }));
-  post("/tokens/:id/status", ({ params, body }) => actions.tokenStatus(params.id, Boolean(body.enabled)), live("token.status", { before: tokenSnap }));
-  post("/tokens/:id/deny", async ({ params, body }) => {
+  post("/tokens/:id/status", ({ params, body, session }) => (guardToken(params, session), actions.tokenStatus(params.id, Boolean(body.enabled))), live("token.status", { before: tokenSnap }));
+  post("/tokens/:id/deny", async ({ params, body, session }) => {
     const tid = Number(params.id);
-    actions.tokenRow(tid);
+    guardToken(params, session);
     await routing.requireSupport();
     await routing.write((d) => { d.denied_tokens = d.denied_tokens.filter((x) => x !== tid); if (body.denied) d.denied_tokens.push(tid); });
     return { id: tid, denied: Boolean(body.denied) };
@@ -896,7 +900,7 @@ export function createApp(cfg) {
     return spend(session, "promo", deep * max, () => gateway.sidecar("/api/pay/admin/promos", { method: "POST", body: { code: str(body.code, 64), deep, max_uses: max, name: str(body.name, 64), note: str(body.note, 200), expires_at: expires } }));
   }, live("promo.create", { idem: true }));
   post("/promos/:code/revoke", ({ params }) => gateway.sidecar(`/api/pay/admin/promos/${encodeURIComponent(params.code)}/revoke`, { method: "POST", body: {} }), live("promo.revoke"));
-  post("/redemptions", ({ body, session }) => spend(session, "redemption", num(body.deep) * num(body.count, 1), () => actions.createRedemptions(body)), live("redemption.create", { idem: true }));
+  post("/redemptions", ({ body, session }) => spend(session, "redemption", num(body.deep) * num(body.count, 1), () => actions.createRedemptions(body)), live("redemption.create", { idem: true, idemResult: (out) => ({ codes: [], count: out.codes.length, replayed: true }) }));
   post("/redemptions/:id/revoke", ({ params }) => actions.revokeRedemption(params.id), live("redemption.revoke"));
   post("/signup-invites", ({ body, session }) => {
     const deep = amount(body.deep, { max: 1000, label: "Deep" });
@@ -1102,7 +1106,7 @@ export function createApp(cfg) {
         }
         if (r.before) { try { snap = structuredClone(r.before(ctx) ?? null); } catch {} }
         const out = await r.handler(ctx);
-        if (idem) store.db.prepare("UPDATE idempotency SET status = 'done', result = ? WHERE key = ?").run(JSON.stringify(out ?? { ok: true }), idem);
+        if (idem) store.db.prepare("UPDATE idempotency SET status = 'done', result = ? WHERE key = ?").run(JSON.stringify(r.idemResult ? r.idemResult(out) : out ?? { ok: true }), idem);
         if (r.audit) {
           let after = null;
           if (r.before) { try { after = r.before(ctx) ?? null; } catch {} }

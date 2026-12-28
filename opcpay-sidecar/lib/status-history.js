@@ -23,6 +23,8 @@ let probing = false;
 let lastProbe = null;
 let kimiProbing = null;
 let lastKimiProbe = null;
+let kimiDownStreak = 0;
+let kimiSkippedAt = 0;
 
 export function historyDir() {
   return (
@@ -127,13 +129,13 @@ export async function probeModelGateway(probeModel = PUBLIC_MODEL) {
 
   const probeKey = String(process.env.CD_STATUS_PROBE_KEY || "").trim();
   const cpStarted = Date.now();
-  if (!probeKey) {
-    completionOk = false;
-    error = error || "probe_key_missing";
-  } else if (legacyGateway) {
+  if (legacyGateway) {
     // An older proxy would route Kimi to DeepSeek and bill it as DeepSeek.
     completionOk = false;
-    error = error || "kimi_gateway_unavailable";
+    error = "kimi_gateway_unavailable";
+  } else if (!probeKey) {
+    completionOk = false;
+    error = error || "probe_key_missing";
   } else {
     try {
       const res = await fetch(`${routingBase()}/v1/chat/completions`, {
@@ -198,10 +200,51 @@ export async function probeModelGateway(probeModel = PUBLIC_MODEL) {
   return sample;
 }
 
-export function appendProbe(sample) {
+const DAY_MS = 24 * 60 * 60 * 1000;
+const RAW_PROBE_DAYS = 32;
+const MAX_HISTORY_DAYS = 365;
+const prunedAt = new Map();
+
+/** Keeps raw samples for the console's 30-day view and one summary per older day. */
+export function pruneProbes(file, now = Date.now()) {
+  prunedAt.set(file, now);
+  const rows = readProbes(Infinity, file);
+  const rawFrom = dayKey(now - RAW_PROBE_DAYS * DAY_MS);
+  const keepFrom = dayKey(now - MAX_HISTORY_DAYS * DAY_MS);
+  const dayOf = (p) => p.day || dayKey(Date.parse(p.at) || now);
+  if (!rows.some((p) => dayOf(p) < keepFrom || (dayOf(p) < rawFrom && p.samples == null))) return false;
+  const old = new Map();
+  const recent = [];
+  for (const p of rows) {
+    const d = dayOf(p);
+    if (d < keepFrom) continue;
+    if (d >= rawFrom) { recent.push(p); continue; }
+    const key = `${p.model || ""}|${d}`;
+    const prev = old.get(key);
+    const n = Number(p.samples) || 1;
+    old.set(key, prev
+      ? { ...prev, at: p.at, ms: p.ms, state: dayStateFromSamples([prev, p]), samples: prev.samples + n }
+      : { at: p.at, day: d, model: p.model, state: p.state, ms: p.ms, samples: n });
+  }
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, [...old.values(), ...recent].map((p) => JSON.stringify(p) + "\n").join(""), "utf8");
+  fs.renameSync(tmp, file);
+  return true;
+}
+
+function writeProbe(file, sample) {
   ensureDir();
-  const line = JSON.stringify(sample) + "\n";
-  fs.appendFileSync(probesPath(), line, "utf8");
+  fs.appendFileSync(file, JSON.stringify(sample) + "\n", "utf8");
+  historyCache.clear();
+  if (Date.now() - (prunedAt.get(file) || 0) > 6 * 60 * 60 * 1000) {
+    try { pruneProbes(file); } catch (e) {
+      console.error(JSON.stringify({ level: "error", msg: "status_history_prune_failed", error: String(e.message || e).slice(0, 120) }));
+    }
+  }
+}
+
+export function appendProbe(sample) {
+  writeProbe(probesPath(), sample);
   lastProbe = sample;
   return sample;
 }
@@ -263,17 +306,24 @@ function listDayKeys(days, endMs = Date.now()) {
  * Build public history payload for the status page.
  * @param {{ days?: number }} [opts]
  */
+const historyCache = new Map();
+const HISTORY_CACHE_MS = 30_000;
+
 export function buildHistory(opts = {}) {
-  const primary = buildModelHistory(PUBLIC_MODEL, readProbes(), lastProbe, opts);
-  const kimi = buildModelHistory(KIMI_MODEL, readProbes(50_000, kimiProbesPath()), lastKimiProbe, opts);
-  return { ...primary, models: [primary, kimi], kimi_pending: Boolean(kimiProbing) };
+  const days = Math.floor(Math.min(MAX_HISTORY_DAYS, Math.max(1, Number(opts.days) || DEFAULT_DAYS)));
+  const now = Date.now();
+  let hit = historyCache.get(days);
+  if (!hit || now - hit.at >= HISTORY_CACHE_MS) {
+    const primary = buildModelHistory(PUBLIC_MODEL, readProbes(100_000), lastProbe, days);
+    const kimi = buildModelHistory(KIMI_MODEL, readProbes(100_000, kimiProbesPath()), lastKimiProbe, days);
+    hit = { at: now, value: { ...primary, models: [primary, kimi] } };
+    if (historyCache.size >= 16) historyCache.delete(historyCache.keys().next().value);
+    historyCache.set(days, hit);
+  }
+  return { ...hit.value, kimi_pending: Boolean(kimiProbing) };
 }
 
-function buildModelHistory(model, probes, last, opts) {
-  const days = Math.min(
-    365,
-    Math.max(1, Number(opts.days) || DEFAULT_DAYS)
-  );
+function buildModelHistory(model, probes, last, days) {
   const byDay = new Map();
   for (const p of probes) {
     if (p.model && p.model !== model) continue;
@@ -289,7 +339,7 @@ function buildModelHistory(model, probes, last, opts) {
     return {
       date,
       state,
-      samples: samples.length,
+      samples: samples.reduce((n, s) => n + (Number(s.samples) || 1), 0),
       last_ms:
         samples.length > 0
           ? samples[samples.length - 1].ms ?? null
@@ -355,7 +405,16 @@ async function maybeAlert(sample) {
   try {
     prev = JSON.parse(fs.readFileSync(alertStatePath(model), "utf8")).state || "ok";
   } catch {}
-  const next = sample.state === "ok" ? "ok" : "down";
+  let next = sample.state === "ok" ? "ok" : "down";
+  if (model === KIMI_MODEL) {
+    if (sample.state === "down") {
+      kimiDownStreak += 1;
+      next = kimiDownStreak >= 2 ? "down" : prev;
+    } else if (sample.state === "degraded") {
+      kimiDownStreak = 0;
+      next = prev;
+    } else kimiDownStreak = 0;
+  }
   if (prev === next) return;
   fs.writeFileSync(alertStatePath(model), JSON.stringify({ state: next, at: sample.at }));
   if (!key) return;
@@ -403,6 +462,7 @@ function latestKimiProbe() {
  * minute while failing, and a live check refreshes only after 5 minutes.
  */
 export function kimiProbeDue(source, now = Date.now()) {
+  if (kimiSkippedAt && now - kimiSkippedAt < KIMI_INTERVAL_MS) return false;
   const last = latestKimiProbe();
   if (!last) return true;
   // Cron ticks land a few seconds before the previous sample's age reaches a
@@ -412,7 +472,7 @@ export function kimiProbeDue(source, now = Date.now()) {
     KIMI_RECHECK_MS,
     Number(process.env.CD_STATUS_KIMI_PROBE_INTERVAL_MS || KIMI_INTERVAL_MS) || KIMI_INTERVAL_MS
   );
-  if (last.state !== "ok") return age >= KIMI_RECHECK_MS;
+  if (last.state === "down") return age >= KIMI_RECHECK_MS;
   if (source === "live_check") return age >= Math.min(interval, KIMI_LIVE_MIN_AGE_MS);
   return age >= interval;
 }
@@ -422,9 +482,13 @@ export function runKimiProbeIfDue(source = "sidecar") {
   if (!kimiProbeDue(source)) return Promise.resolve(latestKimiProbe());
   kimiProbing = (async () => {
     const sample = await probeModelGateway(KIMI_MODEL);
+    if (sample.error === "kimi_gateway_unavailable") {
+      kimiSkippedAt = Date.now();
+      return latestKimiProbe();
+    }
+    kimiSkippedAt = 0;
     sample.source = source;
-    ensureDir();
-    fs.appendFileSync(kimiProbesPath(), JSON.stringify(sample) + "\n", "utf8");
+    writeProbe(kimiProbesPath(), sample);
     lastKimiProbe = sample;
     await maybeAlert(sample);
     return sample;

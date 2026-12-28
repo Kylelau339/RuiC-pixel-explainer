@@ -67,10 +67,8 @@ export async function handlePassHttp(req, res, url, pathname, helpers) {
     });
   }
 
-  if (req.method === "GET" && sub === "/plans") {
-    if (!passConfigured()) return send(req, res, 200, { ok: true, plans: [] });
-    const plans = await createPassService({ client: createPassClient() }).readPlans();
-    return send(req, res, 200, { ok: true, plans });
+  if (req.method === "GET" && sub === "/plans" && !passConfigured()) {
+    return send(req, res, 200, { ok: true, plans: [] });
   }
 
   if (!passConfigured()) {
@@ -83,6 +81,9 @@ export async function handlePassHttp(req, res, url, pathname, helpers) {
   });
 
   try {
+    if (req.method === "GET" && sub === "/plans") {
+      return send(req, res, 200, { ok: true, plans: await service.readPlans() });
+    }
     if (req.method === "GET" && sub === "/product") {
       return send(req, res, 200, await service.readProduct());
     }

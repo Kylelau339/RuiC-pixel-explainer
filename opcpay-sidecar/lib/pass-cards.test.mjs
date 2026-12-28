@@ -628,6 +628,16 @@ await test("card routes use the session user only", async () => {
     return out;
   };
   assert.equal(await call("GET", "/pass/cards", {}, null), undefined);
+  const { opcpay } = await import("opcpay");
+  const product = opcpay.prototype.product;
+  opcpay.prototype.product = async () => {
+    throw Object.assign(new Error("down"), { status: 502, body: { error: "upstream_down" } });
+  };
+  try {
+    assert.deepEqual(await call("GET", "/pass/plans", {}, null), { status: 502, payload: { error: "upstream_down" } });
+  } finally {
+    opcpay.prototype.product = product;
+  }
   const session = { userId: "cd_uid_114" };
   assert.equal((await call("POST", "/pass/cards/activate", { card_id: "card_1", user_id: "cd_uid_1" }, session)).status, 400);
   assert.equal((await call("POST", "/pass/cards/activate", { card_id: "../x" }, session)).status, 400);

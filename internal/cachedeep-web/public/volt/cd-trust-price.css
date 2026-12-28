@@ -191,6 +191,39 @@
   text-underline-offset: 3px;
 }
 
+.cd-kimi-hero {
+  align-self: flex-start;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 24px;
+  flex-wrap: wrap;
+  text-decoration: none;
+}
+
+.cd-kimi-hero b {
+  font-size: 14px;
+}
+
+.cd-kimi-card {
+  margin-top: 28px;
+  scroll-margin-top: 120px;
+}
+
+.cd-kimi-card .cd-pc-hero {
+  font-size: clamp(32px, 3.8vw, 46px);
+}
+
+.cd-kimi-card code,
+[data-i18n="od.steps.s3.p"] code,
+[data-i18n="od.cap.c1.p"] code {
+  white-space: nowrap;
+}
+
+.cd-kimi-card code {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
 /* Trust strips */
 .cd-trust {
   position: relative;

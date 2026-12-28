@@ -71,9 +71,19 @@ for cid, name, status, base, key, other_info, priority, tag in rows:
         continue
 
     url = (base or "").rstrip("/") + "/v1/chat/completions"
+    probe = payload
+    if str(tag or "").startswith("cd-kimi-"):
+        probe = json.dumps(
+            {
+                "model": "kimi-k3.2-flash-eco",
+                "messages": [{"role": "user", "content": "ping"}],
+                "max_tokens": 4,
+                "stream": False,
+            }
+        ).encode()
     req = urllib.request.Request(
         url,
-        data=payload,
+        data=probe,
         headers={
             "Authorization": f"Bearer {key}",
             "Content-Type": "application/json",

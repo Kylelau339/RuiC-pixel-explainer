@@ -45,6 +45,7 @@ import dns from "node:dns";
 import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { decidePool } from "./lib/score.js";
+import { normalizeKimiRequest, kimiClientError } from "./lib/kimi.js";
 import { applyPayloadLastUserDebugPrefix } from "./lib/debug-prefix.js";
 import { recordRoute, snapshot, aggregateJsonlSince } from "./lib/counters.js";
 import {
@@ -462,7 +463,7 @@ function readBody(req) {
 /**
  * Customer-facing API must never accept or expose internal *-eco ids.
  * Parse JSON when present, reject explicit eco calls, and normalize the
- * public model id so every /v1 text path follows the same contract.
+ * public model id. With `normalize: false` only internal ids are rejected.
  * @param {Buffer|null|undefined} raw
  * @returns {{
  *   ok: true,
@@ -471,7 +472,7 @@ function readBody(req) {
  *   changed: boolean,
  * } | { ok: false, status: number, body: Record<string, unknown> }}
  */
-function enforcePublicModelBody(raw) {
+function enforcePublicModelBody(raw, { normalize = true } = {}) {
   if (!raw || !raw.length) {
     return { ok: true, payload: null, body: raw ?? null, changed: false };
   }
@@ -485,7 +486,10 @@ function enforcePublicModelBody(raw) {
     return { ok: true, payload: null, body: raw, changed: false };
   }
   const model = payload.model;
-  if (typeof model === "string" && (model === ECO_MODEL || model.endsWith("-eco"))) {
+  if (
+    typeof model === "string" &&
+    (model === ECO_MODEL || model.endsWith("-eco") || isKimiInternalModel(model) || (!normalize && isInternalModel(model)))
+  ) {
     return {
       ok: false,
       status: 400,
@@ -498,7 +502,7 @@ function enforcePublicModelBody(raw) {
     };
   }
   let changed = false;
-  if (typeof model === "string" && !PUBLIC_MODELS.includes(model)) {
+  if (normalize && typeof model === "string" && !PUBLIC_MODELS.includes(model)) {
     payload.model = PUBLIC_MODEL;
     changed = true;
   }
@@ -589,7 +593,13 @@ function pinKimiResponseModel(text) {
 
 function scrubEcoModelText(text, publicModel = PUBLIC_MODEL) {
   let out = scrubKimiModelText(text);
-  if (publicModel === KIMI_MODEL) return pinKimiResponseModel(out);
+  if (publicModel === KIMI_MODEL) {
+    out = out.replace(
+      /"id"\s*:\s*"chatcmpl-od-[^"]+"/g,
+      (m) => `"id":"chatcmpl-cd-${createHash("sha256").update(m).digest("hex").slice(0, 24)}"`
+    );
+    return pinKimiResponseModel(out);
+  }
   out = out.split(ECO_MODEL).join(PUBLIC_MODEL);
   out = out.split(FLASH_1214).join(PUBLIC_MODEL);
   out = out.replace(
@@ -1322,6 +1332,21 @@ async function proxy(req, res, { rewriteBody, filterModels, publicModel } = {}) 
       /* non-JSON body */
     }
   }
+  if (scrubModel === KIMI_MODEL && req.method === "POST" && isHeavyRelayPath(url.pathname)) {
+    const err = Buffer.from(
+      JSON.stringify({
+        error: {
+          message: `${KIMI_MODEL} is available on /v1/chat/completions only.`,
+          type: "invalid_request_error",
+          param: "model",
+          code: "unsupported_endpoint",
+        },
+      })
+    );
+    res.writeHead(400, { "content-type": "application/json", "content-length": String(err.length) });
+    res.end(err);
+    return;
+  }
   if (body && !headers["content-type"]) {
     headers["content-type"] = "application/json";
   }
@@ -1528,6 +1553,9 @@ async function handleChat(req, res) {
     return;
   }
 
+  const kimiShape = isKimi ? normalizeKimiRequest(next) : null;
+  if (kimiShape?.clamped) maxTok.clamped = true;
+
   const routeMeta = {
     pool: decision.pool,
     reason: decision.reason,
@@ -1605,6 +1633,9 @@ async function handleChat(req, res) {
   }
   if (routeMeta.max_tokens_sanitized) {
     outHeaders["x-cd-max-tokens-sanitized"] = "1";
+  }
+  if (kimiShape?.ignored.length) {
+    outHeaders["x-cd-ignored-params"] = kimiShape.ignored.join(",");
   }
   if (routeMeta.vision_reply_hint) {
     outHeaders["x-cd-vision-hint"] = routeMeta.vision_reply_hint;
@@ -2203,6 +2234,15 @@ async function handleChat(req, res) {
     res.end(softBuf);
     return;
   }
+  const kimiError = isKimi && !res.headersSent ? kimiClientError(finalUpstream.status, textPeek) : null;
+  if (kimiError) {
+    const buf = scrubClientResponseBuffer(Buffer.from(JSON.stringify(kimiError.body)), KIMI_MODEL);
+    outHeaders["content-type"] = "application/json";
+    outHeaders["content-length"] = String(buf.length);
+    res.writeHead(kimiError.status, outHeaders);
+    res.end(buf);
+    return;
+  }
   recordUsage(tokensFromChatJson(outBuf));
   outBuf = scrubResponseModelJson(outBuf, scrubModel); // API-168 eco model field
   outBuf = scrubClientResponseBuffer(outBuf, scrubModel); // API-172 OD ids/strings
@@ -2418,7 +2458,7 @@ const server = http.createServer(async (req, res) => {
       let rewriteBody = null;
       try {
         const raw = await readBody(req);
-        const publicModel = enforcePublicModelBody(raw);
+        const publicModel = enforcePublicModelBody(raw, { normalize: false });
         if (!publicModel.ok) {
           res.writeHead(publicModel.status, { "content-type": "application/json" });
           res.end(JSON.stringify(publicModel.body));

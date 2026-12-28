@@ -14,22 +14,22 @@
     <!-- End Google Tag Manager -->
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>CacheDeep · 服務狀態｜deepseek-v4.1-flash</title>
+    <title>CacheDeep · 服務狀態｜deepseek-v4.1-flash、kimi-k3.2-flash</title>
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
-    <meta name="description" content="CacheDeep 服務狀態：deepseek-v4.1-flash 即時健康檢查與近 90 日可用性。開啟本頁本身不算通過。" />
+    <meta name="description" content="CacheDeep 服務狀態：deepseek-v4.1-flash 與 kimi-k3.2-flash 即時健康檢查與近 90 日可用性。開啟本頁本身不算通過。" />
     <link rel="canonical" href="https://cachedeep.com/status/" />
     <link rel="alternate" hreflang="zh-Hant" href="https://cachedeep.com/status/" />
     <link rel="alternate" hreflang="x-default" href="https://cachedeep.com/status/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="CacheDeep" />
-    <meta property="og:title" content="CacheDeep · 服務狀態｜deepseek-v4.1-flash" />
-    <meta property="og:description" content="CacheDeep 服務狀態：deepseek-v4.1-flash 即時健康檢查與近 90 日可用性。開啟本頁本身不算通過。" />
+    <meta property="og:title" content="CacheDeep · 服務狀態｜deepseek-v4.1-flash、kimi-k3.2-flash" />
+    <meta property="og:description" content="CacheDeep 服務狀態：deepseek-v4.1-flash 與 kimi-k3.2-flash 即時健康檢查與近 90 日可用性。開啟本頁本身不算通過。" />
     <meta property="og:url" content="https://cachedeep.com/status/" />
     <meta property="og:image" content="https://cachedeep.com/og.jpg?v=api103" />
     <meta property="og:locale" content="zh_Hant" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="CacheDeep · 服務狀態｜deepseek-v4.1-flash" />
-    <meta name="twitter:description" content="CacheDeep 服務狀態：deepseek-v4.1-flash 即時健康檢查與近 90 日可用性。" />
+    <meta name="twitter:title" content="CacheDeep · 服務狀態｜deepseek-v4.1-flash、kimi-k3.2-flash" />
+    <meta name="twitter:description" content="CacheDeep 服務狀態：deepseek-v4.1-flash 與 kimi-k3.2-flash 即時健康檢查與近 90 日可用性。" />
     <meta name="twitter:image" content="https://cachedeep.com/og.jpg?v=api103" />
     <link rel="icon" href="/favicon.svg?v=cd-b1" type="image/svg+xml" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -37,10 +37,14 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800;900&family=Inter:wght@300;400;500;600&family=Noto+Serif+TC:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;1,400;1,500;1,600;1,700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/volt/od-chrome.css?v=api144" />
     <link rel="stylesheet" href="/volt/od-subpage.css?v=api144-02" />
+    <style>
+      .od-sub .cd-status_bar[hidden] { display: none; }
+      .od-sub .cd-status_bar li { display: flex; flex: 1 1 0; min-width: 0; }
+    </style>
     <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
-    <script type="module" src="/volt/overlay.js?v=api144-01"></script>
+    <script type="module" src="/volt/overlay.js?v=kimi-02"></script>
     <script type="module" src="/volt/site-announce.js?v=api133-01"></script>
-    <script type="module" src="/volt/status-page.js?v=status-real-01"></script>
+    <script type="module" src="/volt/status-page.js?v=kimi-02"></script>
   </head>
   <body class="od-chrome od-sub cd-status">
     <!-- Google Tag Manager (noscript) -->
@@ -64,7 +68,7 @@
     <main class="od-shell">
       <p class="od-kicker">Status</p>
       <p class="od-meta">
-        deepseek-v4.1-flash · 近 90 日
+        deepseek-v4.1-flash · kimi-k3.2-flash · 近 90 日
         <span class="od-lang" role="group" aria-label="Language">
           <button type="button" data-cd-lang="zh-Hant">繁</button>
           <button type="button" data-cd-lang="zh-Hans">简</button>
@@ -118,6 +122,35 @@
             暫無歷史；檢查後開始記錄。
           </p>
         </div>
+        <div class="cd-status_service" id="kimiService" style="margin-top:32px">
+          <div class="cd-status_service-top">
+            <div class="cd-status_service-id">
+              <span class="cd-status_check" id="kimiCheck" data-state="none" aria-hidden="true">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3.5 8.2 6.6 11.2 12.5 4.8" />
+                </svg>
+              </span>
+              <div>
+                <h3>kimi-k3.2-flash</h3>
+                <p class="cd-status_meta" id="kimiMeta">模型服務</p>
+              </div>
+            </div>
+            <p class="cd-status_uptime" id="kimiUptimeLabel">
+              <span data-i18n="status.uptime">可用性</span> <strong id="kimiUptimePct">—</strong>
+            </p>
+          </div>
+
+          <ul class="cd-status_bar" id="kimiUptimeBar" aria-label="近 90 日每日狀態"></ul>
+          <ul class="cd-status_bar-legend" aria-hidden="true">
+            <li><span class="cd-status_swatch" data-state="ok"></span>正常</li>
+            <li><span class="cd-status_swatch" data-state="degraded"></span>降級</li>
+            <li><span class="cd-status_swatch" data-state="down"></span>中斷</li>
+            <li><span class="cd-status_swatch" data-state="none"></span>無資料</li>
+          </ul>
+          <p class="cd-status_empty" id="kimiEmptyNote" hidden data-i18n="status.empty">
+            暫無歷史；檢查後開始記錄。
+          </p>
+        </div>
       </section>
 
       <div class="cd-status_live">
@@ -133,7 +166,7 @@
       <section id="cd-status-entity" class="od-sec" aria-label="CacheDeep 實體資訊">
         <h2 data-i18n="status.entity.title">關於本服務</h2>
         <p data-i18n="status.entity.body">
-          CacheDeep 提供 OpenAI 相容閘道。公開模型 deepseek-v4.1-flash；Base URL
+          CacheDeep 提供 OpenAI 相容閘道。公開模型 deepseek-v4.1-flash 與 kimi-k3.2-flash；Base URL
           <span class="od-code">https://api.cachedeep.com/v1</span>。官方一半價，快取命中另列。本頁僅供健康檢查與近 90 日可用性摘要。
         </p>
       </section>

@@ -20,6 +20,8 @@ let proxy;
 let base;
 const seen = [];
 let mode = "ok";
+let errorMessage = "bad request for";
+let completionId = "resp_1";
 
 function listen(server) {
   return new Promise((r) => server.listen(0, "127.0.0.1", () => r(server.address().port)));
@@ -43,19 +45,19 @@ before(async () => {
       const model = MAPPING[body.model] || body.model;
       if (mode !== "ok") {
         res.writeHead(Number(mode), { "content-type": "application/json" });
-        res.end(JSON.stringify({ error: { message: `bad request for ${model} via open-design.ai`, type: "new_api_error" } }));
+        res.end(JSON.stringify({ error: { message: `${errorMessage} ${model} via open-design.ai`, type: "new_api_error" } }));
         return;
       }
       if (body.stream) {
         res.writeHead(200, { "content-type": "text/event-stream" });
-        const frame = `data: ${JSON.stringify({ id: "resp_1", model, choices: [{ delta: { content: "pong" } }] })}\n\n`;
+        const frame = `data: ${JSON.stringify({ id: completionId, model, choices: [{ delta: { content: "pong" } }] })}\n\n`;
         res.write(frame.slice(0, 40));
         res.write(frame.slice(40));
         res.end("data: [DONE]\n\n");
         return;
       }
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ id: "resp_1", model, choices: [{ message: { role: "assistant", content: "pong" } }] }));
+      res.end(JSON.stringify({ id: completionId, model, choices: [{ message: { role: "assistant", content: "pong" } }] }));
     });
   });
   const upPort = await listen(upstream);
@@ -144,12 +146,96 @@ test("Kimi errors hide the upstream id", async () => {
   }
 });
 
-test("other relay paths keep the public Kimi id", async () => {
-  for (const p of ["/v1/completions", "/v1/messages"]) {
+test("Kimi on completions and responses points to chat completions", async () => {
+  for (const p of ["/v1/completions", "/v1/responses"]) {
     const { res, text } = await call(KIMI, {}, p);
-    assert.equal(seen[0].model, KIMI);
-    assert.equal(JSON.parse(text).model, KIMI);
-    assertNoLeak(res, text);
+    assert.equal(res.status, 400);
+    assert.equal(JSON.parse(text).error.code, "unsupported_endpoint");
+    assert.equal(seen.length, 0);
+  }
+  const { res, text } = await call(KIMI, {}, "/v1/messages");
+  assert.equal(seen[0].model, KIMI);
+  assert.equal(JSON.parse(text).model, KIMI);
+  assertNoLeak(res, text);
+});
+
+test("completions and responses pass unknown ids through and block internal ids", async () => {
+  for (const p of ["/v1/completions", "/v1/responses"]) {
+    for (const id of ["some-other-model", FLASH]) {
+      const { res } = await call(id, {}, p);
+      assert.equal(res.status, 200);
+      assert.equal(seen[0].model, id);
+    }
+    for (const id of [KIMI_UP, `${KIMI_UP}-preview`, "deepseek-v4.1-flash-eco", "deepseek-v4.1-flash-1214"]) {
+      const { res, text } = await call(id, {}, p);
+      assert.equal(res.status, 400);
+      assert.equal(seen.length, 0);
+      assertNoLeak(res, text);
+    }
+  }
+});
+
+test("Kimi requests clamp output and drop ignored parameters", async () => {
+  const tools = [{ type: "function", function: { name: "f", parameters: { type: "object" } } }];
+  const { res } = await call(KIMI, {
+    max_tokens: 64000,
+    max_completion_tokens: 50000,
+    n: 2,
+    logprobs: true,
+    thinking: { type: "disabled" },
+    temperature: 0.2,
+    tools,
+  });
+  assert.equal(res.status, 200);
+  const sent = seen[0];
+  assert.equal(sent.max_tokens, 32000);
+  assert.equal(sent.max_completion_tokens, 32000);
+  assert.equal(sent.n, undefined);
+  assert.equal(sent.logprobs, undefined);
+  assert.equal(sent.thinking, undefined);
+  assert.equal(sent.temperature, 0.2);
+  assert.deepEqual(sent.tools, tools);
+  assert.equal(res.headers.get("x-cd-ignored-params"), "n,logprobs,thinking");
+  assert.equal(res.headers.get("x-cd-max-tokens-clamped"), "1");
+
+  const flash = await call(FLASH, { max_tokens: 64000, logprobs: true });
+  assert.equal(seen[0].max_tokens, 64000);
+  assert.equal(seen[0].logprobs, true);
+  assert.equal(flash.res.headers.get("x-cd-ignored-params"), null);
+});
+
+test("Kimi limit and parameter errors are explained", async () => {
+  mode = "400";
+  try {
+    for (const [message, code] of [
+      ["maximum context length exceeded", "context_length_exceeded"],
+      ["unsupported parameter foo", "unsupported_parameter"],
+    ]) {
+      errorMessage = message;
+      for (const stream of [false, true]) {
+        const { res, text } = await call(KIMI, { stream });
+        assert.equal(res.status, 400);
+        assert.equal(JSON.parse(text).error.code, code);
+        assertNoLeak(res, text);
+      }
+    }
+  } finally {
+    mode = "ok";
+    errorMessage = "bad request for";
+  }
+});
+
+test("Kimi completion ids are rewritten consistently", async () => {
+  completionId = "chatcmpl-od-abc";
+  try {
+    const one = await call(KIMI);
+    const id = JSON.parse(one.text).id;
+    assert.match(id, /^chatcmpl-cd-/);
+    const stream = await call(KIMI, { stream: true });
+    assert.ok(stream.text.includes(id), stream.text);
+    assert.ok(!stream.text.includes("chatcmpl-od-"));
+  } finally {
+    completionId = "resp_1";
   }
 });
 

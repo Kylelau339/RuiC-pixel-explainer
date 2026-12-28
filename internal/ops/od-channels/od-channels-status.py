@@ -16,6 +16,7 @@ rows = list(
     )
 )
 channels = []
+kimi_channels = []
 for cid, name, status, priority, weight, tag, base, other_info, used_quota, models in rows:
     info = {}
     try:
@@ -48,7 +49,7 @@ for cid, name, status, priority, weight, tag, base, other_info, used_quota, mode
     en_abs = cur2.execute(
         "SELECT COUNT(*) FROM abilities WHERE channel_id=? AND enabled=1", (cid,)
     ).fetchone()[0]
-    channels.append(
+    (kimi_channels if str(tag or "").startswith("cd-kimi-") else channels).append(
         {
             "id": cid,
             "name": name,
@@ -81,6 +82,7 @@ payload = {
     "label": f"{active} 作用中 / {len(channels)} 通道"
     + (f" · {exhausted} 額度耗盡" if exhausted else ""),
     "channels": channels,
+    "kimi_channels": kimi_channels,
     "note": "金鑰不入此檔；僅運維可見狀態。備援耗盡時請儲值或等 Coding Plan 重置，並跑 od-channel-health-reaper.sh。",
 }
 con.close()

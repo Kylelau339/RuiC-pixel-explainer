@@ -12,12 +12,12 @@
 <link rel="stylesheet" href="/volt/free-days-popup.css?v=api158-poster" />
 <link rel="stylesheet" href="/volt/cd-network-edge.css?v=api194-network" />
 <link rel="stylesheet" href="/volt/cd-layer-motion.css?v=api189b-layer-motion" />
-<link rel="stylesheet" href="/volt/cd-trust-price.css?v=api239d" />
+<link rel="stylesheet" href="/volt/cd-trust-price.css?v=kimi-02" />
 
 <meta charset='utf-8' />
 <meta name='viewport' content='width=device-width, initial-scale=1' />
 <title>CacheDeep — 官方價的一半，快取命中再打骨折。</title>
-<meta name='description' content='CacheDeep 是 OpenAI 相容閘道。公開模型 deepseek-v4.1-flash，輸入未命中 $0.075、快取命中 $0.0015、輸出 $0.30（每 1M tokens），控制台管理金鑰與用量。' />
+<meta name='description' content='CacheDeep 是 OpenAI 相容閘道。公開模型 deepseek-v4.1-flash 與 kimi-k3.2-flash。deepseek-v4.1-flash 輸入未命中 $0.075、快取命中 $0.0015、輸出 $0.30（每 1M tokens），控制台管理金鑰與用量。' />
 <link rel='preconnect' href='https://fonts.googleapis.com' />
 <link rel='preconnect' href='https://fonts.gstatic.com' crossorigin />
 <link href='https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800;900&family=Inter:wght@300;400;500;600&family=Noto+Serif+TC:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;1,400;1,500;1,600;1,700&family=JetBrains+Mono:wght@400;500&display=swap' rel='stylesheet' />
@@ -1034,6 +1034,7 @@ footer { border-top: 1px solid var(--line); padding: 56px 0 28px; margin-top: 56
           <span class='stat-label'><b>$0.0015</b><span data-i18n='od.hero.stat3'>命中 · 每 1M</span></span>
         </div>
       </div>
+      <a class='cd-pc-chip cd-kimi-hero' href='#kimi' data-reveal><span data-i18n='od.kimi.hero'>新模型</span><b>kimi-k3.2-flash</b><span aria-hidden='true'>→</span></a>
       <div class='hero-foot' data-reveal>
         <span class='meta'>↳ Base URL &nbsp;<b>api.cachedeep.com/v1</b></span>
         <span class='coord' data-i18n='od.hero.coord'>USD · 離峰標準檔</span>
@@ -1088,11 +1089,13 @@ footer { border-top: 1px solid var(--line); padding: 56px 0 28px; margin-top: 56
       <div class='wire-row reverse'>
         <div class='marquee-track' aria-hidden='true'>
           <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name'>deepseek-v4.1-flash</span><span class='wire-role' data-i18n='od.wire.txtimg'>文字與圖像</span></span>
+          <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name'>kimi-k3.2-flash</span><span class='wire-role' data-i18n='od.wire.kimi'>新上線</span></span>
           <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name' data-i18n='od.wire.route'>自動路由</span><span class='wire-role' data-i18n='od.wire.backend'>後端完成</span></span>
           <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name'>OpenAI 相容</span><span class='wire-role' data-i18n='od.wire.compat'>改 Base URL 即可</span></span>
           <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name'>Bearer sk-…</span><span class='wire-role' data-i18n='od.wire.key'>控制台核發</span></span>
           <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name'>api.cachedeep.com/v1</span><span class='wire-role' data-i18n='od.wire.entry'>單一入口</span></span>
           <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name'>deepseek-v4.1-flash</span><span class='wire-role' data-i18n='od.wire.txtimg'>文字與圖像</span></span>
+          <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name'>kimi-k3.2-flash</span><span class='wire-role' data-i18n='od.wire.kimi'>新上線</span></span>
           <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name' data-i18n='od.wire.route'>自動路由</span><span class='wire-role' data-i18n='od.wire.backend'>後端完成</span></span>
           <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name'>OpenAI 相容</span><span class='wire-role' data-i18n='od.wire.compat'>改 Base URL 即可</span></span>
           <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name'>Bearer sk-…</span><span class='wire-role' data-i18n='od.wire.key'>控制台核發</span></span>
@@ -1174,8 +1177,8 @@ footer { border-top: 1px solid var(--line); padding: 56px 0 28px; margin-top: 56
             <svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' aria-hidden='true'>
               <circle cx='12' cy='12' r='8'/><circle cx='12' cy='12' r='2.5'/><path d='M12 4v5.5M12 14.5V20M4 12h5.5M14.5 12H20'/>
             </svg>
-            <h3 data-i18n='od.cap.c1.h'>單一模型</h3>
-            <p data-i18n='od.cap.c1.p' data-i18n-mode='html'>只用 <code>deepseek-v4.1-flash</code>。文字、圖像同一名稱。</p>
+            <h3 data-i18n='od.cap.c1.h'>兩款模型</h3>
+            <p data-i18n='od.cap.c1.p' data-i18n-mode='html'><code>deepseek-v4.1-flash</code> 與 <code>kimi-k3.2-flash</code>，皆支援文字與圖像。</p>
           </div>
           <div class='card' data-od-id='capability-card-compat' data-reveal>
             <div class='num'>02<span class='tag'>Compat</span></div>
@@ -1314,6 +1317,23 @@ footer { border-top: 1px solid var(--line); padding: 56px 0 28px; margin-top: 56
             </div>
           </div>
           <p class='cd-pc-caption' data-i18n='od.price.caption' data-i18n-mode='html'>高峰約官方 <b>0.5×</b>，離峰約官方 <b>0.25×</b>。數字接實時定價；完整價目見 <a href='/docs/'>文件</a>。</p>
+        </div>
+        <div class='cd-pc-ours cd-kimi-card' id='kimi'>
+          <p class='cd-pc-kicker' data-i18n='od.kimi.kicker'>新模型 · Kimi K3.2 Flash</p>
+          <p class='cd-pc-window' data-i18n='od.kimi.window'>kimi-k3.2-flash · 全日同一價格</p>
+          <p class='cd-pc-hero'><span data-cd-price='kimi.miss'>$0.15</span><span class='unit' data-i18n='od.price.perIn'>/ 1M 輸入</span></p>
+          <p class='cd-pc-sub' data-i18n='od.kimi.sub' data-i18n-mode='html'>命中 <b data-cd-price='kimi.hit'>$0.003</b> · 輸出 <b data-cd-price='kimi.out'>$0.60</b></p>
+          <div class='cd-pc-dual'>
+            <div class='cd-pc-dual-item'>
+              <span class='lbl' data-i18n='od.kimi.ctx'>上下文預算</span>
+              <span class='val'>232K<small>tokens</small></span>
+            </div>
+            <div class='cd-pc-dual-item'>
+              <span class='lbl' data-i18n='od.kimi.maxout'>單次輸出上限</span>
+              <span class='val'>32K<small>tokens</small></span>
+            </div>
+          </div>
+          <p class='cd-pc-caption' data-i18n='od.kimi.caption' data-i18n-mode='html'>同一組金鑰與 Base URL，模型改填 <code>kimi-k3.2-flash</code> 即可。支援文字、圖像、串流與工具呼叫。詳見 <a href='/docs/#kimi-pricing'>文件</a>。</p>
         </div>
       </div>
       <div class='calc' data-od-id='calculator' data-reveal='right'>
@@ -1459,7 +1479,7 @@ footer { border-top: 1px solid var(--line); padding: 56px 0 28px; margin-top: 56
       <div class='method-step' data-reveal>
         <div class='num'>03</div>
         <h4><span data-i18n='od.steps.s3.h'>送出 Flash</span> <span class='arrow-r' aria-hidden='true'>→</span></h4>
-        <p data-i18n='od.steps.s3.p' data-i18n-mode='html'>模型填 <code class='code-inline sm'>deepseek-v4.1-flash</code>。</p>
+        <p data-i18n='od.steps.s3.p' data-i18n-mode='html'>模型填 <code class='code-inline sm'>deepseek-v4.1-flash</code> 或 <code class='code-inline sm'>kimi-k3.2-flash</code>。</p>
         <div class='img'><img src='/od-landing/assets/method-3.jpg' width='816' height='816' alt='' loading='lazy' /></div>
       </div>
       <div class='method-step' data-reveal>
@@ -1592,7 +1612,7 @@ console.log(res.choices[0].message.content);</pre>
               <span class='glyph' aria-hidden='true'>+</span>
             </button>
             <div class='faq-a' id='faq-a-model' role='region' aria-labelledby='faq-q-model'>
-              <div class='faq-a-inner' data-i18n='od.faq.a1' data-i18n-mode='html'><code>deepseek-v4.1-flash</code>。文字與圖像同一個名稱。</div>
+              <div class='faq-a-inner' data-i18n='od.faq.a1' data-i18n-mode='html'><code>deepseek-v4.1-flash</code> 與 <code>kimi-k3.2-flash</code>。兩者皆支援文字與圖像。</div>
             </div>
           </div>
           <div class='faq-item' data-od-id='faq-item-baseurl'>
@@ -1619,7 +1639,7 @@ console.log(res.choices[0].message.content);</pre>
               <span class='glyph' aria-hidden='true'>+</span>
             </button>
             <div class='faq-a' id='faq-a-sdk' role='region' aria-labelledby='faq-q-sdk'>
-              <div class='faq-a-inner' data-i18n='od.faq.a4' data-i18n-mode='html'>可以。OpenAI SDK 照用，改 Base URL 與金鑰；模型填 <code>deepseek-v4.1-flash</code>。</div>
+              <div class='faq-a-inner' data-i18n='od.faq.a4' data-i18n-mode='html'>可以。OpenAI SDK 照用，改 Base URL 與金鑰；模型填 <code>deepseek-v4.1-flash</code> 或 <code>kimi-k3.2-flash</code>。</div>
             </div>
           </div>
           <div class='faq-item' data-od-id='faq-item-topup'>
@@ -1636,7 +1656,7 @@ console.log(res.choices[0].message.content);</pre>
       </div>
       <figure class='faq-art' data-reveal='right'>
         <img src='/od-landing/assets/testimonial.jpg' width='1024' height='1024' alt='' loading='lazy' />
-        <figcaption><b>One public model.</b>deepseek-v4.1-flash<br/>(CacheDeep, MMXXVI)</figcaption>
+        <figcaption><b>Two public models.</b>deepseek-v4.1-flash · kimi-k3.2-flash<br/>(CacheDeep, MMXXVI)</figcaption>
       </figure>
     </div>
   </div>
@@ -1976,8 +1996,8 @@ console.log(res.choices[0].message.content);</pre>
 </script>
 
 <script type="module" src="/volt/site-announce.js?v=api140-i18n-02"></script>
-<script type="module" src="/volt/pricing-boot.js?v=api239d"></script>
-<script type="module" src="/volt/od-landing-i18n.js?v=api239d"></script>
+<script type="module" src="/volt/pricing-boot.js?v=kimi-01"></script>
+<script type="module" src="/volt/od-landing-i18n.js?v=kimi-02"></script>
 <script type="module" src="/volt/free-days-popup.js?v=api158-poster"></script>
 <script src="/volt/cd-network-edge.js?v=api194-network" defer></script>
 <script src="/volt/cd-layer-motion.js?v=api189b-layer-motion" defer></script>

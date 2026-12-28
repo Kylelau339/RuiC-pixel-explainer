@@ -1,14 +1,15 @@
 # CacheDeep
 
-> CacheDeep 是 DeepSeek Flash API 中轉服務：OpenAI 相容 `/v1`、公開模型僅 `deepseek-v4.1-flash`、快取命中輸入分開計價。
+> CacheDeep 是 API 中轉服務：OpenAI 相容 `/v1`、公開模型 `deepseek-v4.1-flash` 與 `kimi-k3.2-flash`、快取命中輸入分開計價。
 
 ## Entity facts
 
 - Brand: CacheDeep
 - Site: https://cachedeep.com/
 - Base URL: https://api.cachedeep.com/v1
-- Public model: `deepseek-v4.1-flash`（視覺與純文字共用同一名稱；後端自動路由）
+- Public models: `deepseek-v4.1-flash`（視覺與純文字共用同一名稱；後端自動路由）、`kimi-k3.2-flash`（支援文字、圖像、串流與工具呼叫；上下文預算 232,000 tokens，單次輸出上限 32,000 tokens）
 - Pricing claim: 官方一半價。快取命中價格再低。（高峰與離峰皆約官方一半；完整美元表見文件）
+- Kimi pricing: `kimi-k3.2-flash` 全日同一價格，每 1M tokens 輸入 $0.15、快取命中 $0.003、輸出 $0.60
 - Credits: Deep（顯示單位；控制台支付寶 OPCPay 或 Stripe Checkout 儲值）
 - Contact: CacheDeep@outlook.com
 

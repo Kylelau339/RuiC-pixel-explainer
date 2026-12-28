@@ -1,20 +1,28 @@
 /**
  * Public model-gateway status history (day segments + uptime %).
  * Persists probe JSONL under /opt/cachedeep/data/status-history/.
- * Public model only: deepseek-v4.1-flash (never eco).
+ * Public models: deepseek-v4.1-flash (never eco) and kimi-k3.2-flash.
+ * Kimi has its own probe file and alert state.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { newApiBase } from "./newapi.js";
 
 export const PUBLIC_MODEL = "deepseek-v4.1-flash";
+export const KIMI_MODEL = "kimi-k3.2-flash";
 export const DEFAULT_DAYS = 90;
+const KIMI_DEGRADED_MS = 15_000;
+const KIMI_INTERVAL_MS = 15 * 60 * 1000;
+const KIMI_RECHECK_MS = 60 * 1000;
+const KIMI_LIVE_MIN_AGE_MS = 5 * 60 * 1000;
 const DEGRADED_MS = 2500;
 const DEFAULT_INTERVAL_MS = 5 * 60 * 1000;
 
 let timer = null;
 let probing = false;
 let lastProbe = null;
+let kimiProbing = null;
+let lastKimiProbe = null;
 
 export function historyDir() {
   return (
@@ -53,11 +61,11 @@ function routingBase() {
  * Classify a single probe sample.
  * @returns {'ok'|'degraded'|'down'}
  */
-export function classifySample({ gatewayOk, statusOk, completionOk, ms }) {
+export function classifySample({ gatewayOk, statusOk, completionOk, ms, degradedMs = DEGRADED_MS }) {
   if (completionOk === false) return "down";
   if (!gatewayOk && !statusOk) return "down";
   if (!gatewayOk || !statusOk) return "degraded";
-  if (typeof ms === "number" && ms >= DEGRADED_MS) return "degraded";
+  if (typeof ms === "number" && ms >= degradedMs) return "degraded";
   return "ok";
 }
 
@@ -65,7 +73,8 @@ export function classifySample({ gatewayOk, statusOk, completionOk, ms }) {
  * Live probe of public model gateway (routing proxy + New API status).
  * Does not call chat completions; no secrets logged.
  */
-export async function probeModelGateway() {
+export async function probeModelGateway(probeModel = PUBLIC_MODEL) {
+  const isKimi = probeModel === KIMI_MODEL;
   const started = Date.now();
   let gatewayOk = false;
   let statusOk = false;
@@ -87,7 +96,9 @@ export async function probeModelGateway() {
       const json = await res.json().catch(() => null);
       gatewayOk = Boolean(
         json?.ok &&
-          (!json.public_model || json.public_model === PUBLIC_MODEL)
+          (isKimi
+            ? Array.isArray(json.public_models) && json.public_models.includes(KIMI_MODEL)
+            : !json.public_model || json.public_model === PUBLIC_MODEL)
       );
     }
   } catch (e) {
@@ -117,6 +128,10 @@ export async function probeModelGateway() {
   if (!probeKey) {
     completionOk = false;
     error = error || "probe_key_missing";
+  } else if (isKimi && !gatewayOk) {
+    // An older proxy would route Kimi to DeepSeek and bill it as DeepSeek.
+    completionOk = false;
+    error = error || "kimi_gateway_unavailable";
   } else {
     try {
       const res = await fetch(`${routingBase()}/v1/chat/completions`, {
@@ -127,24 +142,26 @@ export async function probeModelGateway() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: PUBLIC_MODEL,
+          model: probeModel,
           messages: [{ role: "user", content: "Reply with exactly: pong" }],
           max_tokens: 64,
           stream: false,
         }),
-        signal: AbortSignal.timeout(20000),
+        signal: AbortSignal.timeout(isKimi ? 30000 : 20000),
       });
       completionMs = Date.now() - cpStarted;
       const json = await res.json().catch(() => null);
       const msg = json?.choices?.[0]?.message || {};
-      const content = String(msg.content || msg.reasoning_content || "").trim();
+      const content = String(
+        msg.content || msg.reasoning_content || (isKimi ? msg.reasoning : "") || ""
+      ).trim();
       const model = json?.model || "";
       completionOk = Boolean(
         res.ok &&
           Array.isArray(json?.choices) &&
           json.choices.length > 0 &&
           content &&
-          (!model || model === PUBLIC_MODEL)
+          (isKimi ? model === KIMI_MODEL : !model || model === PUBLIC_MODEL)
       );
       if (!completionOk) {
         error = error || ("completion_http_" + res.status);
@@ -157,11 +174,17 @@ export async function probeModelGateway() {
   }
 
   const ms = completionMs || Math.max(gatewayMs || 0, statusMs || 0) || Date.now() - started;
-  const state = classifySample({ gatewayOk, statusOk, completionOk, ms });
+  const state = classifySample({
+    gatewayOk,
+    statusOk,
+    completionOk,
+    ms,
+    degradedMs: isKimi ? KIMI_DEGRADED_MS : DEGRADED_MS,
+  });
   const sample = {
     at: new Date().toISOString(),
     day: dayKey(),
-    model: PUBLIC_MODEL,
+    model: probeModel,
     state,
     ms,
     gateway_ok: gatewayOk,
@@ -185,8 +208,7 @@ export function appendProbe(sample) {
  * Read recent probe lines (tail-friendly for modest files).
  * @param {number} [maxLines]
  */
-export function readProbes(maxLines = 50_000) {
-  const file = probesPath();
+export function readProbes(maxLines = 50_000, file = probesPath()) {
   if (!fs.existsSync(file)) return [];
   let text = "";
   try {
@@ -240,14 +262,19 @@ function listDayKeys(days, endMs = Date.now()) {
  * @param {{ days?: number }} [opts]
  */
 export function buildHistory(opts = {}) {
+  const primary = buildModelHistory(PUBLIC_MODEL, readProbes(), lastProbe, opts);
+  const kimi = buildModelHistory(KIMI_MODEL, readProbes(50_000, kimiProbesPath()), lastKimiProbe, opts);
+  return { ...primary, models: [primary, kimi] };
+}
+
+function buildModelHistory(model, probes, last, opts) {
   const days = Math.min(
     365,
     Math.max(1, Number(opts.days) || DEFAULT_DAYS)
   );
-  const probes = readProbes();
   const byDay = new Map();
   for (const p of probes) {
-    if (p.model && p.model !== PUBLIC_MODEL) continue;
+    if (p.model && p.model !== model) continue;
     const d = p.day || dayKey(Date.parse(p.at) || Date.now());
     if (!byDay.has(d)) byDay.set(d, []);
     byDay.get(d).push(p);
@@ -280,7 +307,7 @@ export function buildHistory(opts = {}) {
   }
 
   const today = segments[segments.length - 1];
-  const latest = lastProbe || (probes.length ? probes[probes.length - 1] : null);
+  const latest = last || (probes.length ? probes[probes.length - 1] : null);
   let overall = "none";
   if (latest) overall = latest.state;
   else if (today && today.state !== "none") overall = today.state;
@@ -290,7 +317,7 @@ export function buildHistory(opts = {}) {
 
   return {
     ok: true,
-    model: PUBLIC_MODEL,
+    model,
     meta: "模型服務",
     days,
     range: { start: rangeStart, end: rangeEnd },
@@ -310,26 +337,30 @@ export function buildHistory(opts = {}) {
 }
 
 
-function alertStatePath() {
-  return path.join(historyDir(), "alert-state.json");
+function alertStatePath(model = PUBLIC_MODEL) {
+  return path.join(
+    historyDir(),
+    model === KIMI_MODEL ? "alert-state-kimi.json" : "alert-state.json"
+  );
 }
 
 async function maybeAlert(sample) {
   const to = String(process.env.CD_STATUS_ALERT_TO || "").trim();
   const key = String(process.env.RESEND_API_KEY || "").trim();
   if (!to || !sample) return;
+  const model = sample.model === KIMI_MODEL ? KIMI_MODEL : PUBLIC_MODEL;
   let prev = "ok";
   try {
-    prev = JSON.parse(fs.readFileSync(alertStatePath(), "utf8")).state || "ok";
+    prev = JSON.parse(fs.readFileSync(alertStatePath(model), "utf8")).state || "ok";
   } catch {}
   const next = sample.state === "ok" ? "ok" : "down";
   if (prev === next) return;
-  fs.writeFileSync(alertStatePath(), JSON.stringify({ state: next, at: sample.at }));
+  fs.writeFileSync(alertStatePath(model), JSON.stringify({ state: next, at: sample.at }));
   if (!key) return;
   const down = next === "down";
   const subject = down
-    ? "CacheDeep 中斷：deepseek-v4.1-flash 探測失敗"
-    : "CacheDeep 恢復：deepseek-v4.1-flash 探測恢復";
+    ? `CacheDeep 中斷：${model} 探測失敗`
+    : `CacheDeep 恢復：${model} 探測恢復`;
   const body = [
     down ? "公開模型即時探測失敗。" : "公開模型即時探測已恢復。",
     "時間：" + sample.at,
@@ -354,12 +385,69 @@ async function maybeAlert(sample) {
   }
 }
 
+function kimiProbesPath() {
+  return path.join(historyDir(), "probes-kimi.jsonl");
+}
+
+function latestKimiProbe() {
+  if (lastKimiProbe) return lastKimiProbe;
+  const probes = readProbes(1, kimiProbesPath());
+  lastKimiProbe = probes[probes.length - 1] || null;
+  return lastKimiProbe;
+}
+
+/**
+ * Kimi probes run at most every 15 minutes while healthy, recheck after a
+ * minute while failing, and a live check refreshes only after 5 minutes.
+ */
+export function kimiProbeDue(source, now = Date.now()) {
+  const last = latestKimiProbe();
+  if (!last) return true;
+  // Cron ticks land a few seconds before the previous sample's age reaches a
+  // whole interval, so give them some slack.
+  const age = now - (Date.parse(last.at) || 0) + (source === "cron" ? 30_000 : 0);
+  const interval = Math.max(
+    KIMI_RECHECK_MS,
+    Number(process.env.CD_STATUS_KIMI_PROBE_INTERVAL_MS || KIMI_INTERVAL_MS) || KIMI_INTERVAL_MS
+  );
+  if (last.state !== "ok") return age >= KIMI_RECHECK_MS;
+  if (source === "live_check") return age >= Math.min(interval, KIMI_LIVE_MIN_AGE_MS);
+  return age >= interval;
+}
+
+export function runKimiProbeIfDue(source = "sidecar") {
+  if (kimiProbing) return kimiProbing;
+  if (!kimiProbeDue(source)) return Promise.resolve(latestKimiProbe());
+  kimiProbing = (async () => {
+    const sample = await probeModelGateway(KIMI_MODEL);
+    sample.source = source;
+    ensureDir();
+    fs.appendFileSync(kimiProbesPath(), JSON.stringify(sample) + "\n", "utf8");
+    lastKimiProbe = sample;
+    await maybeAlert(sample);
+    return sample;
+  })().finally(() => {
+    kimiProbing = null;
+  });
+  return kimiProbing;
+}
+
 export async function runAndRecordProbe(source = "sidecar") {
   if (probing) {
     return { busy: true, sample: lastProbe, history: buildHistory() };
   }
   probing = true;
   try {
+    // Runs alongside DeepSeek so a slow Kimi probe never delays DeepSeek status.
+    runKimiProbeIfDue(source).catch((e) => {
+      console.error(
+        JSON.stringify({
+          level: "error",
+          msg: "status_history_kimi_probe_failed",
+          error: String(e.message || e).slice(0, 160),
+        })
+      );
+    });
     const sample = await probeModelGateway();
     sample.source = source;
     appendProbe(sample);
@@ -433,5 +521,6 @@ export function getStatusHistoryJobStatus() {
   return {
     running: Boolean(timer),
     last_probe: lastProbe,
+    last_kimi_probe: latestKimiProbe(),
   };
 }

@@ -2,8 +2,9 @@
 """Add the public kimi-k3.2-flash ability to New API (SQLite).
 
 Dry-run by default. --apply backs up the database, installs the log scrub
-triggers, merges Kimi billing ratios, and adds the ability to each channel.
-Existing DeepSeek mappings and ability priorities are left untouched.
+triggers, merges Kimi billing ratios, and creates one Kimi-only channel per
+source channel with the same upstream key. A Kimi failure can then disable only
+the Kimi channel. Source channels and their abilities are left untouched.
 Restart new-api afterwards so its channel and option caches reload.
 """
 import argparse
@@ -18,6 +19,7 @@ FLASH = "deepseek-v4.1-flash"
 KIMI = "kimi-k3.2-flash"
 KIMI_UPSTREAM = "kimi-k3.2-flash-eco"
 PEAK_GROUP_RATIO = 0.5
+TAG_PREFIX = "cd-kimi-"
 
 
 def option_map(con, key):
@@ -73,24 +75,22 @@ def main():
         "CacheRatio": {**cache_ratio, KIMI: cache_ratio[FLASH]},
     }
 
-    updates = []
+    sources = []
     for cid in channel_ids:
-        row = con.execute("SELECT id, models, model_mapping FROM channels WHERE id = ?", (cid,)).fetchone()
+        row = con.execute("SELECT * FROM channels WHERE id = ?", (cid,)).fetchone()
         if not row:
             raise SystemExit(f"channel {cid} not found")
         models = [m.strip() for m in (row["models"] or "").split(",") if m.strip()]
         if FLASH not in models:
             raise SystemExit(f"channel {cid} does not serve {FLASH}")
-        if KIMI not in models:
-            models.append(KIMI)
-        mapping = json.loads(row["model_mapping"] or "{}")
-        mapping[KIMI] = KIMI_UPSTREAM
-        updates.append((cid, ",".join(models), json.dumps(mapping, separators=(",", ":"))))
+        if KIMI in models:
+            raise SystemExit(f"channel {cid} already serves {KIMI} directly; remove it first")
+        sources.append(dict(row))
 
     for key, table in ratios.items():
         print(f"{key}[{KIMI}] = {table[KIMI]}")
-    for cid, models, _ in updates:
-        print(f"channel {cid}: {models}")
+    for src in sources:
+        print(f"channel {src['id']} -> {TAG_PREFIX}{src['id']} ({KIMI})")
 
     if not args.apply:
         print("dry-run; pass --apply to write")
@@ -107,14 +107,39 @@ def main():
     with con:
         for key, table in ratios.items():
             con.execute("UPDATE options SET value = ? WHERE key = ?", (json.dumps(table, separators=(",", ":")), key))
-        for cid, models, mapping in updates:
-            con.execute("UPDATE channels SET models = ?, model_mapping = ? WHERE id = ?", (models, mapping, cid))
+        for src in sources:
+            tag = f"{TAG_PREFIX}{src['id']}"
+            existing = con.execute("SELECT id FROM channels WHERE tag = ?", (tag,)).fetchone()
+            if existing:
+                kid = existing["id"]
+                con.execute(
+                    "UPDATE channels SET key = ?, base_url = ?, \"group\" = ?, setting = ?, settings = ? WHERE id = ?",
+                    (src["key"], src["base_url"], src["group"], src["setting"], src["settings"], kid),
+                )
+                con.execute("DELETE FROM abilities WHERE channel_id = ?", (kid,))
+            else:
+                clone = {k: v for k, v in src.items() if k != "id"}
+                clone.update(
+                    name=f"Kimi #{src['id']}",
+                    tag=tag,
+                    models=KIMI,
+                    model_mapping=json.dumps({KIMI: KIMI_UPSTREAM}, separators=(",", ":")),
+                    test_model=KIMI,
+                    created_time=int(time.time()),
+                    used_quota=0,
+                    remark=f"kimi-only channel for source {src['id']}",
+                )
+                cols = ",".join(f'"{c}"' for c in clone)
+                marks = ",".join("?" for _ in clone)
+                kid = con.execute(f"INSERT INTO channels ({cols}) VALUES ({marks})", list(clone.values())).lastrowid
+            status = con.execute("SELECT status FROM channels WHERE id = ?", (kid,)).fetchone()[0]
             con.execute(
                 'INSERT OR REPLACE INTO abilities ("group", model, channel_id, enabled, priority, weight, tag) '
-                'SELECT "group", ?, channel_id, enabled, priority, weight, tag FROM abilities '
+                'SELECT "group", ?, ?, ?, priority, weight, ? FROM abilities '
                 "WHERE model = ? AND channel_id = ?",
-                (KIMI, FLASH, cid),
+                (KIMI, kid, 1 if status == 1 else 0, tag, FLASH, src["id"]),
             )
+            print(f"kimi channel {kid} for source {src['id']}")
     con.close()
     print("applied; restart new-api to reload caches")
     return 0

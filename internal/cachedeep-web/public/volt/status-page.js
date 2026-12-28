@@ -1,7 +1,9 @@
 /**
  * CacheDeep /status/ — history + probe UI with 简/繁/EN via shared i18n.
  */
-import { t, getLang, onLangChange } from "./i18n.js?v=api133-01";
+import { t, getLang, onLangChange } from "./i18n.js?v=kimi-02";
+
+const KIMI_MODEL = "kimi-k3.2-flash";
 
 const overallBanner = document.getElementById("overallBanner");
 const overallTitle = document.getElementById("overallTitle");
@@ -14,6 +16,11 @@ const emptyNote = document.getElementById("emptyNote");
 const checkBtn = document.getElementById("checkBtn");
 const checkNote = document.getElementById("checkNote");
 const liveMs = document.getElementById("liveMs");
+const kimiCheck = document.getElementById("kimiCheck");
+const kimiMeta = document.getElementById("kimiMeta");
+const kimiUptimePct = document.getElementById("kimiUptimePct");
+const kimiUptimeBar = document.getElementById("kimiUptimeBar");
+const kimiEmptyNote = document.getElementById("kimiEmptyNote");
 
 if (!overallBanner || !uptimeBar || !checkBtn) {
   /* page shell missing */
@@ -22,6 +29,7 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
   let lastSample = null;
   let lastProbeNoteKey = null;
   let historyLeadMode = "default"; // default | empty | fail
+  let kimiState = "none";
 
   function stateLabel(state) {
     const map = {
@@ -36,6 +44,9 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
   function setOverall(state) {
     const key = ["ok", "degraded", "down", "none"].includes(state) ? state : "none";
     overallBanner.dataset.overall = key;
+    // Overlay reapplies data-i18n after a language switch; keep the live text.
+    overallTitle.removeAttribute("data-i18n");
+    overallLead.removeAttribute("data-i18n");
     overallTitle.textContent = t(`status.overall.${key}.title`);
     if (historyLeadMode === "empty" && key === "none") {
       overallLead.textContent = t("status.history.empty.lead");
@@ -45,6 +56,37 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
       overallLead.textContent = t(`status.overall.${key}.lead`);
     }
     modelCheck.dataset.state = key;
+    if (key === "ok" && (kimiState === "down" || kimiState === "degraded")) {
+      overallBanner.dataset.overall = "degraded";
+      overallTitle.textContent = t("status.partial.title");
+      overallLead.textContent = t("status.partial.lead", {
+        model: KIMI_MODEL,
+        state: stateLabel(kimiState),
+      });
+    }
+  }
+
+  function applyKimi(history) {
+    if (!kimiCheck) return;
+    const kimi = (Array.isArray(history.models) ? history.models : []).find(
+      (m) => m?.model === KIMI_MODEL
+    );
+    const state = kimi?.overall;
+    kimiState = ["ok", "degraded", "down"].includes(state) ? state : "none";
+    kimiCheck.dataset.state = kimiState;
+    const ms = kimi?.latest?.ms;
+    kimiMeta.textContent =
+      kimiState === "none"
+        ? t("status.meta.model")
+        : `${t("status.meta.model")} · ${stateLabel(kimiState)}${ms != null ? ` · ${ms} ms` : ""}`;
+    const has = Boolean(kimi?.has_history);
+    if (has) renderBar(kimi.segments, kimiUptimeBar);
+    else kimiUptimeBar.innerHTML = "";
+    kimiUptimeBar.hidden = !has;
+    kimiEmptyNote.hidden = has;
+    kimiEmptyNote.textContent = t("status.empty");
+    kimiUptimePct.textContent =
+      has && kimi.uptime_pct != null ? Number(kimi.uptime_pct).toFixed(2) + "%" : "—";
   }
 
   function formatRange(range, days) {
@@ -54,9 +96,9 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
     return t("status.range.days", { days: days || 90 });
   }
 
-  function renderBar(segments) {
-    uptimeBar.innerHTML = "";
-    uptimeBar.setAttribute("aria-label", t("status.bar.aria"));
+  function renderBar(segments, bar = uptimeBar) {
+    bar.innerHTML = "";
+    bar.setAttribute("aria-label", t("status.bar.aria"));
     const list = Array.isArray(segments) ? segments : [];
     for (const seg of list) {
       const li = document.createElement("li");
@@ -73,7 +115,7 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
       btn.title = label;
       btn.setAttribute("aria-label", label);
       li.appendChild(btn);
-      uptimeBar.appendChild(li);
+      bar.appendChild(li);
     }
   }
 
@@ -81,6 +123,7 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
     if (!history) return;
     lastHistory = history;
     const days = history.days || 90;
+    rangeLabel.removeAttribute("data-i18n");
     rangeLabel.textContent = formatRange(history.range, days);
     const has = Boolean(history.has_history);
     if (has) {
@@ -98,6 +141,7 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
       uptimePct.textContent = "—";
     }
     historyLeadMode = history.has_history ? "default" : "empty";
+    applyKimi(history);
     setOverall(history.overall || "none");
   }
 
@@ -151,6 +195,8 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
 
   async function runProbe() {
     checkBtn.disabled = true;
+    checkNote.removeAttribute("data-i18n");
+    liveMs.removeAttribute("data-i18n");
     checkNote.textContent = t("status.probing");
     liveMs.textContent = t("status.live.checking");
     try {
@@ -176,7 +222,9 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
           : t("status.live.dash");
       lastProbeNoteKey =
         state === "ok"
-          ? "status.probe.ok"
+          ? kimiState === "down" || kimiState === "degraded"
+            ? "status.probe.partial"
+            : "status.probe.ok"
           : state === "degraded"
             ? "status.probe.degraded"
             : "status.probe.down";

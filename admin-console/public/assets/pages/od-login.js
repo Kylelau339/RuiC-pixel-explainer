@@ -7,14 +7,36 @@ const ACTIVE = new Set(["starting", "waiting", "listing", "choose", "saving"]);
 export function odLoginDialog(a, od, done) {
   const base = `/accounts/${a.id}/od-quota`;
   const body = h("div", { class: "stack" });
-  let cur = null, poll = null, clock = null, shown = "", closed = false, busy = false;
+  let cur = null, poll = null, clock = null, shown = "", closed = false, busy = false, reported = false;
 
   const stop = () => { clearTimeout(poll); clearInterval(clock); poll = clock = null; };
   const path = () => `${base}/login/${cur.loginId}`;
+  const report = () => {
+    if (reported) return;
+    reported = true;
+    done(`已連接，即時剩餘 ${pctText(cur.quota?.remainingPct)}`);
+  };
+  /** Ends a login whose dialog is gone, or reports one that finished meanwhile. */
+  function abandon() {
+    if (!cur?.loginId) return;
+    if (cur.state === "done") report();
+    else if (ACTIVE.has(cur.state)) {
+      const at = path();
+      const settle = async (v) => {
+        for (let i = 0; v.state === "saving" && i < 40; i++) {
+          await new Promise((r) => setTimeout(r, 1000));
+          v = await api(at, { background: true });
+        }
+        if (v.state === "done") { cur = v; report(); }
+      };
+      api(at, { method: "DELETE", body: {} }).then(settle).catch(() => {});
+    }
+  }
 
   async function start() {
     stop();
     cur = await act(`${base}/login`);
+    if (closed) return abandon();
     shown = "";
     render();
     schedule();
@@ -25,7 +47,11 @@ export function odLoginDialog(a, od, done) {
     if (closed || !cur || !ACTIVE.has(cur.state)) return;
     poll = setTimeout(async () => {
       if (busy) return schedule();
-      try { cur = await api(path(), { background: true }); render(); } catch (e) {
+      try {
+        const v = await api(path(), { background: true });
+        if (closed) { if (!busy && v.state === "done") { cur = v; report(); } return; }
+        cur = v; render();
+      } catch (e) {
         if (e.status === 404) { cur = { state: "expired", error: { text: e.message } }; render(); return; }
       }
       schedule();
@@ -43,7 +69,7 @@ export function odLoginDialog(a, od, done) {
       cur = await api(path()).catch(() => cur);
       shown = "";
       render(errorText(e));
-    } finally { busy = false; schedule(); }
+    } finally { busy = false; if (closed) abandon(); else schedule(); }
   }
 
   const timer = () => {
@@ -83,8 +109,8 @@ export function odLoginDialog(a, od, done) {
     const s = cur.state;
     if (s === "done") {
       stop();
+      report();
       d.close();
-      done(`已連接，即時剩餘 ${pctText(cur.quota?.remainingPct)}`);
       return;
     }
     if (s === "starting") return mount(body, h("p", { class: "muted" }, "正在向 OpenDesign 取得登入連結…"));
@@ -110,7 +136,7 @@ export function odLoginDialog(a, od, done) {
         const input = h("input", { "aria-label": "工作區編號", placeholder: "工作區編號", autocomplete: "off" });
         return mount(body, ...head,
           banner("warn", `暫時無法列出工作區（${cur.listError}）。`),
-          h("div", { class: "row" }, btn("重新讀取工作區", async () => { busy = true; try { cur = await act(`${path()}/workspaces`); shown = ""; render(); } finally { busy = false; } }, { tone: "primary" })),
+          h("div", { class: "row" }, btn("重新讀取工作區", async () => { busy = true; try { cur = await act(`${path()}/workspaces`); shown = ""; render(); } finally { busy = false; if (closed) abandon(); } }, { tone: "primary" })),
           h("label", { class: "field" }, h("span", {}, "或手動輸入工作區編號"), input),
           h("div", { class: "row" }, btn("使用此工作區", () => finish(input.value.trim()), { busyLabel: "確認中" })));
       }
@@ -134,7 +160,7 @@ export function odLoginDialog(a, od, done) {
   d.el.addEventListener("close", () => {
     closed = true;
     stop();
-    if (cur?.loginId && ACTIVE.has(cur.state) && cur.state !== "saving") api(path(), { method: "DELETE", body: {} }).catch(() => {});
+    if (!busy) abandon();
   });
   intro();
   return d;

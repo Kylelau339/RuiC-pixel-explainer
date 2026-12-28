@@ -13,7 +13,16 @@ function device(ua = "") {
   const br = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "";
   return br || os ? [br, os].filter(Boolean).join(" · ") : ua.slice(0, 40);
 }
-const val = (v) => (v == null || v === "" ? "—" : typeof v === "boolean" ? (v ? "是" : "否") : typeof v === "object" ? JSON.stringify(v) : String(v));
+const FIELD = { name: "名稱", label: "名稱", username: "帳號", displayName: "顯示名稱", status: "狀態", state: "狀態", group: "群組", groups: "群組", balanceDeep: "餘額（Deep）", remark: "備註", note: "備註", notes: "備註", deep: "Deep", amount: "金額", count: "數量", code: "代碼", maxUses: "使用次數上限", expiresAt: "到期時間", peak: "尖峰倍率", offPeak: "離峰倍率", promo: "優惠群組倍率", headline: "公開文案", confirmUnlocked: "確認偏離既定值", cacheHitFree: "快取免費", welcomeDeep: "新客戶贈送", announcement: "公告", ratio: "倍率", attach: "開放渠道", priority: "優先級", weight: "權重", models: "模型", model: "模型", mapping: "模型對應", baseUrl: "上游網址", tag: "標籤", enabled: "啟用", enable: "啟用", on: "開啟", force: "強制執行", action: "操作", ids: "編號", tiers: "層級", tier: "方案", tierId: "等級", poolId: "帳號池", channelId: "渠道", channelIds: "渠道", account: "上游帳號", weeklyCredits: "每週點數", fiveHourCredits: "5 小時點數", monthlyUsd: "月費（USD）", confirmed: "已確認", archived: "已封存", autoRenew: "自動續訂", resetAnchor: "重置時間", billingStart: "開始計費", bonusCredits: "贈送點數", remainingPct: "剩餘額度（%）", paygUsd: "錢包餘額", resetCards: "重置卡", countdown: "重置倒數", windowResetsAt: "重置時間", source: "來源", usd: "金額（USD）", kind: "類型", at: "時間", userId: "客戶 ID", debit: "扣回 Deep", reverseBonus: "扣回贈送", viaStripe: "Stripe 線上退款", providerRefundId: "退款編號", startsAt: "開始時間", endsAt: "結束時間", effects: "活動效果", peakRatio: "尖峰倍率", offPeakRatio: "離峰倍率", promoRatio: "優惠群組倍率", showBadge: "顯示徽章", badge: "徽章文字", announcementZh: "中文公告", announcementEn: "英文公告", role: "權限", disabled: "停用", password: "密碼", key: "金鑰", multipliers: "成本倍率", profile: "渠道範本", defaultTier: "預設方案", concurrency: "並發上限", windowDays: "額度週期", upstreamModel: "上游模型", modelRatio: "模型倍率", completionRatio: "輸出倍率", cacheRatio: "快取倍率", costMultiplier: "成本倍率", sell: "售價", face: "牌價", input: "輸入", cache: "快取", output: "輸出", maxTokens: "輸出上限", cnyPerUsd: "人民幣匯率", internalUserIds: "內部帳號", retryTimes: "重試次數", registerEnabled: "開放註冊", rateLimit: "限流", groupLimits: "群組限流", allowIps: "允許的 IP", allow_ips: "允許的 IP", denied: "封鎖", expired_time: "到期時間", remain_quota: "剩餘額度", unlimited_quota: "不限額度", model_limits: "可用模型", templateId: "範本渠道", year: "年份", ranges: "假期區間", makeup: "調休上班日", plan: "方案", wallet: "錢包", effectiveAt: "生效時間", catalogOnly: "只公開已上線模型" };
+const fieldName = (k) => FIELD[k] || k;
+const val = (v) => {
+  if (v == null || v === "") return "—";
+  if (typeof v === "boolean") return v ? "是" : "否";
+  if (Array.isArray(v)) return v.length ? v.map(val).join("、") : "（無）";
+  if (typeof v === "object") { const xs = Object.entries(v).filter(([, x]) => x != null && x !== ""); return xs.length ? xs.map(([k, x]) => `${fieldName(k)}：${val(x)}`).join("；") : "（無）"; }
+  if (typeof v === "string" && /^\d{4}-\d\d-\d\dT\d\d:/.test(v)) return time(v);
+  return String(v);
+};
 
 function target(a) {
   if (!a.target) return "—";
@@ -22,9 +31,11 @@ function target(a) {
   const name = d.before?.username || d.before?.name || d.before?.label || d.input?.name || d.name || d.label;
   if ((area === "customer" || area === "membership") && /^\d+$/.test(a.target)) return customerLink(a.target, name || `客戶 #${a.target}`);
   if (area === "channel" && /^\d+$/.test(a.target)) return h("a", { href: "#/upstream?tab=channels" }, name || `渠道 #${a.target}`);
+  if (a.action === "account.create") return name || a.target;
   if (area === "account") return h("a", { href: `#/upstream?account=${encodeURIComponent(a.target.split("/")[0])}` }, name || "上游帳號");
   if (area === "token" && /^\d+$/.test(a.target)) return name || `金鑰 #${a.target}`;
-  return name || mono(a.target);
+  if (area === "channel" && a.action === "channel.create") return h("a", { href: "#/upstream?tab=channels" }, a.target);
+  return name || a.target;
 }
 
 function auditDrawer(a) {
@@ -35,15 +46,19 @@ function auditDrawer(a) {
   if (has && (d.before || d.after)) {
     for (const k of new Set([...Object.keys(d.before || {}), ...Object.keys(d.after || {})])) {
       const x = d.before?.[k], y = d.after?.[k];
-      if (JSON.stringify(x) !== JSON.stringify(y)) changes.push([k, val(x), val(y)]);
+      if (JSON.stringify(x) === JSON.stringify(y)) continue;
+      const obj = (o) => o && typeof o === "object" && !Array.isArray(o);
+      if (obj(x) && obj(y)) {
+        for (const s of new Set([...Object.keys(x), ...Object.keys(y)])) if (JSON.stringify(x[s]) !== JSON.stringify(y[s])) changes.push([`${fieldName(k)} · ${fieldName(s)}`, val(x[s]), val(y[s])]);
+      } else changes.push([fieldName(k), val(x), val(y)]);
     }
   }
-  const fields = Object.entries(input).filter(([k]) => !["idempotencyKey", "error"].includes(k));
+  const fields = Object.entries(input).filter(([k, v]) => !["idempotencyKey", "error"].includes(k) && v != null && v !== "");
   dialog(actionName(a.action), h("div", { class: "stack" },
     kv([["時間", `${timeSec(a.at)} HKT`], ["操作人", a.operator], ["對象", target(a)], ["結果", pill(a.ok ? "成功" : "失敗", a.ok ? "ok" : "bad")], ["IP", a.ip || "—"], ["動作代碼", mono(a.action)]]),
     input.error ? banner("bad", input.error) : null,
     has ? card("變更內容", changes.length ? diffList(changes) : h("span", { class: "muted" }, "沒有偵測到欄位變更")) : null,
-    fields.length ? card("送出的內容", kv(fields.map(([k, v]) => [k, h("span", { class: "wrap-any" }, val(v))]))) : null), { drawer: true });
+    fields.length ? card("送出的內容", kv(fields.map(([k, v]) => [h("span", { title: k }, fieldName(k)), h("span", { class: "wrap-any" }, val(v))]))) : null), { drawer: true });
 }
 
 export default async function (ctx) {
@@ -75,9 +90,15 @@ export default async function (ctx) {
         sys ? card("系統狀態", kv([
           ["閘道管理權杖", yes(sys.gateway)], ["寄信金鑰", yes(sys.mail)], ["截圖辨識", yes(sys.vision)], ["加密金鑰", yes(sys.secretKey)],
           ["強制兩步驗證", yes(sys.requireTotp, "開啟", "關閉")], ["限定網域", sys.host || "未限定"],
-          ["付款服務功能", sys.sidecar.map((f) => ({ refunds: "退款", group_ratio: "群組倍率", holidays: "假日" }[f] || f)).join("、") || "基本"],
+          ["付款服務功能", sys.sidecar.map((f) => ({ refunds: "退款", group_ratio: "群組倍率", holidays: "假日", model_pricing: "模型定價", tier_ratio: "會員倍率", promo_expiry: "優惠碼到期" }[f] || f)).join("、") || "基本"],
           ["營運人員發放上限", `單次 ${deep(sys.caps.perAction)} · 每日 ${deep(sys.caps.daily)}`], ["最近備份", sys.backups[0] || "尚無"],
         ]), { actions: download("匯出設定", "/system/export") }) : null),
+      sys ? card("背景工作", table([
+        { t: "工作", f: (j) => j.label },
+        { t: "狀態", f: (j) => (j.error ? pill(`連續失敗 ${j.failures} 次`, "bad") : pill("正常", "ok")) },
+        { t: "最近成功", f: (j) => (j.lastOk ? ago(j.lastOk) : "—") },
+        { t: "錯誤", f: (j) => (j.error ? h("span", { class: "neg wrap-any" }, j.error) : "—") },
+      ], sys.jobs || [], { emptyText: "背景工作尚未執行", dense: true }), { flush: true }) : null,
       card("登入工作階段", table([
         { t: "裝置", f: (x) => [h("span", { title: x.userAgent }, device(x.userAgent)), sub(x.ip)] },
         { t: "登入時間", f: (x) => time(x.createdAt) }, { t: "最近活動", f: (x) => ago(x.lastSeenAt) }, { t: "", f: (x) => (x.current ? pill("目前", "accent") : null) },

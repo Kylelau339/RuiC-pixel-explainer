@@ -18,7 +18,7 @@ import {
   allMakeupWorkdays,
 } from "./cn-holidays.js";
 import { resolveFreeApiPromo, freeApiNow } from "./free-api-promo.js";
-import { consoleModelRatios } from "./console-models.js";
+import { consoleModelRatios, consoleTierRatios } from "./console-models.js";
 
 const MODEL = "deepseek-v4.1-flash";
 /** Second public model: flat price equal to the DeepSeek peak sell price. */
@@ -673,6 +673,7 @@ async function syncGroupRatioNow(pricing, now) {
         standard: p.standard.group_ratio,
         promo: p.promo.group_ratio,
       };
+  Object.assign(desired, consoleTierRatios(desired.default));
   const base =
     process.env.CD_NEWAPI_BASE || "http://127.0.0.1:3001";
   const token =
@@ -849,7 +850,9 @@ export async function runPricingWindowSyncOnce(opts = {}) {
   const cfg = readPricing(now);
   const window = cfg.active_window;
   const prevWindow = cfg.billing_hook.last_window || _lastFlippedWindow;
-  if (!force && prevWindow === window && !_retrySync) {
+  const lastError = String(cfg.billing_hook.last_error || "");
+  const failed = Boolean(lastError) && !lastError.startsWith("read_failed") && Boolean(process.env.CD_NEWAPI_ADMIN_TOKEN || process.env.NEW_API_TOKEN);
+  if (!force && prevWindow === window && !_retrySync && !failed) {
     return {
       flipped: false,
       window,

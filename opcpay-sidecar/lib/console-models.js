@@ -61,3 +61,44 @@ export function consoleCacheRatios(cacheHitFree) {
   }
   return out;
 }
+
+const tierFile = () => path.join(path.dirname(file()), "console-tiers.json");
+const RESERVED_GROUPS = new Set(["default", "standard", "promo", "auto"]);
+
+/** Membership tier discounts, keyed by New API group. */
+export function readConsoleTiers() {
+  try {
+    const tiers = JSON.parse(fs.readFileSync(tierFile(), "utf8")).tiers;
+    return tiers && typeof tiers === "object" && !Array.isArray(tiers) ? tiers : {};
+  } catch {
+    return {};
+  }
+}
+
+export function normalizeConsoleTiers(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const out = {};
+  for (const [group, pct] of Object.entries(input)) {
+    if (!/^[A-Za-z0-9_-]{1,32}$/.test(group) || RESERVED_GROUPS.has(group) || typeof pct !== "number" || !(pct >= 0 && pct <= 90)) return null;
+    out[group] = pct;
+  }
+  return out;
+}
+
+export function writeConsoleTiers(tiers) {
+  const target = tierFile();
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const tmp = `${target}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify({ tiers, updated_at: new Date().toISOString() }, null, 2) + "\n");
+  fs.renameSync(tmp, target);
+  return tiers;
+}
+
+export function consoleTierRatios(base) {
+  const out = {};
+  for (const [group, pct] of Object.entries(readConsoleTiers())) {
+    if (RESERVED_GROUPS.has(group) || !(pct >= 0 && pct <= 90)) continue;
+    out[group] = Math.round(base * (1 - pct / 100) * 1e4) / 1e4;
+  }
+  return out;
+}

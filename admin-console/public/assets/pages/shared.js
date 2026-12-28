@@ -1,8 +1,36 @@
-import { RANGES, ago, api, bar, chart, dec, dot, h, hm, int, pct, pill, qs, seg, signed, table, time, toneClass, uptimeTone, usd } from "../ui.js";
+import { RANGES, ago, api, bar, chart, dec, dot, h, hm, int, pct, pill, qs, search, seg, signed, table, time, toneClass, uptimeTone, usd } from "../ui.js";
 
 export async function lookupCustomer(id) {
   const { customer: c } = await api(`/customers/${Number(id)}`);
   return { ...c, label: `${c.username}（#${c.id}${c.email ? ` · ${c.email}` : ""}）` };
+}
+
+/** Searchable customer picker that fills a numeric form field. */
+export function customerPicker(k = "userId", fixed) {
+  return (f) => {
+    const out = h("div", { class: "chips" });
+    const field = f.inputs[k];
+    const choose = (c) => {
+      f.set(k, c.id);
+      field.input.dispatchEvent(new Event("input", { bubbles: true }));
+      out.replaceChildren(pill(`${c.username}（#${c.id}）`, "info"));
+    };
+    if (fixed) {
+      field.node.style.display = "none";
+      api(`/customers/${fixed}`).then((d) => out.replaceChildren(pill(`${d.customer.username}（#${d.customer.id}）`, "info"))).catch(() => out.replaceChildren(pill(`#${fixed}`, "info")));
+      return h("div", { class: "field" }, h("span", {}, "客戶"), out);
+    }
+    let n = 0;
+    const box = search("", async (q) => {
+      const my = ++n;
+      if (!q.trim()) return out.replaceChildren();
+      const d = await api(`/customers${qs({ q, limit: 8 })}`).catch(() => ({ items: [] }));
+      if (my !== n) return;
+      out.replaceChildren(...(d.items.length ? d.items.map((c) => h("button", { type: "button", class: "btn sm", onclick: () => choose(c) }, `${c.username} #${c.id}${c.email ? ` · ${c.email}` : ""}`)) : [h("span", { class: "faint" }, "找不到客戶")]));
+    }, "以帳號或電郵搜尋客戶");
+    box.addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); });
+    return h("div", { class: "field" }, h("span", {}, "搜尋客戶"), box, out);
+  };
 }
 
 export const ROLE = { owner: "擁有者", operator: "營運人員", viewer: "檢視者" };
@@ -38,10 +66,10 @@ export function serviceList(services) {
 export const RAIL = { unfunded: "無入帳來源", rebate: "回饋", opcpay: "OPCPay", stripe: "Stripe", redeem: "兌換碼", first_topup_bonus: "首充獎勵", first_topup: "首充獎勵", promo: "優惠碼", invite: "邀請獎勵", welcome: "迎新贈送", signup_invite: "註冊邀請", manual: "手動調整", paid: "付費充值", debit: "扣減", pass: "通行證", bonus: "贈送", invitee_first_topup: "受邀首充獎勵", inviter_reward: "邀請人獎勵", invitee_reward: "受邀人獎勵", ladder: "階梯獎勵", payment: "付款", unknown: "未知來源" };
 export const railName = (r) => RAIL[r] || r || "—";
 
-export const ORDER_STATUS = { paid: ["已付款", "ok"], pending: ["待付款", "warn"], expired: ["已過期", ""], void: ["已作廢", ""], refunded: ["已退款", "bad"], partially_refunded: ["部分退款", "warn"], refund_requested: ["退款申請中", "warn"], refund_review: ["退款待確認", "bad"], granted: ["已發放", "info"] };
+export const ORDER_STATUS = { paid: ["已付款", "ok"], pending: ["待付款", "warn"], expired: ["已過期", ""], void: ["已作廢", ""], refunded: ["已退款", "bad"], partially_refunded: ["部分退款", "warn"], refund_requested: ["退款申請中", "warn"], refund_review: ["退款待確認", "bad"], granted: ["已發放", "info"], reversed: ["已扣回", "warn"] };
 export const orderPill = (s) => pill(...(ORDER_STATUS[s] || [s, ""]));
 
-export const REFUND = { requested: ["申請中", "warn"], processing: ["處理中", "info"], debiting: ["扣回中", "info"], needs_review: ["待人工確認", "bad"], refunded: ["已退款", "bad"], cancelled: ["已取消", ""], rejected: ["已拒絕", ""] };
+export const REFUND = { requested: ["申請中", "warn"], processing: ["處理中", "info"], provider_pending: ["付款商處理中", "info"], debiting: ["扣回中", "info"], needs_review: ["待人工確認", "bad"], refunded: ["已退款", "bad"], cancelled: ["已取消", ""], rejected: ["已拒絕", ""] };
 export const refundPill = (r) => (r ? pill(...(REFUND[r.status] || [r.status, ""])) : h("span", { class: "faint" }, "—"));
 
 export const gross = (o) => (o.gross ? `${o.currency || ""} ${Number(o.gross).toFixed(2)}` : "—");
@@ -55,7 +83,7 @@ export const channelPill = (s) => pill(...(CHANNEL[s] || [s, ""]));
 export const ROUTE = { flash: "完整路由", eco: "Eco 路由", model: "獨立模型" };
 export const routePill = (r) => (r ? pill(ROUTE[r] || r, r === "eco" ? "accent" : r === "model" ? "info" : "") : h("span", { class: "faint" }, "—"));
 
-export const MODEL_STATUS = { draft: ["草稿", ""], testing: ["測試通過", "info"], publishing: ["上線中", "warn"], published: ["已上線", "ok"], external: ["已上線", "ok"], pending: ["尚未部署", ""], retired: ["已下線", ""] };
+export const MODEL_STATUS = { draft: ["草稿", ""], testing: ["測試通過", "info"], publishing: ["上線中", "warn"], published: ["已上線", "ok"], external: ["已上線", "ok"], pending: ["尚未部署", ""], retired: ["已下線", ""], deleted: ["已刪除", ""] };
 export const modelPill = (s) => pill(...(MODEL_STATUS[s] || [s, ""]));
 
 export const CONF = { high: ["信心高", "ok"], medium: ["信心中", "info"], low: ["信心低", "warn"] };
@@ -83,23 +111,52 @@ export const withLabels = (rows, bucket) => rows.map((r) => ({ ...r, label: buck
 export const series = (rows, bucket, defs, o) => chart(withLabels(rows, bucket), defs, { x: bucketX(bucket), ...o });
 
 export const price = (v) => (v == null ? "—" : `$${Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 5 })}`);
+const credits = (v) => (v == null ? "—" : `${dec(v, 5)} 點`);
+const marginCell = (sell, cost) => {
+  if (!sell || cost == null) return h("span", {}, "—");
+  const m = (sell - cost) / sell;
+  return h("span", { class: m < 0 ? "neg" : "pos" }, pct(m, 0));
+};
+/** rows: [label, prices, { unit: "credits" | "margin", cost, free }] */
 export function priceGrid(rows) {
   return h("div", { class: "price3" }, h("span", { class: "hd" }, "每 1M tokens"), h("span", { class: "hd" }, "輸入"), h("span", { class: "hd" }, "快取"), h("span", { class: "hd" }, "輸出"),
-    rows.filter(Boolean).map(([l, p]) => [h("span", { class: "muted" }, l), h("span", {}, price(p?.input)), h("span", {}, price(p?.cache)), h("span", {}, price(p?.output))]));
+    rows.filter(Boolean).map(([l, p, o = {}]) => [h("span", { class: "muted" }, l), ...["input", "cache", "output"].map((k) => {
+      if (o.unit === "margin") return k === "cache" && o.free ? h("span", { class: "faint" }, "免費中") : marginCell(p?.[k], o.cost?.[k]);
+      if (k === "cache" && o.free) return h("span", { title: `原價 ${price(p?.cache)}` }, "免費");
+      return h("span", {}, o.unit === "credits" ? credits(p?.[k]) : price(p?.[k]));
+    })]));
 }
 
-export function modelFinanceTable(rows, { full } = {}) {
+/** Sell prices beside the cash cost of upstream credits and the resulting margin. */
+export function costGrid(sell, cost, { free, extra = [] } = {}) {
+  const same = sell.peak.input === sell.offPeak.input && sell.peak.cache === sell.offPeak.cache && sell.peak.output === sell.offPeak.output;
+  const windows = same ? [["全天", sell.peak]] : [["尖峰", sell.peak], ["離峰", sell.offPeak]];
+  return priceGrid([
+    ...windows.map(([l, p]) => [`${l}售價`, p, { free }]),
+    cost?.cashUsd && ["現金成本", cost.cashUsd],
+    ...extra,
+    ...(cost?.cashUsd ? windows.map(([l, p]) => [`${l}毛利率`, p, { unit: "margin", cost: cost.cashUsd, free }]) : []),
+  ]);
+}
+
+export const otherFaces = (models, total) => {
+  const rows = (models || []).filter((m) => m.model !== "deepseek-v4.1-flash" && m.faceUsd > 0).map((m) => [`${m.label} 牌價`, usd(m.faceUsd, 3)]);
+  return rows.length ? rows : total ? [["其他模型牌價", usd(total, 3)]] : [];
+};
+
+export function modelFinanceTable(rows, { full, onRow } = {}) {
   return table([
     { t: "模型", f: (m) => [h("b", {}, m.label), sub(m.model), m.status && !["published", "external"].includes(m.status) ? modelPill(m.status) : null] },
     { t: "請求", r: true, f: (m) => int(m.requests) },
     { t: "計費金額", r: true, f: (m) => usd(m.sellUsd, 3) },
     { t: "實收收入", r: true, f: (m) => usd(m.recognizedUsd, 3) },
-    { t: "上游成本", r: true, f: (m) => usd(m.costUsd, 3) },
-    { t: "毛利", r: true, f: (m) => signed(m.marginUsd, 3) },
+    { t: "用量成本", r: true, f: (m) => usd(m.costUsd, 3) },
+    { t: "毛利", r: true, f: (m) => [signed(m.marginUsd, 3), m.marginPct != null ? sub(pct(m.marginPct)) : null] },
+    full && { t: "快取免費讓利", r: true, hide: true, f: (m) => usd(m.forgoneUsd || 0, 3) },
     full && { t: "上游點數", r: true, hide: true, f: (m) => dec(m.credits, 2) },
     full && { t: "內部用量成本", r: true, hide: true, f: (m) => usd(m.internalCostUsd, 3) },
-    full && { t: "實際上遊模型", hide: true, f: (m) => (m.upstreams.length ? h("div", { class: "chips" }, m.upstreams.map((u) => pill(u))) : "—") },
-  ], rows, { emptyText: "此期間沒有用量" });
+    full && { t: "實際上游模型", hide: true, f: (m) => (m.upstreams.length ? h("div", { class: "chips" }, m.upstreams.map((u) => pill(u))) : "—") },
+  ], rows, { emptyText: "此期間沒有用量", onRow: onRow });
 }
 
 export function jsonField(v, label) {

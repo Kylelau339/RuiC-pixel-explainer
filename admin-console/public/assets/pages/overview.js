@@ -1,4 +1,5 @@
-import { api, card, delta, empty, h, int, kpi, kv, pct, table, time, toneClass, until, usd } from "../ui.js";
+import { api, card, delta, empty, h, int, kpi, kv, pct, pill, table, time, toneClass, until, usd } from "../ui.js";
+import { orderDrawer } from "./orders.js";
 import { channelPill, confPill, customerLink, gross, levelPill, meter, modelFinanceTable, orderPill, pctTone, railName, series, serviceList, statusHero, uptimeBars, uptimeText } from "./shared.js";
 
 export default async function (ctx) {
@@ -14,10 +15,10 @@ export default async function (ctx) {
         : empty("目前沒有需要處理的事項"),
       { flush: true, cls: `sev-${tone}` }),
     h("div", { class: "grid g4" },
-      kpi("今日收入", usd(t.revenueUsd), delta(t.revenueUsd, t.previous?.revenueUsd), "", { to: "#/finance?range=today" }),
+      kpi("今日收入", usd(t.revenueUsd), [delta(t.revenueUsd, t.previous?.revenueUsd), h("div", {}, `手續費 ${usd(t.feesUsd)}`)], "", { to: "#/finance?range=today", tip: "與昨日同一時段比較" }),
       kpi("今日成本", usd(t.costUsd), delta(t.costUsd, t.previous?.costUsd, true), "", { to: "#/finance?range=today", tip: "上游訂閱費按日攤提，加上錢包溢出費用" }),
-      kpi("今日淨利", usd(t.profitUsd), delta(t.profitUsd, t.previous?.profitUsd), t.profitUsd < 0 ? "neg" : "pos", { to: "#/finance?range=today" }),
-      kpi("今日客戶請求", int(t.customer.requests), `快取命中 ${pct(t.customer.cacheHitRate)}`, "", { to: "#/logs?type=2&range=today" })),
+      kpi("今日淨利", usd(t.profitUsd), delta(t.profitUsd, t.previous?.profitUsd), t.profitUsd < 0 ? "neg" : "pos", { to: "#/finance?range=today", tip: `收入 ${usd(t.revenueUsd)} − 手續費 ${usd(t.feesUsd)} − 成本 ${usd(t.costUsd)}` }),
+      kpi("今日客戶請求", int(t.customer.requests), `快取命中 ${pct(t.customer.cacheHitRate)}`, "", { to: "#/logs?type=2&range=today&scope=customers" })),
     h("div", { class: "grid g-main" },
       card("服務狀態", [statusHero(d.status, h("div", { class: "row" }, h("div", {}, h("div", { class: "faint sm-t" }, "24 小時"), uptimeText(d.status.day.uptime)), h("div", {}, h("div", { class: "faint sm-t" }, "7 天"), uptimeText(d.status.week.uptime)))),
         h("div", { class: "card-b gap-m" }, uptimeBars(d.status.days), serviceList(d.services))], { flush: true, actions: h("a", { href: "#/network" }, "查看監控") }),
@@ -34,20 +35,20 @@ export default async function (ctx) {
       ]))),
     h("div", { class: "grid g-main" },
       card("近 7 天收支", series(w.daily, "day", [{ k: "revenue", l: "收入", c: "var(--c1)" }, { k: "cost", l: "成本", c: "var(--c3)" }, { k: "profit", l: "淨利", c: "var(--c2)", type: "line" }], { label: "近 7 天收支" }),
-        { sub: `收入 ${usd(w.revenueUsd)} · 成本 ${usd(w.costUsd)} · 淨利 ${usd(w.profitUsd)}`, actions: h("a", { href: "#/finance?range=7d" }, "查看明細") }),
+        { sub: `收入 ${usd(w.revenueUsd)} · 手續費 ${usd(w.feesUsd)} · 成本 ${usd(w.costUsd)} · 淨利 ${usd(w.profitUsd)}`, actions: h("a", { href: "#/finance?range=7d" }, "查看明細") }),
       card("上游額度", d.accounts.length ? h("div", { class: "list" }, d.accounts.map((a) => h("div", { style: { display: "grid", gap: "6px" } },
         h("div", { class: "row between" }, h("a", { href: `#/upstream?account=${a.id}` }, a.label), h("b", { class: `num ${toneClass(pctTone(a.remainingPct))}` }, a.remainingPct == null ? "—" : `${Math.round(a.remainingPct)}%`)),
         meter(a.remainingPct),
-        h("div", { class: "row sm-t faint" }, a.state !== "active" ? channelPill(a.state) : null, confPill(a.confidence), a.resetsAt ? `${until(a.resetsAt)}重置` : "重置時間未知")))) : empty("尚未建立上游帳號"),
+        h("div", { class: "row sm-t faint" }, a.state !== "active" ? channelPill(a.state) : null, confPill(a.confidence), a.limiting === "short" ? pill("5 小時額度", "warn") : null, a.resetsAt ? `${until(a.resetsAt)}重置` : "重置時間未知")))) : empty("尚未建立上游帳號"),
         { flush: true, actions: h("a", { href: "#/upstream" }, "管理") })),
-    card("各模型收支（近 7 天）", modelFinanceTable(w.publicModels), { flush: true, sub: "僅計客戶用量" }),
+    card("各模型收支（近 7 天）", modelFinanceTable(w.publicModels, { onRow: (m) => { location.hash = `#/logs?model=${encodeURIComponent(m.model)}&range=7d&scope=customers&type=2`; } }), { flush: true, sub: "僅計客戶用量" }),
     card("最近付款", table([
-      { t: "客戶", f: (o) => customerLink(o.userId, o.username) },
+      { t: "時間", f: (o) => time(o.at) },
+      { t: "客戶", f: (o) => [customerLink(o.userId, o.username), o.internal ? [" ", pill("內部")] : null] },
       { t: "方案", f: (o) => o.label || `${o.deep} Deep` },
       { t: "付款方式", f: (o) => railName(o.rail) },
       { t: "金額", r: true, f: gross },
       { t: "狀態", f: (o) => orderPill(o.status) },
-      { t: "時間", f: (o) => time(o.at) },
-    ], d.recentOrders, { emptyText: "尚無付款紀錄" }), { flush: true, actions: h("a", { href: "#/orders" }, "全部訂單") }),
+    ], d.recentOrders, { emptyText: "尚無付款紀錄", onRow: (o) => orderDrawer(o, { remote: d.refundsRemote, after: ctx.reload }) }), { flush: true, actions: h("a", { href: "#/orders" }, "全部訂單") }),
   );
 }

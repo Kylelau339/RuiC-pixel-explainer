@@ -155,7 +155,8 @@ describe("console data and actions", () => {
   });
 
   test("customer tokens can be created, disabled and denied", async () => {
-    const t = (await c("POST", "/tokens", { userId: 2, name: "new" })).json;
+    assert.equal((await c("POST", "/tokens", { userId: 2, name: "new" })).json.error, "step_up_required");
+    const t = (await c("POST", "/tokens", { userId: 2, name: "new", ...pw })).json;
     assert.ok(t.key);
     assert.equal((await c("POST", "/tokens/1/status", { enabled: false })).status, 200);
     assert.equal(f.db.prepare("SELECT status FROM tokens WHERE id = 1").get().status, 2);
@@ -349,7 +350,35 @@ describe("Kimi as a second public model", () => {
 describe("additional models", () => {
   let f, c;
   const chan = (id) => f.db.prepare("SELECT * FROM channels WHERE id = ?").get(id);
-  before(async () => { f = await fixture(); c = await f.operator(); });
+  before(async () => {
+    f = await fixture();
+    c = await f.operator();
+    f.fake.ops = () => ({ ok: true, features: ["model_pricing"] });
+    f.fake.routes = {
+      "/api/pay/admin/console-models": (b) => {
+        f.write("config/console-models.json", { models: b.models });
+        const opt = (k) => JSON.parse(f.db.prepare("SELECT value FROM options WHERE key = ?").get(k).value);
+        const mr = opt("ModelRatio"), kr = opt("CacheRatio");
+        const off = f.app.ledger.conf("billing-override.json", {})?.active_window === "off_peak";
+        const g = (off ? f.pricing.standard.off_peak : f.pricing.standard.peak).group_ratio;
+        const free = Boolean(f.site.promo?.cacheHitFree);
+        for (const [n, r] of Object.entries(b.models)) {
+          if (r.flat_input) mr[n] = Math.round((r.flat_input / g / 2) * 1e6) / 1e6;
+          kr[n] = free && r.cache_free ? 0 : r.cache_ratio;
+        }
+        f.db.prepare("UPDATE options SET value = ? WHERE key = 'ModelRatio'").run(JSON.stringify(mr));
+        f.db.prepare("UPDATE options SET value = ? WHERE key = 'CacheRatio'").run(JSON.stringify(kr));
+        return { ok: true, models: b.models };
+      },
+      "/api/channel/": (b, method) => {
+        if (method !== "POST") return undefined;
+        const x = b.channel;
+        const r = f.db.prepare('INSERT INTO channels (type, status, name, key, base_url, models, "group", model_mapping, priority, weight, tag, auto_ban) VALUES (?,?,?,?,?,?,?,?,?,?,?,1)')
+          .run(x.type, x.status, x.name, x.key, x.base_url, x.models, x.group, x.model_mapping, x.priority, x.weight, x.tag);
+        return { success: true, data: { ids: [Number(r.lastInsertRowid)] } };
+      },
+    };
+  });
   after(() => f.close());
 
   test("publish through the gateway and keep a flat price off-peak", async () => {
@@ -373,6 +402,21 @@ describe("additional models", () => {
     f.app.ledger.invalidate();
     const m = (await c("POST", "/models", { name: "outside", channelIds: [2] })).json;
     assert.equal((await c("POST", `/models/${m.id}/test`, {})).json.error, "model_attached");
+  });
+
+  test("a new channel can stage a draft model and starts when it is published", async () => {
+    const m = (await c("POST", "/models", { name: "fresh", upstreamModel: "fresh-up", sell: { input: 0.2, cache: 0.004, output: 0.8 } })).json;
+    const r = (await c("POST", "/channels", { name: "fresh-ch", key: "k", baseUrl: "https://up.example", models: ["fresh"], account: { tier: "go" } })).json;
+    assert.equal(r.staged, true);
+    assert.equal(chan(r.id).status, 2);
+    assert.equal(JSON.parse(chan(r.id).model_mapping).fresh, "fresh-up");
+    assert.ok(JSON.parse(fs.readFileSync(`${f.root}/data/route-mix/runtime/config.json`, "utf8")).hidden_models.includes("fresh"));
+    assert.equal((await c("POST", `/models/${m.id}/test`, {})).json.test.ok, true);
+    assert.equal(chan(r.id).status, 2);
+    assert.equal((await c("POST", `/models/${m.id}/publish`, {})).json.status, "published");
+    assert.equal(chan(r.id).status, 1);
+    assert.equal((await c("POST", `/models/${m.id}/unpublish`, {})).json.status, "retired");
+    assert.equal(chan(r.id).status, 2);
   });
 
   test("a dedicated channel keeps its mapping when the model is withdrawn", async () => {

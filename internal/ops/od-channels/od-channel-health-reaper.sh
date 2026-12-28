@@ -165,6 +165,6 @@ if [[ -f "$KIMI_PY" ]]; then
 fi
 rm -f /tmp/od-channel-reaper.changed
 if [[ -n "${CHANGED}" ]]; then
-  echo "restarting new-api to refresh ability cache (changed=$CHANGED)"
+  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) restarting new-api to refresh ability cache (changed=$CHANGED)"
   (cd "$COMPOSE_DIR" && docker compose restart new-api)
 fi

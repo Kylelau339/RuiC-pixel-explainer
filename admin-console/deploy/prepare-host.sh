@@ -36,4 +36,17 @@ for pair in "cachedeep-self-heal.log:self-heal.log" "od-channel-reaper.log:od-ch
   touch "$new"
   chmod 644 "$new"
 done
+if [ -d /etc/logrotate.d ]; then
+  cat > /etc/logrotate.d/cachedeep <<ROTATE
+$LOGS/*.log {
+  weekly
+  rotate 8
+  maxsize 20M
+  compress
+  missingok
+  notifempty
+  copytruncate
+}
+ROTATE
+fi
 echo "host prepared for cachedeep-admin"

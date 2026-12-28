@@ -157,7 +157,17 @@ export function mergeSiteConfig(partial) {
  * Formula (New API): cache_hit_cost ∝ model_ratio * cache_ratio * group_ratio.
  * Promo on → cache_ratio=0 for deepseek-v4.1-flash (+ eco); miss/output unchanged.
  */
-export async function syncNewApiCacheRatio(cacheHitFree) {
+let _cacheQueue = Promise.resolve();
+function queueCache(fn) {
+  const run = _cacheQueue.then(fn, fn);
+  _cacheQueue = run.catch(() => {});
+  return run;
+}
+export function syncNewApiCacheRatio(cacheHitFree) {
+  return queueCache(() => syncCacheRatioNow(cacheHitFree));
+}
+
+async function syncCacheRatioNow(cacheHitFree) {
   const ratio = cacheHitFree ? FREE_CACHE_RATIO : DEFAULT_CACHE_RATIO;
   const desired = { ...consoleCacheRatios(cacheHitFree), [MODEL]: ratio, [ECO_MODEL]: ratio, [KIMI_MODEL]: ratio };
   const base =
@@ -268,4 +278,33 @@ export async function syncNewApiCacheRatio(cacheHitFree) {
     result.detail = `option_sync_error: ${e.message}`;
   }
   return result;
+}
+
+/** Retries a CacheRatio sync that failed earlier. */
+export function retryCacheRatioSync() {
+  return queueCache(retryCacheNow);
+}
+
+async function retryCacheNow() {
+  const cfg = readSiteConfig();
+  const err = String(cfg.billing_hook.last_error || "");
+  if (!err || err.startsWith("read_failed") || !(process.env.CD_NEWAPI_ADMIN_TOKEN || process.env.NEW_API_TOKEN)) return null;
+  const sync = await syncCacheRatioNow(cfg.promo.cacheHitFree);
+  const cur = readSiteConfig();
+  if (cur.billing_hook.last_sync !== cfg.billing_hook.last_sync) return sync;
+  writeSiteConfig({ ...cur, billing_hook: { ...cur.billing_hook, last_sync: new Date().toISOString(), last_error: sync.ok ? null : sync.detail } });
+  return sync;
+}
+
+let _cacheRetryTimer = null;
+export function startCacheRatioRetry(ms = 30_000) {
+  if (_cacheRetryTimer) return;
+  let busy = false;
+  _cacheRetryTimer = setInterval(async () => {
+    if (busy) return;
+    busy = true;
+    try { await retryCacheRatioSync(); } catch (e) { console.error(JSON.stringify({ level: "error", msg: "cache_ratio_retry_failed", error: e.message })); }
+    busy = false;
+  }, ms);
+  _cacheRetryTimer.unref?.();
 }

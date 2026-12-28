@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
-import { cloneSource, ECO_MODEL, LOCKED, PUBLIC_MODEL, QUOTA_PER_DEEP, isInternalModel, routeOf } from "./config.js";
+import { cloneSource, ECO_MODEL, KIMI_ECO, KIMI_PUBLIC, LOCKED, PUBLIC_MODEL, QUOTA_PER_DEEP, isInternalModel, routeOf } from "./config.js";
 import { createRouteMix, createUsageIndex } from "./usage.js";
 import { HttpError, iso, num, parseJson, readJsonFile, redact, ttlCache, userIdOf } from "./util.js";
 
@@ -63,12 +63,27 @@ export function openLedger(cfg, store = null) {
         "AutomaticEnableChannelEnabled", "ModelRequestRateLimitEnabled", "ModelRequestRateLimitCount",
         "ModelRequestRateLimitSuccessCount", "ModelRequestRateLimitGroup", "ModelRequestRateLimitDurationMinutes",
         "RegisterEnabled", "AutomaticDisableKeywords", "ChannelDisableThreshold",
+        "UserUsableGroups", "group_ratio_setting.group_special_usable_group",
       ];
       const rows = all(`SELECT key, value FROM options WHERE key IN (${keys.map(() => "?").join(",")})`, ...keys);
       return Object.fromEntries(rows.map((r) => [r.key, r.value]));
     });
   }
   const optionMap = (key) => parseJson(options()[key], {});
+
+  /** Groups a customer may pin a token to, as New API's GetUserUsableGroups computes them. */
+  function usableGroups(userGroup) {
+    const o = options();
+    const set = new Set(Object.keys(o.UserUsableGroups == null ? { default: 1, vip: 1 } : parseJson(o.UserUsableGroups, {})));
+    const special = parseJson(o["group_ratio_setting.group_special_usable_group"], {})[userGroup] || {};
+    for (const g of Object.keys(special)) {
+      if (g.startsWith("-:")) set.delete(g.slice(2));
+      else set.add(g.startsWith("+:") ? g.slice(2) : g);
+    }
+    if (userGroup) set.add(userGroup);
+    const ratios = optionMap("GroupRatio");
+    return [...set].filter((g) => g === "auto" || Object.hasOwn(ratios, g));
+  }
 
   function channels() {
     const abilities = new Map(
@@ -173,6 +188,7 @@ export function openLedger(cfg, store = null) {
     const r = one(`SELECT ${USER_COLS} FROM users WHERE id = ? AND deleted_at IS NULL`, Number(uid));
     return r ? mapUser(r) : null;
   };
+  const deletedUsers = () => all(`SELECT ${USER_COLS} FROM users WHERE deleted_at IS NOT NULL`).map(mapUser);
   const userIndex = () => cache.get("userIndex", () => new Map(users().map((u) => [u.id, u])));
 
   function tokens({ userId, q = "", limit = 100, offset = 0 } = {}) {
@@ -243,19 +259,39 @@ export function openLedger(cfg, store = null) {
     return map;
   }
 
-  function logs({ type, userId, channel, model, q = "", start = 0, end = 4e9, limit = 50, offset = 0 } = {}) {
+  function logWhere({ type, userId, channel, model, q = "", start = 0, end = 4e9, minSec, maxSec, error, status, exclude = [], flag } = {}) {
     const where = ["created_at >= ?", "created_at < ?"];
     const args = [start, end];
     if (type) { where.push("type = ?"); args.push(Number(type)); }
     if (userId) { where.push("user_id = ?"); args.push(Number(userId)); }
-    if (channel) { where.push("channel_id = ?"); args.push(Number(channel)); }
+    if (exclude.length) { where.push(`user_id NOT IN (${exclude.map(() => "?").join(",")})`); args.push(...exclude); }
+    if (channel) {
+      const ids = [Number(channel), ...[...cloneMap()].filter(([, src]) => src === Number(channel)).map(([kid]) => kid)];
+      where.push(`channel_id IN (${ids.map(() => "?").join(",")})`); args.push(...ids);
+    }
     if (q) { where.push("(username LIKE ? OR token_name LIKE ? OR request_id = ? OR content LIKE ?)"); args.push(`%${q}%`, `%${q}%`, q, `%${q}%`); }
-    if (model) { where.push("model_name = ?"); args.push(String(model)); }
-    const w = where.join(" AND ");
+    if (model) {
+      if (model === PUBLIC_MODEL) { where.push("(model_name = ? OR model_name LIKE ?)"); args.push(PUBLIC_MODEL, `${PUBLIC_MODEL}-%`); }
+      else if (model === KIMI_PUBLIC) { where.push("model_name IN (?, ?)"); args.push(KIMI_PUBLIC, KIMI_ECO); }
+      else { where.push("model_name = ?"); args.push(String(model)); }
+    }
+    if (minSec != null) { where.push("use_time >= ?"); args.push(minSec); }
+    if (maxSec != null) { where.push("use_time <= ?"); args.push(maxSec); }
+    if (error) { where.push(`${J("error_code")} = ?`); args.push(error); }
+    if (status) { where.push(`${J("status_code")} = ?`); args.push(Number(status)); }
+    if (flag === "retried") where.push(`json_array_length(${J("admin_info.use_channel")}) > 1`);
+    if (flag === "stream") where.push(`${J("stream_status.status")} = 'error'`);
+    return { w: where.join(" AND "), args };
+  }
+
+  function logs({ limit = 50, offset = 0, sort, ...filter } = {}) {
+    const { w, args } = logWhere(filter);
+    const names = new Map(channels().map((c) => [c.id, c.name]));
+    const order = sort === "slow" ? "use_time DESC, id DESC" : "created_at DESC, id DESC";
     const total = one(`SELECT COUNT(*) AS n FROM logs WHERE ${w}`, ...args).n;
     const items = all(`SELECT id, user_id, created_at, type, content, username, token_name, model_name, quota, prompt_tokens,
         completion_tokens, use_time, is_stream, channel_id, "group", request_id, other, ip, token_id, upstream_request_id FROM logs WHERE ${w}
-        ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, ...args, limit, offset).map((l) => {
+        ORDER BY ${order} LIMIT ? OFFSET ?`, ...args, limit, offset).map((l) => {
       const o = parseJson(l.other, {});
       const requested = o.response_model?.requested_model || (l.model_name !== PUBLIC_MODEL && isInternalModel(l.model_name) ? l.model_name : "");
       const pub = l.model_name ? api.usage.publicOf(l.model_name, o.response_model?.requested_model || "", o.admin_info?.cd_upstream_model || o.upstream_model_name || "") : "";
@@ -276,6 +312,10 @@ export function openLedger(cfg, store = null) {
         cacheDeep: l.type === 2 ? (cacheTok * num(o.model_ratio) * num(o.cache_ratio) * num(o.group_ratio)) / QUOTA_PER_DEEP : 0,
         upstreamModel: o.admin_info?.cd_upstream_model || o.upstream_model_name || o.response_model?.upstream_model || "",
         channel: l.channel_id,
+        sourceChannel: sourceOf(l.channel_id),
+        channelName: names.get(sourceOf(l.channel_id)) || "",
+        tries: Array.isArray(o.admin_info?.use_channel) ? o.admin_info.use_channel.map(Number) : [],
+        streamError: o.stream_status?.status === "error" ? redact(String(o.stream_status.end_error || o.stream_status.end_reason || "error")).slice(0, 200) : null,
         group: l.group,
         deep: (l.quota || 0) / QUOTA_PER_DEEP,
         prompt: l.prompt_tokens,
@@ -297,7 +337,17 @@ export function openLedger(cfg, store = null) {
   function orders() {
     const raw = pay("orders.json", { orders: [] });
     const list = Array.isArray(raw) ? raw : raw.orders || [];
-    return list.map((o) => ({ ...o, uid: userIdOf(o.userId) }));
+    const rows = list.map((o) => ({ ...o, uid: userIdOf(o.userId) }));
+    for (const o of rows) {
+      if (o.relatedOrderId || !["first_topup_bonus", "invitee_first_topup"].includes(o.rail) || !o.uid) continue;
+      const paid = rows.filter((x) => x.uid === o.uid && x.status === "paid" && (x.rail === "opcpay" || x.rail === "stripe"));
+      const at = Date.parse(o.createdAt || "") || 0;
+      const cross = paid.find((x) => x.inviteCrossingSnapshot && num(x.inviteCrossingSnapshot.paidBeforeDeep) < 50 && num(x.inviteCrossingSnapshot.paidAfterDeep) >= 50);
+      const prior = paid.filter((x) => !at || (Date.parse(x.createdAt || "") || 0) <= at + 5000).sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0))[0];
+      const hit = cross || prior;
+      if (hit) o.relatedOrderId = hit.id;
+    }
+    return rows;
   }
 
   function intents() {
@@ -330,15 +380,12 @@ export function openLedger(cfg, store = null) {
       Math.floor(start / 3600) * 3600, end);
   }
 
-  function logStats({ userId, channel, model, start = 0, end = 4e9 } = {}) {
-    const where = ["created_at >= ?", "created_at < ?"];
-    const args = [start, end];
-    if (userId) { where.push("user_id = ?"); args.push(Number(userId)); }
-    if (channel) { where.push("channel_id = ?"); args.push(Number(channel)); }
-    if (model) { where.push("model_name = ?"); args.push(String(model)); }
+  function logStats(filter = {}) {
+    const { w, args } = logWhere(filter);
+    const start = filter.start || 0, end = filter.end || 4e9;
     const r = one(`SELECT SUM(type = 2) AS requests, SUM(type = 5) AS errors, SUM(CASE WHEN type = 2 THEN quota ELSE 0 END) AS quota,
       SUM(CASE WHEN type = 2 THEN prompt_tokens + completion_tokens ELSE 0 END) AS tokens, COUNT(DISTINCT CASE WHEN type = 2 THEN user_id END) AS users
-      FROM logs WHERE ${where.join(" AND ")}`, ...args);
+      FROM logs WHERE ${w}`, ...args);
     const mins = Math.max(1, (Math.min(end, Date.now() / 1000) - start) / 60);
     return { requests: r.requests || 0, errors: r.errors || 0, deep: (r.quota || 0) / QUOTA_PER_DEEP, tokens: r.tokens || 0, users: r.users || 0, rpm: start ? (r.requests || 0) / mins : null };
   }
@@ -354,7 +401,7 @@ export function openLedger(cfg, store = null) {
   }
 
   const api = {
-    channelKeyPrints, tokenFingerprints, all, one, hasTable, pay, conf, options, optionMap, channels, cloneMap, sourceOf, users, user, userIndex, tokens, redemptions,
+    channelKeyPrints, tokenFingerprints, all, one, hasTable, pay, conf, options, optionMap, channels, cloneMap, sourceOf, users, deletedUsers, usableGroups, user, userIndex, tokens, redemptions,
     ecoShareByHour, logs, logStats, orders, intents, instance, perf, ratios, J,
     identity: () => (conn(), inode),
     invalidate: () => { cache.clear(); cloneMap(true); api.usage.refresh(true); },

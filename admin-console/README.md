@@ -1,8 +1,8 @@
 # CacheDeep admin console
 
-A standalone operator console for `https://cachedeep.com/admin/`. It has its own login, sessions, roles, audit log, and API under `/admin/api/`. Customer accounts and customer sessions cannot sign in. Owners and operators must use two-factor login.
+A standalone operator console served at `https://admin.cachedeep.com/admin/`. It has its own login, sessions, roles, audit log, and API under `/admin/api/`. Customer accounts and customer sessions cannot sign in. Owners and operators must use two-factor login.
 
-The console reads the New API ledger (`one-api.db`) and the pay sidecar's records. Changes to live systems go through the New API admin API and the sidecar's admin endpoints with a dedicated server-side token. Customer status, deletion, two-factor reset, and API token changes are written directly to the ledger after the operator confirms with their own two-factor code. The customer console, payment APIs, and `/v1` keep their current behavior.
+The console reads the New API ledger (`one-api.db`) and the pay sidecar's records. Changes to live systems go through the New API admin API and the sidecar's admin endpoints with a dedicated server-side token. Customer status, deletion, two-factor reset, and API token changes are written directly to the ledger. Customer status, deletion, and two-factor reset, and creating, rotating, or deleting an API token, require the operator to confirm with their own two-factor code. Disabling a token in the ledger is the primary way to stop it. The gateway deny list is a secondary control. The customer console, payment APIs, and `/v1` keep their current behavior.
 
 ## Sections
 
@@ -24,9 +24,10 @@ The console reads the New API ledger (`one-api.db`) and the pay sidecar's record
 
 ## Calculations
 
-- Upstream credits = official face value × the multiplier of the upstream model that served the request (`logs.other.upstream_model_name`, or `logs.other.admin_info.cd_upstream_model` for Kimi). Defaults: `deepseek-v4.1-flash-1214` 0.42×, `deepseek-v4.1-flash` 0.5×, `deepseek-v4.1-flash-eco` 0.27×, `kimi-k3.2-flash-eco` 0.42×. An unknown upstream model is flagged and uses the 1214 multiplier.
+- Upstream credits = official face value × the multiplier of the upstream model that served the request (`logs.other.upstream_model_name`, or `logs.other.admin_info.cd_upstream_model` for Kimi). Defaults: `deepseek-v4.1-flash-1214` 0.42×, `deepseek-v4.1-flash` 0.5×, `deepseek-v4.1-flash-eco` 0.27×, `kimi-k3.2-flash-eco` 0.42×. An unknown upstream model is flagged and uses 1× or the highest known multiplier, whichever is larger.
 - Each `cd-kimi-<id>` clone channel belongs to its source channel's account. Its usage, cost, and exhaustion count toward that account, and disabling, deleting, rekeying, regrouping, or reordering the source channel applies to the clone too.
-- Cash cost comes from each account's subscription fee. Credit usage is reported separately.
+- Cash cost comes from each account's subscription fee. Credit usage is reported separately. Default monthly fees are Go $7, Plus $14, Pro $70, and Max $140.
+- Fee and multiplier changes apply from the time they take effect, so earlier costs stay as reported. Deleting an account, channel, or model keeps the data needed to cost its history.
 - Remaining quota is estimated from the account's weekly budget and usage, and calibrated by recorded snapshots. Nothing is fetched from OpenDesign.
 - Internal accounts are excluded from customer revenue and reported separately.
 - Payment fees = 1% of OPCPay gross and 3.4% of Stripe HKD gross.
@@ -37,9 +38,11 @@ The console reads the New API ledger (`one-api.db`) and the pay sidecar's record
 
 `deepseek-v4.1-flash` keeps its locked billing ratios.
 
-`kimi-k3.2-flash` is managed by the Kimi rollout in `docs/kimi-public-model.md`. The console shows it once `cd-kimi-<id>` clone channels exist and reports its revenue and cost separately. Its price follows the current DeepSeek peak price and the cache-hit-free promotion. The console does not attach, price, or withdraw Kimi.
+`kimi-k3.2-flash` is managed by the Kimi rollout in `docs/kimi-public-model.md`. The console shows it once `cd-kimi-<id>` clone channels exist and reports its revenue and cost separately. Its price follows the current DeepSeek peak price and the cache-hit-free promotion. The console does not attach, price, or withdraw Kimi. When a new account is added in the console, it creates the account's Kimi clone and tests it before enabling it. Clones for Pro and Max accounts stay off until an operator enables them.
 
-Other models can be drafted, tested, published, and withdrawn. The console refuses to take over a model ID that channels already serve outside it. A channel that serves only a withdrawn model is disabled and keeps its upstream mapping. Flat prices and cache-hit-free alignment for published models are handed to the pay sidecar (`/opt/cachedeep/config/console-models.json`), so they stay correct while the console is stopped.
+Other models can be drafted, tested, published, and withdrawn. The console refuses to take over a model ID that channels already serve outside it. A channel that serves only a withdrawn model is disabled and keeps its upstream mapping. Flat prices and cache-hit-free alignment for published models are handed to the pay sidecar (`/opt/cachedeep/config/console-models.json`), so they stay correct while the console is stopped. To launch a new model on its own channel, save the draft first and then choose it as the only model when creating the channel. That channel is enabled when the model is published.
+
+Membership tier discounts are stored in `/opt/cachedeep/config/console-tiers.json`, and the sidecar updates tier ratios in the same `GroupRatio` write as the standard price.
 
 ## Development
 
@@ -55,37 +58,108 @@ CD_ADMIN_COOKIE_SECURE=0 npm start
 
 Merging this directory does not change the live site. `caddy/Caddyfile` still serves the old admin.
 
-1. Copy this directory to `/opt/cachedeep/admin-console` and run `deploy/prepare-host.sh` as root. The container runs as uid 8795.
-2. Create `/opt/cachedeep/secrets/admin-console.env` from `deploy/admin-console.env.example` with `CD_ADMIN_WRITES=0`. Use a dedicated New API access token with these scopes: `profile:read`, `user:read`, `user:write`, `option:read`, `option:write`, `channel:read`, `channel:write`, `channel:operate`, `channel:sensitive_write`, `redemption:write`. The settings page lists any missing scope.
-3. Run `docker compose up -d --build`, then `docker exec -it cachedeep-admin node --disable-warning=ExperimentalWarning bin/operator.js create <username> owner`.
-4. Open an SSH tunnel to `127.0.0.1:8795` and check `http://localhost:8795/admin/` against live data.
-5. After approval, deploy the shared services. This branch includes the Kimi rollout, so these copies contain both changes. If Kimi is not live yet, follow `docs/kimi-public-model.md` using the files from this branch. Back up every live file first:
+This branch includes the Kimi rollout from PR #49. The steps below deploy both together. PR #46 and PR #47 conflict with these files. Rebase them onto this release and resolve the conflicts before deploying either one, because their `opcpay-sidecar/server.js` and `internal/routing-proxy/server.js` would otherwise remove the console routes and the gateway's runtime config.
+
+1. Back up the live services before changing anything:
    ```sh
    B=/opt/cachedeep/backups/before-admin-console-$(date +%Y%m%dT%H%M%S)
    mkdir -p "$B"
-   tar -C /opt/cachedeep -czf "$B/services.tgz" opcpay-sidecar/server.js opcpay-sidecar/lib routing-proxy/server.js routing-proxy/lib bin/self-heal.sh scripts
+   tar -C /opt/cachedeep -czf "$B/services.tgz" opcpay-sidecar/server.js opcpay-sidecar/lib routing-proxy/server.js routing-proxy/lib bin/self-heal.sh scripts caddy/Caddyfile
    cp -p /etc/cron.d/cachedeep-od-failover "$B/"
+   python3 -c "import sqlite3,sys; s=sqlite3.connect('/opt/cachedeep/new-api/data/one-api.db'); d=sqlite3.connect(sys.argv[1]); s.backup(d); d.close()" "$B/one-api.db"
    ```
-   Then copy only these files and keep the live `package.json`, `Dockerfile`, and `docker-compose.yml` of both services:
-   - `opcpay-sidecar/server.js` and `opcpay-sidecar/lib/{cn-holidays,console-auth,console-models,invite-ladder-store,pricing,refunds,site-config,store}.js` to `/opt/cachedeep/opcpay-sidecar/`. Run `docker compose up -d --build` there. The new console routes on the sidecar accept only requests carrying the secret in `/opt/cachedeep/data/route-mix/runtime/sidecar-token`, which the console creates.
-   - `internal/routing-proxy/server.js` and `internal/routing-proxy/lib/{kimi,newapi-identity,runtime}.js` to `/opt/cachedeep/routing-proxy/`. Run `docker compose up -d --build` there.
-   - `internal/ops/host/self-heal.sh` to `/opt/cachedeep/bin/self-heal.sh`.
-   - `internal/ops/od-channels/od-channel-health-reaper.sh` to `/opt/cachedeep/scripts/`.
-   - In `/etc/cron.d/cachedeep-od-failover`, change the reaper's output to `/var/log/cachedeep/od-channel-reaper.log`. Install `deploy/cachedeep-od-reaper-log.conf` as `/etc/systemd/system/cachedeep-od-reaper.service.d/log.conf` and run `systemctl daemon-reload`, so the systemd timer writes to the same log.
-6. Back up `/opt/cachedeep/caddy/Caddyfile`, apply `deploy/caddy-cutover.caddyfile` in place (`cat new > /opt/cachedeep/caddy/Caddyfile` keeps the bind-mounted inode), and reload Caddy. For a separate origin, use `deploy/caddy-admin-host.caddyfile`.
-7. Set `CD_ADMIN_WRITES=1` and run `docker compose up -d --force-recreate`. Confirm that `/admin/api/session` reports `writes: true`.
+2. Copy this directory to `/opt/cachedeep/admin-console` and run `deploy/prepare-host.sh` as root. The container runs as uid 8795. The script also installs weekly rotation for `/var/log/cachedeep`.
+3. Create `/opt/cachedeep/secrets/admin-console.env` from `deploy/admin-console.env.example` with `CD_ADMIN_WRITES=0`. Use a dedicated New API access token owned by a root New API user (role 100), and set `CD_ADMIN_NEWAPI_USER_ID` to that user's id. `/api/option` requires root. The token needs these scopes: `profile:read`, `user:read`, `user:write`, `option:read`, `option:write`, `channel:read`, `channel:write`, `channel:operate`, `channel:sensitive_write`, `redemption:write`. The settings page lists any missing scope.
+4. Run `docker compose up -d --build` in `/opt/cachedeep/admin-console`, then `docker exec -it cachedeep-admin node --disable-warning=ExperimentalWarning bin/operator.js create <username> owner`.
+5. Check the console against live data over an SSH tunnel to `127.0.0.1:8795`. The console answers only for `admin.cachedeep.com`, so map that name to `127.0.0.1` in the local hosts file and open `http://admin.cachedeep.com:8795/admin/`.
+6. After approval, deploy the shared services in this order. Copy only the listed files and keep the live `package.json`, `Dockerfile`, and `docker-compose.yml` of both services. Confirm each service is healthy before moving on.
+   1. Copy `internal/ops/od-channels/enable-kimi-model.py`, `ensure-eco-log-scrub-trigger.sql`, `od-channels-status.py`, `od-channel-health-reaper.sh`, `od-channel-add.sh`, and `od-channel-add-from-key.sh` to `/opt/cachedeep/scripts/`.
+   2. Copy `opcpay-sidecar/server.js` and `opcpay-sidecar/lib/{cn-holidays,console-auth,console-models,invite-ladder-store,pricing,promo,refunds,site-config,store,providers,route-mix,user-usage,admin-usage-board}.js` to `/opt/cachedeep/opcpay-sidecar/`. Run `docker compose up -d --build` there and check `curl -sf http://127.0.0.1:8790/health`. The console routes on the sidecar accept only requests carrying the secret in `/opt/cachedeep/data/route-mix/runtime/sidecar-token`, which the console creates.
+   3. If Kimi is not live yet, run `python3 /opt/cachedeep/scripts/enable-kimi-model.py` to review, rerun with `--apply`, and restart `new-api`. If Kimi is already live, install the updated log triggers directly:
+      ```sh
+      python3 -c "import sqlite3; c=sqlite3.connect('/opt/cachedeep/new-api/data/one-api.db', timeout=30); c.executescript(open('/opt/cachedeep/scripts/ensure-eco-log-scrub-trigger.sql').read()); c.close()"
+      ```
+   4. Copy `internal/routing-proxy/server.js` and `internal/routing-proxy/lib/{kimi,newapi-identity,runtime}.js` to `/opt/cachedeep/routing-proxy/`. Run `docker compose up -d --build` there and check `curl -sf http://127.0.0.1:8788/health`.
+   5. Copy `opcpay-sidecar/lib/status-history.js` to `/opt/cachedeep/opcpay-sidecar/lib/`, rebuild the sidecar, and check its health again. Doing this after the proxy avoids a false Kimi outage alert.
+   6. If Kimi was newly enabled, apply the frontend overlay and the checks in steps 6 and 7 of `docs/kimi-public-model.md`.
+   7. Copy `internal/ops/host/self-heal.sh` to `/opt/cachedeep/bin/self-heal.sh`. It emails the alert address when the console stays down.
+   8. In `/etc/cron.d/cachedeep-od-failover`, change the reaper's output to `/var/log/cachedeep/od-channel-reaper.log`. Install `deploy/cachedeep-od-reaper-log.conf` as `/etc/systemd/system/cachedeep-od-reaper.service.d/log.conf` and run `systemctl daemon-reload`, so the systemd timer writes to the same log.
+7. Point `admin.cachedeep.com` at the VPS. Apply `deploy/caddy-cutover.caddyfile` and append `deploy/caddy-admin-host.caddyfile` to a copy of the Caddyfile. Validate the copy, write it in place so the bind-mounted inode stays the same, and reload:
+   ```sh
+   docker exec -i cachedeep-caddy caddy validate --config /dev/stdin --adapter caddyfile < new-Caddyfile && cat new-Caddyfile > /opt/cachedeep/caddy/Caddyfile && docker exec cachedeep-caddy caddy reload --config /etc/caddy/Caddyfile
+   ```
+   The console is then served only on `admin.cachedeep.com`, and `cachedeep.com/admin` returns 404.
+8. Set `CD_ADMIN_WRITES=1` and run `docker compose up -d --force-recreate` in `/opt/cachedeep/admin-console`. Confirm that `/admin/api/session` reports `writes: true`.
 
-The console backs up `admin.db` daily to `/opt/cachedeep/data/admin-console/backups`. `node --disable-warning=ExperimentalWarning bin/operator.js backup` takes one on demand.
+## Backups
+
+The console backs up `admin.db` daily to `/opt/cachedeep/data/admin-console/backups` and keeps 14 copies. `docker exec cachedeep-admin node --disable-warning=ExperimentalWarning bin/operator.js backup` takes one on demand. These copies are on the same disk, so include that directory and `/opt/cachedeep/secrets/admin-console.env` in the off-host backup. Two-factor secrets cannot be read without `CD_ADMIN_SECRET_KEY`.
+
+To restore `admin.db`:
+
+```sh
+D=/opt/cachedeep/data/admin-console
+touch "$D/disabled"
+(cd /opt/cachedeep/admin-console && docker compose stop)
+mkdir -p "$D/before-restore" && mv "$D"/admin.db* "$D/before-restore/"
+install -o 8795 -g 8795 -m 600 "$D/backups/<file>.db" "$D/admin.db"
+(cd /opt/cachedeep/admin-console && docker compose start)
+rm "$D/disabled"
+```
 
 ## Rollback
 
-1. End active campaigns and cancel scheduled ones in the console. Withdraw every additional published model and turn off membership tiers, so customers return to their original groups.
+1. End active campaigns and cancel scheduled ones in the console. Withdraw every additional published model and turn off membership tiers, so customers return to their original groups. Before stopping the console, confirm that the membership page shows no sync errors. If the console cannot start, restore members by hand:
+   ```sh
+   python3 - <<'PY'
+   import json, sqlite3
+   a = sqlite3.connect("file:/opt/cachedeep/data/admin-console/admin.db?mode=ro", uri=True)
+   row = a.execute("SELECT value FROM docs WHERE name = 'membership'").fetchone()
+   m = json.loads(row[0]) if row else {}
+   db = sqlite3.connect("/opt/cachedeep/new-api/data/one-api.db", timeout=30)
+   for uid, group in (m.get("managed") or {}).items():
+       home = (m.get("origin") or {}).get(uid, "default")
+       db.execute('UPDATE users SET "group" = ? WHERE id = ? AND "group" = ?', (home, int(uid), group))
+       db.execute('UPDATE tokens SET "group" = "" WHERE user_id = ? AND "group" = ?', (int(uid), group))
+   db.commit()
+   PY
+   rm -f /opt/cachedeep/config/console-tiers.json
+   ```
+   Restart `new-api` afterwards so it drops cached user groups.
 2. Export console state: `docker exec cachedeep-admin node --disable-warning=ExperimentalWarning bin/operator.js export > admin-export.json`.
 3. Create `/opt/cachedeep/data/admin-console/disabled` so self-heal leaves it stopped, then run `docker compose stop`.
-4. Restore the previous Caddyfile in place and reload Caddy.
+4. Restore the previous Caddyfile in place and reload Caddy:
+   ```sh
+   tar -C /opt/cachedeep -xzOf "$B/services.tgz" caddy/Caddyfile > /opt/cachedeep/caddy/Caddyfile
+   docker exec cachedeep-caddy caddy reload --config /etc/caddy/Caddyfile
+   ```
 5. Reset only the gateway settings in `/opt/cachedeep/data/route-mix/runtime/config.json`. Keep `models`, `hidden_models`, and `denied_tokens`, so blocked tokens stay blocked and withdrawn models stay hidden:
    ```sh
-   F=/opt/cachedeep/data/route-mix/runtime/config.json
-   jq '.settings = {}' "$F" > "$F.tmp" && chown --reference="$F" "$F.tmp" && mv "$F.tmp" "$F"
+   python3 - <<'PY'
+   import json, os
+   f = "/opt/cachedeep/data/route-mix/runtime/config.json"
+   if os.path.exists(f):
+       st = os.stat(f)
+       d = json.load(open(f))
+       d["settings"] = {}
+       with open(f + ".tmp", "w") as o:
+           json.dump(d, o, indent=2)
+       os.chown(f + ".tmp", st.st_uid, st.st_gid)
+       os.chmod(f + ".tmp", st.st_mode & 0o777)
+       os.replace(f + ".tmp", f)
+   PY
    ```
    If additional models are still published, leave them in `models` and keep the updated sidecar and routing proxy. Removing `models` while those models remain on their channels would serve their chat requests with DeepSeek.
+6. To restore the shared services themselves, extract `services.tgz` to a temporary directory and copy the files back:
+   ```sh
+   T=$(mktemp -d) && tar -C "$T" -xzf "$B/services.tgz"
+   cp -a "$T/opcpay-sidecar/." /opt/cachedeep/opcpay-sidecar/
+   cp -a "$T/routing-proxy/." /opt/cachedeep/routing-proxy/
+   cp -a "$T/bin/self-heal.sh" /opt/cachedeep/bin/self-heal.sh
+   cp -a "$T/scripts/." /opt/cachedeep/scripts/
+   cp -p "$B/cachedeep-od-failover" /etc/cron.d/cachedeep-od-failover
+   rm -f /etc/systemd/system/cachedeep-od-reaper.service.d/log.conf && systemctl daemon-reload
+   (cd /opt/cachedeep/opcpay-sidecar && docker compose up -d --build)
+   (cd /opt/cachedeep/routing-proxy && docker compose up -d --build)
+   ```
+   The old sidecar does not read `refunds.json`, so customers would no longer see recorded refunds. Keep the updated sidecar if refunds have been recorded. If the backup predates Kimi, restoring the old proxy and sidecar also stops serving Kimi.

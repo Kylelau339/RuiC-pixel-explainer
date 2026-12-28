@@ -54,9 +54,9 @@ import {
   accountKeyFromIdentity,
   publicRpmTiers,
 } from "./lib/free-api-rpm.js";
-import { resolveNewApiGroup, resolveNewApiIdentity, resolveNewApiTokenId } from "./lib/newapi-identity.js";
+import { requestTokenKey, resolveNewApiGroup, resolveNewApiIdentity, resolveNewApiTokenId } from "./lib/newapi-identity.js";
 import { DEFAULT_WEIGHTS, routingConfig } from "./lib/config.js";
-import { GATEWAY_LIMITS, runtimeAuthorized, watchRuntime } from "./lib/runtime.js";
+import { GATEWAY_LIMITS, bodyModels, decodeBody, isModelKey, jsonModels, runtimeAuthorized, urlModels, watchRuntime } from "./lib/runtime.js";
 import {
   addAccountTokens,
   tokensFromChatJson,
@@ -375,7 +375,8 @@ function applyRuntime({ settings }) {
 }
 
 const runtime = watchRuntime(applyRuntime);
-const clientAuth = (req) => req.headers.authorization || req.headers["x-api-key"] || req.headers["x-goog-api-key"];
+const clientAuth = (req) => requestTokenKey(req, new URL(req.url || "/", "http://localhost"));
+const restrictsModels = (rt) => rt.hidden.size > 0 || [...rt.models.values()].some((m) => m.groups.length);
 
 function modelAllowed(model, authHeader) {
   if (!model.groups.length) return true;
@@ -389,6 +390,20 @@ function modelBlocked(id, req) {
   if (rt.hidden.has(id)) return true;
   const extra = rt.models.get(id);
   return Boolean(extra && !modelAllowed(extra, clientAuth(req)));
+}
+
+/** Checks every model id a request could present to New API. */
+function requestBlocked(req, url, raw, payload) {
+  const rt = runtime.get();
+  if (!restrictsModels(rt)) return false;
+  const ids = urlModels(url);
+  if (raw?.length) {
+    const enc = req.headers["content-encoding"];
+    const body = enc ? decodeBody(raw, enc) : raw;
+    if (!body) return true;
+    ids.push(...(payload && body === raw ? jsonModels(body.toString("utf8"), payload) : bodyModels(body, req.headers["content-type"])));
+  }
+  return ids.some((id) => modelBlocked(id, req));
 }
 
 function rejectModel(res) {
@@ -441,11 +456,22 @@ function mapUpstreamModel(pool) {
  * @param {Record<string, unknown>} payload
  * @returns {{ ok: true, sanitized: boolean, clamped: boolean } | { ok: false, error: string }}
  */
-function sanitizeChatMaxTokens(payload, modelCap = null) {
+function sanitizeChatMaxTokens(payload, modelCap = null, field = "max_tokens") {
   const cap = modelCap && MAX_TOKENS_CAP ? Math.min(modelCap, MAX_TOKENS_CAP) : modelCap || MAX_TOKENS_CAP;
   let sanitized = false;
   let clamped = false;
-  for (const key of ["max_tokens", "max_completion_tokens"]) {
+  const keys = ["max_tokens", "max_completion_tokens"];
+  if (modelCap) {
+    keys.push("max_output_tokens");
+    for (const k of Object.keys(payload)) {
+      const low = k.toLowerCase();
+      if (k === low || !keys.includes(low)) continue;
+      if (payload[low] == null) payload[low] = payload[k];
+      delete payload[k];
+      sanitized = true;
+    }
+  }
+  for (const key of keys) {
     if (payload[key] == null || payload[key] === "") continue;
     const n = Number(payload[key]);
     if (!Number.isFinite(n)) {
@@ -469,6 +495,11 @@ function sanitizeChatMaxTokens(payload, modelCap = null) {
       payload[key] = cap;
       clamped = true;
     }
+  }
+  if (modelCap && !keys.some((k) => Number(payload[k]) > 0)) {
+    for (const k of keys) delete payload[k];
+    payload[field] = cap;
+    clamped = true;
   }
   return { ok: true, sanitized, clamped };
 }
@@ -516,6 +547,15 @@ function isInternalModel(id) {
     m.endsWith("-eco") ||
     m.endsWith("-1214")
   );
+}
+
+/** Public id for a published model's mapped upstream id. */
+function publicForUpstream(id) {
+  if (typeof id !== "string" || !id) return null;
+  const rt = runtime.get();
+  if (PUBLIC_MODELS.includes(id) || rt.models.has(id)) return null;
+  for (const m of rt.models.values()) if (m.upstream === id) return m.id;
+  return null;
 }
 
 function isKimiInternalModel(id) {
@@ -597,7 +637,7 @@ function filterModelsPayload(buf, req) {
     const rt = runtime.get();
     const visible = (raw) => {
       const id = String(raw || "");
-      if (isInternalModel(id)) return false;
+      if (isInternalModel(id) || publicForUpstream(id)) return false;
       if (rt.catalogOnly && !PUBLIC_MODELS.includes(id) && !rt.models.has(id)) return false;
       return !modelBlocked(id, req);
     };
@@ -643,13 +683,13 @@ function scrubKimiModelText(text) {
 }
 
 /** Pin the response's own model field; nested tool payloads stay untouched. */
-function pinKimiJsonModel(text) {
+function pinKimiJsonModel(text, target = KIMI_MODEL) {
   try {
     const json = JSON.parse(text);
     let changed = false;
     for (const node of [json, json?.response, json?.message]) {
-      if (node && typeof node.model === "string" && node.model !== KIMI_MODEL) {
-        node.model = KIMI_MODEL;
+      if (node && typeof node.model === "string" && node.model !== target) {
+        node.model = target;
         changed = true;
       }
     }
@@ -659,20 +699,36 @@ function pinKimiJsonModel(text) {
   }
 }
 
-function pinKimiResponseModel(text) {
+function pinKimiResponseModel(text, target = KIMI_MODEL) {
   if (!text.includes('"model"')) return text;
   if (text.trimStart().startsWith("{")) {
-    const pinned = pinKimiJsonModel(text);
+    const pinned = pinKimiJsonModel(text, target);
     if (pinned !== text) return pinned;
   }
   return text.replace(/^(data:\s*)(\{.*\})(\r?)$/gm, (line, prefix, body, cr) => {
-    const pinned = pinKimiJsonModel(body);
+    const pinned = pinKimiJsonModel(body, target);
     return pinned === body ? line : prefix + pinned + cr;
   });
 }
 
+function scrubMappedModels(text, publicModel) {
+  const rt = runtime.get();
+  if (!rt.models.size) return text;
+  let out = text;
+  const own = rt.models.get(publicModel);
+  if (own?.upstream) out = pinKimiResponseModel(out, own.id);
+  for (const m of rt.models.values()) {
+    if (!m.upstream || !out.includes(m.upstream) || PUBLIC_MODELS.includes(m.upstream) || rt.models.has(m.upstream)) continue;
+    if (m.id.includes(m.upstream)) {
+      const esc = m.upstream.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      out = out.replace(new RegExp(`("(?:model|modelVersion)"\\s*:\\s*")${esc}"`, "g"), `$1${m.id}"`);
+    } else out = out.split(m.upstream).join(m.id);
+  }
+  return out;
+}
+
 function scrubEcoModelText(text, publicModel = PUBLIC_MODEL) {
-  let out = scrubKimiModelText(text);
+  let out = scrubMappedModels(scrubKimiModelText(text), publicModel);
   if (publicModel === KIMI_MODEL) {
     out = out.replace(
       /"id"\s*:\s*"chatcmpl-od-[^"]+"/g,
@@ -1190,7 +1246,7 @@ function softUnavailableError({
   const rawDetail = isStreamCut
     ? classifyStreamDetail(detail)
     : extractUpstreamErrorMessage(detail);
-  let scrubbed = scrubOdTracesText(scrubKimiModelText(rawDetail))
+  let scrubbed = scrubOdTracesText(scrubMappedModels(scrubKimiModelText(rawDetail)))
     .replace(
       /No available channel for model \S+/gi,
       "No available upstream"
@@ -1405,9 +1461,10 @@ async function proxy(req, res, { rewriteBody, filterModels, publicModel } = {}) 
     body = await readBody(req);
   }
   let scrubModel = publicModel || PUBLIC_MODEL;
-  if (!publicModel && body && body.includes(KIMI_MODEL)) {
+  if (!publicModel && body && (body.includes(KIMI_MODEL) || runtime.get().models.size)) {
     try {
-      if (JSON.parse(body.toString("utf8"))?.model === KIMI_MODEL) scrubModel = KIMI_MODEL;
+      const asked = JSON.parse(body.toString("utf8"))?.model;
+      if (asked === KIMI_MODEL || runtime.get().models.has(asked)) scrubModel = asked;
     } catch {
       /* non-JSON body */
     }
@@ -1585,6 +1642,7 @@ async function handleChat(req, res) {
   // API-170: never honor client x-cd-force-pool / x-cd-force-* (eco/vision abuse)
   // Score on the **pre-prefix** payload so API-232 debug header cannot skew eco routing.
   if (modelBlocked(clientModel, req)) return rejectModel(res);
+  if (runtime.get().models.size) for (const k of Object.keys(payload)) if (k !== "model" && isModelKey(k)) delete payload[k];
   const isKimi = clientModel === KIMI_MODEL;
   const extra = isKimi ? undefined : runtime.get().models.get(clientModel);
   const decision = isKimi
@@ -2550,7 +2608,7 @@ const server = http.createServer(async (req, res) => {
       } catch {
         /* keep raw */
       }
-      if (isInternalModel(id)) {
+      if (isInternalModel(id) || publicForUpstream(id)) {
         res.writeHead(200, { "content-type": "application/json" });
         res.end(
           JSON.stringify({
@@ -2597,7 +2655,12 @@ const server = http.createServer(async (req, res) => {
       let rewriteBody = null;
       let shownModel;
       try {
-        const raw = await readBody(req);
+        let raw = await readBody(req);
+        const enc = req.headers["content-encoding"];
+        if (enc && raw.length && runtime.get().models.size) {
+          const plain = decodeBody(raw, enc);
+          if (plain && plain !== raw) { raw = plain; delete req.headers["content-encoding"]; }
+        }
         const publicModel = enforcePublicModelBody(raw, { normalize: false });
         if (!publicModel.ok) {
           res.writeHead(publicModel.status, { "content-type": "application/json" });
@@ -2613,10 +2676,27 @@ const server = http.createServer(async (req, res) => {
             payload = null;
           }
         }
-        if (payload && modelBlocked(payload.model, req)) return rejectModel(res);
-        const extra = payload && runtime.get().models.get(payload.model);
+        if (requestBlocked(req, url, raw, publicModel.payload)) return rejectModel(res);
+        let extra = payload && runtime.get().models.get(payload.model);
+        if (payload && !extra) {
+          const alias = Object.keys(payload).find((k) => k !== "model" && isModelKey(k) && runtime.get().models.has(payload[k]));
+          if (alias) {
+            extra = runtime.get().models.get(payload[alias]);
+            for (const k of Object.keys(payload)) if (isModelKey(k)) delete payload[k];
+            payload.model = extra.id;
+            publicModel.changed = true;
+          }
+        }
         shownModel = extra?.id;
-        if (extra?.maxTokens && sanitizeChatMaxTokens(payload, extra.maxTokens).clamped) publicModel.changed = true;
+        if (extra?.maxTokens) {
+          const capped = sanitizeChatMaxTokens(payload, extra.maxTokens, url.pathname.endsWith("/responses") ? "max_output_tokens" : "max_tokens");
+          if (!capped.ok) {
+            res.writeHead(400, { "content-type": "application/json" });
+            res.end(JSON.stringify({ error: { message: capped.error, type: "invalid_request_error", code: "max_tokens_insane" } }));
+            return;
+          }
+          if (capped.clamped || capped.sanitized) publicModel.changed = true;
+        }
         if (payload && Array.isArray(payload.messages)) {
           const debug = applyPayloadLastUserDebugPrefix(payload);
           if (debug.msgId) {
@@ -2646,18 +2726,28 @@ const server = http.createServer(async (req, res) => {
     }
 
     const rt = runtime.get();
-    if (rt.hidden.size || [...rt.models.values()].some((m) => m.groups.length)) {
-      const pathModel = /^\/v1(?:beta)?(?:\/openai)?\/(?:models|engines)\/([^/:]+)/.exec(url.pathname)?.[1];
-      let id = pathModel || url.searchParams.get("model");
-      try { if (pathModel) id = decodeURIComponent(pathModel); } catch { /* keep raw */ }
-      let body;
-      if (req.method === "POST" && !String(req.headers["content-type"] || "").startsWith("multipart/")) {
-        body = await readBody(req);
-        try { id = JSON.parse(body.toString("utf8"))?.model ?? id; } catch { /* pass through */ }
+    const capsMessages = url.pathname.startsWith("/v1/messages") && [...rt.models.values()].some((m) => m.maxTokens);
+    if (restrictsModels(rt) || capsMessages) {
+      let body = req.method !== "GET" && req.method !== "HEAD" ? await readBody(req) : null;
+      const enc = req.headers["content-encoding"];
+      if (capsMessages && enc && body?.length) {
+        const plain = decodeBody(body, enc);
+        if (plain && plain !== body) { body = plain; delete req.headers["content-encoding"]; }
       }
-      if (modelBlocked(id, req)) return rejectModel(res);
+      if (requestBlocked(req, url, body)) return rejectModel(res);
       if (body) {
-        await proxy(req, res, { rewriteBody: body });
+        let out = body;
+        if (capsMessages && !req.headers["content-encoding"]) {
+          try {
+            const payload = JSON.parse(body.toString("utf8"));
+            const extra = payload && rt.models.get(payload.model);
+            if (extra?.maxTokens) {
+              const capped = sanitizeChatMaxTokens(payload, extra.maxTokens);
+              if (capped.ok && (capped.clamped || capped.sanitized)) out = Buffer.from(JSON.stringify(payload));
+            }
+          } catch { /* pass through */ }
+        }
+        await proxy(req, res, { rewriteBody: out });
         return;
       }
     }

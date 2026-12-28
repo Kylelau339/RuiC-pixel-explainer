@@ -154,10 +154,10 @@ export function createPasses({ cfg, ledger, gateway }) {
     const next = accounts.filter((a) => !a.archived && a.estimate.resetsAt && Date.parse(a.estimate.resetsAt) > Date.now()).map((a) => {
       const pid = a.channel?.tag || (a.channelId === 1 ? "od-plus-1" : a.id);
       const prev = legacy.find((x) => x.id === pid) || {};
-      return { ...prev, id: pid, label: a.label, plan: a.tierLabel, monthlyUsdCost: a.monthlyUsd, codingRemainPct: a.estimate.remainingPct ?? 0, windowResetsAt: a.estimate.resetsAt, windowBudgetCodingUsd: a.weeklyCredits };
+      return { ...prev, id: pid, label: a.label, plan: a.tierLabel, monthlyUsdCost: a.monthlyUsd, codingRemainPct: a.estimate.weeklyPct ?? 0, windowResetsAt: a.estimate.resetsAt, windowBudgetCodingUsd: a.weeklyCredits };
     });
     if (!next.length) return;
-    const same = next.length === legacy.length && next.every((n) => legacy.some((l) => l.id === n.id && l.windowResetsAt === n.windowResetsAt));
+    const same = next.length === legacy.length && next.every((n) => legacy.some((l) => l.id === n.id && l.windowResetsAt === n.windowResetsAt && Math.abs(num(l.codingRemainPct) - n.codingRemainPct) < 1 && l.monthlyUsdCost === n.monthlyUsdCost && l.windowBudgetCodingUsd === n.windowBudgetCodingUsd));
     if (same) return;
     await gateway.sidecar("/api/providers", { method: "PUT", body: { accounts: next, force: true } });
     dropEngine();

@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { findRelatedPaidOrder } from "./admin-orders-enrich.js";
 import { dataDir } from "./env.js";
 import { debitNewApiDeep, getUserById, QUOTA_PER_DEEP } from "./newapi.js";
 
@@ -61,22 +62,40 @@ async function balanceDeep(userId) {
   return (Number(u.quota) || 0) / QUOTA_PER_DEEP;
 }
 
+/** Only a definite 4xx rejection proves that Stripe created no refund. */
+export function uncertainStripeError(e) {
+  const code = Number(e?.statusCode);
+  if (code === 409 || code === 429 || e?.code === "idempotency_key_in_use") return true;
+  return !(code >= 400 && code < 500);
+}
+
+export function relatedTo(bonus, orders) {
+  if (bonus.relatedOrderId) return bonus.relatedOrderId;
+  if (!["first_topup_bonus", "invitee_first_topup"].includes(String(bonus.rail || "").toLowerCase())) return null;
+  return findRelatedPaidOrder(bonus, orders)?.id || null;
+}
+
 async function stripeRefund(order, amount, key) {
   const { getStripeClient } = await import("./stripe.js");
   const stripe = getStripeClient();
   if (!stripe) return { ok: false, error: "stripe_not_configured" };
   if (!order.checkoutSessionId) return { ok: false, error: "stripe_session_missing" };
+  let intent;
   try {
     const session = await stripe.checkout.sessions.retrieve(order.checkoutSessionId);
-    const intent = typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id;
-    if (!intent) return { ok: false, error: "stripe_payment_intent_missing" };
+    intent = typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id;
+  } catch (e) {
+    return { ok: false, error: String(e?.message || "stripe_session_failed").slice(0, 200) };
+  }
+  if (!intent) return { ok: false, error: "stripe_payment_intent_missing" };
+  try {
     const refund = await stripe.refunds.create(
       { payment_intent: intent, amount: Math.round(amount * 100), metadata: { order_id: order.id } },
       { idempotencyKey: `refund_${key}` },
     );
     return { ok: true, id: refund.id, status: refund.status };
   } catch (e) {
-    return { ok: false, error: String(e?.message || "stripe_refund_failed").slice(0, 200), unknown: e?.type === "StripeConnectionError" };
+    return { ok: false, error: String(e?.message || "stripe_refund_failed").slice(0, 200), unknown: uncertainStripeError(e) };
   }
 }
 
@@ -108,7 +127,7 @@ export function createRefund(orders, orderId, body = {}) {
     }
     if (body.reverseBonus) {
       for (const o of orders) {
-        if (o.relatedOrderId === orderId && Number(o.deep) > 0 && String(o.status).toLowerCase() === "paid") {
+        if (relatedTo(o, orders) === orderId && Number(o.deep) > 0 && String(o.status).toLowerCase() === "paid") {
           debits.push({ orderId: o.id, userId: o.userId, deep: round2(Number(o.deep)), kind: "bonus", state: "pending" });
         }
       }
@@ -132,7 +151,7 @@ export function createRefund(orders, orderId, body = {}) {
     if (body.viaStripe) {
       if (rail !== "stripe") { save({ ...rec, status: "cancelled", debits: [] }); return fail(400, "not_stripe"); }
       rec = save({ ...rec, status: "provider_pending" });
-      const out = await stripeRefund(order, amount, id);
+      const out = await stripeRefund(order, amount, orderId);
       if (!out.ok) {
         rec = save({ ...rec, status: out.unknown ? "needs_review" : "cancelled", error: out.error, debits: out.unknown ? debits : [] });
         return { ...fail(502, out.error), refund: rec };

@@ -3,7 +3,7 @@ import { levelPill, sub } from "./shared.js";
 
 const DELIVERY = { sent: ["已寄出", "ok"], inbox: ["站內", ""], held_readonly: ["唯讀模式未寄出", "warn"], no_mail_key: ["未設定寄信金鑰", "warn"] };
 const delivery = (x) => DELIVERY[x] || ["寄送失敗", "bad"];
-const RULES = [["email", "以電郵發送告警"], ["low", "上游剩餘額度過低"], ["stale", "上游額度估算信心偏低"], ["channel_down", "渠道不可用"], ["service_down", "服務無法連線"], ["probe", "探測失敗或降級"], ["errors", "錯誤率過高"], ["latency", "延遲過高"], ["concurrency", "並發接近上限"], ["host", "主機資源不足"], ["heal", "自癒事件"], ["payments", "付款與退款異常"], ["holidays", "缺少假日設定"], ["campaigns", "活動異常"]];
+const RULES = [["email", "以電郵發送告警"], ["low", "上游剩餘額度過低"], ["stale", "上游額度估算信心偏低（僅站內）"], ["channel_down", "渠道不可用"], ["service_down", "服務無法連線"], ["probe", "探測失敗或降級"], ["errors", "服務端錯誤率過高"], ["latency", "延遲過高"], ["concurrency", "並發接近上限"], ["host", "主機資源不足"], ["heal", "自癒事件"], ["payments", "付款與退款異常"], ["holidays", "缺少假日設定"], ["campaigns", "活動異常"]];
 const AUD = { all: "全部客戶", group: "指定群組", user: "單一客戶" };
 
 export default async function (ctx) {
@@ -39,7 +39,7 @@ export default async function (ctx) {
       card("告警項目", h("div", { class: "gap-m" }, RULES.map(([k, l]) => h("div", { class: "row between" }, h("span", {}, l), toggle(r[k], async (v, el) => {
         el.disabled = true;
         try { await act("/notifications/rules", { method: "PUT", body: { [k]: v } }); r[k] = v; toast(`${l}已${v ? "開啟" : "關閉"}`); } catch (e) { el.checked = !v; toast(e.message, "bad"); } finally { el.disabled = false; }
-      }, { disabled: !can("operator"), label: l })))), { sub: "切換後立即生效" }),
+      }, { disabled: !can("owner"), label: l })))), { sub: can("owner") ? "切換後立即生效" : "只有擁有者可以修改告警規則" }),
       card("門檻與收件人", kv([
         ["收件人", d.target.to], ["檢查頻率", "每 5 分鐘"], ["重複告警間隔", `${r.cooldownHours} 小時`],
         ["錯誤率門檻", `${Math.round(r.errorRate * 100)}%`], ["延遲門檻", `${r.latencySeconds} 秒`],
@@ -47,7 +47,7 @@ export default async function (ctx) {
         { k: "cooldownHours", label: "重複告警間隔（小時）", type: "number", min: 1, max: 168, value: r.cooldownHours, required: true, span: 2 },
         { k: "errorRate", label: "錯誤率門檻（%）", type: "number", min: 1, max: 100, value: Math.round(r.errorRate * 100), required: true },
         { k: "latencySeconds", label: "延遲門檻（秒）", type: "number", min: 10, max: 600, value: r.latencySeconds, required: true },
-      ], async (v) => { await act("/notifications/rules", { method: "PUT", body: { ...v, errorRate: v.errorRate / 100 } }); toast("門檻已儲存"); ctx.reload(); }), { sm: true, role: "operator" }) }))];
+      ], async (v) => { await act("/notifications/rules", { method: "PUT", body: { ...v, errorRate: v.errorRate / 100 } }); toast("門檻已儲存"); ctx.reload(); }), { sm: true, role: "owner" }) }))];
   }
 
   const compose = () => formDialog("寄信給客戶", [

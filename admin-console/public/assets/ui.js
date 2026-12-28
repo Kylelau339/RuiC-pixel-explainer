@@ -85,11 +85,13 @@ export async function act(path, { method = "POST", body = {} } = {}) {
       async (v) => {
         try { result = await api(path, { method, body: { ...body, ...v } }); } catch (x) {
           if (OVERRIDES[x.code] && !body[OVERRIDES[x.code]]) { result = { retry: x }; return; }
-          throw x;
+          if (["invalid_totp", "confirm_failed", "step_up_required", "totp_reused", "rate_limited", "too_many_attempts"].includes(x.code) || x.status === 429) throw x;
+          result = { failed: x };
         }
       }, { ok: "驗證並執行" });
       d.el.addEventListener("close", async () => {
         if (result === undefined) return reject(Object.assign(new Error("已取消"), { code: "cancelled" }));
+        if (result?.failed) return reject(result.failed);
         if (result?.retry) {
           const x = result.retry;
           if (!(await confirmBox("需要再次確認", x.message, { ok: "仍然執行", danger: true }))) return reject(Object.assign(new Error("已取消"), { code: "cancelled" }));
@@ -380,11 +382,12 @@ export function listView(ctx, { path, defaults, filters, render, sortKey, size =
   const set = (patch, redraw = true) => {
     Object.assign(f, { page: 1 }, patch);
     persist();
-    if (redraw) drawBar();
+    if (redraw) drawBar(); else clear.hidden = !dirty();
     return load();
   };
   const dirty = () => Object.keys(defaults).some((k) => f[k] !== defaults[k]);
-  const drawBar = () => mount(bar, filters(f, set, data), dirty() ? btn("清除篩選", () => set({ ...defaults }), { tone: "ghost", sm: true }) : null);
+  const clear = btn("清除篩選", () => set({ ...defaults }), { tone: "ghost", sm: true });
+  const drawBar = () => { clear.hidden = !dirty(); mount(bar, filters(f, set, data), clear); };
   async function load() {
     ctl?.abort();
     const my = (ctl = new AbortController());
@@ -410,7 +413,7 @@ export function listView(ctx, { path, defaults, filters, render, sortKey, size =
   }
   const root = h("div", { class: "card" }, bar, errSlot, out);
   drawBar();
-  return { el: root, load, f, set };
+  return { el: root, load, f, set, redraw: drawBar };
 }
 
 /* dialogs */
@@ -452,6 +455,7 @@ export function diffList(rows) {
 }
 
 const shown = (f, v) => {
+  if (f.type === "select" && v === "") return f.options.find((o) => String(o[0]) === "")?.[1] ?? "（空白）";
   if (v == null || v === "") return "（空白）";
   if (f.type === "checkbox") return v ? "開啟" : "關閉";
   if (f.type === "select") return f.options.find((o) => String(o[0]) === String(v))?.[1] ?? v;
@@ -465,7 +469,7 @@ const shown = (f, v) => {
  * fields: [{k, label, type, value, options, hint, required, min, max, step, placeholder, span, section, when(values), disabled, onChange(v, api)}]
  * review: (values, changes) => ({ note, rows }) or true. Shows an old → new step before submitting.
  */
-export function formDialog(title, fields, submit, { ok = "儲存", intro, wide, extra, review, danger, preview } = {}) {
+export function formDialog(title, fields, submit, { ok = "儲存", intro, wide, extra, review, danger, preview, create } = {}) {
   const inputs = {};
   const err = h("div", { class: "err", role: "alert" });
   const sections = new Map();
@@ -538,6 +542,7 @@ export function formDialog(title, fields, submit, { ok = "儲存", intro, wide, 
       let r;
       try { r = typeof review === "function" ? await review(v, changes) : {}; } catch (e) { err.textContent = e.message; return; }
       if (r === false) return;
+      if (create && !r?.summary && !r?.rows) r = { ...r, summary: Object.entries(v).filter(([k]) => !inputs[k].f.noreview).map(([k, x]) => [inputs[k].f.label, shown(inputs[k].f, x)]) };
       const rows = r?.rows || changes;
       mount(reviewPane, h("b", {}, r?.summary ? "請確認以下內容" : "請確認以下變更"), r?.summary ? kv(r.summary) : rows.length ? diffList(rows) : h("p", { class: "muted" }, "沒有欄位變更"), r?.note ? banner(r.tone || (danger ? "bad" : "warn"), r.note) : null, r?.extra);
       reviewing = true; editPane.hidden = true; reviewPane.hidden = false;
@@ -550,7 +555,10 @@ export function formDialog(title, fields, submit, { ok = "儲存", intro, wide, 
       const keep = await submit(v, idem);
       if (keep !== false) d.close();
     } catch (e) {
-      if (e.code !== "cancelled") err.textContent = e.constructor === Error && !e.code ? e.message : errorText(e);
+      if (e.code !== "cancelled") {
+        if (reviewing && e.status >= 400 && e.status < 500) { back(); okBtn.dataset.label = "下一步"; }
+        err.textContent = e.constructor === Error && !e.code ? e.message : errorText(e);
+      }
     } finally {
       busy(okBtn, false, "處理中…");
     }

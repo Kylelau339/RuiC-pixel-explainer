@@ -145,3 +145,30 @@ export function resolveNewApiTokenId(authHeader) {
     return null;
   }
 }
+
+const bearer = (v) => (v.startsWith("Bearer ") || v.startsWith("bearer ") ? v.slice(7).trim() : v);
+
+/** The tokens.key New API's TokenAuth would use for this request. */
+export function requestTokenKey(req, url) {
+  const h = (name) => String(req.headers[name] || "");
+  let path = url.pathname;
+  try { path = decodeURIComponent(path); } catch { /* keep raw */ }
+  let auth = h("authorization");
+  for (const part of h("sec-websocket-protocol").split(",")) {
+    const proto = part.trim();
+    if (!proto.startsWith("openai-insecure-api-key.")) continue;
+    const key = proto.slice("openai-insecure-api-key.".length);
+    if (key) auth = `Bearer ${key}`;
+    break;
+  }
+  if ((path.includes("/v1/messages") || path.includes("/v1/models")) && h("x-api-key")) auth = `Bearer ${h("x-api-key")}`;
+  if (path === "/v1/models" || path.startsWith("/v1beta/models") || path.startsWith("/v1beta/openai/models") || path.startsWith("/v1/models/")) {
+    const q = url.searchParams.get("key");
+    if (q) auth = `Bearer ${q}`;
+    if (h("x-goog-api-key")) auth = `Bearer ${h("x-goog-api-key")}`;
+  }
+  let key = bearer(auth);
+  if (key === "" || key === "midjourney-proxy") key = bearer(h("mj-api-secret"));
+  if (key.startsWith("sk-")) key = key.slice(3);
+  return key.split("-")[0] || null;
+}

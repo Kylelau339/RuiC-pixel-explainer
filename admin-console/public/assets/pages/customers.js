@@ -1,10 +1,10 @@
-import { act, ago, api, banner, btn, card, chart, compact, confirmBox, confirmRun, dec, deep, dialog, errorBox, formDialog, h, int, kpi, kv, listView, mini, mount, pct, pill, search, select, signed, skeleton, tabView, table, tabs, time, toLocalInput, toast, usd } from "../ui.js";
-import { logCols, logDrawer } from "./logs.js";
+import { act, ago, api, banner, btn, can, card, chart, compact, confirmBox, confirmRun, copy, dec, deep, dialog, errorBox, formDialog, h, int, kpi, kv, listView, mini, mount, pct, pill, search, seg, select, signed, skeleton, tabView, table, tabs, time, toLocalInput, toast, usd } from "../ui.js";
+import { compactLogCols, logDrawer, logsHref } from "./logs.js";
 import { orderCols, orderDrawer } from "./orders.js";
-import { customerLink, modelFinanceTable, railName, sub } from "./shared.js";
+import { customerLink, modelFinanceTable, otherFaces, railName, sub } from "./shared.js";
 import { tokenCols, tokenDrawer, tokenForm } from "./tokens.js";
 
-const tierPill = (t) => pill(t.name + (t.source === "manual" ? " · 手動" : ""), t.rank > 0 ? "accent" : "");
+const tierPill = (t, on = true) => (on ? pill(t.name + (t.source === "manual" ? " · 手動" : ""), t.rank > 0 ? "accent" : "") : pill(`${t.name}（未生效）`, "", "會員等級尚未啟用，不影響計費"));
 const statusPill = (u) => (u.status === "active" ? pill("正常", "ok") : pill("已停用", "bad"));
 const FILTERS = [["all", "全部客戶"], ["members", "會員"], ["paying", "付費客戶"], ["active", "7 天活躍"], ["disabled", "已停用"], ["negative", "負餘額"], ["internal", "內部帳號"]];
 const PASS = { active: ["有效", "ok"], paused: ["已暫停", "warn"], revoked: ["已撤銷", "bad"], expired: ["已過期", ""] };
@@ -13,6 +13,7 @@ export async function openCustomer(id, { after, onClose } = {}) {
   const dlg = dialog("客戶資料", skeleton(2), { drawer: true });
   dlg.el.addEventListener("close", () => onClose?.());
   let tab = "info";
+  let logType = "";
   let dirty = false;
   const refresh = async () => { dirty = true; await load(); };
   dlg.el.addEventListener("close", () => { if (dirty) after?.(); });
@@ -39,7 +40,7 @@ export async function openCustomer(id, { after, onClose } = {}) {
     { ok: "覆寫餘額", danger: true, review: (v) => ({ rows: [["餘額", deep(u.balanceDeep), deep(v.deep)]], note: "餘額會直接覆寫為新數值。" }) });
     const edit = () => formDialog(`編輯 ${u.username}`, [
       { k: "displayName", label: "顯示名稱", value: u.displayName },
-      { k: "group", label: "計費群組", type: "select", value: u.group, options: d.groups.map((g) => [g.name, `${g.name}${g.ratio != null ? ` ×${g.ratio}` : ""}${g.served ? "" : "（無可用渠道）"}`]) },
+      { k: "group", label: "計費群組", type: "select", value: u.group, options: d.groups.map((g) => [g.name, `${g.name}${g.ratio != null ? ` ×${g.ratio}` : ""}${g.served ? "" : "（無可用渠道）"}`]), disabled: can("owner") ? false : "修改計費群組需要擁有者權限" },
       { k: "remark", label: "備註", type: "textarea", value: u.remark, span: 2 },
     ], async (v) => { await act(base, { method: "PUT", body: v }); toast("已儲存"); refresh(); }, { review: true });
     const tier = () => formDialog(`指派會員等級 · ${u.username}`, [
@@ -50,7 +51,7 @@ export async function openCustomer(id, { after, onClose } = {}) {
     { ok: "指派等級", intro: d.membershipEnabled ? null : banner("info", "會員等級尚未啟用，指派結果暫不影響計費。"),
       review: d.membershipEnabled ? (v) => {
         const t = d.tiers.find((x) => x.id === v.tierId);
-        return { rows: [["會員等級", u.tier.name, t ? t.name : "依門檻自動判定"], ...(t ? [["計費群組", u.group, t.group || "default"], ["折扣", "—", `${t.discountPct}%`], ["到期時間", u.tier.expiresAt ? time(u.tier.expiresAt) : "—", v.expiresAt ? time(v.expiresAt) : "永久"]] : [])], note: "會員等級已啟用，此客戶的計費群組會立即更新。" };
+        return { rows: [["會員等級", u.tier.name, t ? t.name : "依門檻自動判定"], ...(t ? [["計費群組", u.group, t.group || "default"], ["折扣", `${d.tiers.find((x) => x.id === u.tier.tierId)?.discountPct || 0}%`, `${t.discountPct}%`], ["到期時間", u.tier.expiresAt ? time(u.tier.expiresAt) : "—", v.expiresAt ? time(v.expiresAt) : "永久"]] : [])], note: "會員等級已啟用，此客戶的計費群組會立即更新。" };
       } : false });
     const tokenMeta = async () => { const t = await api(`/tokens?user=${u.id}&limit=50`); return t; };
 
@@ -58,10 +59,10 @@ export async function openCustomer(id, { after, onClose } = {}) {
     const bar = h("div", { class: "drawer-tabs" });
     const views = {
       info: () => [
-        mini([["餘額", deep(u.balanceDeep)], ["累計消耗", deep(u.usedDeep)], ["累計付款", usd(u.paidUsd)], ["7 天用量", deep(u.weekDeep)]]),
+        mini([["累計消耗", deep(u.usedDeep)], ["累計付款", usd(u.paidUsd)], ["7 天用量", deep(u.weekDeep)]]),
         card("帳號", kv([
-          ["ID", `#${u.id}`], ["電郵", u.email || "—"], ["顯示名稱", u.displayName || "—"], ["狀態", statusPill(u)], ["群組", u.group],
-          ["會員等級", h("span", {}, tierPill(u.tier), u.tier.expiresAt ? ` 至 ${time(u.tier.expiresAt)}` : "")],
+          ["ID", `#${u.id}`], ["顯示名稱", u.displayName || "—"], ["狀態", statusPill(u)], ["群組", u.group],
+          ["會員等級", h("span", {}, tierPill(u.tier, d.membershipEnabled), u.tier.expiresAt ? ` 至 ${time(u.tier.expiresAt)}` : "")],
           ["兩步驗證", d.twoFactor ? "已啟用" : "未啟用"], ["註冊", time(u.createdAt)], ["最近登入", time(u.lastLoginAt)], ["最近活躍", time(u.lastActiveAt)],
           ["邀請人", d.inviter ? customerLink(d.inviter.id, d.inviter.username) : "—"],
           d.invitees.length ? ["邀請的客戶", h("span", { class: "chips", style: { justifyContent: "flex-end" } }, d.invitees.map((x) => customerLink(x.id, x.username)))] : null,
@@ -78,8 +79,8 @@ export async function openCustomer(id, { after, onClose } = {}) {
       usage: () => [
         mini([["30 天請求", int(us.requests)], ["Tokens", compact(us.tokens)], ["快取命中", pct(us.cacheHitRate)], ["毛利", signed(us.marginUsd, 3)]]),
         card("每日用量", chart(us.daily, [{ k: "deep", l: "Deep", c: "var(--c1)" }], { fmt: (v) => `${dec(v)} Deep`, axis: (v) => dec(v), label: "每日用量" })),
-        card("收支", kv([["計費金額", usd(us.sellUsd, 3)], ["實收收入", usd(us.recognizedUsd, 3)], ["上游成本", usd(us.costUsd, 3)], ["上游點數", dec(us.credits)], ["完整路由牌價", usd(us.flashFaceUsd, 3)], ["Eco 路由牌價", usd(us.ecoFaceUsd, 3)], us.otherFaceUsd ? ["其他模型牌價", usd(us.otherFaceUsd, 3)] : null])),
-        card("各模型", modelFinanceTable(us.models), { flush: true }),
+        card("收支", kv([["計費金額", usd(us.sellUsd, 3)], ["實收收入", usd(us.recognizedUsd, 3)], ["用量成本", usd(us.costUsd, 3)], ["上游點數", dec(us.credits)], ["DeepSeek 完整路由牌價", usd(us.flashFaceUsd, 3)], ["DeepSeek Eco 路由牌價", usd(us.ecoFaceUsd, 3)], ...otherFaces(us.models, us.otherFaceUsd)])),
+        card("各模型", modelFinanceTable(us.models, { onRow: (m) => { location.hash = logsHref({ user: u.id, model: m.model, range: "30d" }); } }), { flush: true }),
       ],
       orders: () => [
         card("訂單", table(orderCols(false), d.orders, { onRow: (o) => orderDrawer(o, { remote: d.refundsRemote, after: refresh }), emptyText: "尚無訂單", dense: true }), { flush: true, actions: h("a", { href: `#/orders?user=${u.id}&status=all` }, "全部") }),
@@ -90,18 +91,24 @@ export async function openCustomer(id, { after, onClose } = {}) {
         const meta = { groups: t.groups, models: t.models, after: refresh };
         return card("API 金鑰", table(tokenCols(false), t.items, { onRow: (x) => tokenDrawer(x, meta), emptyText: "尚無金鑰", dense: true }), { flush: true, actions: admin ? null : btn("新增金鑰", () => tokenForm(null, { ...meta, userId: u.id }), { sm: true, role: "owner", live: true }) });
       },
-      logs: () => card("最近日誌", table(logCols([], false), d.logs, { onRow: (l) => logDrawer(l), emptyText: "尚無日誌", dense: true }), { flush: true, actions: h("a", { href: `#/logs?user=${u.id}&range=7d` }, "全部") }),
+      logs: async () => {
+        const rows = logType ? (await api(`/logs?user=${u.id}&range=30d&type=${logType}&limit=20`)).items : d.logs;
+        return card("最近日誌", [h("div", { class: "filters" }, seg([["", "全部"], ["2", "成功請求"], ["5", `錯誤（30 天 ${int(d.errorCount)}）`]], logType, (v) => { logType = v; show(); }, "日誌類型")),
+          table(compactLogCols, rows, { onRow: (l) => logDrawer(l), emptyText: "沒有符合條件的日誌", dense: true })],
+        { flush: true, actions: h("a", { href: logsHref({ user: u.id, range: logType ? "30d" : "7d", type: logType }) }, "在日誌頁開啟") });
+      },
     };
     const show = async () => {
-      mount(bar, tabs([["info", "資料"], ["usage", "用量"], ["orders", `訂單（${d.orders.length}）`], ["tokens", `金鑰（${d.tokens.length}）`], ["logs", "日誌"]], tab, (t) => { tab = t; show(); }));
-      const my = tab;
-      try { const v = await views[my](); if (my === tab) mount(body, v); } catch (e) { mount(body, errorBox(e, show)); }
+      mount(bar, tabs([["info", "資料"], ["usage", "用量"], ["orders", `訂單（${d.orders.length}）`], ["tokens", `金鑰（${d.tokens.length}）`], ["logs", d.errorCount ? `日誌（${int(d.errorCount)} 錯誤）` : "日誌"]], tab, (t) => { tab = t; show(); }));
+      const my = `${tab}|${logType}`;
+      try { const v = await views[tab](); if (my === `${tab}|${logType}`) mount(body, v); } catch (e) { mount(body, errorBox(e, show)); }
     };
     mount(dlg.body, h("div", { class: "stack" },
-      h("div", { class: "row" }, statusPill(u), tierPill(u.tier), u.internal ? pill("內部帳號", "info") : null, h("span", { class: "grow" }),
+      h("div", { class: "row" }, statusPill(u), tierPill(u.tier, d.membershipEnabled), u.internal ? pill("內部帳號", "info") : null, h("b", { class: `num ${u.balanceDeep < 0 ? "neg" : ""}` }, `餘額 ${deep(u.balanceDeep)}`), h("span", { class: "grow" }),
         btn("調整餘額", balance, { tone: "primary", sm: true, role: admin ? "owner" : "operator", live: true }),
         btn("編輯", edit, { sm: true, role: admin ? "owner" : "operator", live: true }),
         btn("會員等級", tier, { sm: true, role: "owner" })),
+      u.email ? h("div", { class: "row sm-t" }, h("span", { class: "muted wrap-any" }, u.email), btn("複製電郵", () => copy(u.email), { sm: true, tone: "ghost" }), h("a", { class: "btn sm ghost", href: `mailto:${u.email}` }, "寄信")) : null,
       d.passHold ? banner("warn", "此客戶有進行中的通行證額度暫扣。") : null,
       bar, body));
     await show();
@@ -199,11 +206,11 @@ export default async function (ctx) {
       },
       render: (d, f, sort) => table([
         { t: "客戶", sort: "name", f: (u) => [u.username, sub(`#${u.id} · ${u.email || "無電郵"}`)] },
-        { t: "等級 / 群組", f: (u) => h("div", { class: "chips" }, tierPill(u.tier), pill(u.group), u.internal ? pill("內部", "info") : null) },
+        { t: d.membershipEnabled ? "等級 / 群組" : "群組 / 等級（未啟用）", f: (u) => h("div", { class: "chips" }, d.membershipEnabled ? [tierPill(u.tier), pill(u.group)] : [pill(u.group), u.tier.rank > 0 || u.tier.source === "manual" ? tierPill(u.tier, false) : null], u.internal ? pill("內部", "info") : null) },
         { t: "狀態", f: statusPill },
         { t: "餘額（Deep）", r: true, sort: "balance", f: (u) => h("span", { class: u.balanceDeep < 0 ? "neg" : "" }, dec(u.balanceDeep)) },
-        { t: "累計消耗", r: true, sort: "usage", hide: true, f: (u) => dec(u.usedDeep) },
-        { t: "7 天用量", r: true, sort: "week", f: (u) => [dec(u.weekDeep), sub(`${int(u.weekRequests)} 次`)] },
+        { t: "累計消耗（Deep）", r: true, sort: "usage", hide: true, f: (u) => dec(u.usedDeep) },
+        { t: "7 天用量（Deep）", r: true, sort: "week", f: (u) => [dec(u.weekDeep), sub(`${int(u.weekRequests)} 次`)] },
         { t: "累計付款", r: true, sort: "paid", f: (u) => (u.paidOrders ? usd(u.paidUsd) : "—") },
         { t: "最近活躍", sort: "last", f: (u) => (u.lastActiveAt ? ago(u.lastActiveAt) : "—") },
       ], d.items, { sort, onRow: (u) => open(u.id), emptyText: "沒有符合條件的客戶" }),

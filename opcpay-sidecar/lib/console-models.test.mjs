@@ -36,7 +36,7 @@ process.env.CD_NEWAPI_ADMIN_TOKEN = "test";
 
 const pricing = await import("./pricing.js");
 const { syncNewApiCacheRatio } = await import("./site-config.js");
-const { normalizeConsoleModels, writeConsoleModels } = await import("./console-models.js");
+const { normalizeConsoleModels, writeConsoleModels, normalizeConsoleTiers, writeConsoleTiers } = await import("./console-models.js");
 
 try {
   assert.equal(normalizeConsoleModels({ "kimi-k3.2-flash": { cache_ratio: 0.02 } }), null);
@@ -45,10 +45,14 @@ try {
     flat: { flat_input: 0.2, cache_ratio: 0.05, cache_free: true },
     tiered: { flat_input: null, cache_ratio: 0.1, cache_free: false },
   }));
+  assert.equal(normalizeConsoleTiers({ default: 5 }), null);
+  assert.equal(normalizeConsoleTiers({ tier_gold: 95 }), null);
+  writeConsoleTiers(normalizeConsoleTiers({ tier_gold: 10 }));
   for (const now of [new Date("2026-12-28T07:00:00Z"), new Date("2026-12-28T12:00:00Z")]) {
     const sync = await pricing.syncNewApiGroupRatio(pricing.defaultPricing(now), now);
     assert.equal(sync.ok, true, sync.detail);
     assert.ok(Math.abs(2 * options.ModelRatio.flat * options.GroupRatio.default - 0.2) < 1e-9);
+    assert.equal(options.GroupRatio.tier_gold, Math.round(options.GroupRatio.default * 0.9 * 1e4) / 1e4);
     assert.equal(options.ModelRatio.tiered, 0.2);
     assert.equal(options.ModelRatio["deepseek-v4.1-flash"], 0.15);
   }

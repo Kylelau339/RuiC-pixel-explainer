@@ -54,7 +54,13 @@ export function createRouting({ cfg, gateway }) {
   }
 
   async function write(mutate) {
-    const doc = read();
+    let doc = {};
+    try {
+      doc = JSON.parse(fs.readFileSync(file, "utf8"));
+      if (!doc || typeof doc !== "object" || Array.isArray(doc)) throw new Error("invalid");
+    } catch (e) {
+      if (e.code !== "ENOENT") throw new HttpError(503, "routing_config_unreadable", "無法讀取路由閘道設定檔，已停止寫入以免覆蓋現有設定");
+    }
     doc.settings ||= {};
     doc.models ||= [];
     doc.hidden_models ||= [];

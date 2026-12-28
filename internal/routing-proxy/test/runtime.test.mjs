@@ -129,3 +129,38 @@ test("Kimi keeps its built-in routing whatever the runtime config says", async (
   assert.ok(health.public_models.includes("kimi-k3.2-flash"));
   assert.equal(health.runtime_config, 1);
 });
+
+test("published models hide upstream ids, cap omitted limits, and block alternate spellings", async () => {
+  await configure({
+    revision: "r2",
+    models: [{ id: "mapped-model", upstream: "vendor-x1", max_tokens: 40 }],
+    hidden_models: ["old-model"],
+  });
+  const post = (p, body, type = "application/json") => fetch(`${base}${p}`, { method: "POST", headers: { "content-type": type }, body });
+  await chat("mapped-model");
+  assert.equal(seen.at(-1).max_tokens, 40);
+  await post("/v1/responses", JSON.stringify({ model: "mapped-model", input: "hi", max_output_tokens: 900 }));
+  assert.equal(seen.at(-1).max_output_tokens, 40);
+  await post("/v1/responses", JSON.stringify({ model: "mapped-model", input: "hi" }));
+  assert.equal(seen.at(-1).max_output_tokens, 40);
+  assert.equal((await post("/v1/messages", JSON.stringify({ Model: "old-model" }), "text/plain")).status, 400);
+  assert.equal((await post("/v1/images/edits", "model=old-model", "application/x-www-form-urlencoded")).status, 400);
+  const form = '--b\r\nContent-Disposition: form-data; name="model"\r\n\r\nold-model\r\n--b--\r\n';
+  assert.equal((await post("/v1/audio/transcriptions", form, "multipart/form-data; boundary=b")).status, 400);
+  assert.equal((await fetch(`${base}/v1/realtime?model=old-model`)).status, 400);
+  const listed = await (await fetch(`${base}/v1/models/vendor-x1`)).json();
+  assert.equal(listed.error.code, "model_not_found");
+  fs.rmSync(file);
+  await rtGet();
+});
+
+test("the gateway resolves the same token New API uses", async () => {
+  const { requestTokenKey } = await import("../lib/newapi-identity.js");
+  const key = (p, headers) => requestTokenKey({ headers }, new URL(p, "http://x"));
+  assert.equal(key("/v1/chat/completions", { authorization: "Bearer sk-abc-12", "x-api-key": "other" }), "abc");
+  assert.equal(key("/v1/messages", { authorization: "Bearer sk-abc", "x-api-key": "sk-def" }), "def");
+  assert.equal(key("/v1beta/models?key=sk-q", { authorization: "Bearer sk-abc" }), "q");
+  assert.equal(key("/v1beta/models?key=sk-q", { "x-goog-api-key": "sk-g" }), "g");
+  assert.equal(key("/v1/realtime", { authorization: "Bearer sk-abc", "sec-websocket-protocol": "realtime, openai-insecure-api-key.sk-ws" }), "ws");
+  assert.equal(key("/v1/chat/completions", { "mj-api-secret": "sk-mj" }), "mj");
+});

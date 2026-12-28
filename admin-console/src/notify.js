@@ -23,11 +23,11 @@ export function createNotify({ cfg, store }) {
     }
   }
 
-  async function push({ key, level = "info", title, body = "", mail = false, force = false, link = "" }) {
+  async function push({ key, level = "info", title, body = "", mail = false, force = false, link = "", cooldownHours }) {
     const r = rules();
     if (!force) {
       const last = db.prepare("SELECT id, at, delivery FROM notifications WHERE key = ? ORDER BY at DESC LIMIT 1").get(key);
-      if (last && Date.now() - last.at < r.cooldownHours * 36e5) {
+      if (last && Date.now() - last.at < (cooldownHours || r.cooldownHours) * 36e5) {
         const undelivered = last.delivery.startsWith("failed") || last.delivery === "held_readonly";
         if (!undelivered || !mail || !r.email || !cfg.writes || Date.now() - last.at < 10 * 60e3) return null;
         const delivery = await send(cfg.alertTo, `[CacheDeep] ${title}`, `${body}\n\n${cfg.publicUrl}/${link}`);
@@ -45,11 +45,11 @@ export function createNotify({ cfg, store }) {
     const open = store.doc("alerts", {});
     const next = {};
     for (const a of active) {
-      next[a.key] = open[a.key] || { title: a.title, since: Date.now(), link: a.link || "" };
+      next[a.key] = open[a.key] || { title: a.title, since: Date.now(), link: a.link || "", mail: a.mail !== false };
       await push({ mail: true, ...a });
     }
     for (const [key, prev] of Object.entries(open)) {
-      if (!next[key]) await push({ key: `${key}:ok`, level: "success", title: `已恢復：${prev.title}`, link: prev.link, mail: true, force: true });
+      if (!next[key]) await push({ key: `${key}:ok`, level: "success", title: `已恢復：${prev.title}`, link: prev.link, mail: prev.mail !== false, force: true });
     }
     store.putDoc("alerts", next);
   }
@@ -64,6 +64,9 @@ export function createNotify({ cfg, store }) {
     const seen = new Set();
     return list.filter((u) => u.status === "active" && u.role < 10 && /@/.test(u.email || "") && !seen.has(u.email.toLowerCase()) && seen.add(u.email.toLowerCase()));
   }
+
+  const stale = store.doc("broadcasts", []);
+  if (stale.some((b) => !b.done)) store.putDoc("broadcasts", stale.map((b) => (b.done ? b : { ...b, done: true, interrupted: true })));
 
   async function broadcast(users, input, by) {
     const subject = str(input.subject, 120);
@@ -84,7 +87,7 @@ export function createNotify({ cfg, store }) {
       }
       rec.done = true;
       persist();
-    })().catch(() => {});
+    })().catch(() => { Object.assign(rec, { done: true, interrupted: true }); try { persist(); } catch {} });
     return rec;
   }
 

@@ -3378,6 +3378,10 @@ async function loadPassAdmin() {
       tr.addEventListener("click", () => void showPassDetail(row.id));
       tbody?.appendChild(tr);
     });
+    adminPassCards = rows.flatMap((row) =>
+      (Array.isArray(row.cards) ? row.cards : []).map((card) => ({ ...card, user_id: row.user_id }))
+    );
+    paintAdminPassCards();
   } catch (e) {
     if (note) note.textContent = `通行證載入失敗：${e.message || e}`;
   }
@@ -3510,36 +3514,84 @@ function collectPassEngineConfig() {
   return cfg;
 }
 
-function paintPassCardRefunds(passId, pass) {
-  const box = $("#passCardRefunds");
-  if (!box) return;
-  box.innerHTML = "";
-  const cards = Array.isArray(pass?.cards) ? pass.cards : [];
-  box.hidden = cards.length === 0;
-  for (const card of cards) {
-    const line = document.createElement("p");
-    line.className = "cd-admin_note";
-    line.textContent = `${card.name || card.id} · ${card.status} `;
+const ADMIN_CARD_STATUS = {
+  unused: "未使用",
+  queued: "排隊中",
+  active: "生效中",
+  expired: "已過期",
+  refunded: "已退款",
+};
+const ADMIN_CARD_KIND = { day: "日卡", week: "週卡", month: "月卡" };
+let adminPassCards = [];
+
+function paintAdminPassCards() {
+  const tbody = $("#passCardRows");
+  if (!tbody) return;
+  const counts = Object.fromEntries(Object.keys(ADMIN_CARD_STATUS).map((key) => [key, 0]));
+  for (const card of adminPassCards) {
+    if (card.status in counts) counts[card.status] += 1;
+  }
+  if ($("#passCardCounts")) {
+    $("#passCardCounts").textContent = Object.entries(ADMIN_CARD_STATUS)
+      .map(([key, label]) => `${label} ${counts[key]}`)
+      .join(" · ");
+  }
+  const filter = $("#passCardFilter")?.value || "";
+  const shown = adminPassCards.filter((card) => !filter || card.status === filter);
+  tbody.innerHTML = "";
+  for (const card of shown) {
+    const tr = document.createElement("tr");
+    tr.dataset.cardId = card.id;
+    tr.dataset.cardStatus = card.status;
+    const status = card.activating ? "啟用確認中" : ADMIN_CARD_STATUS[card.status] || card.status;
+    tr.innerHTML = `
+      <td><code>${escapeHtml(String(card.user_id || ""))}</code></td>
+      <td>${escapeHtml(String(card.name || card.sku_id || "—"))}</td>
+      <td>${escapeHtml(ADMIN_CARD_KIND[card.kind] || String(card.kind || "—"))}</td>
+      <td>${escapeHtml(String(card.paid_at || "—"))}</td>
+      <td>${escapeHtml(String(card.valid_from || "—"))}</td>
+      <td>${escapeHtml(String(card.valid_until || "—"))}</td>
+      <td>${escapeHtml(String(status))}</td>
+      <td></td>`;
+    const cell = tr.lastElementChild;
     if (card.refundable) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "cd-admin_btn";
       btn.textContent = "登記退款";
-      btn.addEventListener("click", async () => {
-        if (!window.confirm("登記此未使用卡片為已退款？款項須另行退回。")) return;
-        btn.disabled = true;
-        try {
-          await postPassAdmin("/admin/passes/refund-card", { user_id: pass.user_id, card_id: card.id });
-          await showPassDetail(passId);
-        } catch (e) {
-          line.textContent = e.message || "退款登記失敗";
-        }
-      });
-      line.appendChild(btn);
-    } else if (card.status !== "refunded") {
-      line.textContent += "不可退款";
+      btn.addEventListener("click", () => void refundAdminPassCard(card, btn));
+      cell.appendChild(btn);
+    } else {
+      cell.textContent = card.status === "refunded" ? "—" : "不可退款";
     }
-    box.appendChild(line);
+    tbody.appendChild(tr);
+  }
+  const note = $("#passCardNote");
+  if (note && !shown.length) {
+    note.hidden = false;
+    note.textContent = "尚無卡片。";
+  } else if (note && note.textContent === "尚無卡片。") {
+    note.hidden = true;
+  }
+}
+
+async function refundAdminPassCard(card, btn) {
+  if (!window.confirm(`登記「${card.name || card.id}」為已退款？款項須另行退回。`)) return;
+  const note = $("#passCardNote");
+  btn.disabled = true;
+  try {
+    await postPassAdmin("/admin/passes/refund-card", { user_id: card.user_id, card_id: card.id });
+    await loadPassAdmin();
+    if (note) {
+      note.hidden = false;
+      note.textContent = "已登記退款。";
+    }
+  } catch (e) {
+    btn.disabled = false;
+    if (note) {
+      note.hidden = false;
+      note.textContent = `退款登記失敗：${e.body?.message || e.message || e}`;
+    }
   }
 }
 
@@ -3550,7 +3602,6 @@ async function showPassDetail(id) {
     const data = await payAdminFetch(`/admin/passes/${encodeURIComponent(id)}`);
     box.hidden = false;
     box.textContent = JSON.stringify(data.pass || data, null, 2);
-    paintPassCardRefunds(id, data.pass);
   } catch (e) {
     box.hidden = false;
     box.textContent = e.message || "detail failed";
@@ -4205,6 +4256,7 @@ wireRouteMix();
 wireDetectors();
 wireProviders();
 $("#passReloadBtn")?.addEventListener("click", () => void loadPassAdmin());
+$("#passCardFilter")?.addEventListener("change", paintAdminPassCards);
 $("#passStatusFilter")?.addEventListener("change", () => void loadPassAdmin());
 $("#passUserFilter")?.addEventListener("change", () => void loadPassAdmin());
 $("#passUserFilter")?.addEventListener("keydown", (event) => {

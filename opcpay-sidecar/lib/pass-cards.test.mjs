@@ -21,7 +21,7 @@ const { admitPassRequest } = await import("./pass-admit.js");
 const { releasePassSlot } = await import("./pass-slots.js");
 const { appendUsage } = await import("./pass-usage-ledger.js");
 const { extendPass, revokePass } = await import("./pass-admin-ops.js");
-const { refundAdminCard } = await import("./pass-admin.js");
+const { listAdminPasses, refundAdminCard } = await import("./pass-admin.js");
 const { handlePassHttp } = await import("./pass-routes.js");
 const ui = await import("../../internal/cachedeep-web/public/volt/pass-cards.js");
 
@@ -366,6 +366,25 @@ await test("unused cards can be refunded and activated cards cannot", async () =
   await assert.rejects(() => h.service.activateCard({ userId, cardId: late.id }), (e) => e.body?.error === "card_refunded");
   assert.equal(store.getPassCard(late.id).state, "refunded");
   assert.equal(h.state.refundCalls, 0);
+});
+
+await test("admin ledger lists every card state", async () => {
+  const h = harness();
+  h.clock.ms = Date.now() - 2 * DAY;
+  const userId = "cd_uid_115";
+  const [old] = await buy(h, userId, "buy_m1");
+  await h.service.activateCard({ userId, cardId: old.id });
+  h.clock.ms = Date.now() - 1000;
+  const [live] = await buy(h, userId, "buy_m2");
+  const [next] = await buy(h, userId, "buy_m3");
+  await buy(h, userId, "buy_m4");
+  const [back] = await buy(h, userId, "buy_m5");
+  await h.service.activateCard({ userId, cardId: live.id });
+  await h.service.activateCard({ userId, cardId: next.id });
+  await refundAdminCard({ userId, cardId: back.id, actor: "t" });
+  const cards = listAdminPasses({ user: userId }).passes.flatMap((row) => row.cards);
+  assert.deepEqual(cards.map((c) => c.status).sort(), ["active", "expired", "queued", "refunded", "unused"]);
+  assert.equal(cards.filter((c) => c.refundable).length, 1);
 });
 
 await test("legacy redeem uses up a card and cannot reuse card keys", async () => {

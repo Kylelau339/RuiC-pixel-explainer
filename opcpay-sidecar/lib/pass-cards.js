@@ -127,7 +127,22 @@ export function syncPassCards(userId) {
   for (const sale of sales) {
     if (!sale.redeemedAt || !sale.consumeId) continue;
     const ent = getEntitlementByRedeemKey(userId, sale.consumeId);
-    if (!ent || ent.cardId) continue;
+    if (ent?.cardId) continue;
+    if (!ent) {
+      const own = listPassCards(userId).filter((row) => row.passId === sale.id);
+      if (own.some((row) => row.consumeKey === sale.consumeId)) continue;
+      const card = own.find((row) => row.state === "unused");
+      if (card) {
+        updatePassCard(card.id, {
+          state: "activated",
+          consumeKey: sale.consumeId,
+          activatedAt: sale.redeemedAt,
+          legacyFrom: sale.validFrom || sale.redeemedAt,
+          legacyUntil: sale.validUntil || null,
+        });
+      }
+      continue;
+    }
     const card = listPassCards(userId).find(
       (row) => row.passId === sale.id && row.state === "unused" && !claimed.has(row.id)
     );
@@ -185,6 +200,11 @@ export function reflowQueuedCards(userId, nowMs = Date.now()) {
   }
 }
 
+function legacyWindow(card) {
+  if (card.state !== "activated" || !card.legacyUntil) return null;
+  return { validFrom: card.legacyFrom, validUntil: card.legacyUntil, planId: card.planId };
+}
+
 export function cardStatus(card, ent, nowMs) {
   if (card.state === "refunded") return "refunded";
   if (ent) {
@@ -199,7 +219,8 @@ export function cardStatus(card, ent, nowMs) {
   return "unused";
 }
 
-export function publicPassCard(card, ent, nowMs, config = readPassEngineConfig()) {
+export function publicPassCard(card, entitlement, nowMs, config = readPassEngineConfig()) {
+  const ent = entitlement || legacyWindow(card);
   const status = cardStatus(card, ent, nowMs);
   const { plan, windowMs, kind } = cardPlan(ent ? { ...card, planId: ent.planId || card.planId } : card, config);
   const until = ent ? Date.parse(ent.validUntil || "") : NaN;

@@ -6,13 +6,14 @@ import { passConfigured } from "./pass-config.js";
 import { createPassClient } from "./pass-client.js";
 import {
   getPassLedger,
+  listEntitlements,
   listPassEvents,
   listPassLedger,
   savePassLedger,
 } from "./pass-store.js";
 import { createPassService, evaluatePassGate } from "./pass-service.js";
 import { cardEntitlement, publicPassCard, syncPassCards } from "./pass-cards.js";
-import { appendPassAudit } from "./pass-engine-config.js";
+import { appendPassAudit, readPassEngineConfig } from "./pass-engine-config.js";
 import { resolvePayUserId } from "./session.js";
 import { getUserById } from "./newapi.js";
 import { listAllUserConsumeLogs, mapUsageRow } from "./user-usage.js";
@@ -142,6 +143,23 @@ export function buildPassSummary(now = new Date()) {
   };
 }
 
+/** Cards grouped by sale id, synced once per user. */
+function cardsBySale(rows, nowMs) {
+  const config = readPassEngineConfig();
+  const bySale = new Map();
+  const users = new Set(rows.filter((row) => row.paidAt && row.userId).map((row) => row.userId));
+  for (const userId of users) {
+    const cards = syncPassCards(userId);
+    const entitlements = listEntitlements(userId);
+    for (const card of cards) {
+      const list = bySale.get(card.passId) || [];
+      list.push(publicPassCard(card, cardEntitlement(card, entitlements), nowMs, config));
+      bySale.set(card.passId, list);
+    }
+  }
+  return bySale;
+}
+
 export function listAdminPasses(query = {}) {
   const nowMs = Date.now();
   const status = String(query.status || "").trim();
@@ -149,8 +167,10 @@ export function listAdminPasses(query = {}) {
   const user = String(query.user || query.user_id || "").trim().toLowerCase();
   const from = query.from ? Date.parse(query.from) : null;
   const to = query.to ? Date.parse(query.to) : null;
-  const rows = listPassLedger()
-    .map((row) => publicPass(row, nowMs))
+  const ledger = listPassLedger();
+  const cards = cardsBySale(ledger, nowMs);
+  const rows = ledger
+    .map((row) => ({ ...publicPass(row, nowMs), cards: cards.get(row.id) || [] }))
     .filter((row) => (status ? row.status === status : true))
     .filter((row) => (sku ? row.sku_id === sku : true))
     .filter((row) =>

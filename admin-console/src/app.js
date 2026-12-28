@@ -161,7 +161,7 @@ export function createApp(cfg) {
       scopes = row ? parseJson(row.scopes, []) : [];
     }
     let backups = [];
-    try { backups = fs.readdirSync(path.join(cfg.dataDir, "backups")).filter((f) => f.endsWith(".db")).sort().reverse(); } catch {}
+    try { backups = store.backups(); } catch {}
     return {
       gateway: gateway.configured, missingScopes: scopes ? required.filter((s) => !scopes.includes(s)) : [], mail: Boolean(cfg.resendKey), vision: Boolean(cfg.visionKey), writes: cfg.writes,
       secretKey: Boolean(cfg.secretKey), requireTotp: cfg.requireTotp, host: cfg.allowedHost, sidecar: await gateway.knownFeatures(), backups: backups.slice(0, 3),

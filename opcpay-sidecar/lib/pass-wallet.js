@@ -453,12 +453,18 @@ async function preparePassWalletOnce({ leaseId, userId, officialMicroUsd, model,
   });
 }
 
-/** Whether an unconfirmed hold credit reached the wallet. null when unknown. */
+const HOLD_CREDIT_UNCLEAR_MS = 60_000;
+
+/**
+ * Whether an unconfirmed hold credit reached the wallet. null when unknown.
+ * Quota logs can be written late, so a log never proves which credit landed. The balance
+ * decides, and logs only account for other top-ups. Unclear cases end as not landed, so
+ * settlement never removes quota the user owns.
+ */
 async function holdCreditLanded(hold, deps) {
   const amount = Math.max(0, Math.round(Number(hold.added) || 0));
   if (!(amount > 0)) return true;
   let otherAdds = 0;
-  // Without the pre-credit snapshot, an older credit of the same amount looks identical.
   if (Array.isArray(hold.credit_seen_log_ids)) {
     const listed = await listAdjustLogs(hold, Date.parse(hold.at || "") || Date.now(), deps);
     if (!listed.ok) return null;
@@ -467,14 +473,21 @@ async function holdCreditLanded(hold, deps) {
     for (const log of listed.items) {
       const id = logIdOf(log);
       if (!id || seen.has(id) || !isQuotaAddLog(log)) continue;
-      const added = quotaAddAmount(log);
-      if (added === amount && !claimed.has(id)) return true;
-      otherAdds += added || 0;
+      const added = quotaAddAmount(log) || 0;
+      if (added !== amount || claimed.has(id)) otherAdds += added;
     }
   }
   const current = await readQuota(hold.apiId, deps);
   if (current == null) return null;
-  return current - Number(hold.credit_before || 0) - otherAdds >= amount;
+  const rise = current - Number(hold.credit_before || 0);
+  // A late log may describe a top-up already in credit_before, so try both with and without it.
+  const gap = (base) => Math.min(Math.abs(rise - base), Math.abs(rise - base - otherAdds));
+  const landedGap = gap(amount);
+  const missedGap = gap(0);
+  if (Math.min(landedGap, missedGap) > amount / 2) {
+    return Date.now() - (Date.parse(hold.at || "") || 0) < HOLD_CREDIT_UNCLEAR_MS ? null : false;
+  }
+  return landedGap < missedGap;
 }
 
 function logCacheTokens(log) {

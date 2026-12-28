@@ -129,6 +129,8 @@ const log = (id, extra = {}) => ({ id, model_name: "deepseek-v4.1-flash", prompt
     { name: "older same-amount credit", prior: true, move: () => {}, landed: false },
     { name: "unrelated top-up during the credit", move: (w) => { w.quota += need * 2; w.adjust.push(addLog("topup", need * 2)); }, own: need * 2, landed: false },
     { name: "landed with its log", prior: true, move: (w) => { w.quota += need; w.adjust.push(addLog("mine", need)); }, landed: true },
+    { name: "older same-amount credit logged late", move: (w) => { w.adjust.push(addLog("late", need)); }, landed: false },
+    { name: "landed while an older top-up is logged late", move: (w) => { w.quota += need; w.adjust.push(addLog("late", need * 3)); }, landed: true },
     { name: "landed before its log", prior: true, move: (w) => { w.quota += need; }, landed: true },
   ];
   for (const [i, c] of cases.entries()) {
@@ -145,6 +147,29 @@ const log = (id, extra = {}) => ({ id, model_name: "deepseek-v4.1-flash", prompt
     assert.equal(readHolds().holds[leaseId].settled, true, c.name);
     assert.equal(w.quota, c.own || 0, c.name);
     assert.equal(w.debits.length, c.landed ? 1 : 0, c.name);
+  }
+
+  // A top-up whose log is late leaves the outcome open, then stays with the user.
+  for (const logged of [true, false]) {
+    const id = logged ? "231" : "232";
+    const leaseId = `fix_credit_topup_${id}`;
+    const w = fakeWallet(Number(id), 0);
+    w.deps.credit = async () => {
+      w.quota += need * 2;
+      return { ok: false, error: "timeout" };
+    };
+    await wallet.preparePassWallet({ leaseId, userId: id, officialMicroUsd: 1_000_000 }, w.deps);
+    assert.equal(readHolds().holds[leaseId].settled, false);
+    if (logged) w.adjust.push(addLog("topup", need * 2));
+    else {
+      const h = readHolds();
+      h.holds[leaseId].at = new Date(Date.now() - 120_000).toISOString();
+      fs.writeFileSync(holdsFile, JSON.stringify(h));
+    }
+    await wallet.settlePassWallet(leaseId, { released: true }, w.deps);
+    assert.equal(readHolds().holds[leaseId].settled, true);
+    assert.equal(w.quota, need * 2);
+    assert.equal(w.debits.length, 0);
   }
 
   // An unreadable balance keeps the hold open until the outcome is known.

@@ -8,7 +8,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>CacheDeep · 定價｜官方一半價，快取命中再低</title>
-<meta name="description" content="官方一半價。快取命中價格再低。官方高峰 $0.30/$0.006/$1.20 對 CacheDeep 低峰 $0.075/$0.0015/$0.30（每 1M）。公開模型 deepseek-v4.1-flash。" />
+<meta name="description" content="官方一半價。快取命中價格再低。官方高峰 $0.30/$0.006/$1.20 對 CacheDeep 低峰 $0.075/$0.0015/$0.30（每 1M）。公開模型 deepseek-v4.1-flash、kimi-k3.2-flash。" />
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
 <link rel="canonical" href="https://cachedeep.com/pricing/" />
 <link rel="alternate" hreflang="zh-Hant" href="https://cachedeep.com/pricing/" />
@@ -16,7 +16,7 @@
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="CacheDeep" />
 <meta property="og:title" content="CacheDeep · 定價｜官方一半價，快取命中再低" />
-<meta property="og:description" content="官方一半價。快取命中價格再低。官方高峰對 CacheDeep 低峰。公開模型 deepseek-v4.1-flash。" />
+<meta property="og:description" content="官方一半價。快取命中價格再低。官方高峰對 CacheDeep 低峰。公開模型 deepseek-v4.1-flash、kimi-k3.2-flash。" />
 <meta property="og:url" content="https://cachedeep.com/pricing/" />
 <meta property="og:image" content="https://cachedeep.com/og.jpg?v=api103" />
 <meta property="og:locale" content="zh_Hant" />
@@ -35,7 +35,7 @@
   "@type": "WebPage",
   "name": "CacheDeep 定價",
   "url": "https://cachedeep.com/pricing/",
-  "description": "官方一半價。快取命中價格再低。公開模型 deepseek-v4.1-flash。",
+  "description": "官方一半價。快取命中價格再低。公開模型 deepseek-v4.1-flash、kimi-k3.2-flash。",
   "isPartOf": { "@type": "WebSite", "name": "CacheDeep", "url": "https://cachedeep.com/" }
 }
 </script>
@@ -469,6 +469,29 @@ footer { border-top: 1px solid var(--line); padding: 48px 0 28px; margin-top: 24
               </tbody>
             </table>
             <p class="compare-caption">官方高峰 → 我們低峰 · <b>省 75%</b>。完整價目見 <a href="/docs/#cache">文件</a>。</p>
+            <table class="compare-table" id="kimi-pricing" aria-label="kimi-k3.2-flash 價目" style="margin-top:40px">
+              <thead>
+                <tr>
+                  <th scope="col" style="text-transform:none">kimi-k3.2-flash</th>
+                  <th scope="col" class="ours">全日同一價格</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">輸入 · 未命中</th>
+                  <td class="ours"><span class="amt">$0.15</span><span class="unit">/ 1M</span></td>
+                </tr>
+                <tr>
+                  <th scope="row">輸入 · 快取命中</th>
+                  <td class="ours"><span class="amt">$0.003</span><span class="unit">/ 1M</span></td>
+                </tr>
+                <tr>
+                  <th scope="row">輸出</th>
+                  <td class="ours"><span class="amt">$0.60</span><span class="unit">/ 1M</span></td>
+                </tr>
+              </tbody>
+            </table>
+            <p class="compare-caption">kimi-k3.2-flash 不區分高峰與離峰。</p>
           </div>
           <div class="calc" data-reveal="right">
             <div class="calc-head">
@@ -553,6 +576,7 @@ footer { border-top: 1px solid var(--line); padding: 48px 0 28px; margin-top: 24
             <ul class="connect-list">
               <li><span class="k">Base</span><code>https://api.cachedeep.com/v1</code></li>
               <li><span class="k">模型</span><code>deepseek-v4.1-flash</code></li>
+              <li><span class="k">模型</span><code>kimi-k3.2-flash</code></li>
             </ul>
             <div class="connect-actions">
               <a class="btn btn-primary" href="/console/?auth=signup">免費試用</a>

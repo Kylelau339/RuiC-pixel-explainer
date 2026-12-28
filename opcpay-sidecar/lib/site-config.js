@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 
 const MODEL = "deepseek-v4.1-flash";
 const ECO_MODEL = "deepseek-v4.1-flash-eco";
+const KIMI_MODEL = "kimi-k3.2-flash";
 const DEFAULT_CACHE_RATIO = 0.02;
 const FREE_CACHE_RATIO = 0;
 
@@ -157,7 +158,7 @@ export function mergeSiteConfig(partial) {
  */
 export async function syncNewApiCacheRatio(cacheHitFree) {
   const ratio = cacheHitFree ? FREE_CACHE_RATIO : DEFAULT_CACHE_RATIO;
-  const desired = { [MODEL]: ratio, [ECO_MODEL]: ratio };
+  const desired = { [MODEL]: ratio, [ECO_MODEL]: ratio, [KIMI_MODEL]: ratio };
   const base =
     process.env.CD_NEWAPI_BASE || "http://127.0.0.1:3001";
   const token =
@@ -260,7 +261,7 @@ export async function syncNewApiCacheRatio(cacheHitFree) {
     const putText = await putRes.text();
     result.ok = putRes.ok;
     result.detail = putRes.ok
-      ? `CacheRatio synced → ${MODEL}=${ratio}, ${ECO_MODEL}=${ratio}`
+      ? `CacheRatio synced → ${MODEL}=${ratio}, ${ECO_MODEL}=${ratio}, ${KIMI_MODEL}=${ratio}`
       : `option_put_${putRes.status}: ${putText.slice(0, 200)}`;
   } catch (e) {
     result.detail = `option_sync_error: ${e.message}`;

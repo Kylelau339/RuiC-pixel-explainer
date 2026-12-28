@@ -222,6 +222,10 @@ export function applyPricingToDom(pricing, root = document) {
   const offOfficial = pricing.official_off_peak || FALLBACK_PRICING.official_off_peak;
   const oursPeak = std.peak || FALLBACK_PRICING.standard.peak;
   const oursOff = std.off_peak || FALLBACK_PRICING.standard.off_peak;
+  const kimi =
+    (Array.isArray(pricing.models) &&
+      pricing.models.find((m) => m?.model === "kimi-k3.2-flash")) ||
+    oursPeak;
   const money = (n, d = 2) => `$${Number(n).toFixed(d)}`;
   // Compact hero amounts: avoid $0.150 / $0.0030 when peak window is active.
   // Trim padding zeros only beyond minFrac (keep $0.30, drop $0.150).
@@ -252,6 +256,9 @@ export function applyPricingToDom(pricing, root = document) {
       "ours.offpeak.miss": money(oursOff.input_miss, 3),
       "ours.offpeak.hit": money(oursOff.input_cache_hit, 4),
       "ours.offpeak.out": money(oursOff.output, 2),
+      "kimi.miss": money(kimi.input_miss, 2),
+      "kimi.hit": money(kimi.input_cache_hit, 3),
+      "kimi.out": money(kimi.output, 2),
       "peak.miss": money(peak.input_miss, 2),
       "peak.hit": money(peak.input_cache_hit, 3),
       "peak.out": money(peak.output, 2),

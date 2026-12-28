@@ -30,3 +30,7 @@ sudo /opt/cachedeep/scripts/od-channel-health-reaper.sh
 ```
 
 VPS copies under `/opt/cachedeep/scripts/` are authoritative for ops.
+
+## Kimi
+
+`enable-kimi-model.py` adds the public `kimi-k3.2-flash` ability. See `docs/kimi-public-model.md` for the deploy order.

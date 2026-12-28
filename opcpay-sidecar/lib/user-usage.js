@@ -12,6 +12,8 @@ import {
 import {
   FLASH_MODEL,
   ECO_MODEL,
+  KIMI_MODEL,
+  isKimiLog,
   parseRange,
   rangeWindow,
   burnUsdFromLog,
@@ -30,8 +32,9 @@ function parseOther(log) {
   return other && typeof other === "object" ? other : {};
 }
 
-function modelBucket(modelName) {
-  const m = String(modelName || "");
+function modelBucket(log) {
+  if (isKimiLog(log)) return "kimi";
+  const m = String(log?.model_name || "");
   if (m === ECO_MODEL || m.endsWith("-eco")) return "eco";
   if (m === FLASH_MODEL || m.includes("flash")) return "flash";
   return "other";
@@ -98,7 +101,7 @@ export function mapUsageRow(log) {
     : Number.isFinite(whenSec) && whenSec > 1e9
       ? whenSec * 1000
       : null;
-  const bucket = modelBucket(log.model_name);
+  const bucket = modelBucket(log);
   return {
     id: log.id,
     when: whenMs ? new Date(whenMs).toISOString() : null,
@@ -163,7 +166,9 @@ export async function buildUserUsageReport(userId, rangeRaw = "7d") {
   const eco = agg.models.find((m) => m.id === ECO_MODEL) || null;
   const flashReq = flash?.requests || 0;
   const ecoReq = eco?.requests || 0;
-  const reqSum = flashReq + ecoReq;
+  const kimi = agg.models.find((m) => m.id === KIMI_MODEL) || null;
+  const kimiReq = kimi?.requests || 0;
+  const reqSum = flashReq + ecoReq + kimiReq;
 
   const rows = items
     .map(mapUsageRow)
@@ -203,7 +208,7 @@ export async function buildUserUsageReport(userId, rangeRaw = "7d") {
         spent_deep:
           Math.round(
             items
-              .filter((l) => modelBucket(l.model_name) === "flash")
+              .filter((l) => modelBucket(l) === "flash")
               .reduce((s, l) => s + Number(l.quota || 0) / QUOTA_PER_DEEP, 0) *
               1e6
           ) / 1e6,
@@ -218,13 +223,28 @@ export async function buildUserUsageReport(userId, rangeRaw = "7d") {
         spent_deep:
           Math.round(
             items
-              .filter((l) => modelBucket(l.model_name) === "eco")
+              .filter((l) => modelBucket(l) === "eco")
               .reduce((s, l) => s + Number(l.quota || 0) / QUOTA_PER_DEEP, 0) *
               1e6
           ) / 1e6,
         request_pct: reqSum > 0 ? Math.round((ecoReq / reqSum) * 1000) / 10 : 0,
         token_pct: eco?.token_pct || 0,
         est_burn_usd: eco?.est_burn_usd || 0,
+      },
+      kimi: {
+        model: KIMI_MODEL,
+        requests: kimiReq,
+        tokens: kimi?.tokens || 0,
+        spent_deep:
+          Math.round(
+            items
+              .filter((l) => modelBucket(l) === "kimi")
+              .reduce((s, l) => s + Number(l.quota || 0) / QUOTA_PER_DEEP, 0) *
+              1e6
+          ) / 1e6,
+        request_pct: reqSum > 0 ? Math.round((kimiReq / reqSum) * 1000) / 10 : 0,
+        token_pct: kimi?.token_pct || 0,
+        est_burn_usd: kimi?.est_burn_usd || 0,
       },
     },
     rows,

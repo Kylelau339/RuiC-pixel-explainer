@@ -18,14 +18,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>CacheDeep · 快速開始｜Base URL 與 deepseek-v4.1-flash</title>
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
-<meta name="description" content="CacheDeep 快速開始：Base URL https://api.cachedeep.com/v1、公開模型 deepseek-v4.1-flash、Bearer sk-… 金鑰、快取命中計費說明、完整美元價目，以及 Deep 儲值（支付寶／Stripe）。">
+<meta name="description" content="CacheDeep 快速開始：Base URL https://api.cachedeep.com/v1、公開模型 deepseek-v4.1-flash、kimi-k3.2-flash、Bearer sk-… 金鑰、快取命中計費說明、完整美元價目，以及 Deep 儲值（支付寶／Stripe）。">
 <link rel="canonical" href="https://cachedeep.com/docs/">
 <link rel="alternate" hreflang="zh-Hant" href="https://cachedeep.com/docs/">
 <link rel="alternate" hreflang="x-default" href="https://cachedeep.com/docs/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="CacheDeep">
 <meta property="og:title" content="CacheDeep · 快速開始｜Base URL 與 deepseek-v4.1-flash">
-<meta property="og:description" content="CacheDeep 快速開始：Base URL https://api.cachedeep.com/v1、公開模型 deepseek-v4.1-flash、Bearer sk-… 金鑰、快取命中計費說明、完整美元價目，以及 Deep 儲值（支付寶／Stripe）。">
+<meta property="og:description" content="CacheDeep 快速開始：Base URL https://api.cachedeep.com/v1、公開模型 deepseek-v4.1-flash、kimi-k3.2-flash、Bearer sk-… 金鑰、快取命中計費說明、完整美元價目，以及 Deep 儲值（支付寶／Stripe）。">
 <meta property="og:url" content="https://cachedeep.com/docs/">
 <meta property="og:image" content="https://cachedeep.com/og.jpg?v=api103">
 <meta property="og:image:width" content="1200">
@@ -34,14 +34,14 @@
 <meta property="og:locale" content="zh_Hant">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="CacheDeep · 快速開始｜Base URL 與 deepseek-v4.1-flash">
-<meta name="twitter:description" content="CacheDeep 快速開始：Base URL https://api.cachedeep.com/v1、公開模型 deepseek-v4.1-flash、Bearer sk-… 金鑰、快取命中計費說明、完整美元價目，以及 Deep 儲值（支付寶／Stripe）。">
+<meta name="twitter:description" content="CacheDeep 快速開始：Base URL https://api.cachedeep.com/v1、公開模型 deepseek-v4.1-flash、kimi-k3.2-flash、Bearer sk-… 金鑰、快取命中計費說明、完整美元價目，以及 Deep 儲值（支付寶／Stripe）。">
 <meta name="twitter:image" content="https://cachedeep.com/og.jpg?v=api103">
 <link rel="icon" href="/favicon.svg?v=cd-b1" type="image/svg+xml" />
     <link rel="stylesheet" href="/volt/overlay.css?v=api104-03" />
     <link rel="stylesheet" href="/volt/docs.css?v=api142-01" />
     <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
-    <script type="module" src="/volt/overlay.js?v=api155-01"></script>
-    <script type="module" src="/volt/pricing-boot.js?v=api103-01"></script>
+    <script type="module" src="/volt/overlay.js?v=kimi-01"></script>
+    <script type="module" src="/volt/pricing-boot.js?v=kimi-01"></script>
     <script type="module" src="/volt/site-announce.js?v=api133-01"></script>
     <script type="module" src="/volt/copy-blocks.js?v=api133-01"></script>
   
@@ -117,7 +117,7 @@
       <section class="cd-docs_section" id="start">
         <h2 data-i18n="docs.steps.title">三步上手</h2>
         <p data-i18n="docs.steps.intro">
-          換成我們的 Base URL，用控制台 Bearer token，模型固定 deepseek-v4.1-flash。
+          換成我們的 Base URL，用控制台 Bearer token，模型選 deepseek-v4.1-flash 或 kimi-k3.2-flash。
         </p>
         <div class="cd-docs_steps">
           <article class="cd-docs_step">
@@ -138,7 +138,7 @@
             <span class="cd-docs_step_n" aria-hidden="true">3</span>
             <div>
               <h3 data-i18n="docs.step3.title">呼叫 deepseek-v4.1-flash</h3>
-              <p data-i18n="docs.step3.body">POST /v1/chat/completions，model 一律 deepseek-v4.1-flash。文字與圖像共用此名。</p>
+              <p data-i18n="docs.step3.body">POST /v1/chat/completions，model 填 deepseek-v4.1-flash 或 kimi-k3.2-flash。deepseek-v4.1-flash 的文字與圖像共用此名。</p>
             </div>
           </article>
         </div>
@@ -156,7 +156,7 @@
         <h2 data-i18n="docs.dsh.title">DeepSeek Harness（dsh）</h2>
         <p data-i18n="docs.dsh.lead" data-i18n-mode="html">
           以 OpenAI 相容 Chat Completions，將 DeepSeek Harness 對接 CacheDeep。Base URL
-          <code>https://api.cachedeep.com/v1</code>，模型 <code>deepseek-v4.1-flash</code>，Bearer 使用控制台核發的
+          <code>https://api.cachedeep.com/v1</code>，模型 <code>deepseek-v4.1-flash</code> 與 <code>kimi-k3.2-flash</code>，Bearer 使用控制台核發的
           <code>sk-…</code>。
         </p>
 
@@ -195,7 +195,7 @@ npx @deepseek-ai/dsh web --port 3080</pre>
           <p data-i18n="docs.dsh.s3.body" data-i18n-mode="html">
             Settings → Models → Add model provider → <strong>Custom model API</strong>。Base URL 填
             <code>https://api.cachedeep.com/v1</code>，協定選 <code>openai-completions</code>，貼上控制台
-            <code>sk-…</code>，模型加入 <code>deepseek-v4.1-flash</code>，然後儲存。
+            <code>sk-…</code>，模型加入 <code>deepseek-v4.1-flash</code> 與 <code>kimi-k3.2-flash</code>，然後儲存。
           </p>
           <p class="cd-docs_note" data-i18n="docs.dsh.warn" data-i18n-mode="html">
             Base URL <strong>不要</strong>加上 <code>/chat/completions</code>——dsh 會自動補上該路徑。
@@ -236,6 +236,7 @@ npx @deepseek-ai/dsh web --port 3080</pre>
         baseURL: https://api.cachedeep.com/v1
         models:
           - id: deepseek-v4.1-flash
+          - id: kimi-k3.2-flash
 - id: agent-default-model
   config:
     provider: cachedeep
@@ -259,7 +260,7 @@ npx @deepseek-ai/dsh web --port 3080</pre>
         <h2 data-i18n="docs.opencode.title">OpenCode</h2>
         <p data-i18n="docs.opencode.lead" data-i18n-mode="html">
           以 OpenAI 相容供應商將 OpenCode CLI／IDE 插件對接 CacheDeep。Base URL
-          <code>https://api.cachedeep.com/v1</code>，模型 <code>deepseek-v4.1-flash</code>，apiKey 使用控制台
+          <code>https://api.cachedeep.com/v1</code>，模型 <code>deepseek-v4.1-flash</code> 與 <code>kimi-k3.2-flash</code>，apiKey 使用控制台
           <code>sk-…</code>。
         </p>
 
@@ -278,6 +279,11 @@ npx @deepseek-ai/dsh web --port 3080</pre>
             <span class="cd-copy-row_label">Model</span>
             <code class="cd-copy-row_val" id="opencodeModel">deepseek-v4.1-flash</code>
             <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="opencodeModel" data-i18n="common.copy">複製</button>
+          </div>
+          <div class="cd-copy-row">
+            <span class="cd-copy-row_label">Model</span>
+            <code class="cd-copy-row_val" id="opencodeModelKimi">kimi-k3.2-flash</code>
+            <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="opencodeModelKimi" data-i18n="common.copy">複製</button>
           </div>
         </article>
 
@@ -329,6 +335,11 @@ opencode -v</pre>
           "name": "deepseek-v4.1-flash",
           "limit": { "context": 1048576, "output": 8192 },
           "modalities": { "input": ["text", "image"], "output": ["text"] }
+        },
+        "kimi-k3.2-flash": {
+          "name": "kimi-k3.2-flash",
+          "limit": { "context": 232000, "output": 8192 },
+          "modalities": { "input": ["text", "image"], "output": ["text"] }
         }
       }
     }
@@ -351,7 +362,7 @@ opencode -v</pre>
           <h3 data-i18n="docs.opencode.s4.title">4. 啟動與 IDE 插件</h3>
           <p data-i18n="docs.opencode.s4.body" data-i18n-mode="html">
             於專案目錄執行 <code>opencode</code>，輸入 <code>/models</code> 切換
-            <code>deepseek-v4.1-flash</code>。VS Code 可安裝 opencode 插件；自訂供應商請沿用同一
+            <code>deepseek-v4.1-flash</code> 或 <code>kimi-k3.2-flash</code>。VS Code 可安裝 opencode 插件；自訂供應商請沿用同一
             <code>opencode.json</code>。
           </p>
           <div class="cd-copy-block">
@@ -369,8 +380,8 @@ opencode -v</pre>
       <section class="cd-docs_section" id="workbuddy">
         <h2 data-i18n="docs.workbuddy.title">WorkBuddy</h2>
         <p data-i18n="docs.workbuddy.lead" data-i18n-mode="html">
-          將 Tencent <strong>WorkBuddy</strong>（IDE／VS Code 插件／CLI）對接 CacheDeep。公開模型僅
-          <code>deepseek-v4.1-flash</code>；<code>models.json</code> 的 <code>url</code> 需含
+          將 Tencent <strong>WorkBuddy</strong>（IDE／VS Code 插件／CLI）對接 CacheDeep。公開模型為
+          <code>deepseek-v4.1-flash</code> 與 <code>kimi-k3.2-flash</code>；<code>models.json</code> 的 <code>url</code> 需含
           <code>/chat/completions</code>。
         </p>
 
@@ -389,6 +400,11 @@ opencode -v</pre>
             <span class="cd-copy-row_label">Model</span>
             <code class="cd-copy-row_val" id="workbuddyModel">deepseek-v4.1-flash</code>
             <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="workbuddyModel" data-i18n="common.copy">複製</button>
+          </div>
+          <div class="cd-copy-row">
+            <span class="cd-copy-row_label">Model</span>
+            <code class="cd-copy-row_val" id="workbuddyModelKimi">kimi-k3.2-flash</code>
+            <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="workbuddyModelKimi" data-i18n="common.copy">複製</button>
           </div>
         </article>
 
@@ -432,6 +448,14 @@ codebuddy --version</pre>
       "url": "https://api.cachedeep.com/v1/chat/completions",
       "supportsToolCall": true,
       "supportsImages": true
+    },
+    {
+      "id": "kimi-k3.2-flash",
+      "name": "kimi-k3.2-flash",
+      "vendor": "CacheDeep",
+      "apiKey": "sk-xxxxxxxx",
+      "url": "https://api.cachedeep.com/v1/chat/completions",
+      "supportsImages": true
     }
   ]
 }</pre>
@@ -451,7 +475,7 @@ codebuddy --version</pre>
         <article class="cd-docs_guide">
           <h3 data-i18n="docs.workbuddy.s4.title">4. 啟動與切換模型</h3>
           <p data-i18n="docs.workbuddy.s4.body" data-i18n-mode="html">
-            關閉 Auto mode 後，於模型列表選擇 <code>deepseek-v4.1-flash</code>。CLI：於專案目錄執行
+            關閉 Auto mode 後，於模型列表選擇 <code>deepseek-v4.1-flash</code> 或 <code>kimi-k3.2-flash</code>。CLI：於專案目錄執行
             <code>codebuddy</code>，再以 <code>/model</code>、<code>/status</code> 切換與查看。
           </p>
           <div class="cd-copy-block">
@@ -496,6 +520,10 @@ codebuddy --version</pre>
           <div class="cd-docs_auth_row">
             <dt>Model</dt>
             <dd>deepseek-v4.1-flash</dd>
+          </div>
+          <div class="cd-docs_auth_row">
+            <dt>Model</dt>
+            <dd>kimi-k3.2-flash</dd>
           </div>
           <div class="cd-docs_auth_row">
             <dt>Base URL</dt>
@@ -577,6 +605,7 @@ console.log(r.choices[0].message.content);</pre>
           高峰時段（UTC，與 DeepSeek 相同）：週一至五 01:00–04:00、06:00–10:00。週末與中國法定節假日全日離峰。
         </p>
         <p class="cd-promo-hitfree" data-cd-promo-hitfree hidden></p>
+        <p class="cd-docs_note"><code>deepseek-v4.1-flash</code></p>
         <table class="volt-table">
           <thead>
             <tr>
@@ -611,6 +640,33 @@ console.log(r.choices[0].message.content);</pre>
             </tr>
           </tbody>
         </table>
+        <div class="cd-docs_raise" id="kimi-pricing">
+          <h3><code>kimi-k3.2-flash</code></h3>
+          <p data-i18n="docs.kimi.price">kimi-k3.2-flash 全日同一價格，不區分高峰與離峰。</p>
+          <table class="volt-table">
+            <thead>
+              <tr>
+                <th data-i18n="docs.cache.col.line">項目</th>
+                <th data-i18n="docs.kimi.col">全日 / 1M</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td data-i18n="docs.cache.miss">輸入（未命中）</td>
+                <td class="cd-price" data-cd-price="kimi.miss">$0.15</td>
+              </tr>
+              <tr>
+                <td data-i18n="docs.cache.hit">輸入（快取命中）</td>
+                <td class="cd-price" data-cd-price="kimi.hit">$0.003</td>
+              </tr>
+              <tr>
+                <td data-i18n="docs.cache.out">輸出</td>
+                <td class="cd-price" data-cd-price="kimi.out">$0.60</td>
+              </tr>
+            </tbody>
+          </table>
+          <p class="cd-docs_note" data-i18n="docs.kimi.limits">kimi-k3.2-flash 單次輸出上限為 32,000 tokens，建議上下文控制在 232,000 tokens 以內。</p>
+        </div>
         <p class="cd-docs_note" data-i18n="docs.cache.hook" data-i18n-mode="html">
           活動「命中完全不計費」開啟時，快取命中輸入免計費；未命中與輸出照常。活動結束後，命中輸入恢復為表列價格。
         </p>
@@ -653,16 +709,16 @@ console.log(r.choices[0].message.content);</pre>
 
       <section class="cd-docs_section" id="errors">
         <h2 data-i18n="docs.errors.title">常見錯誤</h2>
-        <p data-i18n="docs.errors.body">401：檢查 Bearer token。403：額度不足或未驗證 Email。429：請稍後重試。5xx：見 Status。模型名僅接受 deepseek-v4.1-flash。</p>
+        <p data-i18n="docs.errors.body">401：檢查 Bearer token。403：額度不足或未驗證 Email。429：請稍後重試。5xx：見 Status。模型名接受 deepseek-v4.1-flash 與 kimi-k3.2-flash。</p>
         <ul>
           <li><code>invalid_api_key</code> — 金鑰錯誤或已撤銷</li>
           <li><code>insufficient_quota</code> — Deep 不足，請儲值</li>
-          <li><code>model_not_found</code> — 請改用 <code>deepseek-v4.1-flash</code></li>
+          <li><code>model_not_found</code> — 請改用 <code>deepseek-v4.1-flash</code> 或 <code>kimi-k3.2-flash</code></li>
         </ul>
       </section>
       <section class="cd-docs_section" id="limits">
         <h2 data-i18n="docs.limits.title">額度與限制</h2>
-        <p data-i18n="docs.limits.body">用量以 Deep 扣減（1 Deep = $0.1 帳本）。新帳號贈送 1 Deep。並發與速率以閘道為準；長任務請保留重試。公開僅一模型。</p>
+        <p data-i18n="docs.limits.body">用量以 Deep 扣減（1 Deep = $0.1 帳本）。新帳號贈送 1 Deep。並發與速率以閘道為準；長任務請保留重試。公開模型為 deepseek-v4.1-flash 與 kimi-k3.2-flash。</p>
       </section>
       <section class="cd-docs_section" id="billing">
         <h2 data-i18n="docs.billing.title">計費說明</h2>

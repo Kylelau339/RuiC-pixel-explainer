@@ -19,6 +19,8 @@ import {
 import { resolveFreeApiPromo, freeApiNow } from "./free-api-promo.js";
 
 const MODEL = "deepseek-v4.1-flash";
+/** Second public model: flat price equal to the DeepSeek peak sell price. */
+const KIMI_MODEL = "kimi-k3.2-flash";
 const HEADLINE = {
   "zh-Hant": "官方一半價。快取命中價格再低。",
   "zh-Hans": "官方一半价。缓存命中价格再低。",
@@ -213,6 +215,34 @@ function normalizePromoTier(raw, defaults, peak) {
   };
 }
 
+/**
+ * Per-model price list. DeepSeek follows the peak/off-peak window; Kimi is
+ * pinned to the DeepSeek peak sell price in both windows.
+ */
+function modelPrices(model, peakTier, activeTier) {
+  const amounts = (t) => ({
+    input_miss: t.input_miss,
+    input_cache_hit: t.input_cache_hit,
+    output: t.output,
+  });
+  return [
+    { model, schedule: "peak_off_peak", ...amounts(activeTier) },
+    { model: KIMI_MODEL, schedule: "flat", ...amounts(peakTier) },
+  ];
+}
+
+/**
+ * GroupRatio is shared by every model, so Kimi's ModelRatio is scaled against
+ * the active window to keep model_ratio × group_ratio at the peak value.
+ */
+export function kimiModelRatio(pricing) {
+  const base = numOr(pricing?.billing_base?.model_ratio, BILLING_BASE.model_ratio);
+  const peakRatio = numOr(pricing?.standard?.peak?.group_ratio, STANDARD_PEAK_RATIO);
+  const activeRatio = numOr(pricing?.standard?.group_ratio, peakRatio);
+  if (!(activeRatio > 0)) return base;
+  return roundMoney((base * peakRatio) / activeRatio, 9);
+}
+
 export function defaultPricing(now = new Date()) {
   const peakTier = dollarsFromRatio(STANDARD_PEAK_RATIO);
   const offPeakTier = dollarsFromRatio(STANDARD_OFF_PEAK_RATIO);
@@ -232,6 +262,7 @@ export function defaultPricing(now = new Date()) {
       off_peak: { ...offPeakTier },
       ...active,
     },
+    models: modelPrices(MODEL, peakTier, active),
     promo: {
       group: "promo",
       ...dollarsFromRatio(PROMO_RATIO_DEFAULT),
@@ -392,6 +423,7 @@ export function normalizePricing(raw, now = new Date()) {
       input_cache_hit: active.input_cache_hit,
       output: active.output,
     },
+    models: modelPrices(String(raw?.model || MODEL), peakFinal, active),
     promo: normalizePromoTier(raw?.promo, base.promo, peak),
     schedule,
     active_window: resolved.window,
@@ -436,6 +468,7 @@ export function publicPricingPayload(cfg, now = new Date()) {
     official_peak: p.official_peak,
     official_off_peak: p.official_off_peak,
     standard: p.standard,
+    models: p.models,
     promo: p.promo,
     schedule: {
       timezone_note: p.schedule.timezone_note,
@@ -615,6 +648,7 @@ export async function syncNewApiGroupRatio(pricing, now = new Date()) {
     free_api_active: free.active,
     free_api_reason: free.reason,
     desired,
+    model_ratio: { [KIMI_MODEL]: kimiModelRatio(p) },
     attempted: Boolean(token),
     detail: null,
   };
@@ -628,6 +662,10 @@ export async function syncNewApiGroupRatio(pricing, now = new Date()) {
         {
           ...prev,
           GroupRatio: desired,
+          ModelRatio: {
+            ...(prev.ModelRatio && typeof prev.ModelRatio === "object" ? prev.ModelRatio : {}),
+            ...result.model_ratio,
+          },
           pricing_etag: p.etag,
           active_window: p.active_window,
           free_api_active: free.active,
@@ -656,6 +694,7 @@ export async function syncNewApiGroupRatio(pricing, now = new Date()) {
 
   try {
     let merged = { ...desired };
+    let list = [];
     const getRes = await fetch(`${base}/api/option/`, {
       headers: {
         Authorization: `Bearer ${token}`,
@@ -665,7 +704,7 @@ export async function syncNewApiGroupRatio(pricing, now = new Date()) {
     if (getRes.ok) {
       const body = await getRes.json();
       const rows = Array.isArray(body?.data) ? body.data : body?.data || body;
-      const list = Array.isArray(rows) ? rows : [];
+      list = Array.isArray(rows) ? rows : [];
       const row = list.find(
         (r) => r.key === "GroupRatio" || r.Key === "GroupRatio"
       );
@@ -682,26 +721,65 @@ export async function syncNewApiGroupRatio(pricing, now = new Date()) {
       }
     }
 
-    const putRes = await fetch(`${base}/api/option/`, {
-      method: "PUT",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-        "New-Api-User": process.env.CD_NEWAPI_ADMIN_USER_ID || "1",
-      },
-      body: JSON.stringify({
-        key: "GroupRatio",
-        value: JSON.stringify(merged),
-      }),
-    });
-    const putText = await putRes.text();
-    result.ok = putRes.ok;
+    const putOption = async (key, value) => {
+      const res = await fetch(`${base}/api/option/`, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          "New-Api-User": process.env.CD_NEWAPI_ADMIN_USER_ID || "1",
+        },
+        body: JSON.stringify({ key, value: JSON.stringify(value) }),
+      });
+      const text = await res.text();
+      return { ok: res.ok, status: res.status, text };
+    };
+
+    // Never PUT a partial ModelRatio map: that would wipe every other model.
+    let currentModelRatio = null;
+    const modelRow = list.find(
+      (r) => r.key === "ModelRatio" || r.Key === "ModelRatio"
+    );
+    try {
+      const parsed =
+        typeof modelRow?.value === "string" ? JSON.parse(modelRow.value) : modelRow?.value;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && Object.keys(parsed).length) {
+        currentModelRatio = parsed;
+      }
+    } catch {
+      currentModelRatio = null;
+    }
+    const nextKimi = result.model_ratio[KIMI_MODEL];
+    const prevKimi = Number(currentModelRatio?.[KIMI_MODEL]);
+    const syncModelRatio = async () => {
+      if (!currentModelRatio) return "ModelRatio unavailable";
+      if (prevKimi === nextKimi) return null;
+      const put = await putOption("ModelRatio", { ...currentModelRatio, ...result.model_ratio });
+      let accepted = put.ok;
+      try {
+        if (JSON.parse(put.text)?.success === false) accepted = false;
+      } catch {
+        /* non-JSON body: trust the status */
+      }
+      return accepted ? null : `ModelRatio option_put_${put.status}: ${put.text.slice(0, 200)}`;
+    };
+
+    // Apply whichever increase comes first so Kimi is never briefly discounted.
+    const modelFirst = !(prevKimi > nextKimi);
+    let modelError = modelFirst ? await syncModelRatio() : null;
+    const putRes = await putOption("GroupRatio", merged);
+    if (!modelFirst) modelError = putRes.ok ? await syncModelRatio() : null;
+    result.ok = putRes.ok && !modelError;
+    result.model_ratio_ok = !modelError && putRes.ok;
+    result.model_ratio_error = modelError;
     result.merged = merged;
     result.detail = putRes.ok
       ? free.active
         ? `GroupRatio synced → free_api active (${free.reason}) default/standard/promo=0`
         : `GroupRatio synced → window=${p.active_window} default/standard=${desired.standard}, promo=${desired.promo}`
-      : `option_put_${putRes.status}: ${putText.slice(0, 200)}`;
+      : `option_put_${putRes.status}: ${putRes.text.slice(0, 200)}`;
+    if (modelError) result.detail += `; ${modelError}`;
+    else if (putRes.ok) result.detail += `; ModelRatio ${KIMI_MODEL}=${nextKimi}`;
   } catch (e) {
     result.detail = `option_sync_error: ${e.message}`;
   }
@@ -714,6 +792,7 @@ export async function syncNewApiGroupRatio(pricing, now = new Date()) {
  */
 let _windowTimer = null;
 let _lastFlippedWindow = null;
+let _retryModelRatio = false;
 
 export function getPricingWindowSyncStatus() {
   return {
@@ -729,7 +808,7 @@ export async function runPricingWindowSyncOnce(opts = {}) {
   const cfg = readPricing(now);
   const window = cfg.active_window;
   const prevWindow = cfg.billing_hook.last_window || _lastFlippedWindow;
-  if (!force && prevWindow === window) {
+  if (!force && prevWindow === window && !_retryModelRatio) {
     return {
       flipped: false,
       window,
@@ -739,6 +818,7 @@ export async function runPricingWindowSyncOnce(opts = {}) {
   }
 
   const sync = await syncNewApiGroupRatio(cfg, now);
+  _retryModelRatio = Boolean(sync.model_ratio_error);
   const hooked = {
     ...cfg,
     etag: cfg.etag || "pricing-v3-half-official",
@@ -794,6 +874,7 @@ export {
   dollarsFromRatio,
   ratioFromMiss,
   MODEL,
+  KIMI_MODEL,
   PEAK,
   OFFICIAL_OFF_PEAK,
   BILLING_BASE,

@@ -10,6 +10,9 @@ const QUOTA_PER_DEEP = QUOTA_PER_USD * 0.1;
 const RANGE_HOURS = { "24h": 24, "7d": 24 * 7, "30d": 24 * 30 };
 const FLASH_MODEL = "deepseek-v4.1-flash";
 const ECO_MODEL = "deepseek-v4.1-flash-eco";
+const KIMI_MODEL = "kimi-k3.2-flash";
+const KIMI_UPSTREAM_MODEL = "kimi-k3.2-flash-eco";
+const KIMI_LIST_HIT_USD_PER_1M = 0.003;
 /** Sell cache-hit list rate USD / 1M (standard half off-peak). */
 const LIST_HIT_USD_PER_1M = 0.0015;
 
@@ -44,8 +47,16 @@ function parseOther(log) {
   return other && typeof other === "object" ? other : {};
 }
 
-function modelBucket(modelName) {
+function modelBucket(modelName, other = {}) {
   const m = String(modelName || "");
+  if (
+    m === KIMI_MODEL ||
+    m === KIMI_UPSTREAM_MODEL ||
+    other.admin_info?.cd_upstream_model === KIMI_UPSTREAM_MODEL ||
+    other.upstream_model_name === KIMI_UPSTREAM_MODEL
+  ) {
+    return "kimi";
+  }
   if (m === ECO_MODEL || m.endsWith("-eco")) return "eco";
   if (m === FLASH_MODEL || m.includes("flash")) return "flash";
   return "other";
@@ -139,7 +150,9 @@ export function mapAdminUsageRow(log, userMap = new Map()) {
     Number.isFinite(cacheRatio) &&
     Number.isFinite(modelRatio) &&
     Number.isFinite(groupRatio);
-  const listHitUsd = isHit ? (cacheTokens / 1e6) * LIST_HIT_USD_PER_1M : 0;
+  const route = modelBucket(log.model_name, other);
+  const listHitRate = route === "kimi" ? KIMI_LIST_HIT_USD_PER_1M : LIST_HIT_USD_PER_1M;
+  const listHitUsd = isHit ? (cacheTokens / 1e6) * listHitRate : 0;
   const listHitDeep = listHitUsd / 0.1;
   const billedHitQuota = isHit ? hitQuotaFromOther(other, cacheTokens) : 0;
   const cacheHitDeep = !isHit
@@ -159,7 +172,6 @@ export function mapAdminUsageRow(log, userMap = new Map()) {
   const username =
     String(fromMap?.username || log.username || "").trim() || null;
   const email = String(fromMap?.email || "").trim() || null;
-  const route = modelBucket(log.model_name);
 
   return {
     id: log.id,

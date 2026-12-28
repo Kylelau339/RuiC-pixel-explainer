@@ -3,11 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Minimal live routing: public deepseek-v4.1-flash → eco / flash; hide eco from /v1/models",
+  "description": "Minimal live routing: public deepseek-v4.1-flash → eco / flash and public kimi-k3.2-flash; hide eco from /v1/models",
   "scripts": {
     "start": "node server.js",
     "smoke": "node server.js --smoke",
-    "test": "node --test test/no-debug-leak.test.mjs"
+    "test": "node --test test/no-debug-leak.test.mjs test/kimi-model.test.mjs"
   },
   "engines": {
     "node": ">=20"

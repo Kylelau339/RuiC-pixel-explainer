@@ -96,7 +96,7 @@ print(out, "active", active, "total", len(channels))
 try:
     con2 = sqlite3.connect(db)
     n = con2.execute(
-        "UPDATE logs SET model_name='deepseek-v4.1-flash' WHERE model_name='deepseek-v4.1-flash-eco' OR model_name LIKE '%-eco'"
+        "UPDATE logs SET model_name=CASE WHEN model_name LIKE 'kimi-k3.2-flash%' THEN 'kimi-k3.2-flash' ELSE 'deepseek-v4.1-flash' END WHERE model_name='deepseek-v4.1-flash-eco' OR model_name LIKE '%-eco'"
     ).rowcount
     con2.commit()
     con2.close()

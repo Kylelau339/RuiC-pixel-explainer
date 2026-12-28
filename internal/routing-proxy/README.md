@@ -4,11 +4,12 @@ Sits in front of New API `/v1` on `api.cachedeep.com`.
 
 | Client model | Pool | Upstream model id |
 |--------------|------|-------------------|
-| `deepseek-v4.1-flash` (only public) | `text_simple` | `deepseek-v4.1-flash-eco` |
+| `deepseek-v4.1-flash` (first public) | `text_simple` | `deepseek-v4.1-flash-eco` |
 | same | `text_full` / `vision` | `deepseek-v4.1-flash` |
+| `kimi-k3.2-flash` (second public) | `kimi` | `kimi-k3.2-flash` (New API maps to `kimi-k3.2-flash-eco`) |
 
 - Direct `*-eco` calls → 400
-- `GET /v1/models` strips eco
+- `GET /v1/models` strips eco and `-1214` ids and lists DeepSeek before Kimi
 - **API-171:** **no artificial `max_tokens` clamp** by default (`CD_MAX_TOKENS_CAP=off`). Sanitize non-numeric garbage; reject only insane `>1e9`. Optional ops re-clamp via positive `CD_MAX_TOKENS_CAP`. Headers: `x-cd-max-tokens-cap: off|N`, `x-cd-max-tokens-sanitized` / `x-cd-max-tokens-clamped` when applied.
 - **API-172:** strip OpenDesign / upstream provider traces from client `/v1` — drop OD `x-request-id`, OD Cloudflare hop headers (`server`/`cf-*`/`nel`/`report-to`), New API branding headers; scrub OD strings + rewrite `resp_*` completion ids in JSON/SSE; models `owned_by` → `cachedeep`. Clients must not learn upstream is OD.
 - **API-174:** on New API **502/503/504** or connection errors, **1–2 short retries** (backoff ~450ms; “no available channel” ~700ms) so multi-OD failover can win. Exhausted → CacheDeep JSON `service_unavailable` + `retryable: true` (never empty 200 / fake tokens; no OD/group leak). Headers: `x-cd-retryable`, `x-cd-upstream-retried`.

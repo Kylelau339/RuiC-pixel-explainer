@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 /**
  * Mainland China public-holiday calendar for DeepSeek peak/off-peak.
  * Holidays → off-peak all day. Make-up workdays (调休) → treat as weekdays
@@ -56,12 +58,45 @@ function inRanges(ymd, ranges) {
 }
 
 /** All holiday ranges currently known (extend when 2027 notice lands). */
+export function holidayCalendarPath() {
+  return path.join(path.dirname(process.env.CD_PRICING_PATH || "/opt/cachedeep/config/pricing.json"), "cn-holidays.json");
+}
+
+let extraCache = { at: 0, file: "", value: { years: {} } };
+/** Years added from the admin console, keyed by year. */
+export function extraHolidayYears() {
+  const file = holidayCalendarPath();
+  if (extraCache.file === file && Date.now() - extraCache.at < 5000) return extraCache.value.years;
+  let years = {};
+  try { years = JSON.parse(fs.readFileSync(file, "utf8")).years || {}; } catch { years = {}; }
+  extraCache = { at: Date.now(), file, value: { years } };
+  return years;
+}
+
+export function writeHolidayYear(year, entry) {
+  const file = holidayCalendarPath();
+  const years = { ...extraHolidayYears() };
+  if (entry) years[year] = entry; else delete years[year];
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify({ years, updated_at: new Date().toISOString() }, null, 2) + "\n");
+  fs.renameSync(tmp, file);
+  extraCache = { at: Date.now(), file, value: { years } };
+  return years;
+}
+
+export function coveredHolidayYears() {
+  return [...new Set([...CN_HOLIDAY_META.covered_years, ...Object.keys(extraHolidayYears()).map(Number)])].sort();
+}
+
 export function allHolidayRanges() {
-  return [...CN_HOLIDAY_RANGES_2026];
+  const extra = Object.values(extraHolidayYears()).flatMap((y) => y.holiday_ranges || []);
+  return [...CN_HOLIDAY_RANGES_2026, ...extra];
 }
 
 export function allMakeupWorkdays() {
-  return new Set(CN_MAKEUP_WORKDAYS_2026);
+  const extra = Object.values(extraHolidayYears()).flatMap((y) => y.makeup_workdays || []);
+  return new Set([...CN_MAKEUP_WORKDAYS_2026, ...extra]);
 }
 
 /**

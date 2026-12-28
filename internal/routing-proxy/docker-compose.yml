@@ -40,9 +40,7 @@ services:
       - /opt/cachedeep/data/route-mix:/opt/cachedeep/data/route-mix
       - /opt/cachedeep/data/free-api-usage:/opt/cachedeep/data/free-api-usage
       - /opt/cachedeep/config:/opt/cachedeep/config:ro
-      - /opt/cachedeep/new-api/data/one-api.db:/opt/cachedeep/new-api/data/one-api.db:ro
-      - /opt/cachedeep/new-api/data/one-api.db-wal:/opt/cachedeep/new-api/data/one-api.db-wal:ro
-      - /opt/cachedeep/new-api/data/one-api.db-shm:/opt/cachedeep/new-api/data/one-api.db-shm:ro
+      - /opt/cachedeep/new-api/data:/opt/cachedeep/new-api/data:ro
     networks:
       - default
       - new-api-network

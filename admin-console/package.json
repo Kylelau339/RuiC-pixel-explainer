@@ -1,0 +1,15 @@
+{
+  "name": "cachedeep-admin-console",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "CacheDeep operator console served at /admin/",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "operator": "node --disable-warning=ExperimentalWarning bin/operator.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+  }
+}

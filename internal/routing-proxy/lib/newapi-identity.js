@@ -103,3 +103,45 @@ export function newApiIdentityStats() {
     token_cache: _tokCache.size,
   };
 }
+
+/** Effective billing group of a Bearer key, or null when unknown. */
+export function resolveNewApiGroup(authHeader) {
+  const tokenKey = extractApiKey(authHeader);
+  if (!tokenKey) return null;
+  const db = openDb();
+  if (!db) return null;
+  try {
+    const stmt = db.prepare(
+      `SELECT t."group" AS token_group, u."group" AS user_group
+       FROM tokens t JOIN users u ON u.id = t.user_id
+       WHERE t.key = ? AND (t.deleted_at IS NULL OR t.deleted_at = '')
+       LIMIT 1`
+    );
+    const row = stmt.get(tokenKey) || (tokenKey.includes("-") ? stmt.get(tokenKey.split("-")[0]) : null);
+    if (!row) return null;
+    return String(row.token_group || row.user_group || "default");
+  } catch {
+    return null;
+  }
+}
+
+const _idCache = new Map();
+/** Token id of a Bearer key, used only while a deny list is configured. */
+export function resolveNewApiTokenId(authHeader) {
+  const tokenKey = extractApiKey(authHeader);
+  if (!tokenKey) return null;
+  const hit = _idCache.get(tokenKey);
+  if (hit && Date.now() - hit.at < TOK_TTL_MS) return hit.id;
+  const db = openDb();
+  if (!db) return null;
+  try {
+    const stmt = db.prepare("SELECT id FROM tokens WHERE key = ? LIMIT 1");
+    const row = stmt.get(tokenKey) || (tokenKey.includes("-") ? stmt.get(tokenKey.split("-")[0]) : null);
+    const id = row ? Number(row.id) : null;
+    if (_idCache.size > 8000) _idCache.clear();
+    _idCache.set(tokenKey, { id, at: Date.now() });
+    return id;
+  } catch {
+    return null;
+  }
+}

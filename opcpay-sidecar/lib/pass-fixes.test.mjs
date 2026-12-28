@@ -223,6 +223,20 @@ assert.ok(wallet.passClaimedLogIds().has("2"));
   fs.rmSync(pool.poolScanPath());
 }
 
+// A file seeded with the old face-value defaults picks up the credit defaults. Admin choices stay.
+{
+  const cfg = config.defaultPassEngineConfig();
+  const pool = (over) => config.validatePassEngineConfig({ ...cfg, pool: { ...cfg.pool, ...over } }).config.pool;
+  const seed = { accounts: 5, window_7d_credits_usd: 74, window_5h_credits_usd: 18 };
+  const pick = (p) => [p.accounts, p.window_7d_credits_usd, p.window_5h_credits_usd];
+  assert.deepEqual(pick(pool(seed)), [null, 20, 5]);
+  assert.deepEqual(pick(pool({ ...seed, plan: "go" })), [null, 15, 5]);
+  assert.deepEqual(pick(pool({ ...seed, accounts: 3 })), [3, 20, 5]);
+  assert.equal(pool({ ...seed, total_7d_credits_usd: 85 }).total_7d_credits_usd, 85);
+  assert.deepEqual(pick(pool({ accounts: 5 })), [5, 20, 5]);
+  assert.deepEqual(pick(pool({ window_7d_credits_usd: 45 })), [null, 45, 5]);
+}
+
 // The budget follows the enabled Coding Plan channels unless an admin sets it.
 {
   const cfg = config.readPassEngineConfig();
@@ -259,6 +273,9 @@ assert.ok(wallet.passClaimedLogIds().has("2"));
   assert.equal(auto.budget_source, "channels");
   near(auto.window_7d.remaining_credits_usd, 40 - 3 * each);
   near(await remaining({ ...cfg, pool: { ...cfg.pool, total_7d_credits_usd: 50 } }), 50 - 4 * each);
+  const total5h = await pool.sharedPoolState({ ...cfg, pool: { ...cfg.pool, total_5h_credits_usd: 50 } }, t, []);
+  near(total5h.window_5h.remaining_credits_usd, 50 - 4 * each);
+  near(total5h.window_7d.remaining_credits_usd, 40 - 3 * each);
 
   snapshot(channels.map((c) => ({ ...c, state: "exhausted", status: 3 })));
   assert.equal((await pool.sharedPoolState(cfg, t, [])).pass_blocked, true, "no enabled account");

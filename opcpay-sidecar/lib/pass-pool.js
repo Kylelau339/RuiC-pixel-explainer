@@ -162,7 +162,7 @@ export function resetPoolCache() {
   restored = false;
 }
 
-function cachedLogBurn(config, nowMs, inactive) {
+function cachedLogBurn(config, nowMs, accounts) {
   if (!hasNewApiAdmin()) return { ok: false, reason: "no_admin_token" };
   restoreScan(nowMs);
   if (!timer && (!state.ok || nowMs - state.at >= refreshMs())) {
@@ -170,11 +170,13 @@ function cachedLogBurn(config, nowMs, inactive) {
   }
   if (!state.ok) return { ok: false, reason: state.error || "warming" };
   if (!state.resumed && nowMs - state.at > staleMs()) return { ok: false, reason: "stale" };
+  // An explicit total covers every channel, so all measured usage in that window counts against it.
+  const skipped = (window) => (poolTotalOverride(config, window) ? new Set() : accounts.inactive);
   return {
     ok: true,
     at: state.at,
-    burn7: burnSince(nowMs - windowMs("7d"), inactive),
-    burn5: burnSince(nowMs - windowMs("5h"), inactive),
+    burn7: burnSince(nowMs - windowMs("7d"), skipped("7d")),
+    burn5: burnSince(nowMs - windowMs("5h"), skipped("5h")),
   };
 }
 
@@ -183,8 +185,7 @@ export async function sharedPoolState(config = readPassEngineConfig(), nowMs = D
   const pass5 = poolBurn("5h", nowMs, rows);
   const accounts = poolAccounts(config, nowMs);
   const total = poolTotalOverride(config, "7d");
-  // An explicit total covers every channel, so all measured usage counts against it.
-  const logs = deps.logBurn || cachedLogBurn(config, nowMs, total ? new Set() : accounts.inactive);
+  const logs = deps.logBurn || cachedLogBurn(config, nowMs, accounts);
   const measured = logs.ok === true;
   const burn7 = measured ? Math.max(pass7.upstream_micro_usd, logs.burn7 || 0) : pass7.upstream_micro_usd;
   const burn5 = measured ? Math.max(pass5.upstream_micro_usd, logs.burn5 || 0) : pass5.upstream_micro_usd;

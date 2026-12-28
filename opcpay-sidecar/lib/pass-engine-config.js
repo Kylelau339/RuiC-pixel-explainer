@@ -245,6 +245,8 @@ export function validatePassEngineConfig(input) {
   }
   const alert = num(src.pool?.alert_pct, base.pool.alert_pct);
   const poolPlan = src.pool?.plan === "go" ? "go" : "plus";
+  // Files seeded before budgets were in credits hold these defaults, which no admin field can set.
+  const oldSeed = Number(src.pool?.window_7d_credits_usd) === 74 && Number(src.pool?.window_5h_credits_usd) === 18;
   const accounts = Math.floor(num(src.pool?.accounts, 0));
   const config = {
     version: 1,
@@ -258,11 +260,11 @@ export function validatePassEngineConfig(input) {
     reset_card_cost_usd: Math.max(0, num(src.reset_card_cost_usd, base.reset_card_cost_usd)),
     pool: {
       plan: poolPlan,
-      accounts: accounts > 0 ? accounts : null,
+      accounts: accounts > 0 && !(oldSeed && accounts === 5) ? accounts : null,
       total_7d_credits_usd: positive(src.pool?.total_7d_credits_usd, null),
       total_5h_credits_usd: positive(src.pool?.total_5h_credits_usd, null),
-      window_7d_credits_usd: positive(src.pool?.window_7d_credits_usd, ACCOUNT_WINDOW_CREDITS[poolPlan]["7d"]),
-      window_5h_credits_usd: positive(src.pool?.window_5h_credits_usd, ACCOUNT_WINDOW_CREDITS[poolPlan]["5h"]),
+      window_7d_credits_usd: positive(oldSeed ? null : src.pool?.window_7d_credits_usd, ACCOUNT_WINDOW_CREDITS[poolPlan]["7d"]),
+      window_5h_credits_usd: positive(oldSeed ? null : src.pool?.window_5h_credits_usd, ACCOUNT_WINDOW_CREDITS[poolPlan]["5h"]),
       shield_7d_credits_usd: Math.max(0, num(src.pool?.shield_7d_credits_usd, base.pool.shield_7d_credits_usd)),
       shield_5h_credits_usd: Math.max(0, num(src.pool?.shield_5h_credits_usd, base.pool.shield_5h_credits_usd)),
       alert_pct: Math.min(100, Math.max(1, alert)),

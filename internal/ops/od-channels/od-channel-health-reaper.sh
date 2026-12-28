@@ -2,8 +2,7 @@
 # API-235 — re-enable New API channels that auto-disabled on transient account death
 # once upstream chat works again (e.g. Coding Plan reset). Never prints keys.
 #
-# Cron example (every 10m):
-#   */10 * * * * root /opt/cachedeep/scripts/od-channel-health-reaper.sh >>/var/log/cachedeep/od-channel-reaper.log 2>&1
+# Run by cachedeep-od-reaper.timer, which appends output to /var/log/od-channel-reaper.log.
 set -euo pipefail
 
 DB="${CD_NEWAPI_DB:-/opt/cachedeep/new-api/data/one-api.db}"
@@ -27,7 +26,7 @@ import json, os, re, sqlite3, time, urllib.request
 
 db = os.environ.get("CD_NEWAPI_DB", "/opt/cachedeep/new-api/data/one-api.db")
 model = os.environ.get("CD_REAPER_MODEL", "deepseek-v4.1-flash")
-con = sqlite3.connect(db)
+con = sqlite3.connect(db, timeout=30)
 cur = con.cursor()
 rows = list(
     cur.execute(
@@ -52,6 +51,9 @@ def stamp():
 for cid, name, status, base, key, other_info, priority, tag, test_model, models, mapping in rows:
     if status == 1:
         print(f"ch{cid} ok status=1 name={name!r} tag={tag!r}")
+        continue
+    if status != 3:
+        print(f"ch{cid} skip status={status} (manually disabled)")
         continue
     # Only auto-resurrect channels that look like quota/auth auto-disable.
     reason = ""
@@ -129,22 +131,36 @@ for cid, name, status, base, key, other_info, priority, tag, test_model, models,
                 info = json.loads(other_info or "{}") or {}
                 if info.get("reset_at") != reset_at:
                     info["reset_at"] = reset_at
-                    cur.execute("UPDATE channels SET other_info=? WHERE id=?", (json.dumps(info), cid))
+                    cur.execute("UPDATE channels SET other_info=? WHERE id=? AND status=?", (json.dumps(info), cid, status))
+                    con.commit()
             except Exception:
                 pass
         continue
 
     now = int(time.time())
-    info = {
+    try:
+        info = json.loads(other_info or "{}") or {}
+        if not isinstance(info, dict):
+            info = {}
+    except Exception:
+        info = {}
+    for k in ("reset_at", "api235_hold"):
+        info.pop(k, None)
+    info.update({
         "status_reason": "api235 reaper: upstream chat 200 — re-enabled",
         "status_time": now,
         "api235_reaped_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-    }
+    })
     cur.execute(
-        "UPDATE channels SET status=1, other_info=? WHERE id=?",
-        (json.dumps(info), cid),
+        "UPDATE channels SET status=1, other_info=? WHERE id=? AND status=?",
+        (json.dumps(info), cid, status),
     )
+    if not cur.rowcount:
+        con.commit()
+        print(f"{stamp()} ch{cid} skip (status changed during probe)")
+        continue
     cur.execute("UPDATE abilities SET enabled=1 WHERE channel_id=?", (cid,))
+    con.commit()
     changed.append(cid)
     print(f"{stamp()} ch{cid} RE-ENABLED")
 
@@ -164,7 +180,32 @@ if [[ -f "$KIMI_PY" ]]; then
   fi
 fi
 rm -f /tmp/od-channel-reaper.changed
+PENDING="${CD_REAPER_PENDING:-/run/od-channel-reaper.pending}"
+LAST="${CD_REAPER_LAST_RESTART:-/run/od-channel-reaper.last-restart}"
 if [[ -n "${CHANGED}" ]]; then
-  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) restarting new-api to refresh ability cache (changed=$CHANGED)"
+  # Without a memory cache New API reads channels straight from the database.
+  ENVS="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "${CD_NEWAPI_CONTAINER:-new-api}" 2>/dev/null || echo unknown)"
+  if [[ "$ENVS" != unknown ]] && ! grep -Eq '^(MEMORY_CACHE_ENABLED=true|REDIS_CONN_STRING=.+)$' <<<"$ENVS"; then
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) channels updated (changed=$CHANGED)"
+    exit 0
+  fi
+  echo "$CHANGED" >> "$PENDING"
+fi
+if [[ -s "$PENDING" ]]; then
+  NOW=$(date +%s)
+  PREV=$(cat "$LAST" 2>/dev/null || echo 0)
+  if (( NOW - PREV < ${CD_REAPER_RESTART_GAP:-900} )); then
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) deferring new-api restart (changed=$(paste -sd, "$PENDING"))"
+    exit 0
+  fi
+  # Wait up to two minutes for a quiet moment before dropping in-flight requests.
+  for _ in $(seq 1 24); do
+    ACTIVE=$(curl -sf -m 3 http://127.0.0.1:8788/health | python3 -c 'import json,sys; print(json.load(sys.stdin).get("inflight",{}).get("active",0))' 2>/dev/null || echo 0)
+    [[ "$ACTIVE" == "0" ]] && break
+    sleep 5
+  done
+  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) restarting new-api to refresh ability cache (changed=$(paste -sd, "$PENDING"))"
+  echo "$NOW" > "$LAST"
+  rm -f "$PENDING"
   (cd "$COMPOSE_DIR" && docker compose restart new-api)
 fi

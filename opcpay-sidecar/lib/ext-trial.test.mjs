@@ -334,6 +334,28 @@ for (const m of ["200-error-event", "200-empty", "200-hang"]) {
   assert.equal(ledger(d).row.remaining_quota, TRIAL_QUOTA);
 }
 
+{
+  mode = "ok";
+  const d = newDevice();
+  const base = input(d);
+  assert.equal((await trialChat(base)).ok, true);
+  const total = () => Object.values(ledger(d).store.ip_chats).reduce((a, b) => a + b, 0);
+  const before = total();
+  const both = await Promise.all([trialChat(base), trialChat(base)]);
+  assert.ok(both.every((r) => r.ok));
+  assert.equal(total(), before + 2);
+  const { store, hash } = ledger(d);
+  store.devices[hash].remaining_quota = 0;
+  fs.writeFileSync(process.env.CD_EXT_TRIAL_PATH, JSON.stringify(store));
+  const out = await trialChat(base);
+  assert.equal(out.ok, false);
+  assert.equal(out.status, 402);
+  assert.equal(out.error, "trial_exhausted");
+  const bound = await trialChat(input(newDevice(), { access_token: "tok" }));
+  assert.equal(bound.ok, false);
+  assert.equal(bound.error, "prefer_account");
+}
+
 upstream.closeAllConnections?.();
 upstream.close();
 console.log("ext-trial.test.mjs ok");

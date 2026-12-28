@@ -536,32 +536,24 @@ export function writePricing(cfg) {
  * Accepts { standard: { peak: { group_ratio }, off_peak: { group_ratio } } }
  * or legacy { standard: { group_ratio } } (maps to off_peak).
  */
+function mergeTier(cur, patch) {
+  const next = { ...cur, ...(patch || {}) };
+  if (patch?.input_miss != null && patch.group_ratio == null) delete next.group_ratio;
+  return next;
+}
+
 export function mergePricing(partial) {
   const cur = readPricing();
   const pStd = partial?.standard || {};
   const nextStd = {
     ...cur.standard,
     ...pStd,
-    peak: {
-      ...cur.standard.peak,
-      ...(pStd.peak || {}),
-    },
-    off_peak: {
-      ...cur.standard.off_peak,
-      ...(pStd.off_peak || {}),
-    },
+    peak: mergeTier(cur.standard.peak, pStd.peak),
+    off_peak: mergeTier(cur.standard.off_peak, pStd.off_peak),
   };
   // Legacy flat ratio on standard without peak/off_peak → off_peak
-  if (
-    pStd.group_ratio != null &&
-    pStd.peak == null &&
-    pStd.off_peak == null
-  ) {
-    nextStd.off_peak = {
-      ...nextStd.off_peak,
-      group_ratio: pStd.group_ratio,
-      ...(pStd.input_miss != null ? { input_miss: pStd.input_miss } : {}),
-    };
+  if ((pStd.group_ratio != null || pStd.input_miss != null) && pStd.peak == null && pStd.off_peak == null) {
+    nextStd.off_peak = mergeTier(nextStd.off_peak, pStd.group_ratio != null ? { group_ratio: pStd.group_ratio } : { input_miss: pStd.input_miss });
   }
 
   const next = {
@@ -584,10 +576,7 @@ export function mergePricing(partial) {
       ...(partial?.official_off_peak || {}),
     },
     standard: nextStd,
-    promo: {
-      ...cur.promo,
-      ...(partial?.promo || {}),
-    },
+    promo: mergeTier(cur.promo, partial?.promo),
     schedule: {
       ...cur.schedule,
       ...(partial?.schedule || {}),
@@ -732,13 +721,14 @@ async function syncGroupRatioNow(pricing, now) {
   }
 
   try {
-    let merged = { ...desired };
+    let merged = null;
     let list = [];
     const getRes = await fetch(`${base}/api/option/`, {
       headers: {
         Authorization: `Bearer ${token}`,
         "New-Api-User": process.env.CD_NEWAPI_ADMIN_USER_ID || "1",
       },
+      signal: AbortSignal.timeout(10000),
     });
     if (getRes.ok) {
       const body = await getRes.json();
@@ -751,13 +741,20 @@ async function syncGroupRatioNow(pricing, now) {
         try {
           const parsed =
             typeof row.value === "string" ? JSON.parse(row.value) : row.value;
-          if (parsed && typeof parsed === "object") {
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
             merged = { ...parsed, ...desired };
+            // The pentest group follows standard pricing when it exists.
+            if (Object.hasOwn(parsed, "pentest") && !Object.hasOwn(desired, "pentest")) merged.pentest = desired.default;
           }
         } catch {
-          /* keep desired */
+          merged = null;
         }
       }
+    }
+    // Never PUT a partial GroupRatio map: that would wipe operator-managed groups.
+    if (!merged) {
+      result.detail = "group_ratio_unreadable";
+      return result;
     }
 
     const putOption = async (key, value) => {
@@ -769,6 +766,7 @@ async function syncGroupRatioNow(pricing, now) {
           "New-Api-User": process.env.CD_NEWAPI_ADMIN_USER_ID || "1",
         },
         body: JSON.stringify({ key, value: JSON.stringify(value) }),
+        signal: AbortSignal.timeout(10000),
       });
       const text = await res.text();
       return { ok: res.ok, status: res.status, text };
@@ -863,11 +861,12 @@ export async function runPricingWindowSyncOnce(opts = {}) {
 
   const sync = await syncNewApiGroupRatio(cfg, now);
   _retrySync = sync.attempted && !sync.ok;
+  const latest = readPricing();
   const hooked = {
-    ...cfg,
-    etag: cfg.etag || "pricing-v3-half-official",
+    ...latest,
+    etag: latest.etag || "pricing-v3-half-official",
     billing_hook: {
-      ...cfg.billing_hook,
+      ...latest.billing_hook,
       last_sync: new Date().toISOString(),
       last_error: sync.ok ? null : sync.detail,
       last_window: window,

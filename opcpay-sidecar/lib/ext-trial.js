@@ -636,6 +636,7 @@ export async function trialChat(input) {
     if (claimed.prefer_account) {
       return {
         ...claimed,
+        ok: false,
         status: 401,
         error: "prefer_account",
         need_login: false,
@@ -658,13 +659,13 @@ export async function trialChat(input) {
 
   if (!row || row.revoked || Number(row.remaining_quota) <= 0) {
     return {
+      ...publicDevice(row || { remaining_quota: 0, revoked: true }, deviceHash),
       ok: false,
       status: 402,
       error: "trial_exhausted",
       need_login: true,
       message: "设备试用额度已用完，请前往 CacheDeep 控制台登录并绑定账户 Deep。",
       console_url: "https://cachedeep.com/console/?ext=1",
-      ...publicDevice(row || { remaining_quota: 0, revoked: true }, deviceHash),
     };
   }
 
@@ -867,7 +868,7 @@ export async function trialChat(input) {
   cur.last_ip = ip;
   if (input.soft_fp) cur.soft_fp = String(input.soft_fp).slice(0, 128);
   fresh.devices[deviceHash] = cur;
-  fresh.ip_chats[ipChatKey] = ipChatCount;
+  fresh.ip_chats[ipChatKey] = (Number(fresh.ip_chats[ipChatKey]) || 0) + 1;
   writeStore(fresh);
 
   return {

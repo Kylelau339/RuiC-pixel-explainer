@@ -88,6 +88,9 @@ def upsert_clone(con, src):
             response_time=0,
             remark=f"kimi-only channel for source {src['id']}",
         )
+        if src["status"] != 1:
+            clone["status"] = 2
+            clone["other_info"] = json.dumps({"status_reason": SOURCE_OFF, "status_time": int(time.time())})
         cols = ",".join(f'"{c}"' for c in clone)
         marks = ",".join("?" for _ in clone)
         kid = con.execute(f"INSERT INTO channels ({cols}) VALUES ({marks})", list(clone.values())).lastrowid
@@ -162,9 +165,9 @@ def sync_clones(db):
             if str(src["tag"] or "").startswith(TAG_PREFIX):
                 continue
             models = models_of(src)
-            if FLASH not in models or KIMI in models or src["base_url"] not in hosts:
-                continue
             clone = clones.get(f"{TAG_PREFIX}{src['id']}")
+            if FLASH not in models or KIMI in models or (not clone and src["base_url"] not in hosts):
+                continue
             if clone and clone_in_sync(con, src, clone):
                 continue
             changed.append(upsert_clone(con, src))

@@ -176,12 +176,19 @@ export function renderAnnouncement(cfg) {
 /** Zero cache-hit list price in pricing DOM when promo is on. */
 export function applyPromoPricing(cfg, pricing) {
   if (!cfg?.promo?.cacheHitFree || !pricing?.standard) return pricing;
+  const free = (tier) => (tier ? { ...tier, input_cache_hit: 0 } : tier);
+  const builtIn = ["deepseek-v4.1-flash", "kimi-k3.2-flash"];
   return {
     ...pricing,
     standard: {
       ...pricing.standard,
       input_cache_hit: 0,
+      peak: free(pricing.standard.peak),
+      off_peak: free(pricing.standard.off_peak),
     },
+    models: Array.isArray(pricing.models)
+      ? pricing.models.map((m) => (builtIn.includes(m?.model) ? free(m) : m))
+      : pricing.models,
     promo: pricing.promo
       ? { ...pricing.promo, input_cache_hit: 0 }
       : pricing.promo,
@@ -221,9 +228,12 @@ export function renderPromoCopy(cfg, root = document) {
     }
   });
 
-  root.querySelectorAll("[data-cd-price='standard.hit']").forEach((el) => {
+  root.querySelectorAll("[data-cd-price='standard.hit'], [data-cd-price='ours.peak.hit'], [data-cd-price='ours.offpeak.hit'], [data-cd-price='kimi.hit']").forEach((el) => {
     if (on) el.textContent = "$0";
   });
+
+  const welcome = Number(cfg?.welcome_deep);
+  if (welcome > 0) root.querySelectorAll("[data-cd-welcome-deep]").forEach((el) => { el.textContent = String(welcome); });
 
   renderPromoBand(cfg, root);
 }
@@ -233,7 +243,7 @@ export async function bootSiteAnnounce(opts = {}) {
     const cfg = await fetchSiteConfig(opts);
     renderAnnouncement(cfg);
     renderPromoCopy(cfg);
-    document.dispatchEvent(new CustomEvent("cd:site-config", { detail: cfg }));
+    document.dispatchEvent(new CustomEvent("cd:site-config", { detail: cfg, bubbles: true }));
     return cfg;
   } catch (e) {
     console.warn("[cd] site-config", e.message);
@@ -270,7 +280,7 @@ function wireLangRerender() {
       reapplyCachedPromo();
     }
   });
-  window.addEventListener("cd:lang", () => {
+  document.addEventListener("cd:lang", () => {
     [30, 150, 400].forEach((ms) => setTimeout(reapplyCachedPromo, ms));
   });
 }

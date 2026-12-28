@@ -10,7 +10,7 @@ export function amount(v, { min = 0.01, max = 100000, label = "數值" } = {}) {
   return n;
 }
 
-const MANAGED_GROUPS = new Set(["default", "standard", "promo"]);
+const MANAGED_GROUPS = new Set(["default", "standard", "promo", "pentest"]);
 const MODEL_ID = /^[\w.:/-]+$/;
 const list = (v) => [...new Set((Array.isArray(v) ? v : String(v || "").split(",")).map((x) => str(x, 120)).filter(Boolean))];
 
@@ -69,9 +69,11 @@ export function createActions({ cfg, ledger, gateway, writer, upstream, passes, 
   function servedGroups() {
     const ratios = ledger.optionMap("GroupRatio");
     const active = ledger.channels().filter((c) => c.state === "active");
-    const needed = new Set([PUBLIC_MODEL, ECO_MODEL, ...(store?.doc("models", []) || []).filter((m) => m.status === "published").map((m) => m.name)]);
+    const custom = (store?.doc("models", []) || []).filter((m) => m.status === "published");
+    const only = new Map(custom.filter((m) => m.groups?.length).map((m) => [m.name, m.groups]));
+    const needed = new Set([PUBLIC_MODEL, ECO_MODEL, ...custom.map((m) => m.name)]);
     const models = [...needed].filter((m) => active.some((c) => c.models.includes(m)));
-    return Object.keys(ratios).filter((g) => active.some((c) => c.groups.includes(g)) && models.every((m) => active.some((c) => c.groups.includes(g) && c.models.includes(m))));
+    return Object.keys(ratios).filter((g) => active.some((c) => c.groups.includes(g)) && models.every((m) => (only.has(m) && !only.get(m).includes(g)) || active.some((c) => c.groups.includes(g) && c.models.includes(m))));
   }
 
   function requireServed(group) {

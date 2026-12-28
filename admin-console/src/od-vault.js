@@ -205,14 +205,14 @@ export function parseWorkspaces(body) {
  * Vela has no command that lists workspaces. This is the directory read the
  * OpenDesign daemon performs with the same session, used once while connecting.
  */
-export async function fetchWorkspaces(controlKey, { api = OD_API, fetchImpl = fetch, timeoutMs = 10000 } = {}) {
+export async function fetchWorkspaces(controlKey, { api = OD_API, fetchImpl = fetch, timeoutMs = 10000, signal } = {}) {
   let res;
   try {
     res = await fetchImpl(new URL("/api/v1/workspaces", api), {
       method: "GET",
       headers: { authorization: `Bearer ${controlKey}`, accept: "application/json" },
       redirect: "error",
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
     });
   } catch {
     return { ok: false, error: "unavailable" };

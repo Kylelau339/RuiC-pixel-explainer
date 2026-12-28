@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { listConsumeLogs } from "./newapi.js";
-import { burnUsdFromLog, isKimiLog } from "./route-mix.js";
+import { burnUsdFromLog, requestedModelFromLog, isKimiLog } from "./route-mix.js";
 
 /** Coding Plan credit burn multipliers (locked). */
 export const FLASH_MULTIPLIER = 0.5;
@@ -314,7 +314,7 @@ export function codingBurnFromLog(log, costModel = defaultCostModel()) {
       completion_tokens: burn.completion_tokens,
     };
   }
-  const name = String(log?.model_name || "");
+  const name = requestedModelFromLog(log);
   const isEco = name === "deepseek-v4.1-flash-eco" || name.endsWith("-eco");
   const mult = isEco
     ? numOr(costModel.ecoMultiplier, ECO_MULTIPLIER)

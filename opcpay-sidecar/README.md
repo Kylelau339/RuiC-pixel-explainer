@@ -108,3 +108,5 @@ docker compose exec opcpay-sidecar node scripts/discover-product.mjs
 node scripts/apply-pricing.mjs --standard-ratio 0.25 --promo-ratio 0.225 --sync
 # See docs/pricing-change-architecture.md
 ```
+
+**Status probe:** `CD_STATUS_PROBE_KEY` should be a capped token on a dedicated non-admin New API user, limited to the public models. An outage email goes out after two failed probes in a row and is retried on the next probe if Resend rejects it. `CD_STATUS_HEARTBEAT_URL` optionally pings an external HTTPS monitor after each scheduled probe. Data files are written with mode 0640.

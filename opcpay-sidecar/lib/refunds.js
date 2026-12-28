@@ -166,7 +166,7 @@ export function createRefund(orders, orderId, body = {}) {
 
     if (body.viaStripe) {
       rec = save({ ...rec, status: "provider_pending" });
-      const out = await stripeRefund(order, amount, orderId);
+      const out = await stripeRefund(order, amount, id);
       if (!out.ok) {
         rec = save({ ...rec, status: out.unknown ? "needs_review" : "cancelled", error: out.error, debits: out.unknown ? debits : [] });
         return { ...fail(502, out.error), refund: rec };

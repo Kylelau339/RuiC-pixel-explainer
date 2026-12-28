@@ -620,7 +620,7 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
       account: s.account || "",
       workspaces: s.state === "choose" ? s.workspaces.map((w) => ({ ...w, sharedWith: sharing(d, w.id, s.accId).map((o) => o.label) })) : [],
       listError: s.state === "choose" && s.listError ? loginText(s.listError) : null,
-      error: s.error ? { code: s.error, text: loginText(s.error) } : null,
+      error: s.error ? { code: s.error, text: s.errorText || loginText(s.error) } : null,
       quota: s.state === "done" ? view(s.accId) : null,
     };
   }
@@ -639,6 +639,7 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
     if (!ACTIVE.has(s.state)) return;
     s.state = error === "cancelled" ? "cancelled" : error === "expired" ? "expired" : "failed";
     s.error = error;
+    s.errorText = null;
     s.url = s.code = null;
     if (s.child) {
       const child = s.child, home = s.home;
@@ -682,7 +683,7 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
     arm(s, CHOOSE_MS);
     if (s.workspaces.length === 1 && !sharing(load(), s.workspaces[0].id, s.accId).length) {
       try { await finishLogin(s.accId, s.id, s.by, { workspaceId: s.workspaces[0].id }); } catch (e) {
-        if (s.state === "choose") s.error = e.odCode || "unavailable";
+        if (s.state === "choose") { s.error = e.odCode || (e instanceof HttpError ? e.code : "unavailable"); s.errorText = !e.odCode && e instanceof HttpError ? e.message : null; }
       }
     }
   }
@@ -750,6 +751,7 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
     if (s.relisted && clock() - s.relisted < 10e3) throw new HttpError(429, "od_login_cooldown", "請稍候片刻再試");
     s.relisted = clock();
     s.error = null;
+    s.errorText = null;
     await listFor(s);
     return loginView(s);
   }
@@ -785,6 +787,7 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
     if (busy) throw new HttpError(409, "od_quota_busy", "正在讀取另一個帳號，請稍後再試");
     s.state = "saving";
     s.error = null;
+    s.errorText = null;
     s.triedAt = now;
     clearTimeout(s.timer);
     reserve(d, key, now);
@@ -817,6 +820,7 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
       retry();
       if (s.state !== "choose") return loginView(s);
       s.error = failure;
+      s.errorText = null;
       throw Object.assign(new HttpError(422, `od_${failure}`, OD_ERRORS[failure]), { odCode: failure });
     }
     const target = state().accounts.find((x) => x.id === accId && !x.deleted && !x.archived);
@@ -856,13 +860,13 @@ export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault 
     if (acc && conn.binding !== binding(acc, prints)) c = { ...conn, error: "channel_changed" };
     else if (!p.ok) c = { ...conn, error: p.error };
     else if (conn.revision && conn.revision !== p.revision) c = { ...conn, reading: null, okAt: 0, error: null, errorAt: 0 };
-    const exhaustedAt = estimate?.state === "exhausted" && conn.reading?.remainingPct > 0 ? Infinity : 0;
+    const exhaustedAt = estimate?.state === "exhausted" && conn.reading?.remainingPct > 0 ? Date.parse(estimate.exhaustedAt || "") || Infinity : 0;
     const f = enabled ? freshness(c, now, { exhaustedAt }) : { state: "off", reason: null };
     if (!enabled) c = { ...conn, error: null };
     const l = d.limits[limitKey(conn)] || {};
     const r = c.reading;
     const paused = rejected(d, p);
-    const nextAt = paused || c.error === "channel_changed" || !enabled ? 0 : Math.max(l.nextAt || 0, d.global.pauseUntil || 0);
+    const nextAt = paused || c.error === "channel_changed" || !enabled || !p.ok || !acc || acc.archived ? 0 : Math.max(l.nextAt || 0, d.global.pauseUntil || 0);
     const refreshAt = Math.max(l.lastAt ? l.lastAt + OD_SCHEDULE.manualCooldownMs : 0, l.failures ? l.nextAt || 0 : 0, d.global.pauseUntil || 0);
     const ws = workspaceOf(conn);
     return {

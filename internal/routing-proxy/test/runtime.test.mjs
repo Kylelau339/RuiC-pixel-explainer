@@ -23,13 +23,15 @@ before(async () => {
     let b = "";
     req.on("data", (c) => (b += c));
     req.on("end", () => {
-      res.writeHead(200, { "content-type": "application/json" });
+      res.setHeader("content-type", "application/json");
       if (req.url === "/v1/models") {
         const ids = ["deepseek-v4.1-flash", "deepseek-v4.1-flash-eco", "deepseek-v4.1-flash-1214", "kimi-k3.2-flash", "next-model", "old-model"];
-        return res.end(JSON.stringify({ data: ids.map((id) => ({ id })) }));
+        return res.end(JSON.stringify({ data: ids.map((id) => ({ id })), first_id: ids[1], last_id: ids.at(-1) }));
       }
       const body = JSON.parse(b || "{}");
       seen.push(body);
+      if (req.url === "/v1/responses") return res.end(JSON.stringify({ id: "resp_abc", model: body.model }));
+      if (body.fail) { res.statusCode = 500; return res.end(JSON.stringify({ error: { message: "upstream deepseek-v4.1-flash-1214 failed" } })); }
       res.end(JSON.stringify({ model: body.model === "kimi-k3.2-flash" ? "kimi-k3.2-flash-eco" : body.model === "next-model" ? "next-model-eco" : body.model, choices: [{ message: { role: "assistant", content: "ok" } }] }));
     });
   });
@@ -155,6 +157,29 @@ test("published models hide upstream ids, cap omitted limits, and block alternat
   assert.equal(seen.at(-1).generationConfig.maxOutputTokens, 40);
   const listed = await (await fetch(`${base}/v1/models/vendor-x1`)).json();
   assert.equal(listed.error.code, "model_not_found");
+  fs.rmSync(file);
+  await rtGet();
+});
+
+test("relay endpoints check the base model and cap the field they read", async () => {
+  await configure({ revision: "r3", models: [{ id: "org/capped", max_tokens: 30 }], hidden_models: ["old-model"] });
+  const post = (p, body) => fetch(`${base}${p}`, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer sk-test" }, body: JSON.stringify(body) });
+  await chat("org/capped", { max_output_tokens: 10 });
+  assert.equal(seen.at(-1).max_tokens, 30);
+  const r = await (await post("/v1/responses", { model: "org/capped@thinking:off", input: "hi", max_tokens: 10 })).json();
+  assert.equal(seen.at(-1).max_output_tokens, 30);
+  assert.equal(r.id, "resp_abc");
+  assert.equal((await post("/v1/messages", { model: "kimi-k3.2-flash@thinking:off" })).status, 400);
+  assert.equal((await post("/v1/messages", { model: "deepseek-v4.1-flash-eco@thinking:off" })).status, 400);
+  assert.equal((await post("/v1/messages", { model: "old-model@thinking:off" })).status, 400);
+  assert.equal((await post("/v1/messages", { model: "deepseek-v4.1-flash", metadata: { model: "old-model" } })).status, 200);
+  assert.equal((await post("/v1beta/models/org/capped:generateContent", {})).status, 200);
+  assert.equal(seen.at(-1).generationConfig.maxOutputTokens, 30);
+  const list = await (await fetch(`${base}/v1/models`)).json();
+  assert.equal(list.first_id, list.data[0].id);
+  assert.equal(list.last_id, list.data.at(-1).id);
+  const err = await (await post("/v1/messages", { model: "deepseek-v4.1-flash", fail: true })).text();
+  assert.ok(!err.includes("-1214"), err);
   fs.rmSync(file);
   await rtGet();
 });

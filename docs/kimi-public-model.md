@@ -37,15 +37,16 @@ The routing proxy handles Kimi requests in `internal/routing-proxy/lib/kimi.js`:
 
 Back up every live file before replacing it. When deploying together with the admin console, follow the single ordered list in `admin-console/README.md` instead.
 
-1. Copy `internal/ops/od-channels/enable-kimi-model.py`, `ensure-eco-log-scrub-trigger.sql`, `od-channels-status.py`, `od-channel-health-reaper.sh`, `od-channel-add.sh`, and `od-channel-add-from-key.sh` to `/opt/cachedeep/scripts/`.
+1. Copy `internal/ops/od-channels/enable-kimi-model.py`, `ensure-eco-log-scrub-trigger.sql`, `od-channels-status.py`, `od-channel-health-reaper.sh`, `od-channel-add.sh`, `od-channel-add-from-key.sh`, and `od-channel-status.sh` to `/opt/cachedeep/scripts/`.
 2. Copy `opcpay-sidecar/lib/{pricing,site-config,console-models,cn-holidays,providers,route-mix,user-usage,admin-usage-board}.js` to `/opt/cachedeep/opcpay-sidecar/lib/` and run `docker compose up -d --build` there. Keep the live `server.js` and `package.json`, and leave `status-history.js` for step 5.
 3. Run `python3 /opt/cachedeep/scripts/enable-kimi-model.py` to review, then rerun with `--apply`. Restart `new-api`. Do not save these channels in the New API UI, which rebuilds ability priorities.
-4. Copy `internal/routing-proxy/server.js` and `internal/routing-proxy/lib/{kimi,newapi-identity,runtime}.js` to `/opt/cachedeep/routing-proxy/` and run `docker compose up -d --build`. Keep the live `docker-compose.yml`. This version includes the live `-1214` scrubbing.
+4. Copy `internal/routing-proxy/server.js` and `internal/routing-proxy/lib/{free-api-usage,kimi,newapi-identity,runtime,score}.js` to `/opt/cachedeep/routing-proxy/` and run `docker compose up -d --build`. Keep the live `docker-compose.yml`. This version includes the live `-1214` scrubbing.
 5. Copy `opcpay-sidecar/lib/status-history.js` and rebuild the sidecar again. Doing this after the proxy avoids a false Kimi outage alert.
 6. Overlay onto `/opt/cachedeep/frontend-live/`:
    - `index.html`, `llms.txt`, `ai.txt`, `docs/index.html`, `pricing/index.html`, and `status/index.html`
    - `console.html` → `console/index.html`
-   - `volt/{dictionaries,i18n,overlay,pricing-boot,pricing-feed,console-api,console-app,admin,status-page,od-landing-dict,od-landing-i18n,console-auth,site-announce}.js` and `volt/cd-trust-price.css`
+   - `user/reset/index.html` and `404.html`
+   - `volt/{dictionaries,i18n,overlay,pricing-boot,pricing-feed,console-api,console-app,console-payments,user-reset,admin,status-page,od-landing-dict,od-landing-i18n,console-auth,site-announce}.js` and `volt/cd-trust-price.css`
    - Bump the `admin.js` query string in `admin/index.html`.
 7. Send one `kimi-k3.2-flash` completion and check that the response, `/v1/models`, and `/api/log/self` show only the public id. Confirm the Kimi row on `/status/` turns healthy.
 

@@ -348,6 +348,7 @@ export function createUpstream({ cfg, ledger, store }) {
         return {
           ...p,
           accountCount: members.length,
+          inUse: poolInUse(s, p.id),
           activeCount: members.filter((a) => a.channel?.state === "active").length,
           monthlyUsdTotal: round(members.reduce((t, a) => t + a.monthlyUsd, 0), 2),
           remainingCredits: known.length ? round(known.reduce((t, a) => t + a.estimate.remainingCredits, 0)) : null,
@@ -425,6 +426,8 @@ export function createUpstream({ cfg, ledger, store }) {
     const name = str(input.name ?? prev?.name, 80);
     if (!name) throw bad("name_required", "請填寫帳號池名稱");
     const tiers = parseTiers(input.tiers, prev?.tiers || clone(DEFAULT_TIERS));
+    const kept = prev && s.accounts.find((a) => a.poolId === prev.id && !a.deleted && prev.tiers[a.tier] && !tiers[a.tier]);
+    if (kept) throw bad("tier_in_use", `「${kept.label}」仍使用 ${prev.tiers[kept.tier].label || kept.tier} 方案，請先更改該帳號的方案`);
     const defaultTier = str(input.defaultTier ?? prev?.defaultTier ?? "plus", 20);
     const pool = {
       id: prev?.id || id("pool"),
@@ -446,9 +449,13 @@ export function createUpstream({ cfg, ledger, store }) {
     return pool;
   }
 
+  function poolInUse(s, poolId) {
+    return s.accounts.some((a) => a.poolId === poolId || (a.costHistory || []).some((h) => h.values.poolId === poolId));
+  }
+
   function deletePool(poolId) {
     const s = state();
-    if (s.accounts.some((a) => a.poolId === poolId || (a.costHistory || []).some((h) => h.values.poolId === poolId))) throw bad("pool_in_use", "請先移走此池內的帳號");
+    if (poolInUse(s, poolId)) throw bad("pool_in_use", "此帳號池仍有帳號或歷史成本紀錄，不能刪除");
     if (s.pools.length <= 1) throw bad("last_pool", "至少保留一個帳號池");
     s.pools = s.pools.filter((p) => p.id !== poolId);
     store.putDoc(DOC, s);

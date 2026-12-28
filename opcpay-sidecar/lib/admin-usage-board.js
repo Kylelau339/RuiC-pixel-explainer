@@ -48,7 +48,7 @@ function parseOther(log) {
 }
 
 function modelBucket(modelName, other = {}) {
-  const m = String(modelName || "");
+  const m = String(other.admin_info?.cd_requested_model || other.response_model?.requested_model || modelName || "");
   if (
     m === KIMI_MODEL ||
     m === KIMI_UPSTREAM_MODEL ||

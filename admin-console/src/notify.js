@@ -3,6 +3,17 @@ import { HttpError, bad, redact, str } from "./util.js";
 export const RULE_KEYS = ["stale", "low", "od_credential", "channel_down", "service_down", "probe", "errors", "latency", "host", "heal", "payments", "concurrency", "holidays", "campaigns"];
 export const DEFAULT_RULES = { email: true, ...Object.fromEntries(RULE_KEYS.map((k) => [k, true])), cooldownHours: 12, errorRate: 0.1, latencySeconds: 90 };
 
+/** The rule that owns an open alert, derived from its key. */
+export function ruleOfAlert(key) {
+  const [head, rest] = String(key).split(":");
+  const fixed = { chan: "channel_down", svc: "service_down", probe: "probe", errors: "errors", latency: "latency", disk: "host", memory: "host", concurrency: "concurrency", paystatus: "payments", paytoken: "payments", refund: "payments" };
+  if (fixed[head]) return fixed[head];
+  if (rest == null) return null;
+  if (["channel_missing", "channel_down", "kimi_down"].includes(head)) return "channel_down";
+  if (head === "od_credential") return "od_credential";
+  return head === "low_confidence" || head === "od_quota" ? "stale" : "low";
+}
+
 export function createNotify({ cfg, store }) {
   const db = store.db;
   const rules = () => ({ ...DEFAULT_RULES, ...store.doc("notifyRules", {}) });
@@ -48,7 +59,10 @@ export function createNotify({ cfg, store }) {
       next[a.key] = open[a.key] || { title: a.title, since: Date.now(), link: a.link || "", mail: a.mail !== false };
       await push({ mail: true, ...a });
     }
+    const r = rules();
     for (const [key, prev] of Object.entries(open)) {
+      const rule = ruleOfAlert(key);
+      if (rule && !r[rule]) continue;
       if (!next[key]) await push({ key: `${key}:ok`, level: "success", title: `已恢復：${prev.title}`, link: prev.link, mail: prev.mail !== false, force: true });
     }
     store.putDoc("alerts", next);

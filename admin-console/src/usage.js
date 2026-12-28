@@ -68,6 +68,12 @@ export function createUsageIndex(ledger, mix) {
   let inode = null;
   let checked = 0;
   let pricing = () => null;
+  let pricingKey = "";
+  const pricingAt = (r) => {
+    const p = pricing(r.model);
+    const e = p?.costHistory?.find((x) => r.t < x.until);
+    return e ? { ...p, ...e.values } : p;
+  };
   const kimi = KIMI_PUBLIC;
   let cloneKey = "";
 
@@ -159,7 +165,7 @@ export function createUsageIndex(ledger, mix) {
     if (r.upstream) return [[r.upstream, 1]];
     if (r.model !== PUBLIC_MODEL) {
       const ability = r.ability || r.model;
-      const up = mapped(r.rawChannel, ability) || pricing(r.model)?.upstream || (ability === KIMI_PUBLIC ? KIMI_ECO : ability);
+      const up = mapped(r.rawChannel, ability) || pricingAt(r)?.upstream || (ability === KIMI_PUBLIC ? KIMI_ECO : ability);
       return [[up, 1]];
     }
     if (r.ability && r.ability !== PUBLIC_MODEL && r.ability !== ECO_MODEL) return [[mapped(r.rawChannel, r.ability) || r.ability, 1]];
@@ -171,14 +177,14 @@ export function createUsageIndex(ledger, mix) {
     return [[PUBLIC_MODEL, 1 - s], [ECO_MODEL, s]];
   }
 
-  const faceTable = (r) => (r.model === PUBLIC_MODEL ? null : pricing(r.model)?.face) || LOCKED.face;
+  const faceTable = (r) => (r.model === PUBLIC_MODEL ? null : pricingAt(r)?.face) || LOCKED.face;
   const face = (r) => faceOf(r.prompt - r.hit, r.hit, r.out, faceTable(r));
   /** Sell value of a free cache hit, from the model ratio that was actually billed. */
   function forgone(r) {
     if (!r.cacheFree || !r.hit) return 0;
     const f = faceTable(r);
     const ratio = r.modelRatio > 0 ? r.modelRatio : f.input / 2;
-    const cacheRatio = pricing(r.model)?.cacheRatio ?? (f.input > 0 ? f.cache / f.input : 0);
+    const cacheRatio = pricingAt(r)?.cacheRatio ?? (f.input > 0 ? f.cache / f.input : 0);
     return (r.hit * ratio * 2 * cacheRatio * r.group) / 1e6;
   }
 
@@ -211,5 +217,5 @@ export function createUsageIndex(ledger, mix) {
     return [...map.values()];
   }
 
-  return { refresh, range, buckets, parts, face, faceTable, publicOf, forgone, cloneKey: () => cloneKey, setPricing: (fn) => { pricing = fn; }, modelPricing: (m) => pricing(m) };
+  return { refresh, range, buckets, parts, face, faceTable, publicOf, forgone, cloneKey: () => cloneKey, setPricing: (fn, key = "") => { pricing = fn; pricingKey = key; }, pricingKey: () => pricingKey, modelPricing: (m) => pricing(m) };
 }

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <meta name="robots" content="noindex" />
+  <title>CacheDeep</title>
+  <link rel="icon" href="/favicon.svg" />
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #f6f7f4; color: #16181a; font: 16px/1.5 system-ui, sans-serif; }
+    main { width: min(420px, calc(100vw - 32px)); box-sizing: border-box; padding: 28px; background: #fff; border: 1px solid #e2e4df; border-radius: 14px; }
+    h1 { margin: 0 0 12px; font-size: 22px; }
+    p { margin: 0 0 16px; overflow-wrap: anywhere; }
+    code { display: block; margin: 0 0 16px; padding: 12px; background: #f1f2ee; border-radius: 8px; font-size: 18px; user-select: all; }
+    button, a.btn { display: inline-block; padding: 10px 18px; border: 0; border-radius: 8px; background: #16181a; color: #fff; font: inherit; text-decoration: none; cursor: pointer; }
+    button[disabled] { opacity: .6; cursor: wait; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1 id="title"></h1>
+    <p id="msg" role="status"></p>
+    <code id="pw" hidden></code>
+    <button id="go" type="button" hidden></button>
+    <a id="back" class="btn" href="/console/" hidden></a>
+  </main>
+  <script type="module" src="/volt/user-reset.js?v=prelaunch-01"></script>
+</body>
+</html>

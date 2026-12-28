@@ -194,22 +194,25 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
   }
 
   let kimiFollowUp = null;
-  function followKimiProbe(history, tries = 0) {
+  let probeSeq = 0;
+  function cancelKimiFollowUp() {
+    probeSeq += 1;
     clearTimeout(kimiFollowUp);
+  }
+  function followKimiProbe(history, seq, tries = 0) {
     if (!history?.kimi_pending || tries >= 10) return;
     kimiFollowUp = setTimeout(async () => {
       try {
         const next = await fetchHistory();
+        if (seq !== probeSeq) return;
         applyHistory(next);
-        if (lastSample) {
-          const state = lastSample.state || "down";
-          setOverall(state);
-          if (state === "ok") {
-            lastProbeNoteKey = kimiAffected() ? "status.probe.partial" : "status.probe.ok";
-            checkNote.textContent = t(lastProbeNoteKey);
-          }
+        const state = lastSample.state || "down";
+        setOverall(state);
+        if (state === "ok") {
+          lastProbeNoteKey = kimiAffected() ? "status.probe.partial" : "status.probe.ok";
+          checkNote.textContent = t(lastProbeNoteKey);
         }
-        followKimiProbe(next, tries + 1);
+        followKimiProbe(next, seq, tries + 1);
       } catch {
         /* the next scheduled check refreshes it */
       }
@@ -221,6 +224,8 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
   }
 
   async function runProbe() {
+    cancelKimiFollowUp();
+    const seq = probeSeq;
     checkBtn.disabled = true;
     checkNote.removeAttribute("data-i18n");
     liveMs.removeAttribute("data-i18n");
@@ -233,11 +238,11 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
         credentials: "same-origin",
       });
       const json = await res.json().catch(() => null);
+      if (seq !== probeSeq) return;
       if (!res.ok || !json) throw new Error("HTTP " + res.status);
       if (json.history) {
         historyLeadMode = "default";
         applyHistory(json.history);
-        followKimiProbe(json.history);
       }
       const sample = json.sample || {};
       lastSample = sample;
@@ -257,14 +262,16 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
             ? "status.probe.degraded"
             : "status.probe.down";
       checkNote.textContent = t(lastProbeNoteKey);
+      followKimiProbe(json.history, seq);
     } catch {
+      if (seq !== probeSeq) return;
       historyLeadMode = "default";
       setOverall("down");
       liveMs.textContent = t("status.live.fail");
       lastProbeNoteKey = "status.probe.fail";
       checkNote.textContent = t(lastProbeNoteKey);
     } finally {
-      checkBtn.disabled = false;
+      if (seq === probeSeq) checkBtn.disabled = false;
     }
   }
 

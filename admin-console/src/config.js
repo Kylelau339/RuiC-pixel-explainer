@@ -148,5 +148,7 @@ export function loadConfig(env = process.env) {
     odQuota: flag(env.CD_OD_QUOTA, false),
     odQuotaDir: env.CD_OD_QUOTA_DIR || path.join(root, "secrets/od-quota"),
     odQuotaBin: env.CD_OD_QUOTA_BIN || "/opt/vela/vela",
+    // Test stand-in for the workspace directory. Only a loopback address is accepted.
+    odQuotaTestApi: /^http:\/\/127\.0\.0\.1:\d+$/.test(env.CD_OD_QUOTA_TEST_API || "") ? env.CD_OD_QUOTA_TEST_API : "",
   };
 }

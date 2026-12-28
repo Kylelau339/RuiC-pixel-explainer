@@ -291,7 +291,7 @@ export function createUpstream({ cfg, ledger, store }) {
   }
 
   const quota = createQuota({ cfg, ledger, store, state, multiplierFor });
-  const odQuota = createOdQuota({ cfg, store, ledger, state });
+  const odQuota = createOdQuota({ cfg, store, ledger, state, quota });
 
   function view() {
     quota.scan();
@@ -511,7 +511,7 @@ export function createUpstream({ cfg, ledger, store }) {
       Object.assign(a, { channelId: null, archived: true, archivedAt: a.archivedAt || new Date().toISOString(), deleted: true });
     } else s.accounts = s.accounts.filter((x) => x !== a);
     store.putDoc(DOC, s);
-    odQuota.disconnect(accId);
+    odQuota.disconnect(accId).catch(() => {});
   }
 
   function retireChannel(cid) {

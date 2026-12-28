@@ -65,6 +65,8 @@ export async function settlePassRequest(input, deps = {}) {
   const wallet = deps.settleWallet || settlePassWallet;
   try {
     const prior = leaseId ? latestUsageForLease(leaseId) : null;
+    // The upstream request is over. Settlement must not keep its concurrency slot.
+    if (prior) releasePassSlot(leaseId);
     if (prior) {
       const again = await wallet(leaseId, input);
       if (again?.ok !== false) {
@@ -78,6 +80,7 @@ export async function settlePassRequest(input, deps = {}) {
     if ((input.estimated === true || prompt <= 0) && floor > prompt) prompt = floor;
     const hold = leaseId ? passHold(leaseId) : null;
     const row = appendUsage(usageRow({ ...input, leaseId, prompt_tokens: prompt }, hold, config));
+    releasePassSlot(leaseId);
     if (leaseId) {
       const settled = await wallet(leaseId, {
         prompt_tokens: row.prompt_tokens,

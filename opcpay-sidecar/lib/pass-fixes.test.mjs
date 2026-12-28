@@ -224,6 +224,18 @@ assert.ok(wallet.passClaimedLogIds().has("2"));
   else fs.unlinkSync(file);
 }
 
+// An append interrupted before or after the last byte keeps the usage ledger readable.
+{
+  const file = ledger.usageLedgerPath();
+  ledger.appendUsage({ leaseId: "torn_a", userId: "cd_uid_211" });
+  fs.truncateSync(file, fs.statSync(file).size - 1);
+  ledger.appendUsage({ leaseId: "torn_b", userId: "cd_uid_211" });
+  fs.appendFileSync(file, '{"leaseId":"torn_c"');
+  ledger.appendUsage({ leaseId: "torn_d", userId: "cd_uid_211" });
+  assert.deepEqual(ledger.userUsageRows("cd_uid_211").map((r) => r.leaseId), ["torn_a", "torn_b", "torn_d"]);
+  assert.equal(fs.readFileSync(file, "utf8").trim().split("\n").every((l) => JSON.parse(l)), true);
+}
+
 // Pruning drops old settled data.
 {
   ledger.appendUsage({ leaseId: "old", userId: "cd_uid_1", at: new Date(Date.now() - 60 * 86400_000).toISOString() });

@@ -12,6 +12,8 @@ import { sharedPoolState } from "./pass-pool.js";
 import { getBillingMode } from "./pass-billing-mode.js";
 import { beginPaygAdmission, preparePassWallet, settlePassWallet } from "./pass-wallet.js";
 
+const SLOT_GRACE_MS = 500;
+
 const TEXT_FIELDS = [
   "text", "content", "input", "output", "parts", "arguments", "reasoning", "reasoning_content",
   "thinking", "summary", "refusal", "tool_calls", "function_call", "functionCall", "functionResponse",
@@ -230,7 +232,12 @@ export async function admitPassRequest(input, deps = {}) {
 
   const chosen = routeForPlan(plan, used.official_micro_usd, config);
   const leaseId = input.leaseId || `lease_${randomUUID().replace(/-/g, "").slice(0, 20)}`;
-  const slot = acquirePassSlot({ leaseId, userId, limit: chosen.concurrency });
+  let slot = acquirePassSlot({ leaseId, userId, limit: chosen.concurrency });
+  // A client can send its next request just before the previous slot is released.
+  for (let waited = 0; !slot.ok && waited < SLOT_GRACE_MS; waited += 50) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    slot = acquirePassSlot({ leaseId, userId, limit: chosen.concurrency });
+  }
   if (!slot.ok) {
     return {
       ok: false,

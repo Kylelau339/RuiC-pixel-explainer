@@ -17,10 +17,13 @@ export function secretMatches(got, secret) {
   return timingSafeEqual(a, b);
 }
 
+/** Loopback alone is not proof: a local reverse proxy also connects from it. */
 export function internalPassAllowed(req) {
+  if (req.headers["x-forwarded-for"] || req.headers.forwarded) return false;
+  const secret = String(process.env.CD_PASS_INTERNAL_SECRET || "");
+  if (secret) return secretMatches(req.headers["x-cd-pass-internal"], secret);
   const remote = String(req.socket?.remoteAddress || "").replace(/^::ffff:/, "");
-  if (remote === "127.0.0.1" || remote === "::1") return true;
-  return secretMatches(req.headers["x-cd-pass-internal"], String(process.env.CD_PASS_INTERNAL_SECRET || ""));
+  return remote === "127.0.0.1" || remote === "::1";
 }
 
 export async function handlePassInternal(req, res, url, helpers) {

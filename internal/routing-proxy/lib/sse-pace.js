@@ -128,10 +128,11 @@ export function createSseFramer() {
     push(chunk) {
       pending += chunk;
       const blocks = [];
-      let at;
-      while ((at = pending.indexOf("\n\n")) >= 0) {
-        blocks.push(pending.slice(0, at + 2));
-        pending = pending.slice(at + 2);
+      let end;
+      while ((end = /\r?\n\r?\n/.exec(pending))) {
+        const cut = end.index + end[0].length;
+        blocks.push(pending.slice(0, cut));
+        pending = pending.slice(cut);
       }
       return blocks;
     },

@@ -44,7 +44,7 @@ Node 18+ service wrapping [`opcpay`](https://www.npmjs.com/package/opcpay) and S
 | POST | `/api/pay/consume` | Idempotent consume |
 | GET | `/api/pay/pass/status` | Pass project enabled? (`opcpay_pass_api_key` present). No key value |
 | GET | `/api/pay/pass/product` | Session → live OPCPay options mapped to published plans |
-| GET | `/api/pay/pass/plans` | Session → the same offered plans with live prices and plan names |
+| GET | `/api/pay/pass/plans` | Session → the same offered plans with live names and prices |
 | GET | `/api/pay/pass/capabilities` | Session → OPCPay pass capabilities |
 | POST | `/api/pay/pass/billing-mode` | Session + owned `token_key` → `auto`, `pass_only`, or `payg_only` |
 | POST | `/api/pay/pass/purchase` | Session + live `sku_id` → Alipay URL. Return ≠ paid |
@@ -121,7 +121,7 @@ Also available as `https://api.cachedeep.com/pay/*` and `https://api.cachedeep.c
 |---|---|---|---|
 | `CD_PASS_ENABLED` | routing proxy | off | Turns on pass admission. While off, the proxy never calls the sidecar. |
 | `CD_PASS_SIDECAR_URL` | routing proxy | `http://127.0.0.1:8790` | Sidecar base URL for admission and settlement. |
-| `CD_PASS_INTERNAL_SECRET` | both | unset | Shared secret for `/internal/pass/*` between containers. |
+| `CD_PASS_INTERNAL_SECRET` | both | unset | Shared secret for `/internal/pass/*` between containers. Set the same value on both services. Once set it is required even from loopback, and forwarded requests are always refused. |
 | `CD_PAY_DATA_DIR` | both | `/opt/cachedeep/opcpay-sidecar/data` on the proxy | Pay data directory. The proxy reads `pass-billing-modes.json` and `pass-active-users.json` from it. |
 | `CD_PASS_ADMIT_TIMEOUT_MS` | routing proxy | `4000` | Admission timeout. |
 | `CD_PASS_BREAKER_FAILURES` | routing proxy | `3` | Consecutive sidecar failures that open the circuit breaker. |

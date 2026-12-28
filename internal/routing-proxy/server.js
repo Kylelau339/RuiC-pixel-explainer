@@ -2320,12 +2320,15 @@ async function handleChat(req, res) {
   res.end(outBuf);
 }
 
+/** Loopback alone is not proof: a local reverse proxy also connects from it. */
 function passInternalAllowed(req) {
-  const remote = String(req.socket?.remoteAddress || "").replace(/^::ffff:/, "");
-  if (remote === "127.0.0.1" || remote === "::1") return true;
+  if (req.headers["x-forwarded-for"] || req.headers.forwarded) return false;
   const secret = String(process.env.CD_PASS_INTERNAL_SECRET || "");
+  if (!secret) {
+    const remote = String(req.socket?.remoteAddress || "").replace(/^::ffff:/, "");
+    return remote === "127.0.0.1" || remote === "::1";
+  }
   const got = String(req.headers["x-cd-pass-internal"] || "");
-  if (!secret || !got) return false;
   const a = createHash("sha256").update(got).digest();
   const b = createHash("sha256").update(secret).digest();
   return timingSafeEqual(a, b);

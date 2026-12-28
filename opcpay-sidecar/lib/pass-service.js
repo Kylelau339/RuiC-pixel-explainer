@@ -34,7 +34,6 @@ import { meterUserPass } from "./pass-meter.js";
 import { entitlementUsage } from "./pass-usage-ledger.js";
 import { usdToMicro } from "./pass-cost.js";
 import {
-  customerPlanName,
   offeredPlan,
   planById,
   planChannel,
@@ -359,7 +358,7 @@ function publicEntitlement(userId, nowMs = Date.now()) {
           usage_used: gate.usage_used,
           usage_pct: gate.usage_pct,
           sku_id: entitlement.skuId || null,
-          display_name: customerPlanName(entitlementPlan(entitlement), entitlement.displayName),
+          display_name: entitlement.displayName || null,
         }
       : null,
     gate,
@@ -383,7 +382,6 @@ export function offeredPassOptions(product, config = readPassEngineConfig()) {
     return [
       {
         ...opt,
-        display_name: customerPlanName(plan, opt.display_name),
         plan_id: plan.id,
         kind: plan.kind,
         window: plan.window,
@@ -690,9 +688,6 @@ export function createPassService({
               : null,
         poll_min_ms: POLL_MIN_MS,
         page_return_is_not_paid: true,
-        ...(purchase?.charging_option
-          ? { charging_option: { ...purchase.charging_option, display_name: customerPlanName(plan, purchase.charging_option.display_name) } }
-          : {}),
       };
     });
   }

@@ -88,7 +88,7 @@ On TTL: stop poll, clear `sessionStorage` pending job, set order `expired`. Mess
 
 Separate 一人付 project. Sidecar routes live under `/api/pay/pass/*` and use only `opcpay_pass_api_key`.
 
-1. Query live `capabilities` and `product`. A plan is sold only when it is published in `pass-engine.json` and its `sku_id` exists in the live OPCPay product. The console shows the live OPCPay price and the live OPCPay name, unless the plan sets `display_name` in `pass-engine.json`, which then replaces that name in the console and 卡包. The default config maps `day_std` to A (`S0806000221850007`) and `day_fast` to B (`S0806000221850008`). To add a month card later, create the option in OPCPay, then set that `sku_id` on `month_std` (or a new plan) and publish it in Admin.
+1. Query live `capabilities` and `product`. A plan is sold only when it is published in `pass-engine.json` and its `sku_id` exists in the live OPCPay product. The console shows the live OPCPay name and price. The default config maps `day_std` to A (`S0806000221850007`) and `day_fast` to B (`S0806000221850008`). To add a month card later, create the option in OPCPay, then set that `sku_id` on `month_std` (or a new plan) and publish it in Admin.
 2. Purchase persists the business id, then opens Alipay. Page return is not paid.
 3. Confirm with `transactionQuery` (`PAID` only). This does **not** call Deep `settlePaid`.
 4. Each paid purchase becomes one unused card of that plan in the customer's 卡包 (`pass-cards.json`). Unused cards have no window and do not expire. Tapping 啟用 consumes the count that purchase credited (A uses 1, B uses 2) and starts that card's window from the mapped plan (`day` 24h, `month` 30d). Activation is keyed by card id on the server, so retries and double taps open one window. One card runs per account: a card activated while another window is scheduled is queued to start when the last scheduled window ends, with its own usage allowance.
@@ -113,7 +113,7 @@ Separate 一人付 project. Sidecar routes live under `/api/pay/pass/*` and use 
 |---|---|---|---|
 | `CD_PASS_ENABLED` | routing proxy | off | Turns on pass admission. While off, the proxy never calls the sidecar. |
 | `CD_PASS_SIDECAR_URL` | routing proxy | `http://127.0.0.1:8790` | Sidecar base URL for admission and settlement. |
-| `CD_PASS_INTERNAL_SECRET` | both | unset | Shared secret for `/internal/pass/*` between containers. |
+| `CD_PASS_INTERNAL_SECRET` | both | unset | Shared secret for `/internal/pass/*` between containers. Set the same value on both services. Once set it is required even from loopback, and forwarded requests are always refused. |
 | `CD_PAY_DATA_DIR` | both | `/opt/cachedeep/opcpay-sidecar/data` on the proxy | Pay data directory. The proxy reads `pass-billing-modes.json` and `pass-active-users.json` from it. |
 | `CD_PASS_ADMIT_TIMEOUT_MS` | routing proxy | `4000` | Admission timeout. |
 | `CD_PASS_BREAKER_FAILURES` | routing proxy | `3` | Consecutive sidecar failures that open the circuit breaker. |

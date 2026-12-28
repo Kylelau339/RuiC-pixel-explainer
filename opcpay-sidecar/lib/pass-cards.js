@@ -16,7 +16,7 @@ import {
   savePassLedger,
   updatePassCard,
 } from "./pass-store.js";
-import { customerPlanName, planById, planChannel, planForSku, readPassEngineConfig, windowMs as planWindowMs } from "./pass-engine-config.js";
+import { planById, planChannel, planForSku, readPassEngineConfig, windowMs as planWindowMs } from "./pass-engine-config.js";
 import { windowMsFromOption } from "./pass-config.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -231,7 +231,7 @@ export function publicPassCard(card, entitlement, nowMs, config = readPassEngine
     id: card.id,
     status,
     kind,
-    name: customerPlanName(plan, card.displayName),
+    name: card.displayName || plan?.name || null,
     plan_id: plan?.id || null,
     sku_id: card.skuId || null,
     channel: plan ? planChannel(plan) : null,

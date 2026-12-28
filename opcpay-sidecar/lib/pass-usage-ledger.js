@@ -41,6 +41,7 @@ function ledger() {
   const state = { file, stamp, rows: [], byLease: new Map(), byUser: new Map() };
   if (stamp) {
     const lines = fs.readFileSync(file, "utf8").split("\n");
+    state.unterminated = lines.at(-1).trim() !== "";
     lines.forEach((line, i) => {
       if (!line.trim()) return;
       try {
@@ -71,8 +72,10 @@ export function appendUsage(row) {
   if (state.torn) {
     fs.truncateSync(file, fs.statSync(file).size - state.torn);
     state.torn = 0;
+    state.unterminated = false;
   }
-  fs.appendFileSync(file, `${JSON.stringify(record)}\n`);
+  fs.appendFileSync(file, `${state.unterminated ? "\n" : ""}${JSON.stringify(record)}\n`);
+  state.unterminated = false;
   index(state, record);
   state.stamp = stampOf(file);
   return record;

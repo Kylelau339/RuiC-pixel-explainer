@@ -3406,7 +3406,7 @@ function bindPassEngineAdmin() {
       while (cfg.plans.some((plan) => plan.id === `plan_${n}`)) n += 1;
       cfg.plans = [
         ...cfg.plans,
-        { ...template, id: `plan_${n}`, kind: "month", window: "30d", name: "月卡", display_name: "", published: false, price_cny: null, sku_id: null },
+        { ...template, id: `plan_${n}`, kind: "month", window: "30d", name: "月卡", published: false, price_cny: null, sku_id: null },
       ];
       paintPassPlanEditor(cfg);
     } catch (e) {
@@ -3498,7 +3498,6 @@ function paintPassPlanEditor(cfg) {
           .join("")}</select>`;
       row.innerHTML = `<strong>${escapeHtml(String(plan.id))}</strong>
         <label>名稱 <input data-k="name" value="${escapeHtml(String(plan.name || ""))}" /></label>
-        <label>客戶顯示名稱 <input data-k="display_name" maxlength="40" placeholder="沿用 OPCPay 名稱" value="${escapeHtml(String(plan.display_name || ""))}" /></label>
         <label>類型 ${pick("kind", plan.kind, Object.entries(ADMIN_CARD_KIND))}</label>
         <label>時效 ${pick("window", plan.window, ["5h", "24h", "7d", "30d"].map((w) => [w, w]))}</label>
         <label>通道 ${pick("route", plan.route, [["eco", "標準"], ["fast_then_eco", "高速"]])}</label>
@@ -3548,7 +3547,6 @@ function collectPassEngineConfig() {
     return {
       ...plan,
       name: val("name")?.value || plan.name,
-      display_name: val("display_name")?.value?.trim() || "",
       kind: val("kind")?.value || plan.kind,
       window: val("window")?.value || plan.window,
       route: val("route")?.value || plan.route,

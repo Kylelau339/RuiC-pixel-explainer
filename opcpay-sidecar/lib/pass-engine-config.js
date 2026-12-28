@@ -111,7 +111,6 @@ export function defaultPassEngineConfig() {
         id: "week_std",
         kind: "week",
         name: "週卡",
-        display_name: "",
         published: false,
         price_cny: null,
         window: "7d",
@@ -128,7 +127,6 @@ export function defaultPassEngineConfig() {
         id: "month_std",
         kind: "month",
         name: "月卡",
-        display_name: "",
         published: false,
         price_cny: null,
         window: "30d",
@@ -151,7 +149,6 @@ function dayPlan(id, name, price, extra) {
     id,
     kind: "day",
     name,
-    display_name: "",
     published: false,
     price_cny: price,
     window: "24h",
@@ -223,7 +220,6 @@ export function validatePassEngineConfig(input) {
       id,
       kind,
       name: String(raw.name || id).slice(0, 40),
-      display_name: String(raw.display_name ?? "").trim().slice(0, 40),
       published,
       price_cny: price != null && Number.isFinite(price) ? price : null,
       window,
@@ -378,11 +374,6 @@ export function offeredPlan(config, skuId) {
 
 export function planChannel(plan) {
   return plan.route === "fast_then_eco" ? "高速通道" : "標準暢用通道";
-}
-
-/** Customer-facing plan name: the configured display name, else the OPCPay name. */
-export function customerPlanName(plan, fallback) {
-  return String(plan?.display_name || "").trim() || fallback || plan?.name || null;
 }
 
 /** Eco costs the 1214 multiplier while eco traffic is served by 1214. */

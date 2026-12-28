@@ -21,6 +21,21 @@ import { publicModelName } from "./pass-cost.js";
 import { readPassEngineConfig } from "./pass-engine-config.js";
 import { callRoutingProxy } from "./pass-proxy-client.js";
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const RETRY_STEP_MS = 100;
+
+/** New API writes the consume log after it answers, so the first lookup can miss it. */
+function logWaitMs(deps) {
+  if (deps.logWaitMs != null) return deps.logWaitMs;
+  return deps.listLogs ? 0 : 2000;
+}
+
+/** Kept under the proxy's admission timeout. */
+function admitWaitMs(deps) {
+  if (deps.admitWaitMs != null) return deps.admitWaitMs;
+  return deps.getUser || deps.credit ? 0 : 2000;
+}
+
 const walletLocks = new Map();
 const paygLeases = new Map();
 
@@ -186,7 +201,22 @@ function refundWaveOpen(userId) {
   return Boolean(wave?.awaiting_refund);
 }
 
-export async function beginPaygAdmission(userId, leaseId) {
+/** Pass requests that have answered and only wait for settlement. */
+function onlySettlingHolds(userId) {
+  const apiId = apiIdOf(userId);
+  return Object.values(viewHolds().holds || {}).every((hold) => !holdBlocksPayg(hold, userId, apiId) || hold.finished_at);
+}
+
+export async function beginPaygAdmission(userId, leaseId, deps = {}) {
+  const deadline = Date.now() + admitWaitMs(deps);
+  for (;;) {
+    const started = await beginPaygOnce(userId, leaseId);
+    if (started.ok || started.reason !== "pass_hold_open" || Date.now() >= deadline || !onlySettlingHolds(userId)) return started;
+    await sleep(RETRY_STEP_MS);
+  }
+}
+
+async function beginPaygOnce(userId, leaseId) {
   if (!userId) return { ok: true, leaseId: null };
   return withWalletLock(userId, async () => {
     forgetStalePaygLeases();
@@ -308,7 +338,27 @@ async function restoreTokenQuota(data, hold, deps) {
   return { ok: true };
 }
 
-export async function preparePassWallet({ leaseId, userId, officialMicroUsd, model, inputTokens, planId, route, token }, deps = {}) {
+/** Waits out a previous request's late settlement instead of refusing the next one. */
+export async function preparePassWallet(input, deps = {}) {
+  const deadline = Date.now() + admitWaitMs(deps);
+  for (;;) {
+    const prepared = await preparePassWalletOnce(input, deps);
+    if (prepared.ok || Date.now() >= deadline) return prepared;
+    if (prepared.reason === "refund_pending") await retryUserRefunds(input.userId, deps);
+    else if (prepared.reason !== "payg_inflight") return prepared;
+    await sleep(RETRY_STEP_MS);
+  }
+}
+
+async function retryUserRefunds(userId, deps) {
+  const apiId = apiIdOf(userId);
+  for (const [leaseId, hold] of Object.entries(viewHolds().holds || {})) {
+    if (!hold || hold.settled || !hold.request_done || String(hold.apiId) !== apiId) continue;
+    await settlePassWallet(leaseId, hold.usage || usageFromLedger(leaseId) || {}, { ...deps, logWaitMs: 0 }).catch(() => {});
+  }
+}
+
+async function preparePassWalletOnce({ leaseId, userId, officialMicroUsd, model, inputTokens, planId, route, token }, deps = {}) {
   const admin = deps.hasAdmin || hasNewApiAdmin;
   if (!admin()) return { ok: false, waived: false, reason: "wallet_waiver_unavailable" };
   const apiId = apiIdOf(userId);
@@ -1155,6 +1205,16 @@ async function finishPassRequest(data, hold, leaseId, deps, failure) {
 }
 
 export async function settlePassWallet(leaseId, usage = {}, deps = {}) {
+  const deadline = Date.now() + logWaitMs(deps);
+  for (;;) {
+    const waitForLog = Date.now() < deadline;
+    const settled = await settlePassWalletOnce(leaseId, usage, deps, waitForLog);
+    if (!settled?.log_pending) return settled;
+    await sleep(RETRY_STEP_MS);
+  }
+}
+
+async function settlePassWalletOnce(leaseId, usage, deps, waitForLog) {
   const hold0 = passHold(leaseId);
   if (!hold0 || hold0.settled) return { ok: true, already: true, credited_quota: hold0?.refunded_quota || 0 };
   const admin = deps.hasAdmin || hasNewApiAdmin;
@@ -1207,6 +1267,7 @@ export async function settlePassWallet(leaseId, usage = {}, deps = {}) {
           const waited = Date.now() - (Date.parse(hold.finished_at) || Date.now());
           if (waited > (hold.request_id ? 5 * 60_000 : ESTIMATE_GIVE_UP_MS)) refund = { ok: true, quota: 0, logId: null };
         }
+        if (!refund.ok && waitForLog && !hold.request_done && refund.reason === "consume_log_pending") return { ok: false, log_pending: true };
         if (!refund.ok) return finishPassRequest(data, hold, leaseId, deps, refund);
         if (refund.log) hold.log_usage = refund.log;
         hold.refund_pending = true;

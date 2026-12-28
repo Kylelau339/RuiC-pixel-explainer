@@ -51,6 +51,8 @@ assert.ok(delay > 300 && delay < 360, String(delay));
 const framer = createSseFramer();
 assert.deepEqual(framer.push(event.slice(0, 10)), []);
 assert.deepEqual(framer.push(event.slice(10)), [event]);
+assert.deepEqual(framer.push("data: a\r\n\r\ndata: b\r\n"), ["data: a\r\n\r\n"]);
+assert.equal(framer.flush(), "data: b\r\n");
 
 const responses = usageFromSseText(`data: ${JSON.stringify({ type: "response.completed", response: { usage: { input_tokens: 30, output_tokens: 7, input_tokens_details: { cached_tokens: 10 } } } })}\n\n`);
 assert.deepEqual([responses.prompt_tokens, responses.completion_tokens, responses.cache_tokens, responses.estimated], [30, 7, 10, false]);

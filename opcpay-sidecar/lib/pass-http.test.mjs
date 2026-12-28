@@ -49,6 +49,7 @@ const seen = [];
 let logSeq = 0;
 let mode = "ok";
 let hold = null;
+let logDelay = 0;
 
 function addLog(row) {
   logs.unshift({ id: ++logSeq, created_at: Math.floor(Date.now() / 1000), ...row });
@@ -109,7 +110,9 @@ const newApi = http.createServer((req, res) => {
     u.quota -= quota;
     if (!token.unlimited_quota) db.prepare("UPDATE tokens SET remain_quota = remain_quota - ?, used_quota = used_quota + ? WHERE id = ?").run(quota, quota, token.id);
     const model = String(body.model || url.pathname.split("/")[3]?.split(":")[0] || "").replace(/-eco$/, "");
-    addLog({ type: 2, user_id: u.id, username: u.username, request_id: requestId, model_name: model, prompt_tokens: 20, completion_tokens: 20, quota });
+    const consume = { type: 2, user_id: u.id, username: u.username, request_id: requestId, model_name: model, prompt_tokens: 20, completion_tokens: 20, quota };
+    if (logDelay) setTimeout(() => addLog(consume), logDelay);
+    else addLog(consume);
     if (url.pathname === "/v1/responses" && body.stream) {
       res.writeHead(200, { "content-type": "text/event-stream", ...headers });
       res.write(`data: ${JSON.stringify({ type: "response.output_text.delta", delta: "hello" })}\n\n`);
@@ -245,12 +248,18 @@ try {
   }
   assert.equal((await pay("/pass/redeem", {})).status, 404);
 
-  // display_name overrides the OPCPay name.
+  // Customers see the live OPCPay name.
   assert.equal((await pay("/pass/plans")).data.plans[0].name, "OPCPay 名稱");
-  const named = JSON.parse(fs.readFileSync(process.env.CD_PASS_ENGINE_PATH, "utf8"));
-  named.plans.find((p) => p.id === "day_std").display_name = "日卡標準";
-  writePassEngineConfig(named, "test");
-  assert.equal((await pay("/pass/product")).data.product.charging_options[0].display_name, "日卡標準");
+  assert.equal((await pay("/pass/product")).data.product.charging_options[0].display_name, "OPCPay 名稱");
+
+  // Internal routes refuse anything a reverse proxy forwarded and anything without the secret.
+  for (const target of [`${side}/internal/pass/admit`, `${proxy}/internal/pass/token-owner`]) {
+    const call = (headers) => fetch(target, { method: "POST", headers, body: "{}" }).then((r) => r.status);
+    assert.equal(await call({}), 403, target);
+    assert.equal(await call({ "x-cd-pass-internal": "wrong" }), 403, target);
+    assert.equal(await call({ "x-cd-pass-internal": "internal-test", "x-forwarded-for": "203.0.113.9" }), 403, target);
+    assert.equal(await call({ "x-cd-pass-internal": "internal-test" }), 200, target);
+  }
 
   // P1: ownership is checked through the routing proxy.
   assert.equal((await pay("/pass/billing-mode", { token_key: "sk-bobkey", mode: "payg_only" })).status, 403);
@@ -310,6 +319,20 @@ try {
   assert.equal(seen.at(-1).body.stream_options, undefined);
   await until(() => openHolds().length === 0, "responses settle");
   assert.equal(holds().at(-1).usage.estimated, false);
+
+  // Back-to-back requests are served while the previous consume log is still being written.
+  for (const delay of [0, 300, 2200]) {
+    logDelay = delay;
+    const before = holds().length;
+    for (let i = 0; i < 4; i++) {
+      const r = await relay("/v1/chat/completions", { ...chat, stream: i % 2 === 1 });
+      assert.equal(r.status, 200, `log delay ${delay}ms, request ${i + 1}: ${r.text}`);
+    }
+    await until(() => openHolds().length === 0, `settle with log delay ${delay}`, 20_000);
+    assert.ok(holds().slice(before).every((h) => h.refunded_quota === 500), `refunds with log delay ${delay}`);
+    assert.equal(users[7].quota, 1000, `balance with log delay ${delay}`);
+  }
+  logDelay = 0;
 
   // P5: alternate key locations and dash suffixes are admitted as pass requests.
   for (const [p, body, headers] of [

@@ -25,6 +25,8 @@ export function resolveApiRoot() {
 export const QUOTA_PER_USD = 500000;
 export const LLM_BASE = `${API_ROOT}/v1`;
 export const MODEL = "deepseek-v4.1-flash";
+export const KIMI_MODEL = "kimi-k3.2-flash";
+export const PUBLIC_MODELS = [MODEL, KIMI_MODEL];
 /** Standard sell list rate for cache-hit input (USD / 1M tokens). */
 export const CACHE_HIT_USD_PER_1M = 0.0015;
 
@@ -935,6 +937,7 @@ export function hitQuotaFromOther(other, cacheTokens) {
 export function publicFacingModelName(raw) {
   const id = String(raw || "").trim();
   if (!id) return "deepseek-v4.1-flash";
+  if (id.toLowerCase().includes(KIMI_MODEL)) return KIMI_MODEL;
   if (id === "deepseek-v4.1-flash-eco" || id.endsWith("-eco")) {
     return "deepseek-v4.1-flash";
   }
@@ -957,7 +960,9 @@ export function mapLogToUsageRow(log) {
   const cacheRatio = Number(other.cache_ratio);
   const isHit = cacheTokens > 0;
   // Per-order hit cost (USD), never the $0.003/1M list rate itself.
-  const listHitCost = isHit ? listHitCostUsd(cacheTokens) : 0;
+  const isKimi = publicFacingModelName(log.model_name) === KIMI_MODEL;
+  // Kimi bills at the flat peak cache-hit rate ($0.003 / 1M).
+  const listHitCost = isHit ? listHitCostUsd(cacheTokens) * (isKimi ? 2 : 1) : 0;
   const billedHitQuota = isHit ? hitQuotaFromOther(other, cacheTokens) : 0;
   // Prefer ratio-billed portion; fall back to list×tokens when ratios missing.
   const cacheHitCost = isHit

@@ -16,6 +16,7 @@ rows = list(
     )
 )
 channels = []
+kimi_channels = []
 for cid, name, status, priority, weight, tag, base, other_info, used_quota, models in rows:
     info = {}
     try:
@@ -48,7 +49,7 @@ for cid, name, status, priority, weight, tag, base, other_info, used_quota, mode
     en_abs = cur2.execute(
         "SELECT COUNT(*) FROM abilities WHERE channel_id=? AND enabled=1", (cid,)
     ).fetchone()[0]
-    channels.append(
+    (kimi_channels if str(tag or "").startswith("cd-kimi-") else channels).append(
         {
             "id": cid,
             "name": name,
@@ -67,6 +68,19 @@ for cid, name, status, priority, weight, tag, base, other_info, used_quota, mode
             "reset_at": info.get("reset_at"),
         }
     )
+# One upstream account backs each source/clone pair: report the account's
+# combined usage once, on the source row.
+by_id = {c["id"]: c for c in channels}
+for k in kimi_channels:
+    src_id = str(k["tag"])[len("cd-kimi-"):]
+    src = by_id.get(int(src_id)) if src_id.isdigit() else None
+    if src is None:
+        continue
+    k["source_channel_id"] = src["id"]
+    src["kimi_channel_id"] = k["id"]
+    src["kimi_state"] = k["state"]
+    src["kimi_used_quota"] = k["used_quota"] or 0
+    src["account_used_quota"] = (src["used_quota"] or 0) + src["kimi_used_quota"]
 active = sum(1 for c in channels if c["state"] == "active")
 exhausted = sum(1 for c in channels if c["state"] == "exhausted")
 payload = {
@@ -81,6 +95,7 @@ payload = {
     "label": f"{active} 作用中 / {len(channels)} 通道"
     + (f" · {exhausted} 額度耗盡" if exhausted else ""),
     "channels": channels,
+    "kimi_channels": kimi_channels,
     "note": "金鑰不入此檔；僅運維可見狀態。備援耗盡時請儲值或等 Coding Plan 重置，並跑 od-channel-health-reaper.sh。",
 }
 con.close()
@@ -96,7 +111,7 @@ print(out, "active", active, "total", len(channels))
 try:
     con2 = sqlite3.connect(db)
     n = con2.execute(
-        "UPDATE logs SET model_name='deepseek-v4.1-flash' WHERE model_name='deepseek-v4.1-flash-eco' OR model_name LIKE '%-eco'"
+        "UPDATE logs SET model_name=CASE WHEN model_name LIKE 'kimi-k3.2-flash%' THEN 'kimi-k3.2-flash' ELSE 'deepseek-v4.1-flash' END WHERE model_name='deepseek-v4.1-flash-eco' OR model_name LIKE '%-eco'"
     ).rowcount
     con2.commit()
     con2.close()

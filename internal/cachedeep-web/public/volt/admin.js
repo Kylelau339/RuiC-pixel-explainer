@@ -1660,6 +1660,7 @@ function moneyUsd(n, digits = 4) {
 function modelShortId(id) {
   if (id === "deepseek-v4.1-flash-eco") return "eco";
   if (id === "deepseek-v4.1-flash") return "flash";
+  if (id === "kimi-k3.2-flash") return "kimi";
   return id || "—";
 }
 
@@ -2057,8 +2058,8 @@ function renderRouteMix(data) {
       <td>${Number(m.token_pct || 0).toFixed(1)}%</td>
       <td title="cache_tokens ${hitTok} / prompt_tokens ${promptTok}">${fmtHitPct(pct)}</td>
       <td>${moneyUsd(m.est_burn_usd, 4)}</td>
-      <td>${moneyUsd(m.pack_credit_usd, 0)}</td>
-      <td>${moneyUsd(m.est_remaining_usd, 2)}</td>`;
+      <td>${short === "kimi" ? "—" : moneyUsd(m.pack_credit_usd, 0)}</td>
+      <td>${short === "kimi" ? "—" : moneyUsd(m.est_remaining_usd, 2)}</td>`;
     rows.appendChild(tr);
   });
   if (!(data.models || []).length) {
@@ -3213,14 +3214,17 @@ function renderUserUsage(data) {
   const split = data.route_split || {};
   if (splitRows) {
     splitRows.innerHTML = "";
-    for (const key of ["flash", "eco"]) {
+    const keys = split.kimi?.requests ? ["flash", "eco", "kimi"] : ["flash", "eco"];
+    for (const key of keys) {
       const row = split[key] || {};
       const tr = document.createElement("tr");
       const label =
         key === "eco"
           ? `eco（內部）`
-          : `flash（公開 id）`;
-      const pill = key === "eco" || key === "flash" ? key : "unknown";
+          : key === "kimi"
+            ? `kimi（公開 id）`
+            : `flash（公開 id）`;
+      const pill = key === "eco" ? "eco" : "flash";
       tr.innerHTML = `<td><span class="cd-route_pill cd-route_pill--${pill}">${label}</span><div class="cd-admin_note">${escapeHtml(String(row.model || ""))}</div></td><td>${escapeHtml(String(row.requests ?? 0))}</td><td>${escapeHtml(Number(row.tokens || 0).toLocaleString("zh-TW"))}</td><td>${escapeHtml(formatDeepShort(row.spent_deep, 4))}</td><td>${escapeHtml(String(row.request_pct ?? 0))}%</td>`;
       splitRows.appendChild(tr);
     }
@@ -3235,7 +3239,7 @@ function renderUserUsage(data) {
   if (empty) empty.hidden = true;
   rows.forEach((r) => {
     const tr = document.createElement("tr");
-    const route = r.route === "eco" ? "eco" : r.route === "flash" ? "flash" : "unknown";
+    const route = ["eco", "flash", "kimi"].includes(r.route) ? r.route : "unknown";
     const cacheLabel =
       r.cache === "hit"
         ? `hit ${Number(r.cache_tokens || 0).toLocaleString("zh-TW")}`
@@ -3244,7 +3248,7 @@ function renderUserUsage(data) {
       r.latency_s != null && Number.isFinite(Number(r.latency_s))
         ? `${Number(r.latency_s)}s`
         : "—";
-    tr.innerHTML = `<td>${escapeHtml(formatUsageWhen(r.when))}</td><td><span class="cd-route_pill cd-route_pill--${route}">${route}</span></td><td>${escapeHtml(Number(r.tokens || 0).toLocaleString("zh-TW"))}</td><td>${escapeHtml(cacheLabel)}</td><td>${escapeHtml(formatDeepShort(r.deep, 4))}</td><td>${escapeHtml(latency)}</td>`;
+    tr.innerHTML = `<td>${escapeHtml(formatUsageWhen(r.when))}</td><td><span class="cd-route_pill cd-route_pill--${route === "kimi" ? "flash" : route}">${route}</span></td><td>${escapeHtml(Number(r.tokens || 0).toLocaleString("zh-TW"))}</td><td>${escapeHtml(cacheLabel)}</td><td>${escapeHtml(formatDeepShort(r.deep, 4))}</td><td>${escapeHtml(latency)}</td>`;
     tbody?.appendChild(tr);
   });
 }
@@ -3785,7 +3789,7 @@ function renderUsageBoard() {
 
   rows.forEach((r) => {
     const tr = document.createElement("tr");
-    const route = r.route === "eco" ? "eco" : r.route === "flash" ? "flash" : "unknown";
+    const route = ["eco", "flash", "kimi"].includes(r.route) ? r.route : "unknown";
     let hitCell = "—";
     if (r.cache === "hit") {
       const hitDeep = Number(r.cache_hit_deep);
@@ -3812,8 +3816,8 @@ function renderUsageBoard() {
       route === "eco"
         ? `${escapeHtml(String(r.model || ""))}<div class="cd-admin_note"><span class="cd-route_pill cd-route_pill--eco">eco</span> 內部</div>`
         : `<code>${escapeHtml(String(r.model || "deepseek-v4.1-flash"))}</code>${
-            route === "flash"
-              ? `<div class="cd-admin_note"><span class="cd-route_pill cd-route_pill--flash">flash</span></div>`
+            route === "flash" || route === "kimi"
+              ? `<div class="cd-admin_note"><span class="cd-route_pill cd-route_pill--flash">${route}</span></div>`
               : ""
           }`;
     tr.innerHTML = `<td>${escapeHtml(formatUsageWhen(r.when))}</td><td>${usageBoardUserCell(r.user)}</td><td>${modelLabel}</td><td>${escapeHtml(formatUsageBoardTokens(r))}</td><td>${hitCell}</td><td>${escapeHtml(formatUsageBoardDeep(r.deep, 3))}</td><td><span class="${latClass}">${escapeHtml(formatUsageBoardLatency(r.latency_ms))}</span></td>`;

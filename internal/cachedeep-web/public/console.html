@@ -18,14 +18,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>CacheDeep · 控制台｜金鑰、用量與 Deep 儲值</title>
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
-<meta name="description" content="CacheDeep 控制台：註冊與登入、建立 API 金鑰、查看 Deep 餘額與用量，並以支付寶（OPCPay）或 Stripe Checkout 儲值。公開模型 deepseek-v4.1-flash；OpenAI 相容 Base URL https://api.cachedeep.com/v1。">
+<meta name="description" content="CacheDeep 控制台：註冊與登入、建立 API 金鑰、查看 Deep 餘額與用量，並以支付寶（OPCPay）或 Stripe Checkout 儲值。公開模型 deepseek-v4.1-flash、kimi-k3.2-flash；OpenAI 相容 Base URL https://api.cachedeep.com/v1。">
 <link rel="canonical" href="https://cachedeep.com/console/">
 <link rel="alternate" hreflang="zh-Hant" href="https://cachedeep.com/console/">
 <link rel="alternate" hreflang="x-default" href="https://cachedeep.com/console/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="CacheDeep">
 <meta property="og:title" content="CacheDeep · 控制台｜金鑰、用量與 Deep 儲值">
-<meta property="og:description" content="CacheDeep 控制台：註冊與登入、建立 API 金鑰、查看 Deep 餘額與用量，並以支付寶（OPCPay）或 Stripe Checkout 儲值。公開模型 deepseek-v4.1-flash；OpenAI 相容 Base URL https://api.cachedeep.com/v1。">
+<meta property="og:description" content="CacheDeep 控制台：註冊與登入、建立 API 金鑰、查看 Deep 餘額與用量，並以支付寶（OPCPay）或 Stripe Checkout 儲值。公開模型 deepseek-v4.1-flash、kimi-k3.2-flash；OpenAI 相容 Base URL https://api.cachedeep.com/v1。">
 <meta property="og:url" content="https://cachedeep.com/console/">
 <meta property="og:image" content="https://cachedeep.com/og.jpg?v=api103">
 <meta property="og:image:width" content="1200">
@@ -34,7 +34,7 @@
 <meta property="og:locale" content="zh_Hant">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="CacheDeep · 控制台｜金鑰、用量與 Deep 儲值">
-<meta name="twitter:description" content="CacheDeep 控制台：註冊與登入、建立 API 金鑰、查看 Deep 餘額與用量，並以支付寶（OPCPay）或 Stripe Checkout 儲值。公開模型 deepseek-v4.1-flash；OpenAI 相容 Base URL https://api.cachedeep.com/v1。">
+<meta name="twitter:description" content="CacheDeep 控制台：註冊與登入、建立 API 金鑰、查看 Deep 餘額與用量，並以支付寶（OPCPay）或 Stripe Checkout 儲值。公開模型 deepseek-v4.1-flash、kimi-k3.2-flash；OpenAI 相容 Base URL https://api.cachedeep.com/v1。">
 <meta name="twitter:image" content="https://cachedeep.com/og.jpg?v=api103">
 <link rel="icon" href="/favicon.svg?v=cd-b1" type="image/svg+xml" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -43,12 +43,12 @@
     <link rel="stylesheet" href="/volt/overlay.css?v=api154-console-limited" />
     <link rel="stylesheet" href="/volt/console.css?v=api224" />
     <link rel="stylesheet" href="/volt/od-console.css?v=api224" />
-    <script type="module" src="/volt/overlay.js?v=api195-tip"></script>
+    <script type="module" src="/volt/overlay.js?v=kimi-02"></script>
     <script type="module" src="/volt/inbox-badge.js?v=no-lna-01"></script>
     <link rel="stylesheet" href="/volt/site-announce.css?v=api141-02" />
     <script type="module" src="/volt/site-announce.js?v=api141-02"></script>
     <script type="module" src="/volt/copy-blocks.js?v=api141-02"></script>
-    <script type="module" src="/volt/console-app.js?v=api238c"></script>
+    <script type="module" src="/volt/console-app.js?v=kimi-01"></script>
   </head>
   <body class="volt-page cd-console od-chrome"><!-- Google Tag Manager (noscript) -->
 <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-M3LJ8TJK" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
@@ -489,6 +489,11 @@
                   <code class="cd-copy-row_val" id="quickModel"></code>
                   <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickModel" data-i18n="common.copy">複製</button>
                 </div>
+                <div class="cd-copy-row">
+                  <span class="cd-copy-row_label">Model</span>
+                  <code class="cd-copy-row_val" id="quickModelKimi">kimi-k3.2-flash</code>
+                  <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickModelKimi" data-i18n="common.copy">複製</button>
+                </div>
               </article>
               <article>
                 <strong data-i18n="console.quick.sample">3. 呼叫範例</strong>
@@ -536,6 +541,11 @@
                   <span class="cd-copy-row_label">Model</span>
                   <code class="cd-copy-row_val" id="quickModelDsh"></code>
                   <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickModelDsh" data-i18n="common.copy">複製</button>
+                </div>
+                <div class="cd-copy-row">
+                  <span class="cd-copy-row_label">Model</span>
+                  <code class="cd-copy-row_val" id="quickModelDshKimi">kimi-k3.2-flash</code>
+                  <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickModelDshKimi" data-i18n="common.copy">複製</button>
                 </div>
                 <span class="volt-muted" data-i18n="console.quick.dsh.s2.body">協定選 OpenAI Chat Completions；Base URL 勿加 /chat/completions。</span>
               </article>
@@ -601,6 +611,11 @@ opencode -v</pre>
         "deepseek-v4.1-flash": {
           "name": "deepseek-v4.1-flash",
           "limit": { "context": 1048576, "output": 8192 },
+          "modalities": { "input": ["text", "image"], "output": ["text"] }
+        },
+        "kimi-k3.2-flash": {
+          "name": "kimi-k3.2-flash",
+          "limit": { "context": 232000, "output": 32000 },
           "modalities": { "input": ["text", "image"], "output": ["text"] }
         }
       }
@@ -687,6 +702,15 @@ codebuddy --version</pre>
       "url": "https://api.cachedeep.com/v1/chat/completions",
       "supportsToolCall": true,
       "supportsImages": true
+    },
+    {
+      "id": "kimi-k3.2-flash",
+      "name": "kimi-k3.2-flash",
+      "vendor": "CacheDeep",
+      "apiKey": "sk-xxxxxxxx",
+      "url": "https://api.cachedeep.com/v1/chat/completions",
+      "supportsToolCall": true,
+      "supportsImages": true
     }
   ]
 }</pre>
@@ -703,7 +727,7 @@ codebuddy --version</pre>
               </article>
               <article>
                 <strong data-i18n="console.quick.workbuddy.s4.title">4. 啟動與切換模型</strong>
-                <span class="volt-muted" data-i18n="console.quick.workbuddy.s4.body">關閉 Auto mode 後於模型列表選 deepseek-v4.1-flash。CLI：codebuddy，再以 /model、/status 操作。</span>
+                <span class="volt-muted" data-i18n="console.quick.workbuddy.s4.body">關閉 Auto mode 後於模型列表選 deepseek-v4.1-flash 或 kimi-k3.2-flash。CLI：codebuddy，再以 /model、/status 操作。</span>
                 <div class="cd-copy-block">
                   <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickWorkbuddyRun" data-i18n="common.copy">複製</button>
                   <pre class="cd-snippet" id="quickWorkbuddyRun">codebuddy</pre>
@@ -720,7 +744,7 @@ codebuddy --version</pre>
         <section class="cd-panel cd-keys" data-console-panel="tokens" hidden>
           <p class="cd-kicker" data-i18n="console.kicker.tokens">Keys</p>
           <h2 data-i18n="console.tokensTitle">API 金鑰</h2>
-          <p class="volt-muted cd-keys_lead" data-i18n="console.keys.lead" data-i18n-mode="html">為 <code>deepseek-v4.1-flash</code> 建立金鑰；額度以 Deep 計，可設總額／日限與超限行為。</p>
+          <p class="volt-muted cd-keys_lead" data-i18n="console.keys.lead" data-i18n-mode="html">為 <code>deepseek-v4.1-flash</code> 與 <code>kimi-k3.2-flash</code> 建立金鑰；額度以 Deep 計，可設總額／日限與超限行為。</p>
 
           <div class="cd-keys_layout">
             <form id="keyForm" class="cd-key-form cd-keys_composer" method="post">
@@ -780,7 +804,7 @@ codebuddy --version</pre>
                   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="56" height="56" focusable="false"><g class="cd-stack_plates"><rect x="88" y="78" width="336" height="108" rx="40" fill="#111"/><rect x="88" y="202" width="336" height="108" rx="40" fill="#e8e07a"/><rect x="88" y="326" width="336" height="108" rx="40" fill="var(--volt-main)"/></g></svg>
                 </div>
                 <h3 data-i18n="console.keys.emptyTitle">建立第一枚金鑰</h3>
-                <p class="volt-muted" data-i18n="console.keys.emptyBody" data-i18n-mode="html">尚無 API 金鑰。填寫左側表單後即可呼叫 <code>deepseek-v4.1-flash</code>。</p>
+                <p class="volt-muted" data-i18n="console.keys.emptyBody" data-i18n-mode="html">尚無 API 金鑰。填寫左側表單後即可呼叫 <code>deepseek-v4.1-flash</code> 與 <code>kimi-k3.2-flash</code>。</p>
                 <button class="volt-btn" type="button" id="keyEmptyCta" data-i18n="console.keys.emptyCta">開始建立</button>
               </div>
               <div id="keyList" class="cd-stagger-list cd-keys_list"></div>

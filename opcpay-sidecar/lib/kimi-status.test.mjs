@@ -1,0 +1,115 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+
+const FLASH = "deepseek-v4.1-flash";
+const KIMI = "kimi-k3.2-flash";
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cd-kimi-status-"));
+
+let publicModels = [FLASH, KIMI];
+let kimiDown = false;
+let healthDown = false;
+const calls = [];
+
+const server = http.createServer((req, res) => {
+  let raw = "";
+  req.on("data", (c) => (raw += c));
+  req.on("end", () => {
+    const send = (status, body) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(body));
+    };
+    if (req.url === "/health" && healthDown) return send(503, {});
+    if (req.url === "/health") return send(200, { ok: true, public_model: FLASH, public_models: publicModels });
+    if (req.url === "/api/status") return send(200, { data: {} });
+    const body = JSON.parse(raw);
+    calls.push(body);
+    if (body.model === KIMI && kimiDown) return send(503, { error: { message: "down" } });
+    const message = body.model === KIMI ? { content: "", reasoning: "thinking" } : { content: "pong" };
+    send(200, { model: body.model, choices: [{ message }] });
+  });
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const base = `http://127.0.0.1:${server.address().port}`;
+Object.assign(process.env, {
+  CD_STATUS_HISTORY_DIR: dir,
+  CD_ROUTING_PROXY_URL: base,
+  CD_NEWAPI_BASE: base,
+  CD_STATUS_PROBE_KEY: "sk-test",
+  CD_STATUS_ALERT_TO: "ops@example.com",
+  RESEND_API_KEY: "re_test",
+});
+delete process.env.CD_STATUS_KIMI_PROBE_INTERVAL_MS;
+
+const alerts = [];
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (url, init) => {
+  if (String(url).startsWith("https://api.resend.com/")) {
+    alerts.push(JSON.parse(init.body).subject);
+    return new Response("{}");
+  }
+  return realFetch(url, init);
+};
+
+const status = await import("./status-history.js");
+const read = (f) => fs.readFileSync(path.join(dir, f), "utf8");
+
+try {
+  const first = await status.runAndRecordProbe("cron");
+  const kimi = await status.runKimiProbeIfDue("cron");
+  assert.equal(first.sample.state, "ok");
+  assert.equal(kimi.model, KIMI);
+  assert.equal(kimi.state, "ok");
+  assert.deepEqual(calls.map((c) => c.model).sort(), [FLASH, KIMI]);
+  assert.equal(calls.find((c) => c.model === KIMI).max_tokens, 64);
+
+  const at = Date.parse(kimi.at);
+  assert.equal(status.kimiProbeDue("cron", at + 60_000), false);
+  assert.equal(status.kimiProbeDue("cron", at + 15 * 60_000 - 5_000), true);
+  assert.equal(status.kimiProbeDue("live_check", at + 60_000), false);
+  assert.equal(status.kimiProbeDue("live_check", at + 5 * 60_000), true);
+
+  await status.runAndRecordProbe("cron");
+  assert.equal(calls.filter((c) => c.model === KIMI).length, 1);
+
+  kimiDown = true;
+  kimi.at = new Date(Date.now() - 20 * 60_000).toISOString();
+  const second = await status.runAndRecordProbe("cron");
+  const failed = await status.runKimiProbeIfDue("cron");
+  assert.equal(second.sample.state, "ok");
+  assert.equal(failed.state, "down");
+  assert.equal(status.kimiProbeDue("cron", Date.parse(failed.at) + 55_000), true);
+
+  const history = status.buildHistory({ days: 7 });
+  assert.equal(history.model, FLASH);
+  assert.equal(history.overall, "ok");
+  assert.deepEqual(history.models.map((m) => [m.model, m.overall]), [[FLASH, "ok"], [KIMI, "down"]]);
+  assert.ok(!read("probes.jsonl").includes(KIMI));
+  assert.ok(!fs.existsSync(path.join(dir, "alert-state.json")));
+  assert.equal(JSON.parse(read("alert-state-kimi.json")).state, "down");
+  assert.equal(alerts.length, 1);
+  assert.ok(alerts[0].includes(KIMI));
+
+  kimiDown = false;
+  failed.at = new Date(Date.now() - 2 * 60_000).toISOString();
+  assert.equal((await status.runKimiProbeIfDue("cron")).state, "ok");
+  assert.equal(alerts.length, 2);
+  assert.equal(status.getStatusHistoryJobStatus().last_kimi_probe.state, "ok");
+
+  healthDown = true;
+  assert.equal((await status.probeModelGateway(KIMI)).state, "degraded");
+  healthDown = false;
+
+  publicModels = undefined;
+  calls.length = 0;
+  const legacy = await status.probeModelGateway(KIMI);
+  assert.equal(legacy.state, "down");
+  assert.equal(calls.length, 0);
+  console.log("kimi-status ok");
+} finally {
+  globalThis.fetch = realFetch;
+  server.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+}

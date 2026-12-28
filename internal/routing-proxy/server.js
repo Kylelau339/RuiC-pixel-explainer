@@ -1,7 +1,8 @@
 /**
  * Thin reverse proxy in front of New API /v1.
  *
- * - Public model id only: deepseek-v4.1-flash
+ * - Public model ids: deepseek-v4.1-flash (first) and kimi-k3.2-flash
+ * - kimi-k3.2-flash → New API ability kimi-k3.2-flash (channel mapping to upstream)
  * - text_simple → deepseek-v4.1-flash-eco (internal)
  * - text_full / vision → deepseek-v4.1-flash
  * - Strips *-eco from GET /v1/models
@@ -44,6 +45,7 @@ import dns from "node:dns";
 import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { decidePool } from "./lib/score.js";
+import { normalizeKimiRequest, kimiClientError, kimiUnsupportedRequest } from "./lib/kimi.js";
 import { applyPayloadLastUserDebugPrefix } from "./lib/debug-prefix.js";
 import { recordRoute, snapshot, aggregateJsonlSince } from "./lib/counters.js";
 import {
@@ -69,6 +71,11 @@ try {
 
 const PUBLIC_MODEL = "deepseek-v4.1-flash";
 const ECO_MODEL = "deepseek-v4.1-flash-eco";
+const FLASH_1214 = "deepseek-v4.1-flash-1214";
+/** Second public model. New API channel model_mapping sends it to KIMI_UPSTREAM. */
+const KIMI_MODEL = "kimi-k3.2-flash";
+const KIMI_UPSTREAM = "kimi-k3.2-flash-eco";
+const PUBLIC_MODELS = [PUBLIC_MODEL, KIMI_MODEL];
 const UPSTREAM = (process.env.CD_NEWAPI_BASE || "http://127.0.0.1:3001").replace(
   /\/$/,
   ""
@@ -353,6 +360,7 @@ function resolveClientLocale(acceptLanguage) {
 }
 
 function mapUpstreamModel(pool) {
+  if (pool === "kimi") return KIMI_MODEL;
   if (pool === "text_simple") return ECO_MODEL;
   return PUBLIC_MODEL;
 }
@@ -419,7 +427,28 @@ function isHeavyRelayPath(pathname) {
 }
 
 function isModelsList(pathname) {
-  return pathname === "/v1/models" || pathname === "/models";
+  return (
+    pathname === "/v1/models" ||
+    pathname === "/models" ||
+    pathname === "/v1beta/models" ||
+    pathname === "/v1beta/openai/models"
+  );
+}
+
+function isInternalModel(id) {
+  const m = String(id || "");
+  return (
+    m === ECO_MODEL ||
+    m === FLASH_1214 ||
+    m === KIMI_UPSTREAM ||
+    m.endsWith("-eco") ||
+    m.endsWith("-1214")
+  );
+}
+
+function isKimiInternalModel(id) {
+  const m = String(id || "").toLowerCase();
+  return m.startsWith(KIMI_UPSTREAM) || m.endsWith("/" + KIMI_UPSTREAM);
 }
 
 function readBody(req) {
@@ -434,7 +463,7 @@ function readBody(req) {
 /**
  * Customer-facing API must never accept or expose internal *-eco ids.
  * Parse JSON when present, reject explicit eco calls, and normalize the
- * public model id so every /v1 text path follows the same contract.
+ * public model id. With `normalize: false` only internal ids are rejected.
  * @param {Buffer|null|undefined} raw
  * @returns {{
  *   ok: true,
@@ -443,7 +472,7 @@ function readBody(req) {
  *   changed: boolean,
  * } | { ok: false, status: number, body: Record<string, unknown> }}
  */
-function enforcePublicModelBody(raw) {
+function enforcePublicModelBody(raw, { normalize = true } = {}) {
   if (!raw || !raw.length) {
     return { ok: true, payload: null, body: raw ?? null, changed: false };
   }
@@ -457,20 +486,23 @@ function enforcePublicModelBody(raw) {
     return { ok: true, payload: null, body: raw, changed: false };
   }
   const model = payload.model;
-  if (typeof model === "string" && (model === ECO_MODEL || model.endsWith("-eco"))) {
+  if (
+    typeof model === "string" &&
+    (model === ECO_MODEL || model.endsWith("-eco") || isKimiInternalModel(model) || (!normalize && isInternalModel(model)))
+  ) {
     return {
       ok: false,
       status: 400,
       body: {
         error: {
-          message: `Unknown model. Use ${PUBLIC_MODEL}.`,
+          message: `Unknown model. Use ${PUBLIC_MODELS.join(" or ")}.`,
           type: "invalid_request_error",
         },
       },
     };
   }
   let changed = false;
-  if (typeof model === "string" && model !== PUBLIC_MODEL) {
+  if (normalize && typeof model === "string" && !PUBLIC_MODELS.includes(model)) {
     payload.model = PUBLIC_MODEL;
     changed = true;
   }
@@ -485,10 +517,22 @@ function enforcePublicModelBody(raw) {
 function filterModelsPayload(buf) {
   try {
     const json = JSON.parse(buf.toString("utf8"));
+    const rank = (id) => {
+      const i = PUBLIC_MODELS.indexOf(String(id || ""));
+      return i < 0 ? PUBLIC_MODELS.length : i;
+    };
     if (Array.isArray(json?.data)) {
-      json.data = json.data.filter(
-        (m) => m?.id !== ECO_MODEL && !String(m?.id || "").endsWith("-eco")
-      );
+      json.data = json.data
+        .filter((m) => !isInternalModel(m?.id))
+        .sort((a, b) => rank(a?.id) - rank(b?.id));
+      return Buffer.from(JSON.stringify(json));
+    }
+    // Gemini-shaped list (/v1beta/models or ?key=).
+    if (Array.isArray(json?.models)) {
+      const name = (m) => String(m?.name || "").replace(/^models\//, "");
+      json.models = json.models
+        .filter((m) => !isInternalModel(name(m)))
+        .sort((a, b) => rank(name(a)) - rank(name(b)));
       return Buffer.from(JSON.stringify(json));
     }
   } catch {
@@ -498,12 +542,13 @@ function filterModelsPayload(buf) {
 }
 
 /** Never leak internal *-eco ids in chat/completion JSON bodies (API-168). */
-function scrubResponseModelJson(buf) {
+function scrubResponseModelJson(buf, publicModel = PUBLIC_MODEL) {
   try {
     const json = JSON.parse(buf.toString("utf8"));
     const id = json?.model;
-    if (typeof id === "string" && (id === ECO_MODEL || id.endsWith("-eco"))) {
-      json.model = PUBLIC_MODEL;
+    if (publicModel === KIMI_MODEL) return scrubEcoModelBuffer(buf, KIMI_MODEL);
+    if (typeof id === "string" && isInternalModel(id)) {
+      json.model = isKimiInternalModel(id) ? KIMI_MODEL : PUBLIC_MODEL;
       return Buffer.from(JSON.stringify(json));
     }
   } catch {
@@ -513,18 +558,60 @@ function scrubResponseModelJson(buf) {
 }
 
 /** Exact eco id + `"model":"…-eco"` replacements for SSE/text chunks. */
-function scrubEcoModelText(text) {
-  let out = String(text).split(ECO_MODEL).join(PUBLIC_MODEL);
+function scrubKimiModelText(text) {
+  return String(text).replace(/kimi-k3\.2-flash-eco[\w.-]*/gi, KIMI_MODEL);
+}
+
+/** Pin the response's own model field; nested tool payloads stay untouched. */
+function pinKimiJsonModel(text) {
+  try {
+    const json = JSON.parse(text);
+    let changed = false;
+    for (const node of [json, json?.response, json?.message]) {
+      if (node && typeof node.model === "string" && node.model !== KIMI_MODEL) {
+        node.model = KIMI_MODEL;
+        changed = true;
+      }
+    }
+    return changed ? JSON.stringify(json) : text;
+  } catch {
+    return text;
+  }
+}
+
+function pinKimiResponseModel(text) {
+  if (!text.includes('"model"')) return text;
+  if (text.trimStart().startsWith("{")) {
+    const pinned = pinKimiJsonModel(text);
+    if (pinned !== text) return pinned;
+  }
+  return text.replace(/^(data:\s*)(\{.*\})(\r?)$/gm, (line, prefix, body, cr) => {
+    const pinned = pinKimiJsonModel(body);
+    return pinned === body ? line : prefix + pinned + cr;
+  });
+}
+
+function scrubEcoModelText(text, publicModel = PUBLIC_MODEL) {
+  let out = scrubKimiModelText(text);
+  if (publicModel === KIMI_MODEL) {
+    out = out.replace(
+      /"id"\s*:\s*"chatcmpl-od-[^"]+"/g,
+      (m) => `"id":"chatcmpl-cd-${createHash("sha256").update(m).digest("hex").slice(0, 24)}"`
+    );
+    return pinKimiResponseModel(out);
+  }
+  out = out.split(ECO_MODEL).join(PUBLIC_MODEL);
+  out = out.split(FLASH_1214).join(PUBLIC_MODEL);
   out = out.replace(
-    /"model"\s*:\s*"[^"]*-eco"/g,
+    /"model"\s*:\s*"[^"]*-(?:eco|1214)"/g,
     `"model":"${PUBLIC_MODEL}"`
   );
   return out;
 }
 
-function scrubEcoModelBuffer(buf) {
+function scrubEcoModelBuffer(buf, publicModel = PUBLIC_MODEL) {
   const text = buf.toString("utf8");
-  const scrubbed = scrubEcoModelText(text);
+  const scrubbed = scrubEcoModelText(text, publicModel);
   if (scrubbed === text) return buf;
   return Buffer.from(scrubbed);
 }
@@ -637,7 +724,7 @@ function stripUpstreamProviderHeaders(outHeaders) {
       continue;
     }
     const v = String(outHeaders[k] ?? "");
-    if (OD_BODY_RE.test(v)) {
+    if (OD_BODY_RE.test(v) || v.toLowerCase().includes(KIMI_UPSTREAM)) {
       OD_BODY_RE.lastIndex = 0;
       delete outHeaders[k];
     }
@@ -668,15 +755,15 @@ function scrubOdTracesBuffer(buf) {
 /**
  * Combined client-facing body scrub: eco model id (API-168) + OD traces (API-172).
  */
-function scrubClientResponseText(text) {
-  return scrubOdTracesText(scrubEcoModelText(text));
+function scrubClientResponseText(text, publicModel = PUBLIC_MODEL) {
+  return scrubOdTracesText(scrubEcoModelText(text, publicModel));
 }
 
-function scrubClientResponseBuffer(buf) {
-  return scrubOdTracesBuffer(scrubEcoModelBuffer(buf));
+function scrubClientResponseBuffer(buf, publicModel = PUBLIC_MODEL) {
+  return scrubOdTracesBuffer(scrubEcoModelBuffer(buf, publicModel));
 }
 
-function createClientBodyScrubber() {
+function createClientBodyScrubber(publicModel = PUBLIC_MODEL) {
   let pending = "";
   return {
     push(chunkStr) {
@@ -684,10 +771,10 @@ function createClientBodyScrubber() {
       const parts = combined.split("\n");
       pending = parts.pop() ?? "";
       if (parts.length === 0) return "";
-      return scrubClientResponseText(parts.join("\n") + "\n");
+      return scrubClientResponseText(parts.join("\n") + "\n", publicModel);
     },
     flush() {
-      const out = scrubClientResponseText(pending);
+      const out = scrubClientResponseText(pending, publicModel);
       pending = "";
       return out;
     },
@@ -1023,7 +1110,7 @@ function softUnavailableError({
   const rawDetail = isStreamCut
     ? classifyStreamDetail(detail)
     : extractUpstreamErrorMessage(detail);
-  let scrubbed = scrubOdTracesText(rawDetail)
+  let scrubbed = scrubOdTracesText(scrubKimiModelText(rawDetail))
     .replace(
       /No available channel for model \S+/gi,
       "No available upstream"
@@ -1223,7 +1310,7 @@ async function fetchUpstreamWithRetry(target, init, { retries = UPSTREAM_RETRIES
   };
 }
 
-async function proxy(req, res, { rewriteBody, filterModels } = {}) {
+async function proxy(req, res, { rewriteBody, filterModels, publicModel } = {}) {
   const url = new URL(req.url || "/", `http://${req.headers.host}`);
   const target = `${UPSTREAM}${url.pathname}${url.search}`;
   const clientLocale = resolveClientLocale(req.headers["accept-language"]);
@@ -1236,6 +1323,29 @@ async function proxy(req, res, { rewriteBody, filterModels } = {}) {
   let body = rewriteBody;
   if (body == null && req.method !== "GET" && req.method !== "HEAD") {
     body = await readBody(req);
+  }
+  let scrubModel = publicModel || PUBLIC_MODEL;
+  if (!publicModel && body && body.includes(KIMI_MODEL)) {
+    try {
+      if (JSON.parse(body.toString("utf8"))?.model === KIMI_MODEL) scrubModel = KIMI_MODEL;
+    } catch {
+      /* non-JSON body */
+    }
+  }
+  if (scrubModel === KIMI_MODEL && req.method === "POST" && isHeavyRelayPath(url.pathname)) {
+    const err = Buffer.from(
+      JSON.stringify({
+        error: {
+          message: `${KIMI_MODEL} is available on /v1/chat/completions only.`,
+          type: "invalid_request_error",
+          param: "model",
+          code: "unsupported_endpoint",
+        },
+      })
+    );
+    res.writeHead(400, { "content-type": "application/json", "content-length": String(err.length) });
+    res.end(err);
+    return;
   }
   if (body && !headers["content-type"]) {
     headers["content-type"] = "application/json";
@@ -1314,7 +1424,7 @@ async function proxy(req, res, { rewriteBody, filterModels } = {}) {
   }
 
   // Always scrub OD/provider strings on proxied JSON/text (errors + models).
-  outBuf = scrubClientResponseBuffer(outBuf);
+  outBuf = scrubClientResponseBuffer(outBuf, scrubModel);
   outHeaders["content-length"] = String(outBuf.length);
 
   res.writeHead(upstream.status, outHeaders);
@@ -1394,8 +1504,12 @@ async function handleChat(req, res) {
 
   // API-170: never honor client x-cd-force-pool / x-cd-force-* (eco/vision abuse)
   // Score on the **pre-prefix** payload so API-232 debug header cannot skew eco routing.
-  const decision = decidePool(payload);
+  const isKimi = clientModel === KIMI_MODEL;
+  const decision = isKimi
+    ? { pool: "kimi", reason: "public_kimi", vision_reply_hint: null }
+    : decidePool(payload);
   const upstreamModel = mapUpstreamModel(decision.pool);
+  const scrubModel = isKimi ? KIMI_MODEL : PUBLIC_MODEL;
 
   // API-232: correlation ids go to logs + x-cd-msg-* headers only; never into messages[]
   // (models echo leading user text → leaked `[cd-debug]` into DeepSelect results).
@@ -1438,6 +1552,15 @@ async function handleChat(req, res) {
     );
     return;
   }
+
+  const kimiRefused = isKimi ? kimiUnsupportedRequest(next) : null;
+  if (kimiRefused) {
+    res.writeHead(kimiRefused.status, { "content-type": "application/json" });
+    res.end(JSON.stringify(kimiRefused.body));
+    return;
+  }
+  const kimiShape = isKimi ? normalizeKimiRequest(next) : null;
+  if (kimiShape?.clamped) maxTok.clamped = true;
 
   const routeMeta = {
     pool: decision.pool,
@@ -1516,6 +1639,9 @@ async function handleChat(req, res) {
   }
   if (routeMeta.max_tokens_sanitized) {
     outHeaders["x-cd-max-tokens-sanitized"] = "1";
+  }
+  if (kimiShape?.ignored.length) {
+    outHeaders["x-cd-ignored-params"] = kimiShape.ignored.join(",");
   }
   if (routeMeta.vision_reply_hint) {
     outHeaders["x-cd-vision-hint"] = routeMeta.vision_reply_hint;
@@ -1926,7 +2052,7 @@ async function handleChat(req, res) {
       // API-212: headers should already be open; keep as safety net.
       openClientStream(activeUpstream.status);
       const decoder = new TextDecoder();
-      const scrubber = createClientBodyScrubber(); // API-168 eco + API-172 OD
+      const scrubber = createClientBodyScrubber(scrubModel); // API-168 eco + API-172 OD
       let textBuf = "";
       let clientBytes = 0;
       const writeScrubbed = (rawChunk) => {
@@ -2114,9 +2240,18 @@ async function handleChat(req, res) {
     res.end(softBuf);
     return;
   }
+  const kimiError = isKimi && !res.headersSent ? kimiClientError(finalUpstream.status, textPeek) : null;
+  if (kimiError) {
+    const buf = scrubClientResponseBuffer(Buffer.from(JSON.stringify(kimiError.body)), KIMI_MODEL);
+    outHeaders["content-type"] = "application/json";
+    outHeaders["content-length"] = String(buf.length);
+    res.writeHead(kimiError.status, outHeaders);
+    res.end(buf);
+    return;
+  }
   recordUsage(tokensFromChatJson(outBuf));
-  outBuf = scrubResponseModelJson(outBuf); // API-168 eco model field
-  outBuf = scrubClientResponseBuffer(outBuf); // API-172 OD ids/strings
+  outBuf = scrubResponseModelJson(outBuf, scrubModel); // API-168 eco model field
+  outBuf = scrubClientResponseBuffer(outBuf, scrubModel); // API-172 OD ids/strings
   outHeaders["content-length"] = String(outBuf.length);
   res.writeHead(finalUpstream.status, outHeaders);
   res.end(outBuf);
@@ -2134,6 +2269,7 @@ const server = http.createServer(async (req, res) => {
           ok: true,
           service: "routing-proxy",
           public_model: PUBLIC_MODEL,
+          public_models: PUBLIC_MODELS,
           upstream: UPSTREAM,
           max_tokens_cap: MAX_TOKENS_CAP, // null = disabled (default)
           max_tokens_insane_limit: INSANE_MAX_TOKENS,
@@ -2271,6 +2407,32 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    const modelPrefix = ["/v1/models/", "/v1beta/models/", "/v1beta/openai/models/"].find((p) =>
+      url.pathname.startsWith(p)
+    );
+    if (req.method === "GET" && modelPrefix) {
+      let id = url.pathname.slice(modelPrefix.length);
+      try {
+        id = decodeURIComponent(id);
+      } catch {
+        /* keep raw */
+      }
+      if (isInternalModel(id)) {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            error: {
+              message: `Unknown model. Use ${PUBLIC_MODELS.join(" or ")}.`,
+              type: "invalid_request_error",
+              param: "model",
+              code: "model_not_found",
+            },
+          })
+        );
+        return;
+      }
+    }
+
     // API-192: soft admit on other heavy relay paths (e.g. /v1/responses)
     if (req.method === "POST" && isHeavyRelayPath(url.pathname)) {
       const locale = resolveClientLocale(req.headers["accept-language"]);
@@ -2302,7 +2464,7 @@ const server = http.createServer(async (req, res) => {
       let rewriteBody = null;
       try {
         const raw = await readBody(req);
-        const publicModel = enforcePublicModelBody(raw);
+        const publicModel = enforcePublicModelBody(raw, { normalize: false });
         if (!publicModel.ok) {
           res.writeHead(publicModel.status, { "content-type": "application/json" });
           res.end(JSON.stringify(publicModel.body));

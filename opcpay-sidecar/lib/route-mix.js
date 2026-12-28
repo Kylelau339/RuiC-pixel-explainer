@@ -28,6 +28,29 @@ import {
 
 export const FLASH_MODEL = "deepseek-v4.1-flash";
 export const ECO_MODEL = "deepseek-v4.1-flash-eco";
+export const KIMI_MODEL = "kimi-k3.2-flash";
+export const KIMI_UPSTREAM_MODEL = "kimi-k3.2-flash-eco";
+
+/**
+ * Upstream model actually served for a consume log. The Kimi log scrub trigger
+ * moves the real upstream id into admin_info.cd_upstream_model.
+ */
+export function upstreamModelFromLog(log) {
+  const other = parseOther(log);
+  const name = String(log?.model_name || "");
+  const recorded =
+    other.admin_info?.cd_upstream_model ||
+    other.upstream_model_name ||
+    other.response_model?.upstream_model ||
+    "";
+  if (recorded === KIMI_UPSTREAM_MODEL || name === KIMI_UPSTREAM_MODEL) return KIMI_UPSTREAM_MODEL;
+  if (name === KIMI_MODEL) return KIMI_UPSTREAM_MODEL;
+  return String(recorded || name);
+}
+
+export function isKimiLog(log) {
+  return upstreamModelFromLog(log) === KIMI_UPSTREAM_MODEL;
+}
 
 /** Supplier unit prices USD / 1M tokens (same for flash + eco). */
 export const SUPPLIER_USD_PER_1M = {
@@ -46,6 +69,7 @@ export const PACK = {
 
 /** Sell cache-hit list rate USD / 1M (standard half off-peak). */
 export const SELL_CACHE_HIT_USD_PER_1M = 0.0015;
+export const KIMI_SELL_CACHE_HIT_USD_PER_1M = 0.003;
 
 /** Normal New API cache_ratio when launch promo is off. */
 export const NORMAL_CACHE_RATIO = 0.02;
@@ -64,6 +88,7 @@ function parseOther(log) {
 
 function modelBucket(modelName) {
   const m = String(modelName || "");
+  if (m === KIMI_MODEL || m === KIMI_UPSTREAM_MODEL) return "kimi";
   if (m === ECO_MODEL || m.endsWith("-eco")) return "eco";
   if (m === FLASH_MODEL || m.includes("flash")) return "flash";
   return "other";
@@ -93,9 +118,9 @@ export function burnUsdFromLog(log) {
 }
 
 /** Forgone sell revenue when hit was free (USD). */
-export function forgoneSellUsdFromHitTokens(hitTokens) {
+export function forgoneSellUsdFromHitTokens(hitTokens, rate = SELL_CACHE_HIT_USD_PER_1M) {
   const t = Math.max(0, Number(hitTokens) || 0);
-  return (t / 1e6) * SELL_CACHE_HIT_USD_PER_1M;
+  return (t / 1e6) * rate;
 }
 
 function emptyModelAgg(id, label, packCredit) {
@@ -215,15 +240,18 @@ function topReasons(byReason, limit = 8) {
 export function aggregateConsumeLogs(items, { siteCacheHitFree = false } = {}) {
   const flash = emptyModelAgg(FLASH_MODEL, "flash（內部）", PACK.flash_credit_usd);
   const eco = emptyModelAgg(ECO_MODEL, "eco（內部）", PACK.eco_credit_usd);
+  const kimi = emptyModelAgg(KIMI_MODEL, "kimi", 0);
   const other = emptyModelAgg("other", "其他", 0);
 
   let forgoneGlobalHitTokens = 0;
   let forgoneGlobalRows = 0;
+  let forgoneKimiHitTokens = 0;
 
   for (const log of items || []) {
     if (Number(log.type) !== 2 && log.type != null) continue;
-    const bucket = modelBucket(log.model_name);
-    const target = bucket === "eco" ? eco : bucket === "flash" ? flash : other;
+    const bucket = isKimiLog(log) ? "kimi" : modelBucket(log.model_name);
+    const target =
+      bucket === "kimi" ? kimi : bucket === "eco" ? eco : bucket === "flash" ? flash : other;
     const burn = burnUsdFromLog(log);
     target.requests += 1;
     target.tokens += burn.total_tokens;
@@ -238,13 +266,15 @@ export function aggregateConsumeLogs(items, { siteCacheHitFree = false } = {}) {
     // Launch promo: CacheRatio=0 → hit was free at New API; estimate forgone sell.
     if (cacheTok > 0 && (cacheRatio === 0 || (siteCacheHitFree && cacheRatio === 0))) {
       forgoneGlobalHitTokens += cacheTok;
+      if (bucket === "kimi") forgoneKimiHitTokens += cacheTok;
       forgoneGlobalRows += 1;
     }
   }
 
-  const reqTotal = flash.requests + eco.requests + other.requests;
-  const tokTotal = flash.tokens + eco.tokens + other.tokens;
-  for (const row of [flash, eco, other]) {
+  const all = [flash, eco, kimi, other];
+  const reqTotal = all.reduce((n, row) => n + row.requests, 0);
+  const tokTotal = all.reduce((n, row) => n + row.tokens, 0);
+  for (const row of all) {
     row.request_pct = reqTotal > 0 ? Math.round((row.requests / reqTotal) * 1000) / 10 : 0;
     row.token_pct = tokTotal > 0 ? Math.round((row.tokens / tokTotal) * 1000) / 10 : 0;
     row.est_burn_usd = Math.round(row.est_burn_usd * 1e6) / 1e6;
@@ -252,14 +282,16 @@ export function aggregateConsumeLogs(items, { siteCacheHitFree = false } = {}) {
       Math.round((row.pack_credit_usd - row.est_burn_usd) * 1e4) / 1e4;
   }
 
-  const forgone_global_usd = forgoneSellUsdFromHitTokens(forgoneGlobalHitTokens);
+  const forgone_global_usd =
+    forgoneSellUsdFromHitTokens(forgoneGlobalHitTokens - forgoneKimiHitTokens) +
+    forgoneSellUsdFromHitTokens(forgoneKimiHitTokens, KIMI_SELL_CACHE_HIT_USD_PER_1M);
   return {
-    models: [flash, eco].concat(other.requests ? [other] : []),
+    models: [flash, eco].concat(kimi.requests ? [kimi] : [], other.requests ? [other] : []),
     totals: {
       requests: reqTotal,
       tokens: tokTotal,
       est_burn_usd:
-        Math.round((flash.est_burn_usd + eco.est_burn_usd + other.est_burn_usd) * 1e6) /
+        Math.round(all.reduce((n, row) => n + row.est_burn_usd, 0) * 1e6) /
         1e6,
     },
     forgone_global: {
@@ -269,6 +301,7 @@ export function aggregateConsumeLogs(items, { siteCacheHitFree = false } = {}) {
       forgone_usd: Math.round(forgone_global_usd * 1e6) / 1e6,
       forgone_deep: Math.round((forgone_global_usd / 0.1) * 100) / 100,
       sell_cache_hit_usd_per_1m: SELL_CACHE_HIT_USD_PER_1M,
+      kimi_sell_cache_hit_usd_per_1m: KIMI_SELL_CACHE_HIT_USD_PER_1M,
     },
   };
 }
@@ -409,11 +442,16 @@ export async function buildRouteMixReport(rangeRaw = "24h") {
     const flashReq =
       (requestMix.by_pool.text_full || 0) + (requestMix.by_pool.vision || 0);
     const ecoReq = requestMix.by_pool.text_simple || 0;
-    const reqSum = flashReq + ecoReq;
+    const kimiReq = requestMix.by_pool.kimi || 0;
+    const reqSum = flashReq + ecoReq + kimiReq;
     for (const row of agg.models) {
       if (row.id === FLASH_MODEL && reqSum > 0) {
         row.proxy_requests = flashReq;
         row.proxy_request_pct = Math.round((flashReq / reqSum) * 1000) / 10;
+      }
+      if (row.id === KIMI_MODEL && reqSum > 0) {
+        row.proxy_requests = kimiReq;
+        row.proxy_request_pct = Math.round((kimiReq / reqSum) * 1000) / 10;
       }
       if (row.id === ECO_MODEL && reqSum > 0) {
         row.proxy_requests = ecoReq;

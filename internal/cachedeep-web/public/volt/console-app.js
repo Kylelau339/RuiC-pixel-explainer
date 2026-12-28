@@ -85,8 +85,10 @@ import {
   usdToQuota,
   LLM_BASE,
   MODEL as API_MODEL,
+  KIMI_MODEL,
+  PUBLIC_MODELS,
   publicFacingModelName,
-} from "./console-api.js?v=api238c";
+} from "./console-api.js?v=kimi-01";
 import { formatDeep, usdToDeep, deepToUsd } from "./currency.js?v=deep-01";
 import { t, onLangChange } from "./i18n.js?v=api234b";
 import { bindInviteReferralPoster } from "./invite-referral-popup.js?v=api209d";
@@ -1627,6 +1629,10 @@ function renderQuick(user) {
   if (model) model.textContent = MODEL;
   if (baseDsh) baseDsh.textContent = BASE_URL;
   if (modelDsh) modelDsh.textContent = MODEL;
+  for (const id of ["quickModelKimi", "quickModelDshKimi"]) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = KIMI_MODEL;
+  }
   setQuickView(quickView);
 }
 
@@ -2997,7 +3003,7 @@ function render() {
   const verifiedNote = user.emailVerified ? "" : t("rt.account.unverified");
   const welcomeBanner = document.getElementById("welcomeBanner");
   welcomeBanner.textContent =
-    t("rt.lead.signedIn", { name: displayName || "—", model: MODEL, verified: verifiedNote, api: BASE_URL });
+    t("rt.lead.signedIn", { name: displayName || "—", model: PUBLIC_MODELS.join(" / "), verified: verifiedNote, api: BASE_URL });
   scheduleSessionStatusChip(String(user.id || user.email || user.username || "user"));
 
   const verifyBanner = document.getElementById("verifyGateBanner");

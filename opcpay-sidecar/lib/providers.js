@@ -7,11 +7,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { listConsumeLogs } from "./newapi.js";
-import { burnUsdFromLog } from "./route-mix.js";
+import { burnUsdFromLog, isKimiLog } from "./route-mix.js";
 
 /** Coding Plan credit burn multipliers (locked). */
 export const FLASH_MULTIPLIER = 0.5;
 export const ECO_MULTIPLIER = 0.27;
+/** kimi-k3.2-flash-eco Coding Plan multiplier. */
+export const KIMI_MULTIPLIER = 0.42;
 
 /** New-account Go Plus monthly USD (rotate accounts monthly). */
 export const NEW_ACCOUNT_MONTHLY_USD = 14;
@@ -37,6 +39,7 @@ export function defaultCostModel() {
   return {
     flashMultiplier: FLASH_MULTIPLIER,
     ecoMultiplier: ECO_MULTIPLIER,
+    kimiMultiplier: KIMI_MULTIPLIER,
     planLabel: "Go Plus",
     newAccountMonthlyUsd: NEW_ACCOUNT_MONTHLY_USD,
     rotateMonthly: true,
@@ -189,6 +192,7 @@ export function normalizeCostModel(raw) {
   return {
     flashMultiplier: numOr(raw?.flashMultiplier, base.flashMultiplier),
     ecoMultiplier: numOr(raw?.ecoMultiplier, base.ecoMultiplier),
+    kimiMultiplier: numOr(raw?.kimiMultiplier, base.kimiMultiplier),
     planLabel: String(raw?.planLabel || base.planLabel).slice(0, 64),
     newAccountMonthlyUsd: numOr(
       raw?.newAccountMonthlyUsd,
@@ -299,6 +303,17 @@ export function mergeProviders(partial, opts = {}) {
  */
 export function codingBurnFromLog(log, costModel = defaultCostModel()) {
   const burn = burnUsdFromLog(log);
+  if (isKimiLog(log)) {
+    const mult = numOr(costModel.kimiMultiplier, KIMI_MULTIPLIER);
+    return {
+      officialUsd: burn.usd,
+      codingUsd: burn.usd * mult,
+      multiplier: mult,
+      pool: "kimi",
+      prompt_tokens: burn.prompt_tokens,
+      completion_tokens: burn.completion_tokens,
+    };
+  }
   const name = String(log?.model_name || "");
   const isEco = name === "deepseek-v4.1-flash-eco" || name.endsWith("-eco");
   const mult = isEco
@@ -338,6 +353,7 @@ export function estimateDrainForAccount(account, logs, costModel = defaultCostMo
   let rows = 0;
   let flashRows = 0;
   let ecoRows = 0;
+  let kimiRows = 0;
   for (const log of logs || []) {
     if (Number(log.type) !== 2 && log.type != null) continue;
     const created = Number(log.created_at || log.createdAt || 0);
@@ -346,7 +362,8 @@ export function estimateDrainForAccount(account, logs, costModel = defaultCostMo
     codingBurnUsd += b.codingUsd;
     officialBurnUsd += b.officialUsd;
     rows += 1;
-    if (b.pool === "eco") ecoRows += 1;
+    if (b.pool === "kimi") kimiRows += 1;
+    else if (b.pool === "eco") ecoRows += 1;
     else flashRows += 1;
   }
 
@@ -361,6 +378,7 @@ export function estimateDrainForAccount(account, logs, costModel = defaultCostMo
       windowBudgetCodingUsd: budget,
       flashMultiplier: numOr(costModel.flashMultiplier, FLASH_MULTIPLIER),
       ecoMultiplier: numOr(costModel.ecoMultiplier, ECO_MULTIPLIER),
+      kimiMultiplier: numOr(costModel.kimiMultiplier, KIMI_MULTIPLIER),
       source:
         "OD model-credits: Plus 7-day Coding Plan max $74; burn = face×multiplier",
       missing:
@@ -376,6 +394,7 @@ export function estimateDrainForAccount(account, logs, costModel = defaultCostMo
     rows,
     flashRows,
     ecoRows,
+    kimiRows,
     stale:
       Number.isFinite(snapAt) && now - snapAt > STALE_SNAPSHOT_MS
         ? true
@@ -588,6 +607,7 @@ export function publicProvidersPayload(cfg, opts = {}) {
       plus_window_coding_usd: PLUS_WINDOW_BUDGET_CODING_USD,
       flash_multiplier: FLASH_MULTIPLIER,
       eco_multiplier: ECO_MULTIPLIER,
+      kimi_multiplier: KIMI_MULTIPLIER,
     },
   };
 }

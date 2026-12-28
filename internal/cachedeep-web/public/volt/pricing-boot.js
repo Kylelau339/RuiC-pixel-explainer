@@ -10,7 +10,7 @@ import {
   headlineFor,
   applyPricingToDom,
   PRICING_HEADLINE,
-} from "./pricing-feed.js?v=api239d";
+} from "./pricing-feed.js?v=kimi-01";
 import {
   fetchSiteConfig,
   applyPromoPricing,

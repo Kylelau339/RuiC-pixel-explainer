@@ -3,8 +3,11 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { APP_ROOT, LOCKED } from "./config.js";
+import { LOCKED } from "./config.js";
+import { PROFILE_RE, WORKSPACE_RE, checkSecretDir, createVault, dropHome, fetchWorkspaces, inspectProfile, listProfiles, readVelaConfig, scratchHome, sweepScratch } from "./od-vault.js";
 import { HttpError, bad, dayKey, iso } from "./util.js";
+
+export { PROFILE_RE, WORKSPACE_RE, checkSecretDir, inspectProfile, listProfiles };
 
 const DOC = "od_quota";
 const MIN = 60e3;
@@ -26,7 +29,7 @@ export const OD_SCHEDULE = Object.freeze({
 });
 
 export const OD_ERRORS = Object.freeze({
-  auth: "OpenDesign 登入已失效或沒有權限，請在伺服器重新登入",
+  auth: "OpenDesign 登入已失效或沒有權限，請重新登入",
   rate_limited: "OpenDesign 暫時限制讀取次數",
   timeout: "讀取 OpenDesign 逾時",
   unavailable: "暫時無法讀取 OpenDesign",
@@ -34,77 +37,21 @@ export const OD_ERRORS = Object.freeze({
   no_plan: "此 OpenDesign 工作區沒有 Coding Plan 額度",
   credential_missing: "伺服器上找不到此登入憑證",
   credential_insecure: "伺服器上的憑證檔權限不安全，已停止讀取",
+  credential_unreadable: "無法解密伺服器上的憑證，請重新登入",
   workspace_missing: "此憑證尚未設定 OpenDesign 工作區",
   reader_missing: "伺服器上找不到 OpenDesign 讀取工具",
   channel_changed: "綁定的渠道或上游金鑰已變更，請重新連接",
 });
-const PAUSING = new Set(["auth"]);
-const LOCAL = new Set(["credential_missing", "credential_insecure", "workspace_missing", "reader_missing", "channel_changed"]);
+const PAUSING = new Set(["auth", "credential_unreadable"]);
+/** Failures that need an owner to sign in again. */
+export const DEAD_CREDENTIAL = new Set(["auth", "credential_missing", "credential_unreadable", "credential_insecure"]);
+const LOCAL = new Set(["credential_missing", "credential_insecure", "credential_unreadable", "workspace_missing", "reader_missing", "channel_changed"]);
 
 export class OdError extends Error {
   constructor(code) {
     super(OD_ERRORS[code] || OD_ERRORS.unavailable);
     this.code = OD_ERRORS[code] ? code : "unavailable";
   }
-}
-
-export const PROFILE_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/;
-export const WORKSPACE_RE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
-
-const inside = (parent, child) => {
-  const rel = path.relative(parent, child);
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
-};
-
-function realish(p) {
-  const abs = path.resolve(p);
-  try { return fs.realpathSync(abs); } catch {
-    const up = path.dirname(abs);
-    return up === abs ? abs : path.join(realish(up), path.basename(abs));
-  }
-}
-
-/** Credentials must stay out of the repository and out of the backed-up console data. */
-export function checkSecretDir(dir, dataDir) {
-  const d = realish(dir);
-  const app = realish(APP_ROOT);
-  if (inside(app, d) || (dataDir && inside(realish(dataDir), d))) return false;
-  for (let p = d; ; p = path.dirname(p)) {
-    if (fs.existsSync(path.join(p, ".git"))) return false;
-    if (path.dirname(p) === p) return true;
-  }
-}
-
-const privateMode = (st) => (st.mode & 0o077) === 0;
-
-function lstat(p) {
-  try { return fs.lstatSync(p); } catch { return null; }
-}
-
-/** Inspects one credential profile without opening the credential file. */
-export function inspectProfile(dir, name) {
-  if (!PROFILE_RE.test(String(name || ""))) return { name, ok: false, error: "credential_missing" };
-  const root = lstat(dir);
-  const home = path.join(dir, name);
-  const h = lstat(home);
-  const c = lstat(path.join(home, "config.json"));
-  if (!root || !h || !c) return { name, ok: false, error: "credential_missing" };
-  if (!root.isDirectory() || !h.isDirectory() || !c.isFile() || ![root, h, c].every(privateMode)) return { name, ok: false, error: "credential_insecure" };
-  const revision = `${c.ino}:${c.mtimeMs}:${c.size}`;
-  const metaPath = path.join(home, "workspace.json");
-  const m = lstat(metaPath);
-  let workspaceId = "";
-  if (m?.isFile()) {
-    try { workspaceId = String(JSON.parse(fs.readFileSync(metaPath, "utf8")).workspaceId || ""); } catch {}
-  }
-  if (!WORKSPACE_RE.test(workspaceId)) return { name, ok: false, error: "workspace_missing", home, revision };
-  return { name, ok: true, home, workspaceId, revision: `${revision}:${workspaceId}` };
-}
-
-export function listProfiles(dir) {
-  let names = [];
-  try { names = fs.readdirSync(dir); } catch { return []; }
-  return names.filter((n) => PROFILE_RE.test(n)).sort().map((n) => inspectProfile(dir, n));
 }
 
 /** The child gets none of the console's environment. */
@@ -241,12 +188,82 @@ export function parsePreflight(input, workspaceId, now = Date.now()) {
   };
 }
 
-export function createReader(cfg, { timeoutMs = OD_SCHEDULE.timeoutMs } = {}) {
+/** Runs `fn` with a decrypted copy of the credential that exists only for the call. */
+export async function withCredential(vault, name, fn) {
+  let plain;
+  try { plain = vault.open(name); } catch { throw new OdError("credential_unreadable"); }
+  const home = scratchHome(plain);
+  plain.fill(0);
+  try { return await fn(home); } finally { dropHome(home); }
+}
+
+export function createReader(cfg, { timeoutMs = OD_SCHEDULE.timeoutMs, vault = createVault(cfg) } = {}) {
   return async (profile, { signal, now = () => Date.now() } = {}) => {
     // `od workspace billing preflight` is served by this same funding-check read.
-    const out = await runVela(cfg.odQuotaBin, ["billing", "funding-check", "--workspace-id", profile.workspaceId, "--format", "json"], profile.home, { timeoutMs, signal });
+    const run = (home) => runVela(cfg.odQuotaBin, ["billing", "funding-check", "--workspace-id", profile.workspaceId, "--format", "json"], home, { timeoutMs, signal });
+    const out = profile.plainHome ? await run(profile.plainHome) : await withCredential(vault, profile.name, run);
     return parsePreflight(out, profile.workspaceId, now());
   };
+}
+
+export const LOGIN_MS = 15 * MIN;
+
+export function parseActivation(stdout) {
+  const url = /Open this URL to continue:\s*\r?\n\s*(\S+)\s/.exec(stdout)?.[1];
+  const code = /^[^\S\r\n]*Code:[^\S\r\n]*([A-Za-z0-9-]{4,32})[^\S\r\n]*\r?\n/im.exec(stdout)?.[1];
+  if (!url || !code) return null;
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" || u.username || u.password || url.length > 2048) return null;
+  } catch { return null; }
+  return { url, code };
+}
+
+/** Starts Vela's device login. Only the activation link and code are passed on. */
+export function startDeviceLogin(bin, home, { onActivation, timeoutMs = LOGIN_MS } = {}) {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "odq-login-"));
+  let child, stop = "", buf = "", err = "", shown = false;
+  const kill = (why) => {
+    stop ||= why;
+    try { process.kill(-child.pid, "SIGKILL"); } catch { try { child.kill("SIGKILL"); } catch {} }
+  };
+  const done = new Promise((resolve) => {
+    try {
+      child = spawn(bin, ["login"], { env: velaEnv(home, scratch), cwd: scratch, stdio: ["ignore", "pipe", "pipe"], detached: true, windowsHide: true });
+    } catch {
+      fs.rmSync(scratch, { recursive: true, force: true });
+      resolve({ ok: false, error: "reader_missing" });
+      return;
+    }
+    const timer = setTimeout(() => kill("expired"), timeoutMs);
+    timer.unref?.();
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (d) => {
+      if (shown) return;
+      buf = (buf + d).slice(-8192);
+      const a = parseActivation(buf);
+      if (a) { shown = true; buf = ""; onActivation?.(a); }
+    });
+    child.stderr.on("data", (d) => { if (err.length < 4096) err += d; });
+    let settled = false;
+    const finish = (r) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fs.rmSync(scratch, { recursive: true, force: true });
+      resolve(r);
+    };
+    child.on("error", () => finish({ ok: false, error: "reader_missing" }));
+    child.on("close", (code) => {
+      if (stop) finish({ ok: false, error: stop });
+      else if (code === 0) finish({ ok: true });
+      else if (/expired|timed out/i.test(err)) finish({ ok: false, error: "expired" });
+      else if (classifyFailure(err) === "rate_limited") finish({ ok: false, error: "rate_limited" });
+      else finish({ ok: false, error: shown ? "login_failed" : "login_unavailable" });
+    });
+  });
+  return { done, cancel: () => { if (child) kill("cancelled"); } };
 }
 
 /** Freshness of a stored connection at `now`. */
@@ -260,13 +277,28 @@ export function freshness(conn, now, { exhaustedAt = 0 } = {}) {
   return { state: "live", reason: null };
 }
 
-export function createOdQuota({ cfg, store, ledger, state, reader, clock = Date.now, random = Math.random }) {
+const LOGIN_ERRORS = {
+  expired: "登入連結已過期，請重新開始",
+  login_failed: "OpenDesign 登入未完成，請重新開始",
+  login_unavailable: "暫時無法開始 OpenDesign 登入，請稍後再試",
+  no_workspace: "此 OpenDesign 帳號沒有可用的工作區",
+  cancelled: "已取消登入",
+};
+const loginText = (c) => LOGIN_ERRORS[c] || OD_ERRORS[c] || LOGIN_ERRORS.login_failed;
+const CHOOSE_MS = 10 * MIN;
+const LOGIN_GAP_MS = 20e3;
+const LOGIN_DAILY = 20;
+
+export function createOdQuota({ cfg, store, ledger, state, quota, reader, vault = createVault(cfg), workspaces = (k) => fetchWorkspaces(k, cfg.odQuotaTestApi ? { api: cfg.odQuotaTestApi } : {}), login = startDeviceLogin, clock = Date.now, random = Math.random }) {
   const enabled = Boolean(cfg.odQuota);
-  const dirOk = enabled && checkSecretDir(cfg.odQuotaDir, cfg.dataDir);
-  const read = reader || createReader(cfg);
+  const dirOk = checkSecretDir(cfg.odQuotaDir, cfg.dataDir);
+  const ready = enabled && dirOk && vault.ready;
+  const read = reader || createReader(cfg, { vault });
   const abort = new AbortController();
   let busy = null;
   let closed = false;
+  let session = null;
+  if (ready) sweepScratch();
 
   const load = () => {
     const d = store.doc(DOC, EMPTY);
@@ -274,6 +306,7 @@ export function createOdQuota({ cfg, store, ledger, state, reader, clock = Date.
     return d;
   };
   const save = (d) => { if (!closed) store.putDoc(DOC, d); };
+  const audit = (operator, action, target, detail, ok = true) => { if (!closed) store.audit({ operator, action, target, ok, detail }); };
   const profile = (name) => (dirOk ? inspectProfile(cfg.odQuotaDir, name) : { name, ok: false, error: "credential_insecure" });
   const account = (accId) => {
     const a = state().accounts.find((x) => x.id === accId && !x.deleted);
@@ -284,20 +317,24 @@ export function createOdQuota({ cfg, store, ledger, state, reader, clock = Date.
   const requireEnabled = () => {
     if (!enabled) throw new HttpError(409, "od_quota_disabled", "伺服器尚未啟用 OpenDesign 即時額度讀取");
     if (!dirOk) throw new HttpError(409, "od_quota_dir", "憑證目錄位置不安全，已停止讀取");
+    if (!vault.ready) throw new HttpError(409, "od_quota_key", "伺服器尚未設定 CD_ADMIN_SECRET_KEY，無法加密保存憑證");
   };
+  const workspaceOf = (conn) => conn.workspaceId || profile(conn.profile).workspaceId || "";
+  const limitKey = (conn) => `ws:${workspaceOf(conn) || conn.profile}`;
+  const pauseKey = (p) => `${p.name}:${p.revision}`;
 
-  function limitOf(d, name, now) {
-    const l = (d.limits[name] ||= { lastAt: 0, nextAt: 0, failures: 0, day: "", count: 0, paused: "" });
+  function limitOf(d, key, now) {
+    const l = (d.limits[key] ||= { lastAt: 0, nextAt: 0, failures: 0, day: "", count: 0, paused: "" });
     const day = dayKey(Math.floor(now / 1000));
     if (l.day !== day) { l.day = day; l.count = 0; }
     return l;
   }
 
   /** Why a read cannot start now, or null. */
-  function blocked(d, name, p, now, manual) {
-    const l = limitOf(d, name, now);
+  function blocked(d, key, p, now, manual) {
+    const l = limitOf(d, key, now);
     if (d.global.pauseUntil > now) return { code: "paused", until: d.global.pauseUntil };
-    if (l.paused && l.paused === p.revision) return { code: "auth", until: 0 };
+    if (l.paused && l.paused === pauseKey(p)) return { code: "auth", until: 0 };
     if (l.count >= OD_SCHEDULE.dailyCap) return { code: "cap", until: 0 };
     const spacing = d.global.lastAt ? d.global.lastAt + OD_SCHEDULE.spacingMs : 0;
     if (manual) {
@@ -311,10 +348,50 @@ export function createOdQuota({ cfg, store, ledger, state, reader, clock = Date.
 
   const BLOCK_TEXT = {
     paused: "OpenDesign 讀取已暫停一段時間，以免過度請求",
-    auth: "此憑證已被 OpenDesign 拒絕，請先在伺服器重新登入",
+    auth: "此登入已被 OpenDesign 拒絕，請重新登入",
     cap: "此帳號今日的讀取次數已達上限",
     cooldown: "讀取過於頻繁，請稍後再試",
   };
+
+  function calibrate(accId, reading, at) {
+    const acc = state().accounts.find((x) => x.id === accId && !x.deleted);
+    if (!acc || !quota?.observeLive) return;
+    // A reading from a different plan would skew this account's estimate.
+    const tiers = state().pools.find((p) => p.id === acc.poolId)?.tiers;
+    if (reading.tier && reading.tier !== acc.tier && tiers?.[reading.tier]) return;
+    try { quota.observeLive(acc, reading, at); } catch {
+      console.warn(JSON.stringify({ level: "warn", job: "od_quota", account: accId, error: "calibration" }));
+    }
+  }
+
+  function reserve(d, key, now) {
+    const l = limitOf(d, key, now);
+    // Reserve the slot before reading so a restart cannot repeat it.
+    l.lastAt = now;
+    l.count += 1;
+    l.nextAt = now + OD_SCHEDULE.intervalMs;
+    d.global.lastAt = now;
+  }
+
+  function settle(after, key, p, reading, code, end) {
+    const lim = limitOf(after, key, end);
+    if (reading) {
+      Object.assign(lim, { failures: 0, paused: "", nextAt: end + OD_SCHEDULE.intervalMs + Math.floor(random() * OD_SCHEDULE.jitterMs) });
+      after.global.failures = 0;
+      return;
+    }
+    lim.failures += 1;
+    lim.nextAt = end + Math.min(OD_SCHEDULE.backoffMaxMs, OD_SCHEDULE.intervalMs * 2 ** lim.failures);
+    if (PAUSING.has(code)) lim.paused = pauseKey(p);
+    else if (code === "rate_limited") after.global.pauseUntil = end + OD_SCHEDULE.rateLimitPauseMs;
+    else if (!LOCAL.has(code) && code !== "no_plan") {
+      after.global.failures += 1;
+      if (after.global.failures >= OD_SCHEDULE.outageFailures) {
+        after.global.pauseUntil = end + OD_SCHEDULE.outagePauseMs;
+        after.global.failures = 0;
+      }
+    }
+  }
 
   async function attempt(accId, manual) {
     const d = load();
@@ -331,25 +408,24 @@ export function createOdQuota({ cfg, store, ledger, state, reader, clock = Date.
       conn.error = p.error; conn.errorAt = now; save(d);
       return;
     }
-    const l = limitOf(d, conn.profile, now);
-    if ((l.paused && l.paused !== p.revision) || (conn.revision && conn.revision !== p.revision)) Object.assign(l, { paused: "", failures: 0, nextAt: 0 });
+    conn.workspaceId = p.workspaceId;
+    const key = limitKey(conn);
+    const l = limitOf(d, key, now);
     if (conn.revision && conn.revision !== p.revision) {
       // A replaced credential may belong to another OpenDesign account.
+      Object.assign(l, { paused: "", failures: 0, nextAt: 0 });
       conn.reading = null; conn.okAt = 0; conn.error = null; conn.errorAt = 0;
+      quota?.forgetLive?.(acc);
     }
     conn.revision = p.revision;
-    const b = blocked(d, conn.profile, p, now, manual);
+    const b = blocked(d, key, p, now, manual);
     if (b) {
-      if (b.code === "auth") { conn.error = "auth"; conn.errorAt ||= now; }
+      if (b.code === "auth") { conn.error ||= "auth"; conn.errorAt ||= now; }
       save(d);
       if (manual) throw new HttpError(429, `od_quota_${b.code}`, BLOCK_TEXT[b.code] || BLOCK_TEXT.cooldown, { retryAt: b.until ? iso(b.until) : null });
       return;
     }
-    // Reserve the slot before reading so a restart cannot repeat it.
-    l.lastAt = now;
-    l.count += 1;
-    l.nextAt = now + OD_SCHEDULE.intervalMs;
-    d.global.lastAt = now;
+    reserve(d, key, now);
     conn.triedAt = now;
     save(d);
 
@@ -362,29 +438,27 @@ export function createOdQuota({ cfg, store, ledger, state, reader, clock = Date.
     if (closed) return;
     const after = load();
     const end = clock();
-    const lim = limitOf(after, conn.profile, end);
     const cur = after.accounts[accId];
     const same = cur && cur.id === conn.id;
+    settle(after, key, p, reading, code, end);
+    const updated = [];
     if (reading) {
-      Object.assign(lim, { failures: 0, paused: "", nextAt: end + OD_SCHEDULE.intervalMs + Math.floor(random() * OD_SCHEDULE.jitterMs) });
-      after.global.failures = 0;
-      if (same) Object.assign(cur, { reading, okAt: end, error: null, errorAt: 0 });
-    } else {
-      lim.failures += 1;
-      lim.nextAt = end + Math.min(OD_SCHEDULE.backoffMaxMs, OD_SCHEDULE.intervalMs * 2 ** lim.failures);
-      if (PAUSING.has(code)) lim.paused = p.revision;
-      else if (code === "rate_limited") after.global.pauseUntil = end + OD_SCHEDULE.rateLimitPauseMs;
-      else if (!LOCAL.has(code) && code !== "no_plan") {
-        after.global.failures += 1;
-        if (after.global.failures >= OD_SCHEDULE.outageFailures) {
-          after.global.pauseUntil = end + OD_SCHEDULE.outagePauseMs;
-          after.global.failures = 0;
-        }
+      if (same) { Object.assign(cur, { reading, okAt: end, error: null, errorAt: 0 }); updated.push(accId); }
+      // Accounts sharing a workspace share one read.
+      for (const [other, c] of Object.entries(after.accounts)) {
+        if (other === accId || workspaceOf(c) !== p.workspaceId || c.error === "channel_changed") continue;
+        const op = profile(c.profile);
+        if (!op.ok || c.revision !== op.revision) continue;
+        Object.assign(c, { reading, okAt: end, triedAt: now, error: null, errorAt: 0 });
+        updated.push(other);
       }
+    } else {
       if (same) Object.assign(cur, { error: code, errorAt: end });
       console.warn(JSON.stringify({ level: "warn", job: "od_quota", account: accId, error: code }));
+      if (PAUSING.has(code)) audit("system", "account.od_rejected", accId, { error: code }, false);
     }
     save(after);
+    for (const id of updated) calibrate(id, reading, end);
   }
 
   async function exclusive(fn) {
@@ -395,7 +469,7 @@ export function createOdQuota({ cfg, store, ledger, state, reader, clock = Date.
 
   /** Reads at most one due account. Called once a minute. */
   async function tick() {
-    if (!enabled || !dirOk || busy || closed) return null;
+    if (!ready || busy || closed) return null;
     const d = load();
     const now = clock();
     const accounts = new Map(state().accounts.filter((a) => !a.deleted).map((a) => [a.id, a]));
@@ -409,16 +483,18 @@ export function createOdQuota({ cfg, store, ledger, state, reader, clock = Date.
       const acc = accounts.get(accId);
       if (acc.archived) continue;
       const p = profile(conn.profile);
-      const l = limitOf(d, conn.profile, now);
       const local = conn.binding !== binding(acc, prints) ? "channel_changed" : p.ok ? null : p.error;
       if (local) {
         if (conn.error !== local) { conn.error = local; conn.errorAt = now; dirty = true; }
         continue;
       }
-      const replaced = (l.paused && l.paused !== p.revision) || (conn.revision && conn.revision !== p.revision);
-      if (LOCAL.has(conn.error) && !replaced) { conn.error = null; conn.errorAt = 0; dirty = true; }
+      if (conn.workspaceId !== p.workspaceId) { conn.workspaceId = p.workspaceId; dirty = true; }
+      const key = limitKey(conn);
+      const l = limitOf(d, key, now);
+      const replaced = conn.revision && conn.revision !== p.revision;
       if (replaced) { if (l.count < OD_SCHEDULE.dailyCap) due.push([0, accId]); continue; }
-      if (blocked(d, conn.profile, p, now, false)) continue;
+      if (LOCAL.has(conn.error) && !PAUSING.has(conn.error)) { conn.error = null; conn.errorAt = 0; dirty = true; }
+      if (blocked(d, key, p, now, false)) continue;
       due.push([l.nextAt, accId]);
     }
     if (dirty) save(d);
@@ -429,7 +505,36 @@ export function createOdQuota({ cfg, store, ledger, state, reader, clock = Date.
     return accId;
   }
 
-  async function connect(accId, name, by) {
+  /** Other accounts already reading this workspace. */
+  function sharing(d, workspaceId, accId) {
+    return Object.entries(d.accounts)
+      .filter(([id, c]) => id !== accId && workspaceOf(c) === workspaceId)
+      .map(([id]) => state().accounts.find((x) => x.id === id && !x.deleted))
+      .filter(Boolean)
+      .map((a) => ({ id: a.id, label: a.label }));
+  }
+
+  function checkDuplicate(d, workspaceId, accId, force) {
+    const others = sharing(d, workspaceId, accId);
+    if (others.length && !force) throw new HttpError(409, "workspace_shared", `此 OpenDesign 工作區已連接到「${others.map((o) => o.label).join("、")}」。兩個帳號會顯示相同的額度，通常表示選錯了帳號。`);
+  }
+
+  async function forget(name) {
+    if (!dirOk || !PROFILE_RE.test(name || "")) return;
+    if (Object.values(load().accounts).some((c) => c.profile === name)) return;
+    try { await withCredential(vault, name, (home) => runVela(cfg.odQuotaBin, ["logout"], home, { timeoutMs: 10e3 })); } catch {}
+    vault.remove(name);
+  }
+
+  function attach(d, acc, name, p, by, now) {
+    const prev = d.accounts[acc.id];
+    d.accounts[acc.id] = { id: randomBytes(6).toString("hex"), profile: name, workspaceId: p.workspaceId, binding: binding(acc), revision: p.revision, connectedAt: now, by, reading: null, okAt: 0, triedAt: 0, error: null, errorAt: 0 };
+    if (prev && workspaceOf(prev) !== p.workspaceId) quota?.forgetLive?.(acc);
+    return prev?.profile;
+  }
+
+  /** Links a credential that was stored with the server CLI. */
+  async function connect(accId, name, by, { force = false } = {}) {
     requireEnabled();
     const acc = account(accId);
     if (acc.archived) throw bad("account_archived", "已封存的帳號不能連接");
@@ -438,28 +543,34 @@ export function createOdQuota({ cfg, store, ledger, state, reader, clock = Date.
     if (!p.ok) throw bad(`od_${p.error}`, OD_ERRORS[p.error]);
     const d = load();
     for (const [other, c] of Object.entries(d.accounts)) {
-      if (other === accId) continue;
+      if (other === accId || c.profile !== name) continue;
       const o = state().accounts.find((x) => x.id === other && !x.deleted);
-      if (!o) continue;
-      if (c.profile === name || profile(c.profile).workspaceId === p.workspaceId) throw bad("profile_taken", `此憑證已連接到「${o.label}」`);
+      if (o) throw bad("profile_taken", `此憑證已連接到「${o.label}」`);
     }
+    checkDuplicate(d, p.workspaceId, accId, force);
     if (busy) throw new HttpError(409, "od_quota_busy", "正在讀取另一個帳號，請稍後再試");
     const now = clock();
-    const l = limitOf(d, name, now);
-    if (l.paused && l.paused === p.revision) throw new HttpError(409, "od_quota_auth", BLOCK_TEXT.auth);
-    d.accounts[accId] = { id: randomBytes(6).toString("hex"), profile: name, binding: binding(acc), revision: p.revision, connectedAt: now, by, reading: null, okAt: 0, triedAt: 0, error: null, errorAt: 0 };
-    // The first read waits for the per-profile cooldown, then the scheduler picks it up.
+    const key = `ws:${p.workspaceId}`;
+    const l = limitOf(d, key, now);
+    if (l.paused && l.paused === pauseKey(p)) throw new HttpError(409, "od_quota_auth", BLOCK_TEXT.auth);
+    if (l.paused) Object.assign(l, { paused: "", failures: 0, nextAt: 0 });
+    const prev = attach(d, acc, name, p, by, now);
+    // The first read waits for the cooldown, then the scheduler picks it up.
     if (!l.failures) l.nextAt = l.lastAt ? Math.max(now, l.lastAt + OD_SCHEDULE.manualCooldownMs) : now;
     save(d);
-    if (!blocked(load(), name, p, now, true)) await exclusive(() => attempt(accId, true));
+    if (prev && prev !== name) await forget(prev);
+    if (!blocked(load(), key, p, now, true)) await exclusive(() => attempt(accId, true));
     return view(accId);
   }
 
-  function disconnect(accId) {
+  async function disconnect(accId) {
+    if (session?.accId === accId) endLogin(session, "cancelled");
     const d = load();
-    if (!d.accounts[accId]) return { ok: true };
+    const conn = d.accounts[accId];
+    if (!conn) return { ok: true };
     delete d.accounts[accId];
     save(d);
+    await forget(conn.profile);
     return { ok: true };
   }
 
@@ -471,31 +582,253 @@ export function createOdQuota({ cfg, store, ledger, state, reader, clock = Date.
     return view(accId);
   }
 
+  // ---- Device login inside the console ----
+
+  const ACTIVE = new Set(["starting", "waiting", "listing", "choose", "saving"]);
+
+  function loginView(s) {
+    const d = load();
+    return {
+      loginId: s.id,
+      state: s.state,
+      url: s.state === "waiting" ? s.url : null,
+      code: s.state === "waiting" ? s.code : null,
+      expiresAt: ACTIVE.has(s.state) ? iso(s.expiresAt) : null,
+      account: s.account || "",
+      workspaces: s.state === "choose" ? s.workspaces.map((w) => ({ ...w, sharedWith: sharing(d, w.id, s.accId).map((o) => o.label) })) : [],
+      listError: s.state === "choose" && s.listError ? loginText(s.listError) : null,
+      error: s.error ? { code: s.error, text: loginText(s.error) } : null,
+      quota: s.state === "done" ? view(s.accId) : null,
+    };
+  }
+
+  function release(s, { revoke = true } = {}) {
+    clearTimeout(s.timer);
+    const home = s.home;
+    s.home = null;
+    if (!home) return;
+    if (revoke && s.signedIn && !closed) {
+      runVela(cfg.odQuotaBin, ["logout"], home, { timeoutMs: 10e3 }).catch(() => {}).finally(() => dropHome(home));
+    } else dropHome(home);
+  }
+
+  function endLogin(s, error) {
+    if (!ACTIVE.has(s.state)) return;
+    s.state = error === "cancelled" ? "cancelled" : error === "expired" ? "expired" : "failed";
+    s.error = error;
+    s.url = s.code = null;
+    if (s.child) {
+      const child = s.child, home = s.home;
+      s.child = s.home = null;
+      clearTimeout(s.timer);
+      child.cancel();
+      child.done.finally(() => dropHome(home));
+    }
+    release(s);
+    if (error !== "cancelled") audit(s.by, "account.od_login_failed", s.accId, { error }, false);
+  }
+
+  function arm(s, ms) {
+    clearTimeout(s.timer);
+    s.expiresAt = clock() + ms;
+    s.timer = setTimeout(() => endLogin(s, "expired"), ms);
+    s.timer.unref?.();
+  }
+
+  async function listFor(s) {
+    s.state = "listing";
+    const cred = readVelaConfig(s.home);
+    if (!cred) return endLogin(s, "login_failed");
+    s.account = cred.account;
+    let r;
+    try { r = await workspaces(cred.controlKey); } catch { r = { ok: false, error: "unavailable" }; }
+    if (s.state !== "listing") return;
+    if (!r.ok && r.error === "auth") return endLogin(s, "auth");
+    if (!r.ok && r.error === "rate_limited") {
+      const d = load();
+      d.global.pauseUntil = clock() + OD_SCHEDULE.rateLimitPauseMs;
+      save(d);
+      return endLogin(s, "rate_limited");
+    }
+    if (r.ok && !r.items.length) return endLogin(s, "no_workspace");
+    s.workspaces = r.ok ? r.items : [];
+    s.listError = r.ok ? null : r.error;
+    s.state = "choose";
+    arm(s, CHOOSE_MS);
+    if (s.workspaces.length === 1 && !sharing(load(), s.workspaces[0].id, s.accId).length) {
+      try { await finishLogin(s.accId, s.id, s.by, { workspaceId: s.workspaces[0].id }); } catch (e) {
+        if (s.state === "choose") s.error = e.odCode || "unavailable";
+      }
+    }
+  }
+
+  function ownLogin(accId, loginId, by) {
+    const s = session;
+    if (!s || s.accId !== accId || s.id !== loginId || s.by !== by) throw new HttpError(404, "od_login_missing", "找不到這次登入，請重新開始");
+    return s;
+  }
+
+  async function startLogin(accId, by) {
+    requireEnabled();
+    const acc = account(accId);
+    if (acc.archived) throw bad("account_archived", "已封存的帳號不能連接");
+    const now = clock();
+    if (session && ACTIVE.has(session.state)) {
+      if (session.by !== by || session.accId !== accId) throw new HttpError(409, "od_login_busy", "另一個 OpenDesign 登入正在進行，請先完成或取消");
+      return loginView(session);
+    }
+    const d = load();
+    if (d.global.pauseUntil > now) throw new HttpError(429, "od_quota_paused", BLOCK_TEXT.paused, { retryAt: iso(d.global.pauseUntil) });
+    const day = dayKey(Math.floor(now / 1000));
+    const g = (d.logins ||= { lastAt: 0, day, count: 0 });
+    if (g.day !== day) { g.day = day; g.count = 0; }
+    if (g.count >= LOGIN_DAILY) throw new HttpError(429, "od_login_cap", "今日的 OpenDesign 登入次數已達上限");
+    if (g.lastAt && now - g.lastAt < LOGIN_GAP_MS) throw new HttpError(429, "od_login_cooldown", "請稍候片刻再開始新的登入", { retryAt: iso(g.lastAt + LOGIN_GAP_MS) });
+    g.lastAt = now; g.count += 1;
+    save(d);
+
+    const s = { id: randomBytes(12).toString("hex"), accId, by, state: "starting", home: scratchHome(), workspaces: [], error: null, signedIn: false };
+    session = s;
+    arm(s, LOGIN_MS);
+    let activated;
+    const shown = new Promise((r) => { activated = r; });
+    s.child = login(cfg.odQuotaBin, s.home, {
+      timeoutMs: LOGIN_MS,
+      onActivation: ({ url, code }) => {
+        if (s.state !== "starting") return;
+        Object.assign(s, { state: "waiting", url, code });
+        activated();
+      },
+    });
+    const child = s.child;
+    child.done.then(async (r) => {
+      activated();
+      if (s.child !== child) return;
+      s.child = null;
+      if (!ACTIVE.has(s.state)) return;
+      if (!r.ok) return endLogin(s, r.error);
+      s.signedIn = true;
+      s.url = s.code = null;
+      await listFor(s);
+    }).catch(() => endLogin(s, "login_failed"));
+    let t;
+    await Promise.race([shown, new Promise((r) => { t = setTimeout(r, 15e3); t.unref?.(); })]);
+    clearTimeout(t);
+    return loginView(s);
+  }
+
+  const loginStatus = (accId, loginId, by) => loginView(ownLogin(accId, loginId, by));
+
+  async function relistLogin(accId, loginId, by) {
+    const s = ownLogin(accId, loginId, by);
+    if (s.state !== "choose" || !s.listError) throw new HttpError(409, "od_login_state", "目前不需要重新讀取工作區");
+    if (s.relisted && clock() - s.relisted < 10e3) throw new HttpError(429, "od_login_cooldown", "請稍候片刻再試");
+    s.relisted = clock();
+    s.error = null;
+    await listFor(s);
+    return loginView(s);
+  }
+
+  function cancelLogin(accId, loginId, by) {
+    const s = ownLogin(accId, loginId, by);
+    if (s.state === "saving") throw new HttpError(409, "od_login_state", "正在保存，請稍候");
+    endLogin(s, "cancelled");
+    return loginView(s);
+  }
+
+  async function finishLogin(accId, loginId, by, { workspaceId, force = false } = {}) {
+    requireEnabled();
+    const s = ownLogin(accId, loginId, by);
+    if (s.state !== "choose") throw new HttpError(409, "od_login_state", "這次登入已結束或尚未完成");
+    const acc = account(accId);
+    if (acc.archived) throw bad("account_archived", "已封存的帳號不能連接");
+    let ws = s.workspaces.find((w) => w.id === workspaceId);
+    if (!ws && s.listError && WORKSPACE_RE.test(String(workspaceId || ""))) ws = { id: workspaceId, name: "", type: "" };
+    if (!ws) throw bad("invalid_workspace", "請選擇工作區");
+    const d = load();
+    checkDuplicate(d, ws.id, accId, force);
+    const now = clock();
+    const key = `ws:${ws.id}`;
+    const l = limitOf(d, key, now);
+    if (d.global.pauseUntil > now) throw new HttpError(429, "od_quota_paused", BLOCK_TEXT.paused, { retryAt: iso(d.global.pauseUntil) });
+    if (l.count >= OD_SCHEDULE.dailyCap) throw new HttpError(429, "od_quota_cap", BLOCK_TEXT.cap);
+    if (s.triedAt && now - s.triedAt < 10e3) throw new HttpError(429, "od_login_cooldown", "請稍候片刻再試");
+    if (busy) throw new HttpError(409, "od_quota_busy", "正在讀取另一個帳號，請稍後再試");
+    s.state = "saving";
+    s.error = null;
+    s.triedAt = now;
+    clearTimeout(s.timer);
+    reserve(d, key, now);
+    save(d);
+    let reading;
+    try {
+      reading = await exclusive(() => read({ name: "", workspaceId: ws.id, plainHome: s.home }, { signal: abort.signal, now: clock }));
+    } catch (e) {
+      const code = e instanceof OdError ? e.code : "unavailable";
+      if (code === "auth" || code === "rate_limited") {
+        if (code === "rate_limited") { const x = load(); x.global.pauseUntil = clock() + OD_SCHEDULE.rateLimitPauseMs; save(x); }
+        endLogin(s, code);
+        return loginView(s);
+      }
+      s.state = "choose";
+      s.error = code;
+      arm(s, CHOOSE_MS);
+      throw Object.assign(new HttpError(422, `od_${code}`, OD_ERRORS[code]), { odCode: code });
+    }
+    const cred = readVelaConfig(s.home);
+    if (!cred) { endLogin(s, "login_failed"); return loginView(s); }
+    const name = `od-${randomBytes(6).toString("hex")}`;
+    try {
+      vault.save(name, cred.raw, { workspaceId: ws.id, workspaceName: ws.name, workspaceType: ws.type, account: cred.account });
+    } catch {
+      vault.remove(name);
+      s.state = "choose";
+      arm(s, CHOOSE_MS);
+      throw new HttpError(500, "od_store_failed", "無法把憑證保存到伺服器，請檢查憑證目錄的權限");
+    }
+    const end = clock();
+    const after = load();
+    const p = profile(name);
+    const prev = attach(after, account(accId), name, p, by, end);
+    settle(after, key, p, reading, null, end);
+    Object.assign(after.accounts[accId], { reading, okAt: end, triedAt: now });
+    save(after);
+    s.state = "done";
+    release(s, { revoke: false });
+    audit(by, "account.od_connect", accId, { workspaceId: ws.id, workspace: ws.name || ws.id, tier: reading.tier, shared: sharing(after, ws.id, accId).length > 0 });
+    calibrate(accId, reading, end);
+    if (prev && prev !== name) await forget(prev);
+    return loginView(s);
+  }
+
   function view(accId, { d = load(), now = clock(), estimate = null, prints } = {}) {
     const conn = d.accounts[accId];
     if (!conn) return { connected: false, state: "disconnected" };
     const acc = state().accounts.find((x) => x.id === accId);
+    const p = profile(conn.profile);
     let c = conn;
-    if (!enabled) c = { ...conn, error: conn.error || "unavailable" };
-    else if (acc && conn.binding !== binding(acc, prints)) c = { ...conn, error: "channel_changed" };
-    else {
-      const p = profile(conn.profile);
-      if (!p.ok) c = { ...conn, error: p.error };
-      else if (conn.revision && conn.revision !== p.revision) c = { ...conn, reading: null, okAt: 0, error: null, errorAt: 0 };
-    }
+    if (acc && conn.binding !== binding(acc, prints)) c = { ...conn, error: "channel_changed" };
+    else if (!p.ok) c = { ...conn, error: p.error };
+    else if (conn.revision && conn.revision !== p.revision) c = { ...conn, reading: null, okAt: 0, error: null, errorAt: 0 };
     const exhaustedAt = estimate?.state === "exhausted" && conn.reading?.remainingPct > 0 ? Infinity : 0;
-    const f = freshness(c, now, { exhaustedAt });
-    const l = d.limits[conn.profile] || {};
+    const f = enabled ? freshness(c, now, { exhaustedAt }) : { state: "off", reason: null };
+    if (!enabled) c = { ...conn, error: null };
+    const l = d.limits[limitKey(conn)] || {};
     const r = c.reading;
-    const paused = Boolean(l.paused) && l.paused === conn.revision;
+    const paused = Boolean(l.paused) && p.ok && l.paused === pauseKey(p);
     const nextAt = paused || c.error === "channel_changed" || !enabled ? 0 : Math.max(l.nextAt || 0, d.global.pauseUntil || 0);
     const refreshAt = Math.max(l.lastAt ? l.lastAt + OD_SCHEDULE.manualCooldownMs : 0, l.failures ? l.nextAt || 0 : 0, d.global.pauseUntil || 0);
+    const ws = workspaceOf(conn);
     return {
       connected: true,
       profile: conn.profile,
+      account: p.account || "",
+      workspace: p.workspaceName || ws,
+      workspaceType: p.workspaceType || "",
+      sharedWith: ws ? sharing(d, ws, accId).map((o) => o.label) : [],
       state: f.state,
       reason: f.reason,
-      error: c.error ? { code: c.error, text: enabled ? OD_ERRORS[c.error] || OD_ERRORS.unavailable : "伺服器已停用即時額度讀取", at: c.errorAt ? iso(c.errorAt) : null } : null,
+      error: c.error ? { code: c.error, text: OD_ERRORS[c.error] || OD_ERRORS.unavailable, at: c.errorAt ? iso(c.errorAt) : null } : null,
       paused,
       remainingPct: r ? r.remainingPct : null,
       resetsAt: r?.resetsAt || null,
@@ -534,26 +867,35 @@ export function createOdQuota({ cfg, store, ledger, state, reader, clock = Date.
       } else {
         const short = e.limiting === "short" && e.short;
         a.quota = { source: "estimate", remainingPct: e.remainingPct, resetsAt: (short ? e.short.resetsAt : e.resetsAt) || null, durationSeconds: short ? 5 * 3600 : null };
-        if (!a.archived && live.state === "error") e.alerts.push({ code: "od_quota", level: "warning", text: `即時額度讀取失敗：${live.error.text}` });
+        if (!a.archived && enabled && live.state === "error" && DEAD_CREDENTIAL.has(live.error.code)) e.alerts.push({ code: "od_credential", level: "warning", text: live.error.text });
+        else if (!a.archived && live.state === "error") e.alerts.push({ code: "od_quota", level: "warning", text: `即時額度讀取失敗：${live.error.text}` });
         else if (!a.archived && live.state === "stale" && live.reason === "age") e.alerts.push({ code: "od_quota", level: "warning", text: "即時額度讀數已過期" });
       }
+      if (enabled && !a.archived && live.sharedWith?.length) e.alerts.push({ code: "od_shared", level: "warning", text: `與「${live.sharedWith.join("、")}」共用同一個 OpenDesign 工作區` });
     }
     return accounts;
   }
 
   function status({ profiles = false } = {}) {
-    const out = { enabled, ready: dirOk, intervalMinutes: OD_SCHEDULE.intervalMs / MIN, staleMinutes: OD_SCHEDULE.staleMs / MIN, cooldownMinutes: OD_SCHEDULE.manualCooldownMs / MIN };
+    const out = { enabled, ready, problem: !enabled || ready ? null : !dirOk ? "憑證目錄位置不安全，已停止讀取。請將 CD_OD_QUOTA_DIR 設在程式庫與營運台資料目錄以外。" : "伺服器尚未設定 CD_ADMIN_SECRET_KEY，無法加密保存憑證。", intervalMinutes: OD_SCHEDULE.intervalMs / MIN, staleMinutes: OD_SCHEDULE.staleMs / MIN, cooldownMinutes: OD_SCHEDULE.manualCooldownMs / MIN };
     if (!profiles) return out;
     const d = load();
-    const used = new Map(Object.entries(d.accounts).map(([accId, c]) => [c.profile, accId]));
-    out.profiles = dirOk ? listProfiles(cfg.odQuotaDir).map((p) => ({ name: p.name, ok: p.ok, error: p.ok ? null : OD_ERRORS[p.error], accountId: used.get(p.name) || null })) : [];
+    const used = new Set(Object.values(d.accounts).map((c) => c.profile));
+    out.profiles = ready ? listProfiles(cfg.odQuotaDir).filter((p) => p.ok && !used.has(p.name)).map((p) => ({ name: p.name, account: p.account, workspace: p.workspaceName || p.workspaceId })) : [];
     return out;
   }
 
   function close() {
     closed = true;
+    if (session) {
+      const s = session;
+      s.state = "cancelled";
+      s.child?.cancel();
+      s.child = null;
+      release(s, { revoke: false });
+    }
     abort.abort();
   }
 
-  return { enabled, tick, connect, disconnect, refresh, view, decorate, status, close };
+  return { enabled, tick, connect, disconnect, refresh, view, decorate, status, close, startLogin, loginStatus, relistLogin, cancelLogin, finishLogin };
 }

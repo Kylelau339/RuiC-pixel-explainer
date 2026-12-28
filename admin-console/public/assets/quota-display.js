@@ -4,6 +4,7 @@ export const SOURCE = { live: ["即時讀數", "ok"], estimate: ["估算", ""] }
 
 export const LIVE_STATE = {
   disconnected: ["未連接", ""],
+  off: ["已停用", ""],
   pending: ["等待首次讀取", "info"],
   live: ["即時", "ok"],
   stale: ["讀數已過期", "warn"],
@@ -66,3 +67,12 @@ export function quotaSummary(a) {
     problem: l.state === "error" ? l.error?.text || "讀取失敗" : l.state === "stale" ? STALE_REASON[l.reason] || "讀數已過期" : "",
   };
 }
+
+/** mm:ss left until `iso`. */
+export function countdownText(iso, now = Date.now()) {
+  const left = Math.max(0, Math.ceil((Date.parse(iso) - now) / 1000)) || 0;
+  return `${String(Math.floor(left / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}`;
+}
+
+export const WORKSPACE_TYPE = { personal: "個人", team: "團隊" };
+export const WORKSPACE_ROLE = { owner: "擁有者", admin: "管理員", member: "成員" };

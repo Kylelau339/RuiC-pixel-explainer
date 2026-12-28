@@ -7,6 +7,7 @@ LOGS="${CD_LOG_DIR:-/var/log/cachedeep}"
 ID=8795
 
 install -d -o "$ID" -g "$ID" -m 700 "$ROOT/data/admin-console"
+install -d -o "$ID" -g "$ID" -m 700 "$ROOT/secrets/od-quota"
 install -d -o "$ID" -g "$ID" -m 750 "$ROOT/data/route-mix/runtime"
 
 # SQLite copies the database file's mode onto new WAL and SHM files.

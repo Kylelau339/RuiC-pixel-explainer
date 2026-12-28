@@ -1,8 +1,9 @@
 import { act, ago, api, banner, btn, can, card, changed, confirmBox, confirmRun, dec, diffList, dialog, empty, errorText, formDialog, h, int, kpi, kv, mini, mount, pill, state, tabView, table, time, toLocalInput, toast, toneClass, until, usd } from "../ui.js";
-import { FUNDING, pctText, quotaSummary, tierText, windowText } from "../quota-display.js";
+import { FUNDING, WORKSPACE_TYPE, pctText, quotaSummary, tierText, windowText } from "../quota-display.js";
+import { odLoginDialog } from "./od-login.js";
 import { channelPill, confPill, jsonField, meter, mono, pctTone, pretty, rowEditor, sub } from "./shared.js";
 
-const ANCHOR = { "402": "上游耗盡回應", "5h": "5 小時視窗", snapshot: "快照", manual: "手動設定" };
+const ANCHOR = { "402": "上游耗盡回應", "5h": "5 小時視窗", snapshot: "快照", manual: "手動設定", live: "OpenDesign 即時讀數" };
 const SRC = { log: "請求日誌", reaper: "渠道巡檢", snapshot: "快照", "402": "上游耗盡回應", retry: "重試紀錄", channel: "渠道停用狀態" };
 const feeOf = (p, t) => p.tiers[t]?.feeUsd ?? p.monthlyUsd;
 const effectiveField = { k: "effectiveAt", label: "成本變更生效時間", type: "datetime-local", hint: "留空則從現在起生效，之前的成本不會重算", noreview: true, span: 2 };
@@ -34,25 +35,11 @@ export default async function (ctx) {
   const sourcePill = (q) => pill(q.label, q.tone, q.live ? "直接讀自 OpenDesign 的剩餘百分比" : "依我們的請求日誌推算的剩餘百分比");
 
   function connectForm(a) {
-    const free = (od.profiles || []).filter((p) => p.ok && (!p.accountId || p.accountId === a.id));
-    const broken = (od.profiles || []).filter((p) => !p.ok);
-    if (!od.enabled || !free.length) {
-      dialog(`連接 OpenDesign · ${a.label}`, h("div", { class: "stack" },
-        banner("info", !od.enabled ? "伺服器尚未啟用 OpenDesign 即時額度讀取，目前只顯示估算。" : "伺服器上沒有可用的 OpenDesign 登入憑證。"),
-        h("p", { class: "muted sm-t" }, "登入憑證只存放在伺服器的機密目錄，不會經過此頁面。請先在伺服器執行 deploy/od-quota.sh login 建立憑證，再回到這裡連接。"),
-        broken.map((p) => banner("warn", `${p.name}：${p.error}`))));
+    if (!od.enabled || !od.ready) {
+      dialog(`連接 OpenDesign · ${a.label}`, banner("info", !od.enabled ? "伺服器尚未啟用 OpenDesign 即時額度讀取，目前只顯示估算。" : od.problem));
       return;
     }
-    formDialog(`連接 OpenDesign · ${a.label}`, [
-      { k: "profile", label: "伺服器上的登入憑證", type: "select", value: a.liveQuota?.profile || free[0].name, options: free.map((p) => [p.name, p.name]), required: true, span: 2 },
-    ], async (v) => {
-      const r = await act(`/accounts/${a.id}/od-quota`, { body: { profile: v.profile } });
-      done(r.state === "live" ? `已連接，即時剩餘 ${pctText(r.remainingPct)}` : r.state === "error" ? `已連接，但讀取失敗：${r.error.text}` : "已連接，稍後會自動讀取");
-    }, {
-      ok: "連接並讀取",
-      intro: h("p", { class: "muted sm-t" }, `請確認所選憑證屬於這個上游帳號。連接後每 ${od.intervalMinutes} 分鐘讀取一次剩餘額度。`),
-      extra: broken.length ? () => h("div", { class: "stack" }, broken.map((p) => banner("warn", `${p.name}：${p.error}`))) : null,
-    });
+    odLoginDialog(a, od, done);
   }
 
   async function refreshLive(a) {
@@ -69,9 +56,9 @@ export default async function (ctx) {
     const cooling = l.refreshAt && Date.parse(l.refreshAt) > Date.now();
     const actions = h("div", { class: "row" },
       !l.connected && !a.archived ? btn("連接 OpenDesign", () => connectForm(a), { sm: true, tone: "primary", role: "owner" }) : null,
-      l.connected && od.enabled && !a.archived ? btn("立即讀取", () => refreshLive(a), { sm: true, role: "operator", busyLabel: "讀取中", disabled: l.paused || cooling || l.error?.code === "channel_changed", title: cooling ? `${time(l.refreshAt)} 後可再次讀取` : l.paused ? "請先在伺服器重新登入" : "" }) : null,
-      l.connected && od.enabled && !a.archived ? btn("更換憑證", () => connectForm(a), { sm: true, role: "owner" }) : null,
-      l.connected ? btn("中斷連接", () => confirmRun("中斷連接", `停止讀取「${a.label}」的 OpenDesign 額度，並改用估算？伺服器上的憑證會保留。`, () => act(`/accounts/${a.id}/od-quota`, { method: "DELETE" }), { danger: true, done: "已中斷連接", after: () => { document.querySelectorAll("dialog.drawer").forEach((x) => x.close()); ctx.reload(); } }), { sm: true, tone: "danger", role: "owner" }) : null);
+      l.connected && od.enabled && !a.archived ? btn("立即讀取", () => refreshLive(a), { sm: true, role: "operator", busyLabel: "讀取中", disabled: l.paused || cooling || l.error?.code === "channel_changed", title: cooling ? `${time(l.refreshAt)} 後可再次讀取` : l.paused ? "請先重新登入 OpenDesign" : "" }) : null,
+      l.connected && od.enabled && !a.archived ? btn("重新登入", () => connectForm(a), { sm: true, tone: l.paused ? "primary" : "", role: "owner" }) : null,
+      l.connected ? btn("中斷連接", () => confirmRun("中斷連接", `停止讀取「${a.label}」的 OpenDesign 額度，並改用估算？伺服器上保存的登入憑證會一併刪除。`, () => act(`/accounts/${a.id}/od-quota`, { method: "DELETE" }), { danger: true, done: "已中斷連接", after: () => { document.querySelectorAll("dialog.drawer").forEach((x) => x.close()); ctx.reload(); } }), { sm: true, tone: "danger", role: "owner" }) : null);
     if (!l.connected) {
       return card("OpenDesign 即時額度", h("div", { class: "stack" },
         h("p", { class: "muted sm-t" }, od.enabled ? "尚未連接。連接後會定期讀取 OpenDesign 的實際剩餘百分比。" : "伺服器尚未啟用即時額度讀取，目前使用下方的估算。"),
@@ -89,7 +76,8 @@ export default async function (ctx) {
         ["最後成功讀取", l.lastSuccessAt ? `${time(l.lastSuccessAt)}（${ago(l.lastSuccessAt)}）` : "從未"],
         l.error?.at ? ["最後失敗", time(l.error.at)] : null,
         ["下次讀取", l.paused ? "已暫停，等待重新登入" : l.nextAt ? time(l.nextAt) : "—"],
-        ["憑證", l.profile],
+        l.account ? ["OpenDesign 帳號", l.account] : null,
+        ["工作區", l.workspace ? `${l.workspace}${WORKSPACE_TYPE[l.workspaceType] ? `（${WORKSPACE_TYPE[l.workspaceType]}）` : ""}` : "—"],
       ]),
       actions), { actions: pill(q.stateLabel, q.stateTone) });
   }
@@ -180,7 +168,7 @@ export default async function (ctx) {
     const c = a.channelId ? chan(a.channelId) : null;
     const closeAll = () => { document.querySelectorAll("dialog.drawer").forEach((x) => x.close()); ctx.reload(); };
     dialog(a.label, h("div", { class: "stack" },
-      e.alerts.filter((x) => x.code !== "od_quota").map((x) => banner(x.level === "critical" ? "bad" : "warn", x.text)),
+      e.alerts.filter((x) => x.code !== "od_quota" && x.code !== "od_credential").map((x) => banner(x.level === "critical" ? "bad" : "warn", x.text)),
       h("div", { class: "row" },
         btn("記錄快照", () => snapshotForm(a), { tone: "primary", role: "operator" }),
         btn("編輯", () => accountForm(a), { role: "operator" }),
@@ -201,7 +189,7 @@ export default async function (ctx) {
         ["估算每週剩餘", e.remainingPct == null ? "—" : `${pctText(e.weeklyPct ?? e.remainingPct)}（${dec(e.remainingCredits)} / ${dec(e.budget)} 點）`],
         e.bonusCredits ? ["贈送點數剩餘", `${dec(e.bonusCredits)} 點`] : null,
         ["本週期已用", e.usedCredits == null ? "—" : `${dec(e.usedCredits)} 點`],
-        e.baseline && ["估算基準", `${time(e.baseline.at)} 的快照記錄剩餘 ${e.baseline.pct}%，之後依用量扣減`],
+        e.baseline && ["估算基準", `${time(e.baseline.at)} 的${e.baseline.source === "live" ? "即時讀數" : "快照記錄"}剩餘 ${e.baseline.pct}%，之後依用量扣減`],
         e.short && ["5 小時剩餘", `${e.short.pct}%（${dec(e.short.remaining)} / ${dec(e.short.budget)} 點）${e.limiting === "short" ? " · 目前受此限制" : ""}`],
         e.burnPerDay != null && ["消耗速度", `每天約 ${dec(e.burnPerDay, 1)} 點`],
         e.runsOutAt && ["預計用完", h("span", { class: !e.resetsAt || e.runsOutAt < e.resetsAt ? "neg" : "" }, `${time(e.runsOutAt)}（${until(e.runsOutAt)}）${e.resetsAt && e.runsOutAt >= e.resetsAt ? " · 晚於重置" : ""}`)],

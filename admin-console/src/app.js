@@ -17,7 +17,7 @@ import { createModels } from "./models.js";
 import { createRouting } from "./routing.js";
 import { createNetwork } from "./network.js";
 import { createNotify } from "./notify.js";
-import { PROFILE_RE } from "./od-quota.js";
+import { PROFILE_RE, WORKSPACE_RE } from "./od-quota.js";
 import { openStore } from "./store.js";
 import { createUpstream, multiplierFor, readScreenshot, sumUsage } from "./upstream.js";
 import { HttpError, bad, csv, dayKey, iso, num, parseJson, rangeWindow, redact, round, startOfDay, str, userIdOf } from "./util.js";
@@ -238,7 +238,7 @@ export function createApp(cfg) {
     if (status.day.uptime != null && status.day.uptime < 0.99) out.push({ level: status.day.uptime < 0.95 ? "critical" : "warning", title: `24 小時可用率 ${(status.day.uptime * 100).toFixed(2)}%`, detail: `${status.day.samples} 次探測`, link: "#/network" });
     for (const a of up.accounts) {
       if (a.archived) continue;
-      for (const al of a.estimate.alerts) if (al.level === "critical" || al.code === "od_quota") out.push({ level: al.level, title: `${a.label}：${al.text}`, detail: a.poolName, link: `#/upstream?account=${a.id}` });
+      for (const al of a.estimate.alerts) if (al.level === "critical" || al.code === "od_quota" || al.code === "od_credential") out.push({ level: al.level, title: `${a.label}：${al.text}`, detail: a.poolName, link: `#/upstream?account=${a.id}` });
     }
     for (const c of up.channels) if (c.state === "auto_disabled" && up.unlinkedChannels.includes(c.id)) out.push({ level: "critical", title: `渠道 ${c.name} 被自動停用`, detail: c.reason, link: "#/upstream?tab=channels" });
     if (host?.disk >= 85) out.push({ level: host.disk >= 92 ? "critical" : "warning", title: `磁碟已使用 ${Math.round(host.disk)}%`, detail: host.diskFreeGb != null ? `剩餘 ${host.diskFreeGb.toFixed(1)} GB` : "", link: "#/network" });
@@ -336,10 +336,17 @@ export function createApp(cfg) {
     if (body.expiresAt) needOwner(session, "修改方案到期日需要擁有者權限");
     return upstream.snapshot(params.id, body, who(session));
   }, own("account.snapshot"));
-  const odSnap = ({ params }) => { const v = upstream.odQuota.view(params.id); return { profile: v.profile || null, state: v.state }; };
-  post("/accounts/:id/od-quota", ({ params, body, session }) => upstream.odQuota.connect(params.id, body.profile, who(session)), own("account.od_connect", owner({ before: odSnap, fields: ["profile"] })));
-  del("/accounts/:id/od-quota", ({ params }) => upstream.odQuota.disconnect(params.id), own("account.od_disconnect", owner({ before: odSnap, fields: [] })));
-  post("/accounts/:id/od-quota/refresh", ({ params }) => upstream.odQuota.refresh(params.id), own("account.od_refresh", { fields: [] }));
+  const odSnap = ({ params }) => { const v = upstream.odQuota.view(params.id); return { workspace: v.workspace || null, state: v.state }; };
+  const odProfile = { odProfile: (v) => typeof v === "string" && PROFILE_RE.test(v) && !/^(vela_ctrl_|sk-)/.test(v), force: (v) => v === true };
+  const odWorkspace = { workspaceId: (v) => typeof v === "string" && WORKSPACE_RE.test(v) && !/^(vela_ctrl_|sk-)/.test(v), force: (v) => v === true };
+  post("/accounts/:id/od-quota", ({ params, body, session }) => upstream.odQuota.connect(params.id, body.odProfile, who(session), { force: body.force === true }), own("account.od_connect", owner({ before: odSnap, fields: odProfile, stepUp: true })));
+  del("/accounts/:id/od-quota", ({ params }) => upstream.odQuota.disconnect(params.id), own("account.od_disconnect", owner({ before: odSnap, fields: {}, stepUp: true })));
+  post("/accounts/:id/od-quota/refresh", ({ params }) => upstream.odQuota.refresh(params.id), own("account.od_refresh", { fields: {} }));
+  post("/accounts/:id/od-quota/login", ({ params, session }) => upstream.odQuota.startLogin(params.id, who(session)), own("account.od_login", owner({ fields: {}, stepUp: true })));
+  get("/accounts/:id/od-quota/login/:login", ({ params, session }) => upstream.odQuota.loginStatus(params.id, params.login, who(session)), owner());
+  del("/accounts/:id/od-quota/login/:login", ({ params, session }) => upstream.odQuota.cancelLogin(params.id, params.login, who(session)), own("account.od_login_cancel", owner({ fields: {} })));
+  post("/accounts/:id/od-quota/login/:login/workspaces", ({ params, session }) => upstream.odQuota.relistLogin(params.id, params.login, who(session)), owner({ fields: {} }));
+  post("/accounts/:id/od-quota/login/:login/finish", ({ params, body, session }) => upstream.odQuota.finishLogin(params.id, params.login, who(session), { workspaceId: body.workspaceId, force: body.force === true }), owner({ fields: odWorkspace }));
   post("/snapshot/read", ({ body }) => readScreenshot(cfg, body.image), live("account.screenshot", { maxBody: 6 * 1024 * 1024 }));
   post("/channels", ({ body, session }) => actions.createChannel(body, who(session)), live("channel.create", owner()));
   post("/channels/order", async ({ body }) => {
@@ -936,8 +943,8 @@ export function createApp(cfg) {
     for (const a of up.accounts) {
       if (a.archived) continue;
       for (const al of a.estimate.alerts) {
-        const rule = al.code === "channel_missing" || al.code === "channel_down" || al.code === "kimi_down" ? "channel_down" : al.code === "low_confidence" || al.code === "od_quota" ? "stale" : "low";
-        if ((al.level === "critical" || al.code === "low_confidence" || al.code === "od_quota" || (al.code === "kimi_down" && a.kimiChannel?.state === "auto_disabled")) && r[rule]) add({ key: `${al.code}:${a.id}`, level: al.level, ...(al.code === "low_confidence" ? { mail: false, cooldownHours: 168 } : al.code === "od_quota" ? { mail: false, cooldownHours: 24 } : {}), title: `${a.label}：${al.text}`, body: `帳號池 ${a.poolName}，渠道 ${a.channelId ?? "未綁定"}${a.quota.resetsAt ? `，預計重置 ${new Date(Date.parse(a.quota.resetsAt) + 8 * 36e5).toISOString().slice(0, 16).replace("T", " ")}` : ""}`, link: `#/upstream?account=${a.id}` });
+        const rule = al.code === "channel_missing" || al.code === "channel_down" || al.code === "kimi_down" ? "channel_down" : al.code === "od_credential" ? "od_credential" : al.code === "low_confidence" || al.code === "od_quota" ? "stale" : "low";
+        if ((al.level === "critical" || al.code === "low_confidence" || al.code === "od_quota" || al.code === "od_credential" || (al.code === "kimi_down" && a.kimiChannel?.state === "auto_disabled")) && r[rule]) add({ key: `${al.code}:${a.id}`, level: al.level, ...(al.code === "low_confidence" ? { mail: false, cooldownHours: 168 } : al.code === "od_quota" ? { mail: false, cooldownHours: 24 } : al.code === "od_credential" ? { cooldownHours: 24 } : {}), title: `${a.label}：${al.text}`, body: `帳號池 ${a.poolName}，渠道 ${a.channelId ?? "未綁定"}${a.quota.resetsAt ? `，預計重置 ${new Date(Date.parse(a.quota.resetsAt) + 8 * 36e5).toISOString().slice(0, 16).replace("T", " ")}` : ""}`, link: `#/upstream?account=${a.id}` });
       }
     }
     if (r.channel_down) for (const c of up.channels) if (c.state === "auto_disabled" && up.unlinkedChannels.includes(c.id)) add({ key: `chan:${c.id}`, title: `渠道 ${c.name} 被自動停用`, body: c.reason, link: "#/upstream?tab=channels" });
@@ -1072,7 +1079,8 @@ export function createApp(cfg) {
       // Routes with a fixed field list drop everything else before it can reach the audit log.
       if (r.fields) {
         const raw = body || {};
-        body = Object.fromEntries(r.fields.filter((k) => typeof raw[k] === "string" && PROFILE_RE.test(raw[k]) && !/^(vela_ctrl_|sk-)/.test(raw[k])).map((k) => [k, raw[k]]));
+        body = Object.fromEntries(Object.entries(r.fields).filter(([k, ok]) => ok(raw[k])).map(([k]) => [k, raw[k]]));
+        for (const k of ["totp", "confirmPassword"]) if (typeof raw[k] === "string") body[k] = raw[k];
       }
       const target = Object.values(params).join("/");
       if (session.needsTotp && !r.setup) throw new HttpError(403, "totp_setup_required", "請先設定兩步驗證");
@@ -1107,7 +1115,7 @@ export function createApp(cfg) {
         return send(res, 200, out ?? { ok: true });
       } catch (e) {
         if (idem && e.status && e.status < 500 && e.code !== "step_up_required" && e.code !== "invalid_totp" && e.code !== "confirm_failed") store.db.prepare("DELETE FROM idempotency WHERE key = ? AND status = 'running'").run(idem);
-        if (r.audit && !["step_up_required", "last_channel", "pass_hold", "unlocked_ratio"].includes(e.code)) store.audit({ operator, action: r.audit, target: target || auditTarget(r.audit, body), ip, ok: false, detail: { ...body, error: e.message } });
+        if (r.audit && !["step_up_required", "last_channel", "pass_hold", "unlocked_ratio", "workspace_shared"].includes(e.code)) store.audit({ operator, action: r.audit, target: target || auditTarget(r.audit, body), ip, ok: false, detail: { ...body, error: e.message } });
         throw e;
       }
     }

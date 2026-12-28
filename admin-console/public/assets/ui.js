@@ -64,7 +64,7 @@ export const errorText = (e) => (e?.code || e?.status ? e.message : "畫面載�
 export const idemKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
 /** Sends a mutation, asking for the operator's verification when the server requires it. */
-const OVERRIDES = { last_channel: "force", pass_hold: "force", unlocked_ratio: "confirmUnlocked" };
+const OVERRIDES = { last_channel: "force", pass_hold: "force", unlocked_ratio: "confirmUnlocked", workspace_shared: "force" };
 export async function act(path, { method = "POST", body = {} } = {}) {
   try {
     return await api(path, { method, body });

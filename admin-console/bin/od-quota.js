@@ -1,21 +1,18 @@
 #!/usr/bin/env node
-// Manage OpenDesign quota credentials from the server shell.
-//   node bin/od-quota.js list
-//   node bin/od-quota.js login <profile> [--workspace <id>]
-//   node bin/od-quota.js workspace <profile> <id>
-//   node bin/od-quota.js check <profile>
-//   node bin/od-quota.js remove <profile>
-// Credentials stay in CD_OD_QUOTA_DIR. This tool never prints them.
-import { spawn } from "node:child_process";
-import fs from "node:fs";
-import os from "node:os";
+// Fallback for managing OpenDesign quota credentials from the server shell.
+// The console's own 連接 OpenDesign flow is the normal way to connect an account.
+//   docker exec -it cachedeep-admin node --disable-warning=ExperimentalWarning bin/od-quota.js <command>
+// Commands: list | login <profile> [--workspace <id>] | workspace <profile> <id> | check <profile> | remove <profile>
+// Credentials are stored encrypted. This tool never prints them.
 import path from "node:path";
 import { loadConfig } from "../src/config.js";
-import { OD_ERRORS, OdError, PROFILE_RE, WORKSPACE_RE, checkSecretDir, createReader, inspectProfile, listProfiles, runVela, velaEnv } from "../src/od-quota.js";
+import { OD_ERRORS, OdError, PROFILE_RE, WORKSPACE_RE, checkSecretDir, createReader, inspectProfile, listProfiles, runVela, startDeviceLogin, withCredential } from "../src/od-quota.js";
+import { createVault, dropHome, ensureSecretDir, fetchWorkspaces, readVelaConfig, scratchHome } from "../src/od-vault.js";
 
-const LOGIN_MS = 16 * 60e3;
 const cfg = loadConfig();
 const dir = path.resolve(cfg.odQuotaDir);
+const vault = createVault(cfg);
+const read = createReader(cfg, { vault });
 const [cmd, name, ...rest] = process.argv.slice(2);
 
 const fail = (msg) => { throw new Error(msg); };
@@ -24,103 +21,54 @@ const needWorkspace = (id) => { if (!WORKSPACE_RE.test(id || "")) fail("invalid 
 
 function ensureDir() {
   if (!checkSecretDir(dir, cfg.dataDir)) fail("CD_OD_QUOTA_DIR must be outside any git repository and outside the console data directory");
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const st = fs.lstatSync(dir);
-  if (!st.isDirectory()) fail("CD_OD_QUOTA_DIR must be a directory");
-  fs.chmodSync(dir, 0o700);
+  if (!vault.ready) fail("CD_ADMIN_SECRET_KEY is required to encrypt credentials");
+  ensureSecretDir(dir);
 }
 
-function writeWorkspace(home, workspaceId) {
-  const tmp = path.join(home, ".workspace.tmp");
-  fs.writeFileSync(tmp, JSON.stringify({ workspaceId, updatedAt: new Date().toISOString() }) + "\n", { mode: 0o600 });
-  fs.renameSync(tmp, path.join(home, "workspace.json"));
-}
-
-function hasCredential(home) {
-  const file = path.join(home, "config.json");
-  try {
-    fs.chmodSync(file, 0o600);
-    const p = JSON.parse(fs.readFileSync(file, "utf8"))?.profiles?.prod;
-    return Boolean(p?.controlKey);
-  } catch { return false; }
-}
-
-/** Runs the device login and shows only the activation link and code. */
-function deviceLogin(home) {
-  return new Promise((resolve, reject) => {
-    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "odq-login-"));
-    const child = spawn(cfg.odQuotaBin, ["login"], { env: velaEnv(home, scratch), cwd: scratch, stdio: ["ignore", "pipe", "pipe"] });
-    let buf = "", shown = false;
-    const timer = setTimeout(() => child.kill("SIGKILL"), LOGIN_MS);
-    const onInt = () => child.kill("SIGTERM");
-    process.once("SIGINT", onInt);
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (d) => {
-      if (shown) return;
-      buf = (buf + d).slice(-4096);
-      const url = /Open this URL to continue:\s*\r?\n\s*(https:\/\/\S+)/i.exec(buf)?.[1];
-      const code = /^[^\S\r\n]*Code:\s*([A-Za-z0-9-]{4,16})\s*$/im.exec(buf)?.[1];
-      if (url && code) {
-        shown = true;
-        console.log(`Open this link and approve within 15 minutes:\n  ${url}\nCode: ${code}\nWaiting for approval...`);
-      }
-    });
-    child.stderr.resume();
-    const done = (err) => {
-      clearTimeout(timer);
-      process.off("SIGINT", onInt);
-      fs.rmSync(scratch, { recursive: true, force: true });
-      err ? reject(err) : resolve();
-    };
-    child.on("error", () => done(new Error(`cannot run ${cfg.odQuotaBin}`)));
-    child.on("close", (code) => done(code === 0 ? null : new Error(shown ? "login was not completed" : "login could not start")));
-  });
-}
-
-async function discoverWorkspace(home) {
-  try {
-    const out = JSON.parse(await runVela(cfg.odQuotaBin, ["team-projects", "list"], home));
-    return WORKSPACE_RE.test(String(out?.workspaceId || "")) ? out.workspaceId : "";
-  } catch {
-    return "";
-  }
-}
-
-async function check(home, workspaceId) {
-  const r = await createReader(cfg)({ home, workspaceId });
-  console.log(`tier ${r.tier || "unknown"}, remaining ${r.remainingPct.toFixed(1)}%, resets ${r.resetsAt || "not started"}`);
-}
+const report = (r) => console.log(`tier ${r.tier || "unknown"}, remaining ${r.remainingPct.toFixed(1)}%, resets ${r.resetsAt || "not started"}`);
 
 async function login() {
   needName();
   const i = rest.indexOf("--workspace");
-  let workspaceId = i >= 0 ? needWorkspace(rest[i + 1]) : "";
+  const workspaceId = i >= 0 ? needWorkspace(rest[i + 1]) : "";
   if (!process.stdout.isTTY && process.env.CD_OD_QUOTA_ALLOW_PIPE !== "1") fail("run login in an interactive terminal so the sign-in link is not written to a log");
   ensureDir();
-  const stage = fs.mkdtempSync(path.join(dir, ".login-"));
-  fs.chmodSync(stage, 0o700);
+  const home = scratchHome();
+  const attempt = startDeviceLogin(cfg.odQuotaBin, home, {
+    onActivation: ({ url, code }) => console.log(`Open this link and approve within 15 minutes:\n  ${url}\nCode: ${code}\nWaiting for approval...`),
+  });
+  const onInt = () => attempt.cancel();
+  process.once("SIGINT", onInt);
   try {
-    await deviceLogin(stage);
-    if (!hasCredential(stage)) fail("login finished without storing a credential");
-    workspaceId ||= await discoverWorkspace(stage);
-    if (workspaceId) {
-      try {
-        await check(stage, workspaceId);
-        writeWorkspace(stage, workspaceId);
-      } catch (e) {
-        console.error(`quota check failed (${e instanceof OdError ? e.code : "unavailable"})`);
-        workspaceId = "";
+    const r = await attempt.done;
+    if (!r.ok) fail(`login did not complete (${r.error})`);
+    const cred = readVelaConfig(home);
+    if (!cred) fail("login finished without storing a credential");
+    let ws = workspaceId ? { id: workspaceId, name: "", type: "" } : null;
+    if (!ws) {
+      const list = await fetchWorkspaces(cred.controlKey, cfg.odQuotaTestApi ? { api: cfg.odQuotaTestApi } : {});
+      if (!list.ok) console.error(`could not list workspaces (${list.error})`);
+      else if (!list.items.length) {
+        await runVela(cfg.odQuotaBin, ["logout"], home).catch(() => {});
+        fail("this OpenDesign account has no usable workspace");
+      } else if (list.items.length === 1) ws = list.items[0];
+      else {
+        console.log("several workspaces were found:");
+        for (const w of list.items) console.log(`  ${w.id}  ${w.type}  ${w.name}`);
       }
     }
-    const home = path.join(dir, name);
-    const old = `${stage}-old`;
-    if (fs.existsSync(home)) fs.renameSync(home, old);
-    fs.renameSync(stage, home);
-    fs.rmSync(old, { recursive: true, force: true });
+    if (ws) {
+      try { report(await read({ workspaceId: ws.id, plainHome: home })); } catch (e) {
+        console.error(`quota check failed (${e instanceof OdError ? e.code : "unavailable"})`);
+        ws = null;
+      }
+    }
+    vault.save(name, cred.raw, { workspaceId: ws?.id || "", workspaceName: ws?.name || "", workspaceType: ws?.type || "", account: cred.account });
     console.log(`saved profile ${name}`);
-    if (!workspaceId) console.log(`workspace is not set. Run: deploy/od-quota.sh workspace ${name} <workspace-id>`);
+    if (!ws) console.log(`workspace is not set. Run: bin/od-quota.js workspace ${name} <workspace-id>`);
   } finally {
-    fs.rmSync(stage, { recursive: true, force: true });
+    process.off("SIGINT", onInt);
+    dropHome(home);
   }
 }
 
@@ -128,7 +76,7 @@ try {
   process.umask(0o077);
   if (cmd === "list") {
     ensureDir();
-    const rows = listProfiles(dir).map((p) => ({ profile: p.name, ready: p.ok, workspace: p.workspaceId || "", problem: p.ok ? "" : p.error }));
+    const rows = listProfiles(dir).map((p) => ({ profile: p.name, ready: p.ok, account: p.account || "", workspace: p.workspaceId || "", problem: p.ok ? "" : p.error }));
     if (rows.length) console.table(rows); else console.log("no profiles");
   } else if (cmd === "login") {
     await login();
@@ -137,20 +85,19 @@ try {
     const workspaceId = needWorkspace(rest[0]);
     const p = inspectProfile(dir, name);
     if (!p.home) fail(OD_ERRORS[p.error]);
-    await check(p.home, workspaceId);
-    writeWorkspace(p.home, workspaceId);
+    report(await read({ name, workspaceId }));
+    vault.setWorkspace(name, { workspaceId });
     console.log(`saved workspace for ${name}`);
   } else if (cmd === "check") {
     needName(); ensureDir();
     const p = inspectProfile(dir, name);
     if (!p.ok) fail(OD_ERRORS[p.error]);
-    await check(p.home, p.workspaceId);
+    report(await read(p));
   } else if (cmd === "remove") {
     needName(); ensureDir();
-    const home = path.join(dir, name);
-    if (!fs.existsSync(home)) fail("profile not found");
-    try { await runVela(cfg.odQuotaBin, ["logout"], home); } catch { console.error("OpenDesign logout did not complete; deleting the local credential anyway"); }
-    fs.rmSync(home, { recursive: true, force: true });
+    if (inspectProfile(dir, name).error === "credential_missing") fail("profile not found");
+    try { await withCredential(vault, name, (home) => runVela(cfg.odQuotaBin, ["logout"], home)); } catch { console.error("OpenDesign logout did not complete; deleting the local credential anyway"); }
+    vault.remove(name);
     console.log(`removed ${name}`);
   } else {
     console.error("usage: od-quota.js list | login <profile> [--workspace <id>] | workspace <profile> <id> | check <profile> | remove <profile>");

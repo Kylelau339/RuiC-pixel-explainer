@@ -127,3 +127,16 @@ test("a debit waits while the customer has an open pass hold", async () => {
     fs.rmSync(holds, { force: true });
   }
 });
+
+test("a bonus reversal waits while the referrer has an open pass hold", async () => {
+  const holds = path.join(dir, "pass-wallet-holds.json");
+  fs.writeFileSync(holds, JSON.stringify({ holds: { lease2: { apiId: "9", userId: "cd_uid_9", settled: false, request_done: false } }, users: {} }));
+  try {
+    const orders = [order(), order({ id: "bonus", rail: "invitee_first_topup", userId: "cd_uid_9", deep: 5, relatedOrderId: "o1" })];
+    assert.equal((await R.createRefund(orders, "o1", { debit: false, reverseBonus: true })).error, "pass_hold");
+    assert.equal(debits.length, 0);
+    assert.equal((await R.createRefund(orders, "o1", { debit: false, reverseBonus: false })).refund.status, "refunded");
+  } finally {
+    fs.rmSync(holds, { force: true });
+  }
+});

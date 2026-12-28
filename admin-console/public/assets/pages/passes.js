@@ -2,7 +2,7 @@ import { act, api, banner, bar, btn, card, compact, confirmRun, dec, deep, dialo
 import { customerLink, customerPicker, lookupCustomer, mono, sub } from "./shared.js";
 import { MODE } from "./tokens.js";
 
-const ST = { intent: ["待付款", "warn"], paid_unredeemed: ["已付款未啟用", "info"], queued: ["排隊中", "info"], active: ["使用中", "ok"], expired: ["已過期", ""], failed: ["失敗", "bad"], paused: ["已暫停", "warn"], revoked: ["已撤銷", "bad"] };
+const ST = { intent: ["待付款", "warn"], paid_unredeemed: ["已付款未啟用", "info"], queued: ["排隊中", "info"], active: ["使用中", "ok"], expired: ["已過期", ""], failed: ["失敗", "bad"], paused: ["已暫停", "warn"], revoked: ["已撤銷", "bad"], refunded: ["已退款", "bad"] };
 const stPill = (s) => pill(...(ST[s] || [s, ""]));
 const CARD = { unused: ["未使用", "info"], queued: ["排隊中", "info"], active: ["生效中", "ok"], expired: ["已過期", ""], refunded: ["已退款", "bad"] };
 const cardPill = (s) => pill(...(CARD[s] || [s, ""]));

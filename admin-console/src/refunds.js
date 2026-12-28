@@ -54,6 +54,7 @@ export function createRefunds({ store, ledger, gateway, actions, passes }) {
     const need = new Map();
     for (const d of debits) need.set(d.userId, (need.get(d.userId) || 0) + d.deep);
     for (const [uid, deep] of need) if ((ledger.user(uid)?.balanceDeep ?? 0) + 1e-6 < deep) throw new HttpError(409, "insufficient_balance", ERRORS.insufficient_balance);
+    for (const uid of need.keys()) if (passes.openHold(uid)) throw new HttpError(409, "pass_hold", ERRORS.pass_hold);
     let rec = saveLocal({ id: id("rf"), orderId: o.id, rail: o.rail, currency: o.currency, gross, amount: input.amount, full: input.amount >= gross, status: "processing", providerRefundId: input.providerRefundId || null, note: input.note, by: input.by, idempotencyKey: input.idempotencyKey || null, debits, createdAt: new Date().toISOString(), source: "console" });
     for (let i = 0; i < debits.length; i++) {
       rec.debits[i].state = "debiting";

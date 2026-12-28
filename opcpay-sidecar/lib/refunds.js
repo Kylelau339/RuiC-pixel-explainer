@@ -70,6 +70,14 @@ function serial(id, fn) {
   return run;
 }
 
+/** Whether anyone this refund would debit has an open pass hold on their wallet. */
+export function refundHoldsOpen(orders, order, body = {}) {
+  const users = new Set();
+  if (body.debit && Number(order.deep) > 0) users.add(order.userId);
+  if (body.reverseBonus) for (const o of orders) if (relatedTo(o, orders) === order.id && Number(o.deep) > 0 && String(o.status).toLowerCase() === "paid") users.add(o.userId);
+  return [...users].some((u) => openPassHoldForUser(u));
+}
+
 async function balanceDeep(userId) {
   const u = await getUserById(userId);
   if (!u) throw new Error("user_not_found");
@@ -130,7 +138,7 @@ export function createRefund(orders, orderId, body = {}) {
 
     if (body.viaStripe && rail !== "stripe") return fail(400, "not_stripe");
     // A pass request holds temporary quota on the wallet; a debit now would take that quota back.
-    if (body.debit && Number(order.deep) > 0 && openPassHoldForUser(order.userId)) return fail(409, "pass_hold");
+    if (refundHoldsOpen(orders, order, body)) return fail(409, "pass_hold");
     let prev;
     try { prev = loadRefunds()[orderId]; } catch { return fail(500, "refunds_unreadable"); }
     if (prev && prev.status !== "cancelled") {

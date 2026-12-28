@@ -1,6 +1,6 @@
 import { HttpError, bad, redact, str } from "./util.js";
 
-export const RULE_KEYS = ["stale", "low", "channel_down", "service_down", "probe", "errors", "latency", "host", "heal", "payments", "concurrency", "holidays", "campaigns"];
+export const RULE_KEYS = ["stale", "low", "od_credential", "channel_down", "service_down", "probe", "errors", "latency", "host", "heal", "payments", "concurrency", "holidays", "campaigns"];
 export const DEFAULT_RULES = { email: true, ...Object.fromEntries(RULE_KEYS.map((k) => [k, true])), cooldownHours: 12, errorRate: 0.1, latencySeconds: 90 };
 
 export function createNotify({ cfg, store }) {

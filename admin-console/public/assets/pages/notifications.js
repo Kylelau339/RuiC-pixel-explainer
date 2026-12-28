@@ -3,7 +3,7 @@ import { levelPill, sub } from "./shared.js";
 
 const DELIVERY = { sent: ["已寄出", "ok"], inbox: ["站內", ""], held_readonly: ["唯讀模式未寄出", "warn"], no_mail_key: ["未設定寄信金鑰", "warn"] };
 const delivery = (x) => DELIVERY[x] || ["寄送失敗", "bad"];
-const RULES = [["email", "以電郵發送告警"], ["low", "上游剩餘額度過低"], ["stale", "上游額度估算信心偏低（僅站內）"], ["channel_down", "渠道不可用"], ["service_down", "服務無法連線"], ["probe", "探測失敗或降級"], ["errors", "服務端錯誤率過高"], ["latency", "延遲過高"], ["concurrency", "並發接近上限"], ["host", "主機資源不足"], ["heal", "自癒事件"], ["payments", "付款與退款異常"], ["holidays", "缺少假日設定"], ["campaigns", "活動異常"]];
+const RULES = [["email", "以電郵發送告警"], ["low", "上游剩餘額度過低"], ["stale", "上游額度估算信心偏低或即時讀數失效（僅站內）"], ["od_credential", "OpenDesign 登入憑證失效"], ["channel_down", "渠道不可用"], ["service_down", "服務無法連線"], ["probe", "探測失敗或降級"], ["errors", "服務端錯誤率過高"], ["latency", "延遲過高"], ["concurrency", "並發接近上限"], ["host", "主機資源不足"], ["heal", "自癒事件"], ["payments", "付款與退款異常"], ["holidays", "缺少假日設定"], ["campaigns", "活動異常"]];
 const AUD = { all: "全部客戶", group: "指定群組", user: "單一客戶" };
 
 export default async function (ctx) {

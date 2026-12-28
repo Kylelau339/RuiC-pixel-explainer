@@ -137,17 +137,20 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
   }
 
   /** Bonus credits are spent once, after the plan budget of each window runs out. */
-  function bonusLeft(acc, cid, c, until) {
+  function bonusLeft(acc, cid, c, until, live = null) {
     let left = num(acc.bonusCredits);
     if (!left || !cid) return 0;
     const from = sec(acc.bonusAt) || sec(acc.createdAt);
     const { len } = context(cid);
-    const a = anchorOf(acc, c);
+    const a = live ? live.anchor : anchorOf(acc, c);
+    const k = live ? live.k : c.k;
     for (let start = a ? windowStart(a.at, from, len) : from; start < until && left > 0; start += len) {
       const end = Math.min(start + len, until);
-      const b = baseline(acc, start, end - 1, c);
+      let b = baseline(acc, start, end - 1, c);
+      const w = live?.weeks.find((x) => x.at >= Math.max(start, c.since || 0) && x.at < end);
+      if (w && w.at >= b.at) b = w;
       const budget = (at(acc, start).weeklyCredits * b.pct) / 100;
-      const over = c.k * used(cid, b.at, end) - budget;
+      const over = k * used(cid, b.at, end) - budget;
       if (over > 0) left -= over;
     }
     return Math.max(0, left);
@@ -337,6 +340,56 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
     save();
   }
 
+  /**
+   * Records a live OpenDesign reading for the estimate. Kept apart from the
+   * snapshot history and from the inputs of cost accounting.
+   */
+  function observeLive(acc, reading, atMs = Date.now()) {
+    if (!acc.channelId || !reading) return;
+    const q = load();
+    const c = chan(q, acc.channelId);
+    const { len } = context(acc.channelId);
+    const t = Math.floor(atMs / 1000);
+    if (t < (c.since || 0)) return;
+    const week = reading.windows.find((w) => Math.abs(w.durationSeconds - len) <= 3600);
+    const short = reading.windows.find((w) => w.durationSeconds === H5);
+    const live = (c.live ||= { k: c.k, samples: [] });
+    if (week) {
+      const reset = sec(week.resetsAt);
+      const cur = { at: t, pct: week.remainingPct, reset };
+      const ref = live.ref;
+      const sameWindow = ref && ref.reset && reset && Math.abs(ref.reset - reset) <= 600;
+      if (!sameWindow || cur.pct > ref.pct) live.ref = cur;
+      else if (ref.pct - cur.pct >= 10 && cur.pct > 0) {
+        const u = used(acc.channelId, ref.at, t);
+        const sample = u > 0 ? (((ref.pct - cur.pct) / 100) * acc.weeklyCredits) / u : 0;
+        if (sample >= 0.3 && sample <= 3) {
+          live.k = clamp(0.7 * live.k + 0.3 * sample, 0.5, 2);
+          live.samples = [{ at: t, kind: "live", sample: round(sample, 3), k: round(live.k, 3) }, ...live.samples].slice(0, 20);
+        }
+        live.ref = cur;
+      }
+      // One baseline per window for replaying bonus spend. A reading of 0% hides
+      // spend before it, so the last positive reading of that window is kept.
+      const weeks = live.weeks || (live.week ? [live.week] : []);
+      const head = weeks[0];
+      const sameWeek = head && (head.reset && reset ? Math.abs(head.reset - reset) <= 600 : t - head.at < len);
+      if (!sameWeek) weeks.unshift(cur);
+      else if (cur.pct > 0 || head.pct === 0) weeks[0] = cur.pct === 0 ? head : cur;
+      live.weeks = weeks.slice(0, 60);
+      live.week = cur;
+      if (reset) live.anchor = { at: reset, seen: t };
+    }
+    live.short = short ? { at: t, pct: short.remainingPct, reset: sec(short.resetsAt) } : null;
+    save();
+  }
+
+  function forgetLive(acc) {
+    if (!acc?.channelId) return;
+    const c = load().channels[acc.channelId];
+    if (c?.live) { delete c.live; save(); }
+  }
+
   /** Hourly share of usage paid from the API wallet, capped at the balance carried across windows. */
   let overflowCache = { key: "", map: new Map() };
   function overflowIndex() {
@@ -413,31 +466,50 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
       return { state: "unlinked", budget, remainingPct: null, remainingCredits: null, confidence: "low", alerts: [{ code: "unlinked", level: "warning", text: "尚未綁定渠道" }] };
     }
     const c = chan(load(), acc.channelId);
-    const a = anchorOf(acc, c);
+    const live = c.live || null;
+    const k = live?.samples?.length ? live.k : c.k;
+    let a = anchorOf(acc, c);
+    if (live?.anchor) {
+      const snapAt = sec((acc.history || []).find((h) => h.windowResetsAt)?.at);
+      const newest = Math.max(c.anchorAt || 0, snapAt, sec(acc.resetAnchorAt));
+      if (!a || live.anchor.seen >= newest) a = { at: live.anchor.at, source: "live" };
+    }
     const start = a ? windowStart(a.at, now, len) : now - len;
     const from = Math.max(start, c.since || 0);
-    const b = a ? baseline(acc, start, now, c) : { at: from, pct: 100, snap: null };
+    let b = a ? baseline(acc, start, now, c) : { at: from, pct: 100, snap: null };
+    const lw = live?.week;
+    if (a && lw && lw.at >= from && lw.at <= now && lw.at >= b.at) b = { at: lw.at, pct: lw.pct, snap: { at: iso(lw.at) }, live: true };
     const u = used(acc.channelId, b.at, now + 1);
     const windowUsed = used(acc.channelId, from, now + 1);
-    const bonus = num(acc.bonusCredits) > 0 ? bonusLeft(acc, acc.channelId, c, start) : 0;
-    let remaining = (budget * b.pct) / 100 - c.k * u;
-    const bonusNow = Math.max(0, bonus + Math.min(0, remaining));
+    const weeks = live ? live.weeks || (lw ? [lw] : []) : [];
+    const bonus = num(acc.bonusCredits) > 0 ? bonusLeft(acc, acc.channelId, c, start, live ? { anchor: a, k, weeks } : null) : 0;
+    let remaining = (budget * b.pct) / 100 - k * u;
+    let over = Math.min(0, remaining);
+    if (bonus > 0 && b.live && b.pct === 0) {
+      const w = weeks.find((x) => x.at >= from && x.at < b.at);
+      const earlier = w ? Math.min(0, (budget * w.pct) / 100 - k * used(acc.channelId, w.at, now + 1)) : over;
+      over = Math.min(over, earlier);
+    }
+    const bonusNow = Math.max(0, bonus + over);
     let pctLeft = clamp((remaining / budget) * 100, 0, 100);
     let short = null;
     if (acc.fiveHourCredits) {
       const anchored = c.short && c.short > now;
       let s0 = Math.max(anchored ? c.short - H5 : now - H5, c.since || 0);
       s0 = Math.max(s0, (c.shortRecoveries || [])[0] || 0, (c.recoveries || [])[0] || 0);
-      const su = used(acc.channelId, s0, now + 1) * c.k;
+      const ls = live?.short;
+      const fromLive = ls && ls.at >= s0 && ls.at <= now && (ls.reset ? ls.reset > now : now - ls.at < H5);
+      const su = fromLive ? (acc.fiveHourCredits * (100 - ls.pct)) / 100 + used(acc.channelId, ls.at, now + 1) * k : used(acc.channelId, s0, now + 1) * k;
       const left = Math.max(0, acc.fiveHourCredits - su);
-      short = { budget: acc.fiveHourCredits, used: round(su), remaining: round(left), pct: round((left / acc.fiveHourCredits) * 100, 1), resetsAt: anchored ? iso(c.short) : null };
+      short = { budget: acc.fiveHourCredits, used: round(su), remaining: round(left), pct: round((left / acc.fiveHourCredits) * 100, 1), resetsAt: fromLive && ls.reset ? iso(ls.reset) : anchored ? iso(c.short) : null };
     }
     const exhausted = c.exhausted && (!c.exhausted.resetAt || c.exhausted.resetAt > now) ? c.exhausted : null;
     let st = "ok";
     if (exhausted) { remaining = 0; pctLeft = 0; st = "exhausted"; }
-    else if (remaining + bonus <= 0) { st = now - lastUse(acc.channelId) < 3600 ? "overflow" : "empty"; }
+    else if (Math.max(0, remaining) + bonusNow <= 0) { st = now - lastUse(acc.channelId) < 3600 ? "overflow" : "empty"; }
     const shown = short && !exhausted ? Math.min(pctLeft, short.pct) : pctLeft;
-    const recent = c.samples.filter((x) => now - x.at < 30 * 86400).length;
+    const samples = live?.samples?.length ? [...live.samples, ...c.samples].sort((x, y) => y.at - x.at) : c.samples;
+    const recent = samples.filter((x) => now - x.at < 30 * 86400).length;
     const confidence = !a ? "low" : b.snap && now - b.at < 2 * 86400 ? "high" : recent >= 2 ? "high" : recent === 1 || b.snap ? "medium" : "low";
     if (st === "exhausted") alerts.push({ code: "exhausted", level: "critical", text: "上游額度已耗盡" });
     else if (st === "overflow") alerts.push({ code: "overflow", level: "critical", text: "估算額度已用完，可能正在使用錢包" });
@@ -448,7 +520,7 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
     if (!channel) alerts.push({ code: "channel_missing", level: "critical", text: "找不到對應渠道" });
     else if (channel.state !== "active") alerts.push({ code: "channel_down", level: channel.state === "auto_disabled" ? "critical" : "warning", text: channel.state === "auto_disabled" ? "渠道被自動停用" : "渠道已手動停用" });
     const burnFrom = Math.max(now - 86400, c.since || 0);
-    const perDay = now - burnFrom >= 3600 ? (used(acc.channelId, burnFrom, now + 1) * c.k * 86400) / (now - burnFrom) : 0;
+    const perDay = now - burnFrom >= 3600 ? (used(acc.channelId, burnFrom, now + 1) * k * 86400) / (now - burnFrom) : 0;
     const left = Math.max(0, remaining) + bonusNow;
     const runsOut = perDay > 0 && left > 0 ? now + (left / perDay) * 86400 : null;
     return {
@@ -456,7 +528,7 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
       budget,
       burnPerDay: round(perDay),
       runsOutAt: runsOut && runsOut - now < 60 * 86400 ? iso(Math.round(runsOut)) : null,
-      usedCredits: round(windowUsed * c.k),
+      usedCredits: round(windowUsed * k),
       remainingCredits: round(Math.max(0, remaining)),
       remainingPct: round(shown, 1),
       weeklyPct: round(pctLeft, 1),
@@ -466,14 +538,14 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
       windowStart: iso(start),
       resetsAt: exhausted?.resetAt ? iso(exhausted.resetAt) : a ? iso(start + len) : null,
       anchorSource: a?.source || null,
-      baseline: b.snap ? { at: b.snap.at, pct: b.pct } : null,
-      k: round(c.k, 3),
-      samples: c.samples.slice(0, 5).map((x) => ({ ...x, at: iso(x.at) })),
+      baseline: b.snap ? { at: b.snap.at, pct: b.pct, ...(b.live ? { source: "live" } : {}) } : null,
+      k: round(k, 3),
+      samples: samples.slice(0, 5).map((x) => ({ ...x, at: iso(x.at) })),
       confidence,
       events: c.events.slice(0, 5).map((e) => ({ at: iso(e.at), resetAt: e.resetAt ? iso(e.resetAt) : null, source: e.source })),
       alerts,
     };
   }
 
-  return { scan, estimate, reset, calibrateSnapshot, overflowIndex };
+  return { scan, estimate, reset, calibrateSnapshot, observeLive, forgetLive, overflowIndex };
 }

@@ -1,4 +1,5 @@
 import { DEFAULT_MULTIPLIERS, DEFAULT_TIERS, ECO_MODEL, INTERNAL_MODELS, LOCKED, PUBLIC_MODEL, UPSTREAM_1214 } from "./config.js";
+import { createOdQuota } from "./od-quota.js";
 import { createQuota } from "./quota.js";
 import { HttpError, bad, id, iso, num, round, str } from "./util.js";
 
@@ -290,6 +291,7 @@ export function createUpstream({ cfg, ledger, store }) {
   }
 
   const quota = createQuota({ cfg, ledger, store, state, multiplierFor });
+  const odQuota = createOdQuota({ cfg, store, ledger, state, quota });
 
   function view() {
     quota.scan();
@@ -318,6 +320,7 @@ export function createUpstream({ cfg, ledger, store }) {
       }
       return { ...a, history: (a.history || []).slice(0, 10), poolName: pool?.name, tierLabel: tierOf(pool, a.tier).label, unitUsd: round(unitOf(a), 4), channel, kimiChannel, estimate };
     });
+    odQuota.decorate(accounts);
     const linked = new Set(s.accounts.map((a) => a.channelId));
     const unmapped = new Set();
     for (const c of channels) {
@@ -508,6 +511,7 @@ export function createUpstream({ cfg, ledger, store }) {
       Object.assign(a, { channelId: null, archived: true, archivedAt: a.archivedAt || new Date().toISOString(), deleted: true });
     } else s.accounts = s.accounts.filter((x) => x !== a);
     store.putDoc(DOC, s);
+    odQuota.disconnect(accId).catch(() => {});
   }
 
   function retireChannel(cid) {
@@ -577,7 +581,7 @@ export function createUpstream({ cfg, ledger, store }) {
     return acc;
   }
 
-  return { state, view, resolver, coster, quota, savePool, deletePool, saveAccount, deleteAccount, retireChannel, poolUnit, snapshot, addPayment, removePayment };
+  return { state, view, resolver, coster, quota, odQuota, savePool, deletePool, saveAccount, deleteAccount, retireChannel, poolUnit, snapshot, addPayment, removePayment };
 }
 
 const VISION_PROMPT = `Read this OpenDesign billing / Coding Plan screenshot and answer with JSON only:

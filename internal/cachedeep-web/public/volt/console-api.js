@@ -1186,14 +1186,11 @@ export function mapSelfToConsoleUser(self, tokenItems = [], usageRows = [], dail
     id: String(t.id),
     name: t.name || "key",
     token: t.key ? (String(t.key).startsWith("sk-") ? t.key : `sk-${t.key}`) : "",
-    status: Number(t.status) === 1 ? "active" : Number(t.status) === 2 ? "disabled" : "deleted",
+    status: ({ 1: "active", 2: "disabled", 3: "expired", 4: "exhausted" })[Number(t.status)] || "disabled",
     createdAt: (t.created_time || t.created_at || 0) * (String(t.created_time || "").length > 10 ? 1 : 1000) || Date.now(),
     quotaUsd: t.unlimited_quota ? 0 : quotaToUsd(t.remain_quota),
     /** Lifetime spend on this key (Deep via fmtMoney); from New API token.used_quota. */
     usedUsd: quotaToUsd(t.used_quota),
-    dailyLimit: 0,
-    dailyUsed: 0,
-    onLimit: "alert",
     unlimited: Boolean(t.unlimited_quota),
     raw: t,
   }));

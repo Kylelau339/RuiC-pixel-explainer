@@ -10,6 +10,7 @@ import {
   intentWithinAge,
   isOpcPayIntent,
   listUnsettledIntents,
+  retryPendingFirstTopupBonuses,
   settlePaid,
   SETTLE_RECOVER_MAX_AGE_MS,
 } from "./store.js";
@@ -23,6 +24,7 @@ let running = false;
 let lastRun = null;
 /** @type {null | { transactionQuery: Function }} */
 let payClient = null;
+let cursor = 0;
 
 /**
  * @param {{ transactionQuery: Function }} pay
@@ -60,6 +62,26 @@ export async function runSettleRecoverOnce() {
   const results = [];
   let crossingRecover = null;
   try {
+    const stripePaid = listUnsettledIntents().filter((i) =>
+      i.rail === "stripe" && i.status === "STRIPE_PAID_WEBHOOK" && intentWithinAge(i, SETTLE_RECOVER_MAX_AGE_MS, now));
+    for (const intent of stripePaid.slice(0, MAX_PER_TICK)) {
+      try {
+        const settlement = await settlePaid({
+          userId: intent.userId,
+          idempotencyKey: intent.idempotencyKey,
+          intent,
+          rail: "stripe",
+          deep: intent.deep,
+          packId: intent.packId,
+          gross: intent.paidGross ?? undefined,
+          tradeNo: intent.tradeNo || intent.checkoutSessionId,
+          checkoutSessionId: intent.checkoutSessionId,
+        });
+        results.push({ key: intent.idempotencyKey, status: "STRIPE_PAID_WEBHOOK", settled: Boolean(settlement?.ok), deep: settlement?.deep });
+      } catch (e) {
+        results.push({ key: intent.idempotencyKey, error: e?.message || "settle_failed" });
+      }
+    }
     if (payClient?.transactionQuery) {
       const unsettled = listUnsettledIntents()
         .filter((i) => isOpcPayIntent(i) && intentWithinAge(i, SETTLE_RECOVER_MAX_AGE_MS, now))
@@ -67,7 +89,13 @@ export async function runSettleRecoverOnce() {
         .sort((a, b) =>
           String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
         );
-      const batch = unsettled.slice(0, MAX_PER_TICK);
+      // Keep the newest few in every pass and rotate through the rest.
+      const head = unsettled.slice(0, MAX_PER_TICK / 2);
+      const tail = unsettled.slice(MAX_PER_TICK / 2);
+      const room = Math.min(tail.length, MAX_PER_TICK - head.length);
+      const start = tail.length ? cursor % tail.length : 0;
+      const batch = [...head, ...Array.from({ length: room }, (_, i) => tail[(start + i) % tail.length])];
+      cursor = tail.length ? (start + room) % tail.length : 0;
       for (const intent of batch) {
         try {
           const tx = await payClient.transactionQuery({
@@ -113,6 +141,13 @@ export async function runSettleRecoverOnce() {
           });
         }
       }
+    }
+
+    try {
+      const bonus = await retryPendingFirstTopupBonuses({ limit: MAX_PER_TICK, now });
+      if (bonus.checked) console.log(JSON.stringify({ level: "info", msg: "first_topup_bonus_recover", ...bonus }));
+    } catch {
+      // Next tick retries.
     }
 
     // Round-15: always drain pending crossing qualify outboxes after PAID

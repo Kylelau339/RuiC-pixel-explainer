@@ -159,5 +159,6 @@ export function buildFinanceOrder(input = {}) {
     tradeNo: input.tradeNo || null,
     skuId: input.skuId || null,
     checkoutSessionId: input.checkoutSessionId || null,
+    ...(input.inviteCrossingSnapshot ? { inviteCrossingSnapshot: input.inviteCrossingSnapshot } : {}),
   };
 }

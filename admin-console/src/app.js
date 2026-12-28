@@ -99,6 +99,15 @@ export function createApp(cfg) {
   const needOwner = (session, msg) => { if (!isOwner(session)) throw new HttpError(403, "forbidden", msg); };
   const who = (session) => session.operator.username;
   const mask = (code) => `${String(code || "").slice(0, 3)}•••`;
+  const maskOrder = (o) => (o.kind === "redeem" && o.reference ? { ...o, reference: mask(o.reference), note: String(o.note || "").split(o.reference).join(mask(o.reference)) } : o);
+  const maskCredit = (c) => {
+    const k = String(c.key || "");
+    const cut = k.lastIndexOf(":");
+    if (k.startsWith("promo:") && cut > 6) return { ...c, key: `promo:${mask(k.slice(6, cut))}${k.slice(cut)}` };
+    if (k.startsWith("redeem:") && cut > 7) return { ...c, key: `${k.slice(0, cut + 1)}${mask(k.slice(cut + 1))}` };
+    if (/^(promo|redeem)/.test(k)) return { ...c, key: mask(k) };
+    return c;
+  };
   const sortRows = (rows, q, keys, def) => {
     const fn = keys[q.get("sort")] || keys[def];
     const dir = q.get("dir") === "asc" ? 1 : -1;
@@ -366,8 +375,8 @@ export function createApp(cfg) {
   }, live("channel.batch", owner({ stepUp: (body) => body.action === "delete" })));
   post("/channels/fix", () => actions.fixChannels(), live("channel.fix", owner()));
   put("/channels/:id", ({ params, body, session }) => {
-    const sensitive = ["key", "baseUrl", "setting", "settings", "paramOverride", "headerOverride", "models", "mapping", "force"].some((k) => Object.hasOwn(body, k));
-    if (sensitive) needOwner(session, "修改渠道的金鑰、網址、模型或進階設定需要擁有者權限");
+    const sensitive = ["key", "baseUrl", "setting", "settings", "paramOverride", "headerOverride", "models", "mapping", "force", "groups", "priority", "weight"].some((k) => Object.hasOwn(body, k));
+    if (sensitive) needOwner(session, "修改渠道的金鑰、網址、模型、群組、優先級、權重或進階設定需要擁有者權限");
     return actions.updateChannel(params.id, body);
   }, live("channel.update", { before: channelSnap, stepUp: (body) => body.baseUrl != null }));
   post("/channels/:id/status", ({ params, body, session }) => actions.channelStatus(params.id, Boolean(body.enabled), { force: Boolean(body.force) && isOwner(session) }), live("channel.status", { before: channelSnap }));
@@ -471,8 +480,9 @@ export function createApp(cfg) {
     };
   });
 
-  get("/customers/:id", async ({ params }) => {
+  get("/customers/:id", async ({ params, session }) => {
     const uid = Number(params.id);
+    const viewer = !roleAtLeast(session.operator.role, "operator");
     const u = customerRows().find((x) => x.id === uid);
     if (!u) throw new HttpError(404, "not_found", "找不到客戶");
     const w = rangeWindow("30d");
@@ -504,9 +514,9 @@ export function createApp(cfg) {
         flashFaceUsd: round(t.flashFace), ecoFaceUsd: round(t.ecoFace), otherFaceUsd: round(t.otherFace), ...finance.customerMargin(uid, w),
         daily: [...days.values()].map((d) => ({ ...d, requests: Math.round(d.requests), deep: round(d.deep, 2) })),
       },
-      orders: finance.orderList().filter((o) => o.userId === uid).slice(0, 50),
+      orders: finance.orderList().filter((o) => o.userId === uid).slice(0, 50).map((o) => (viewer ? maskOrder(o) : o)),
       tokens: ledger.tokens({ userId: uid, limit: 50 }).items,
-      credits: finance.fundingOf(uid).slice(0, 50),
+      credits: finance.fundingOf(uid).slice(0, 50).map((c) => (viewer ? maskCredit(c) : c)),
       inviter: inviter && { id: inviter.id, username: inviter.username },
       invitees: ledger.users().filter((x) => x.inviterId === uid).map((x) => ({ id: x.id, username: x.username })),
       logs: ledger.logs({ userId: uid, limit: 20 }).items,
@@ -554,12 +564,12 @@ export function createApp(cfg) {
       if (status === "refunds") return Boolean(o.refund);
       return o.status === status;
     };
-    const rows = all.filter((o) =>
+    const viewer = !roleAtLeast(session.operator.role, "operator");
+    const rows = (viewer ? all.map(maskOrder) : all).filter((o) =>
       (!rail || o.rail === rail || o.kind === rail) && (!user || o.userId === user) && match(o) &&
       (!term || `${o.id} ${o.username} ${o.email} ${o.userId} ${o.reference}`.toLowerCase().includes(term)));
     sortRows(rows, q, { at: (o) => o.at || "", deep: (o) => o.deep, usd: (o) => o.grossUsd, user: (o) => o.username }, "at");
-    const viewer = !roleAtLeast(session.operator.role, "operator");
-    return { all, rows: viewer ? rows.map((o) => (o.kind === "redeem" && o.reference ? { ...o, reference: mask(o.reference) } : o)) : rows };
+    return { all, rows };
   }
   get("/orders", async ({ q, session }) => {
     const { all, rows } = orderRows(q, session);
@@ -580,11 +590,11 @@ export function createApp(cfg) {
     const { rows } = orderRows(q, session);
     const RAILS = { opcpay: "OPCPay", stripe: "Stripe", redeem: "兌換碼", first_topup_bonus: "首充獎勵", invitee_first_topup: "受邀首充獎勵", promo: "優惠碼", invite: "邀請獎勵", welcome: "迎新贈送", signup_invite: "註冊邀請", manual: "手動調整", pass: "通行證", bonus: "贈送", payment: "付款" };
     const STATES = { paid: "已付款", pending: "待付款", expired: "已過期", void: "已作廢", refunded: "已退款", partially_refunded: "部分退款", refund_requested: "退款申請中", refund_review: "退款待確認", granted: "已發放", reversed: "已扣回" };
-    const out = rows.map((o) => ({ ...o, rail: RAILS[o.rail] || o.rail, kind: RAILS[o.kind] || o.kind, status: STATES[o.status] || o.status, refundAmount: o.refund?.amount ?? "", refundAt: o.refund ? o.refund.refundedAt || o.refund.createdAt || o.refund.at || "" : "", refundId: o.refund?.providerRefundId || "", refundNote: o.refund?.note || "", net: o.netUsd ?? o.grossUsd, internalLabel: o.internal ? "是" : "" }));
+    const out = rows.map((o) => ({ ...o, rail: RAILS[o.rail] || o.rail, kind: RAILS[o.kind] || o.kind, status: STATES[o.status] || o.status, refundAmount: o.refund?.amount ?? "", refundAt: o.refund ? o.refund.refundedAt || o.refund.createdAt || o.refund.at || "" : "", refundId: o.refund?.providerRefundId || "", refundNote: o.refund?.note || "", net: o.intent ? (o.status === "paid" ? o.grossUsd : 0) : o.netUsd ?? o.grossUsd, internalLabel: o.internal ? "是" : "" }));
     return { file: { name: `orders-${dayKey(Date.now() / 1000)}.csv`, type: "text/csv; charset=utf-8", body: csv([["時間", "at"], ["訂單", "id"], ["客戶 ID", "userId"], ["客戶", "username"], ["內部帳號", "internalLabel"], ["付款方式", "rail"], ["類型", "kind"], ["狀態", "status"], ["方案", "label"], ["Deep", "deep"], ["幣別", "currency"], ["金額", "gross"], ["手續費", "fee"], ["美元", "grossUsd"], ["退款金額", "refundAmount"], ["退款時間", "refundAt"], ["退款編號", "refundId"], ["退款說明", "refundNote"], ["淨額美元", "net"], ["參考編號", "reference"]], out) } };
   }, { role: "operator", audit: "orders.export" });
   post("/orders/:id/refund", ({ params, body, session }) => refunds.create(params.id, body, who(session)), live("order.refund", owner({ idem: true, stepUp: true })));
-  put("/orders/:id/refund", ({ params, body, session }) => refunds.update(params.id, body, who(session)), live("order.refund_update", owner({ stepUp: (body) => body.action !== "note" })));
+  put("/orders/:id/refund", ({ params, body, session }) => refunds.update(params.id, body, who(session)), live("order.refund_update", owner({ stepUp: true })));
 
   // ---------- passes ----------
   async function syncPassMultipliers(pool) {
@@ -699,19 +709,31 @@ export function createApp(cfg) {
     if (models.list().find((x) => x.id === params.id)?.everPublished) needOwner(session, "刪除曾上線的模型需要擁有者權限");
     return models.remove(params.id);
   }, own("model.delete"));
-  post("/models/:id/test", ({ params, session }) => models.test(params.id, who(session)), live("model.test"));
+  post("/models/:id/test", ({ params, session }) => {
+    const m = models.list().find((x) => x.id === params.id);
+    if (m && m.status !== "published" && m.status !== "publishing") needOwner(session, "測試未上線的模型會暫時寫入價格，需要擁有者權限");
+    return models.test(params.id, who(session));
+  }, live("model.test"));
   post("/models/:id/publish", ({ params, session }) => models.publish(params.id, who(session)), live("model.publish", owner()));
   post("/models/:id/unpublish", ({ params, session }) => models.unpublish(params.id, who(session)), live("model.unpublish", owner()));
 
   // ---------- network ----------
-  get("/network", async ({ q }) => ({ ...(await network.report(q.get("range") || "24h")), routing: await routing.view() }));
+  get("/network", async ({ q }) => {
+    const mem = membership.state();
+    return { ...(await network.report(q.get("range") || "24h")), routing: await routing.view(), tierGroups: mem.enabled ? mem.tiers.filter((t) => !t.base).map((t) => t.group) : [] };
+  });
   put("/routing", async ({ body }) => (await routing.save(body), routing.view()), live("routing.update", owner({ before: () => routing.read().settings || {} })));
   post("/network/probe", async () => {
     const r = await gateway.sidecar("/api/status-history/probe", { method: "POST", auth: false, timeout: 30000 });
     network.invalidate();
     return { sample: r.sample, cached: r.cached };
   }, live("network.probe"));
-  put("/network/policy", ({ body }) => actions.setPolicy(body), live("network.policy", owner({ before: () => { const o = ledger.options(); return Object.fromEntries(["RetryTimes", "AutomaticRetryStatusCodes", "AutomaticDisableStatusCodes", "AutomaticDisableChannelEnabled", "AutomaticEnableChannelEnabled", "RegisterEnabled", "ModelRequestRateLimitEnabled", "ModelRequestRateLimitCount", "ModelRequestRateLimitSuccessCount", "ModelRequestRateLimitDurationMinutes", "ModelRequestRateLimitGroup"].map((k) => [k, o[k] ?? null])); } })));
+  put("/network/policy", ({ body }) => {
+    const mem = membership.state();
+    const tier = mem.enabled && Object.keys(body.groupLimits || {}).find((g) => mem.tiers.some((t) => !t.base && t.group === g));
+    if (tier) throw bad("tier_group", `${tier} 由會員等級管理，請到會員等級設定修改限流`);
+    return actions.setPolicy(body);
+  }, live("network.policy", owner({ before: () => { const o = ledger.options(); return Object.fromEntries(["RetryTimes", "AutomaticRetryStatusCodes", "AutomaticDisableStatusCodes", "AutomaticDisableChannelEnabled", "AutomaticEnableChannelEnabled", "RegisterEnabled", "ModelRequestRateLimitEnabled", "ModelRequestRateLimitCount", "ModelRequestRateLimitSuccessCount", "ModelRequestRateLimitDurationMinutes", "ModelRequestRateLimitGroup"].map((k) => [k, o[k] ?? null])); } })));
   post("/network/free-card-billing", async () => (await gateway.sidecar("/api/pay/admin/free-card-billing/run", { method: "POST", body: {}, timeout: 60000 })).status, live("network.free_card_billing", owner()));
 
   // ---------- logs & tokens ----------
@@ -721,7 +743,7 @@ export function createApp(cfg) {
     const opt = (k) => (q.get(k) ? num(q.get(k), null) ?? undefined : undefined);
     const from = at("from"), to = at("to");
     return {
-      start: from ?? w.start, end: to ?? (from != null ? Math.floor(Date.now() / 1000) + 1 : w.end),
+      start: from ?? (to != null ? Math.max(0, to - (w.end - w.start)) : w.start), end: to ?? (from != null ? Math.floor(Date.now() / 1000) + 1 : w.end),
       type: num(q.get("type"), 0) || undefined, userId: num(q.get("user"), 0) || undefined, channel: num(q.get("channel"), 0) || undefined, q: str(q.get("q"), 100), model: str(q.get("model"), 100) || undefined,
       minSec: opt("min"), maxSec: opt("max"), error: str(q.get("error"), 80) || undefined, status: num(q.get("status"), 0) || undefined,
       flag: str(q.get("flag"), 20) || undefined, exclude: q.get("scope") === "customers" ? [...finance.internalSet()] : [],
@@ -813,7 +835,7 @@ export function createApp(cfg) {
       ratios: ledger.ratios(models.list().filter((m) => ["published", "external"].includes(m.status)).map((m) => m.name)),
       models: models.view().map((m) => ({ id: m.id, name: m.name, label: m.label, status: m.status, upstreamModel: m.upstreamModel, sellUsd: m.sellUsd, faceUsd: m.faceUsd, cost: m.cost, live: m.live, cacheFree: m.cacheFree !== false, cacheFreeNow: m.cacheFreeNow })),
       locked: { modelRatio: LOCKED.modelRatio, completionRatio: LOCKED.completionRatio, cacheRatio: LOCKED.cacheRatio, peak: LOCKED.peakGroupRatio, offPeak: LOCKED.offPeakGroupRatio, face: LOCKED.face },
-      groups: Object.entries(groups).map(([name, ratio]) => ({ name, ratio, managed: ["default", "standard", "promo"].includes(name) || tierGroups.has(name), tier: tierGroups.has(name), served: served.has(name), users: users.filter((u) => u.group === name).length })),
+      groups: Object.entries(groups).map(([name, ratio]) => ({ name, ratio, managed: ["default", "standard", "promo", "pentest"].includes(name) || tierGroups.has(name), tier: tierGroups.has(name), served: served.has(name), users: users.filter((u) => u.group === name).length })),
       packs: finance.packList(),
       costHelper: { multipliers: pool.multipliers, tiers: pool.tiers, monthlyUsd: pool.monthlyUsd, unitUsd: round(unit, 4), accounts: unitAccounts, flash: cash(flashUp), eco: cash(ecoUp) },
       holidays: { ...(pricing?.schedule?.cn_holidays || {}), extra: ledger.conf("cn-holidays.json", {})?.years || {}, gap: holidayGap(), editable: features.includes("holidays") },
@@ -890,6 +912,7 @@ export function createApp(cfg) {
   post("/promos", async ({ body, session }) => {
     const deep = amount(body.deep, { label: "Deep" });
     const max = Math.trunc(amount(body.maxUses, { min: 1, max: 1e6, label: "次數上限" }));
+    if (!/^[A-Za-z0-9_-]{2,64}$/.test(str(body.code, 64))) throw bad("invalid_code", "優惠碼只能使用 2 至 64 個英文字母、數字、- 或 _");
     let expires;
     if (body.expiresAt) {
       const t = Date.parse(body.expiresAt);
@@ -906,7 +929,7 @@ export function createApp(cfg) {
     const deep = amount(body.deep, { max: 1000, label: "Deep" });
     return spend(session, "signup_invite", deep, () => gateway.sidecar("/api/pay/admin/signup-invites", { method: "POST", body: { code: str(body.code, 64), deep, note: str(body.note, 200) } }));
   }, live("signup_invite.save", owner({ idem: true })));
-  del("/signup-invites/:code", ({ params }) => gateway.sidecar(`/api/pay/admin/signup-invites/${encodeURIComponent(params.code)}`, { method: "DELETE" }), live("signup_invite.delete"));
+  del("/signup-invites/:code", ({ params }) => gateway.sidecar(`/api/pay/admin/signup-invites/${encodeURIComponent(params.code)}`, { method: "DELETE" }), live("signup_invite.delete", owner()));
   put("/invite-program", ({ body }) => {
     const p = {};
     for (const k of ["rewardsEnabled", "organicFirstTopupBonusEnabled", "inviteLadderUiEnabled"]) if (k in body) p[k] = Boolean(body[k]);

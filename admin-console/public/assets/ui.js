@@ -247,11 +247,11 @@ export function table(cols, rows, { onRow, emptyText, emptyAction, sort, dense }
     if (!sort && local.k) {
       const c = cols.find((x) => x.t === local.k);
       const d = local.dir === "asc" ? 1 : -1;
-      list = [...rows].sort((a, b) => { const x = c.sort(a) ?? "", y = c.sort(b) ?? ""; return (x < y ? -1 : x > y ? 1 : 0) * d; });
+      list = [...rows].sort((a, b) => { const by = c.local || c.sort, x = by(a) ?? "", y = by(b) ?? ""; return (x < y ? -1 : x > y ? 1 : 0) * d; });
     }
     const head = cols.map((c) => {
       const cls = `${c.r || c.act ? "r" : ""} ${c.hide ? "hide-sm" : ""}`;
-      if (!c.sort || (sort && typeof c.sort !== "string")) return h("th", { class: cls, scope: "col" }, c.t);
+      if (!c.sort || (sort ? typeof c.sort !== "string" : typeof (c.local || c.sort) !== "function")) return h("th", { class: cls, scope: "col" }, c.t);
       const on = sort ? sort.key === c.sort : local.k === c.t;
       const dir = sort ? sort.dir : local.dir;
       return h("th", { class: cls, scope: "col", "aria-sort": on ? (dir === "asc" ? "ascending" : "descending") : "none" },

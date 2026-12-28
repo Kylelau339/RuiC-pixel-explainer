@@ -17,6 +17,13 @@ export const PLACEHOLDER_SITEKEY = "0x4AAAAAAA_CACHEDEEP_TURNSTILE_SITEKEY";
 export const TURNSTILE_SITEKEY = "0x4AAAAAAGBxLHsjdGZxpRTP";
 export const TURNSTILE_SCRIPT = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 
+let hitFreePromo = false;
+if (typeof document !== "undefined") {
+  document.addEventListener("cd:site-config", (ev) => {
+    hitFreePromo = Boolean(ev.detail?.promo?.cacheHitFree);
+  });
+}
+
 /** Promo slides for the auth panel (locale via i18n). */
 function promoSlides() {
   return [
@@ -30,11 +37,15 @@ function promoSlides() {
       title: t("auth.promo.price.title"),
       body: t("auth.promo.price.body"),
     },
-    {
-      kicker: t("auth.promo.hit.kicker"),
-      title: t("auth.promo.hit.title"),
-      body: t("auth.promo.hit.body"),
-    },
+    ...(hitFreePromo
+      ? [
+          {
+            kicker: t("auth.promo.hit.kicker"),
+            title: t("auth.promo.hit.title"),
+            body: t("auth.promo.hit.body"),
+          },
+        ]
+      : []),
     {
       kicker: t("auth.promo.invite.kicker"),
       title: t("auth.promo.invite.title"),
@@ -50,7 +61,7 @@ function promoSlides() {
  */
 export function passwordStrength(pw, opts = {}) {
   const s = String(pw || "");
-  const minLen = Number(opts.minLen) > 0 ? Number(opts.minLen) : 6;
+  const minLen = Number(opts.minLen) > 0 ? Number(opts.minLen) : 8;
   const hasLetter = /[A-Za-z]/.test(s);
   const hasDigit = /\d/.test(s);
   const hasUpper = /[A-Z]/.test(s);
@@ -214,22 +225,43 @@ function loadTurnstileScript() {
   if (window.turnstile?.render) return Promise.resolve();
   if (turnstileScriptPromise) return turnstileScriptPromise;
   turnstileScriptPromise = new Promise((resolve, reject) => {
-    const existing = document.querySelector('script[data-cd-turnstile]');
-    if (existing) {
-      existing.addEventListener("load", () => resolve());
-      existing.addEventListener("error", () => reject(new Error("turnstile_script")));
-      return;
-    }
+    document.querySelector("script[data-cd-turnstile]")?.remove();
     const s = document.createElement("script");
     s.src = TURNSTILE_SCRIPT;
     s.async = true;
     s.defer = true;
     s.dataset.cdTurnstile = "1";
     s.onload = () => resolve();
-    s.onerror = () => reject(new Error("turnstile_script"));
+    s.onerror = () => {
+      s.remove();
+      turnstileScriptPromise = null;
+      reject(new Error("turnstile_script"));
+    };
     document.head.appendChild(s);
   });
   return turnstileScriptPromise;
+}
+
+function mountLoadError(el) {
+  el.innerHTML = "";
+  el.dataset.captchaMode = "error";
+  el.dataset.token = "";
+  delete el.dataset.widgetId;
+  const box = document.createElement("div");
+  box.className = "cd-turnstile-stub";
+  box.setAttribute("role", "alert");
+  const msg = document.createElement("span");
+  msg.textContent = t("auth.captcha.loadFail") + " ";
+  const retry = document.createElement("button");
+  retry.type = "button";
+  retry.className = "cd-link";
+  retry.textContent = t("auth.captcha.retry");
+  retry.addEventListener("click", () => {
+    retry.disabled = true;
+    mountTurnstileWidget(el).catch(() => mountLoadError(el));
+  });
+  box.append(msg, retry);
+  el.appendChild(box);
 }
 
 function mountStub(el, sitekey) {
@@ -297,9 +329,10 @@ async function mountTurnstileWidget(el) {
   try {
     await loadTurnstileScript();
   } catch {
-    mountStub(el, sitekey);
+    if (el.dataset.captchaKind === "turnstile") mountLoadError(el);
     return;
   }
+  if (el.dataset.captchaKind !== "turnstile") return;
 
   el.innerHTML = "";
   el.dataset.captchaMode = "turnstile";
@@ -430,22 +463,8 @@ export function resetCaptcha(root) {
   });
 }
 
-/** Local Resend mock (browser). Prefer sendAuthMail → /api/auth/send-code. */
-export async function mockResendSend({ kind, to, code }) {
-  await new Promise((r) => setTimeout(r, 220));
-  return {
-    ok: true,
-    mock: true,
-    id: `mock_${Date.now().toString(36)}`,
-    to,
-    kind,
-    code,
-    message: "RESEND_API_KEY missing — mock send",
-  };
-}
-
 /**
- * Send verify/forgot code. Tries Resend API route; falls back to mock.
+ * Send verify/forgot code through the auth API.
  * @param {{ kind: 'verify_email'|'password_reset', to: string, code: string, turnstileToken?: string, purpose?: string }} opts
  */
 export async function sendAuthMail(opts) {
@@ -494,14 +513,10 @@ export async function sendAuthMail(opts) {
         mock: false,
       };
     }
-    // 404 / network on static local → mock
-    if (res.status === 404 || res.status === 405) {
-      return mockResendSend({ kind, to, code });
-    }
     const err = await res.json().catch(() => ({}));
     return { ok: false, error: err.error || `http_${res.status}`, mock: false };
   } catch {
-    return mockResendSend({ kind, to, code });
+    return { ok: false, error: "network_error", mock: false };
   }
 }
 
@@ -585,11 +600,13 @@ export function startPromoRotation() {
     root.querySelector("[data-promo-title]").textContent = slide.title;
     root.querySelector("[data-promo-body]").textContent = slide.body;
     root.querySelectorAll("[data-promo-dot]").forEach((d, i) => {
+      d.style.display = i >= slides.length ? "none" : "";
       d.classList.toggle("is-active", i === promoIndex % slides.length);
     });
   };
   paint();
   onLangChange(() => paint());
+  document.addEventListener("cd:site-config", () => paint());
   clearInterval(promoTimer);
   promoTimer = setInterval(() => {
     if (promoPaused) return;
@@ -685,6 +702,11 @@ export function bindPasswordEyes(root = document) {
       btn.textContent = show ? t("auth.hide") : t("auth.show");
     });
   });
+  const paint = () => root.querySelectorAll("[data-toggle-pass]").forEach((btn) => {
+    btn.textContent = btn.getAttribute("aria-pressed") === "true" ? t("auth.hide") : t("auth.show");
+  });
+  onLangChange(paint);
+  paint();
 }
 
 export function bindStrengthMeter() {
@@ -702,10 +724,11 @@ export function bindStrengthMeter() {
     });
   };
   input.addEventListener("input", update);
+  onLangChange(update);
   update();
 }
 
-const USERNAME_RE = /^[a-z0-9_\-.]{3,32}$/i;
+const USERNAME_RE = /^[a-z0-9_\-.]{3,20}$/i;
 const USERNAME_CHECK_DEBOUNCE_MS = 450;
 
 /** Latest availability result for signup submit gate. */
@@ -886,6 +909,7 @@ export function bindSettingsPasswordMeter() {
 
   input.addEventListener("input", update);
   confirm?.addEventListener("input", update);
+  onLangChange(update);
   update();
 }
 

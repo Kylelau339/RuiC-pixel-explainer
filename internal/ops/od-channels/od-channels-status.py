@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import json, os, sqlite3, time
+import json, os, sqlite3, tempfile, time
 from urllib.parse import urlparse
 
 db = os.environ.get("CD_NEWAPI_DB", "/opt/cachedeep/new-api/data/one-api.db")
@@ -7,7 +7,7 @@ out = os.environ.get(
     "CD_UPSTREAM_CHANNELS_STATUS",
     "/opt/cachedeep/config/upstream-channels-status.json",
 )
-con = sqlite3.connect(db)
+con = sqlite3.connect(db, timeout=30)
 cur = con.cursor()
 cur2 = con.cursor()
 rows = list(
@@ -100,17 +100,31 @@ payload = {
 }
 con.close()
 os.makedirs(os.path.dirname(out), exist_ok=True)
-tmp = out + ".tmp"
-with open(tmp, "w", encoding="utf-8") as f:
-    json.dump(payload, f, ensure_ascii=False, indent=2)
-    f.write("\n")
-os.replace(tmp, out)
+fd, tmp = tempfile.mkstemp(prefix=".upstream-channels-", suffix=".tmp", dir=os.path.dirname(out))
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    os.chmod(tmp, 0o640)
+    try:
+        st = os.stat(out)
+        os.chown(tmp, st.st_uid, st.st_gid)
+    except OSError:
+        pass
+    os.replace(tmp, out)
+except BaseException:
+    if os.path.exists(tmp):
+        os.unlink(tmp)
+    raise
 print(out, "active", active, "total", len(channels))
 
 # API-235b: customer usage board reads logs.model_name — never leave *-eco visible.
 try:
-    con2 = sqlite3.connect(db)
-    n = con2.execute(
+    con2 = sqlite3.connect(db, timeout=30)
+    triggers = con2.execute(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name IN ('cd_scrub_eco_model_insert','cd_scrub_eco_model_update')"
+    ).fetchone()[0]
+    n = 0 if triggers == 2 else con2.execute(
         "UPDATE logs SET model_name=CASE WHEN model_name LIKE 'kimi-k3.2-flash%' THEN 'kimi-k3.2-flash' ELSE 'deepseek-v4.1-flash' END WHERE model_name='deepseek-v4.1-flash-eco' OR model_name LIKE '%-eco'"
     ).rowcount
     con2.commit()

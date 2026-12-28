@@ -14,7 +14,6 @@ import {
   resolvePurchaseEntry,
   fetchPayBalance,
   fetchFreeCards,
-  fetchInvitees,
   activateFreeCard,
   fetchInviteProgram,
   fetchInviteSummary,
@@ -31,7 +30,7 @@ import {
   opcConfirmTimeoutMsg,
   OPC_CONFIRM_TIMEOUT_MSG,
   clearPaySession,
-} from "./console-payments.js?v=api215";
+} from "./console-payments.js?v=prelaunch-01";
 import { qrDataUrl } from "./qr-lite.js?v=stripe-01";
 import {
   bootAuthChrome,
@@ -90,10 +89,9 @@ import {
   publicFacingModelName,
 } from "./console-api.js?v=prelaunch-01";
 import { formatDeep, usdToDeep, deepToUsd } from "./currency.js?v=deep-01";
-import { t, onLangChange } from "./i18n.js?v=prelaunch-01";
+import { t, getLang, onLangChange } from "./i18n.js?v=prelaunch-01";
 import { bindInviteReferralPoster } from "./invite-referral-popup.js?v=api209d";
 import { stripeChargeHkd } from "./finance-constants.js?v=api234b";
-import { getCachedSiteConfig } from "./site-announce.js?v=prelaunch-01";
 
 const LIVE_REFRESH_MS = 8000;
 /** @type {ReturnType<typeof setInterval> | null} */
@@ -276,7 +274,6 @@ function ensureSeed(state) {
   if (!state.session) state.session = null;
   if (!state.liveUser) state.liveUser = null;
   if (!state.pendingVerify) state.pendingVerify = null;
-  if (!state.dismissedAnnouncementId) state.dismissedAnnouncementId = null;
   return state;
 }
 function userRecord(state) {
@@ -287,7 +284,7 @@ function userRecord(state) {
   }
   // Minimal stub until refreshFromApi fills balance/keys from New API
   return (
-    state.liveUser || {
+    {
       id: api.userId,
       username: api.username,
       email: api.email || "",
@@ -342,64 +339,12 @@ async function mergeFreeCardsFromSidecar(user) {
   return user;
 }
 
-/** Merge referred friends into liveUser.invitees (sidecar + New API admin). */
-async function mergeInviteesFromSidecar(user) {
-  if (!user) return user;
-  try {
-    await ensurePaySession({
-      userId: user.id,
-      username: user.username || user.email,
-    });
-    const data = await fetchInvitees();
-    if (Array.isArray(data?.invitees)) {
-      user.invitees = data.invitees.map((inv) => ({
-        email: inv.email || inv.username || t("rt.noEmail"),
-        registered: inv.registered !== false,
-        firstTopupUsd: Number(inv.firstTopupUsd) || 0,
-        paidCumulativeDeep: Number(inv.paidCumulativeDeep) || 0,
-        rewarded: Boolean(inv.rewarded),
-        rewardType: inv.rewardType || null,
-        cardStatus: inv.cardStatus || null,
-        earnedDeep: Number(inv.earnedDeep) || 0,
-        rebateDeep: Number(inv.rebateDeep) || 0,
-        cardRebateDeep: Number(inv.cardRebateDeep) || 0,
-      }));
-    }
-    user.inviteEarnings = {
-      totalEarnedDeep: Number(data?.earnings?.totalEarnedDeep) || 0,
-      cardsHeld: Number(data?.earnings?.cardsHeld) || 0,
-      cardsActive: Number(data?.earnings?.cardsActive) || 0,
-      cardsUsed: Number(data?.earnings?.cardsUsed) || 0,
-    };
-    if (data?.program?.minTopupUsd != null || data?.program?.activeType) {
-      INVITE_PROGRAM = {
-        ...INVITE_PROGRAM,
-        activeType: data.program.activeType || INVITE_PROGRAM.activeType,
-        minTopupDeep:
-          Number(data.program.minTopupDeep) || INVITE_PROGRAM.minTopupDeep,
-        minTopupUsd:
-          Number(data.program.minTopupUsd) || INVITE_PROGRAM.minTopupUsd,
-        inviteeBonusDeep:
-          Number(data.program.inviteeBonusDeep) ||
-          INVITE_PROGRAM.inviteeBonusDeep ||
-          5,
-        firstTopupBonusDeep:
-          Number(data.program.firstTopupBonusDeep) ||
-          INVITE_PROGRAM.firstTopupBonusDeep ||
-          10,
-      };
-    }
-  } catch {
-    if (!Array.isArray(user.invitees)) user.invitees = [];
-  }
-  return user;
-}
-
 /** Pull self + tokens + usage logs from New API into local liveUser cache. */
 async function refreshFromApi() {
   const api = loadApiSession();
   if (!api) return null;
   const state = ensureSeed(load());
+  if (state.liveUser && Number(state.liveUser.id) !== Number(api.userId)) state.liveUser = null;
   try {
     const self = await fetchSelf();
     const listed = await listTokens({ page: 0, pageSize: 50 });
@@ -458,8 +403,8 @@ async function refreshFromApi() {
       ? state.liveUser.redeemHistory
       : [];
     await mergeFreeCardsFromSidecar(mapped);
-    await mergeInviteesFromSidecar(mapped);
     await mergeOrdersFromSidecar(mapped);
+    if (Number(loadApiSession()?.userId) !== Number(api.userId)) return null;
     state.liveUser = mapped;
     state.session = String(mapped.username || mapped.id);
     save(state);
@@ -468,6 +413,8 @@ async function refreshFromApi() {
     // apiFetch already tried /api/user/auth/refresh once on 401.
     // Clear localStorage only when refresh could not restore the session.
     if (err?.status === 401 || err?.code === "AUTH_UNAUTHORIZED") {
+      stopOpcPoll();
+      clearPendingPollJob();
       clearApiSession();
       state.liveUser = null;
       state.session = null;
@@ -593,18 +540,26 @@ function fmtWhen(iso) {
   }
 }
 
-/** Demo announcement from Admin campaigns (entry modal). */
-function mockAnnouncement() {
-  return {
-    id: "ann_launch_2026",
-    title: t("rt.ann.title"),
-    body: t("rt.ann.body"),
-    cta: t("rt.ann.cta"),
-    ctaTab: "invite",
-  };
-}
-
 function flash(msg, ms = 3600) {
+  const authView = document.getElementById("authView");
+  if (authView && !authView.hidden) {
+    const panel = authView.querySelector("[data-auth-panel].is-active");
+    if (panel) {
+      let note = panel.querySelector("[data-auth-flash]");
+      if (!note) {
+        note = document.createElement("p");
+        note.className = "volt-muted";
+        note.dataset.authFlash = "";
+        note.setAttribute("role", "status");
+        panel.appendChild(note);
+      }
+      note.hidden = false;
+      note.textContent = msg;
+      clearTimeout(note._t);
+      note._t = setTimeout(() => { note.hidden = true; }, Math.max(Number(ms) || 0, 8000));
+      return;
+    }
+  }
   const el = document.getElementById("stubMsg");
   if (!el) return;
   el.hidden = false;
@@ -757,7 +712,7 @@ const HEATMAP_MIN_WEEKS = 26;
 
 function monthLabelShort(d) {
   try {
-    return d.toLocaleDateString("zh-Hant", { month: "short" });
+    return d.toLocaleDateString(getLang(), { month: "short" });
   } catch {
     return t("rt.month", { n: d.getMonth() + 1 });
   }
@@ -765,7 +720,7 @@ function monthLabelShort(d) {
 
 function fullDateLabel(d) {
   try {
-    return d.toLocaleDateString("zh-Hant", { year: "numeric", month: "long", day: "numeric", weekday: "short" });
+    return d.toLocaleDateString(getLang(), { year: "numeric", month: "long", day: "numeric", weekday: "short" });
   } catch {
     return dayKey(d);
   }
@@ -927,7 +882,7 @@ function aggregateContributionHeatmap(user, { maxWeeks = HEATMAP_MAX_WEEKS, minW
 
 function weekdayLabel(d) {
   try {
-    return d.toLocaleDateString("zh-Hant", { weekday: "short" });
+    return d.toLocaleDateString(getLang(), { weekday: "short" });
   } catch {
     return [t("rt.weekday.0"), t("rt.weekday.1"), t("rt.weekday.2"), t("rt.weekday.3"), t("rt.weekday.4"), t("rt.weekday.5"), t("rt.weekday.6")][d.getDay()];
   }
@@ -935,7 +890,7 @@ function weekdayLabel(d) {
 
 function shortDateLabel(d) {
   try {
-    return d.toLocaleDateString("zh-Hant", { month: "numeric", day: "numeric" });
+    return d.toLocaleDateString(getLang(), { month: "numeric", day: "numeric" });
   } catch {
     return `${d.getMonth() + 1}/${d.getDate()}`;
   }
@@ -1194,7 +1149,7 @@ function renderContributionHeatmap(heat) {
 
   const days = heat?.days || [];
   fig.classList.toggle("is-empty", Boolean(heat?.empty));
-  const heatSig = `${heat?.empty ? 1 : 0}|${heat?.lifetimeTokens || 0}|${heat?.currentStreak || 0}|${days
+  const heatSig = `${getLang()}|${heat?.empty ? 1 : 0}|${heat?.lifetimeTokens || 0}|${heat?.currentStreak || 0}|${days
     .map((d) => `${d.level}:${d.tokens || 0}:${d.calls || 0}`)
     .join(",")}`;
   if (mount.dataset.heatSig === heatSig && mount.querySelector(".cd-heatmap_cells")) {
@@ -1285,7 +1240,7 @@ function renderSpendChart(days, { animate = false, empty = false } = {}) {
     return;
   }
   if (fig) fig.classList.remove("is-empty");
-  const seriesSig = days.map((d) => `${d.label}:${Number(d.spend) || 0}`).join("|");
+  const seriesSig = `${getLang()}|` + days.map((d) => `${d.label}:${Number(d.spend) || 0}`).join("|");
   if (!animate && mount.dataset.seriesSig === seriesSig && mount.querySelector("svg")) {
     return;
   }
@@ -1337,7 +1292,7 @@ function renderSpendChart(days, { animate = false, empty = false } = {}) {
     <path class="cd-chart_area" d="${area}"></path>
     <path class="cd-chart_path" pathLength="1" d="${line}"></path>
     ${xLabels}
-    <g role="list" aria-label=t("rt.spend.aria")>${points}</g>
+    <g role="list" aria-label="${t("rt.spend.aria")}">${points}</g>
   </svg>`;
   if (fig) {
     fig.classList.toggle("is-animating", animate);
@@ -1361,7 +1316,7 @@ function renderCallsChart(days, { animate = false, empty = false } = {}) {
     return;
   }
   if (fig) fig.classList.remove("is-empty");
-  const seriesSig = days
+  const seriesSig = `${getLang()}|` + days
     .map((d) => `${d.label}:${Number(d.calls) || 0}:${Number(d.hits) || 0}:${Number(d.hitRate) || 0}`)
     .join("|");
   if (!animate && mount.dataset.seriesSig === seriesSig && mount.querySelector("svg")) {
@@ -1413,7 +1368,7 @@ function renderCallsChart(days, { animate = false, empty = false } = {}) {
   const trend = t("rt.calls.trend", { calls: totalCalls, hits: totalHits });
   mount.innerHTML = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${trend}">
     ${guides}
-    <g role="list" aria-label=t("rt.calls.aria")>${groups}</g>
+    <g role="list" aria-label="${t("rt.calls.aria")}">${groups}</g>
   </svg>`;
   const paintBars = (animated) => {
     mount.querySelectorAll("[data-bar-h]").forEach((el, i) => {
@@ -1467,31 +1422,6 @@ function setTab(name, { animate = true } = {}) {
   }
 }
 
-function renderAnnouncementModal(state) {
-  const ann = mockAnnouncement();
-  const modal = document.getElementById("entryModal");
-  if (!modal) return;
-  if (!state.session || state.dismissedAnnouncementId === ann.id) {
-    modal.hidden = true;
-    return;
-  }
-  document.getElementById("entryModalTitle").textContent = ann.title;
-  document.getElementById("entryModalBody").textContent = ann.body;
-  modal.hidden = false;
-  const go = document.getElementById("entryModalCta");
-  go.onclick = () => {
-    state.dismissedAnnouncementId = ann.id;
-    save(state);
-    modal.hidden = true;
-    setTab(ann.ctaTab || "invite");
-  };
-  document.getElementById("entryModalDismiss").onclick = () => {
-    state.dismissedAnnouncementId = ann.id;
-    save(state);
-    modal.hidden = true;
-  };
-}
-
 function ensureActivationCard() {
   let el = document.getElementById("cdActivation");
   if (el) return el;
@@ -1514,8 +1444,8 @@ function ensureActivationCard() {
       <li data-step="spend"><span data-i18n="console.activate.spend">${t("console.activate.spend")}</span></li>
     </ol>
     <div class="cd-activation_actions">
-      <button type="button" class="volt-btn" data-act="quick">${t("console.activate.cta.quick")}</button>
-      <button type="button" class="volt-btn is-ghost" data-act="key">${t("console.activate.cta.key")}</button>
+      <button type="button" class="volt-btn" data-act="quick" data-i18n="console.activate.cta.quick">${t("console.activate.cta.quick")}</button>
+      <button type="button" class="volt-btn is-ghost" data-act="key" data-i18n="console.activate.cta.key">${t("console.activate.cta.key")}</button>
     </div>
     <pre class="cd-activation_curl" hidden></pre>
   `;
@@ -1645,10 +1575,7 @@ function keysListSignature(keys) {
         k.status,
         k.token,
         k.quotaUsd,
-        k.dailyLimit,
-        k.onLimit,
-        k.usedUsd ?? k.dailyUsed ?? 0,
-        k.dailyUsed ?? 0,
+        k.usedUsd ?? 0,
       ].join(":")
     )
     .join("|");
@@ -1659,7 +1586,7 @@ function renderTokens(user, { stagger = false } = {}) {
   const keyEmpty = document.getElementById("keyEmpty");
   if (!keyList) return;
   const keys = (user.keys || []).filter((k) => k.status !== "deleted");
-  const sig = keysListSignature(keys);
+  const sig = `${getLang()}|${keysListSignature(keys)}`;
   if (!keys.length) {
     if (keyEmpty) keyEmpty.hidden = false;
     keyList.hidden = true;
@@ -1681,29 +1608,25 @@ function renderTokens(user, { stagger = false } = {}) {
   keys.forEach((k) => {
     const row = document.createElement("div");
     row.className = "token-row token-row--full";
-    const usedUsd = Number(k.usedUsd ?? k.dailyUsed ?? 0);
-    const overAlert = k.dailyLimit && Number(k.dailyUsed ?? 0) >= k.dailyLimit * 0.8;
-    const hardStop = k.onLimit === "stop" && k.dailyLimit && Number(k.dailyUsed ?? 0) >= k.dailyLimit;
+    const usedUsd = Number(k.usedUsd ?? 0);
     // DOM order: identity → key → actions → meta (meta spans full width below).
     row.innerHTML = `
       <div class="token-identity">
         <strong>${escapeHtml(k.name)}</strong>
-        <div class="volt-muted">${k.status}${hardStop ? t("rt.token.hardStop") : overAlert ? t("rt.token.near") : ""}</div>
+        <div class="volt-muted">${t(`rt.token.status.${k.status}`)}</div>
       </div>
       <code class="token-key" title="${escapeHtml(k.token)}">${maskKey(k.token)}</code>
       <div class="token-actions">
         <button class="volt-btn is-ghost" type="button" data-copy-key="${k.id}">${t("common.copy")}</button>
         <button class="volt-btn is-ghost" type="button" data-edit-key="${k.id}">${t("rt.token.edit")}</button>
         <button class="volt-btn is-ghost" type="button" data-disable="${k.id}" ${k.status !== "active" ? "disabled" : ""}>
-          ${k.status === "active" ? t("rt.token.disable") : t("rt.token.disabled")}
+          ${k.status === "active" ? t("rt.token.disable") : t(`rt.token.status.${k.status}`)}
         </button>
         <button class="volt-btn is-ghost" type="button" data-delete-key="${k.id}">${t("rt.token.delete")}</button>
       </div>
-      <div class="token-meta" aria-label=t("rt.token.meta")>
-        <span class="token-chip">${t("rt.token.quotaChip", { v: limitLabel(k.quotaUsd) })}</span>
+      <div class="token-meta" aria-label="${t("rt.token.meta")}">
+        <span class="token-chip">${t("rt.token.quotaChip", { v: k.unlimited === false ? fmtMoney(Number(k.quotaUsd) || 0) : limitLabel(k.quotaUsd) })}</span>
         <span class="token-chip">${t("rt.token.usedChip", { v: fmtMoney(usedUsd) })}</span>
-        <span class="token-chip">${t("rt.token.dailyChip", { v: limitLabel(k.dailyLimit) })}</span>
-        <span class="token-chip">${k.onLimit === "stop" ? t("rt.token.onStop") : t("rt.token.onAlert")}</span>
       </div>`;
     keyList.appendChild(row);
   });
@@ -1722,7 +1645,7 @@ function setLimitMode(kind, mode) {
     btn.classList.toggle("is-active", on);
     btn.setAttribute("aria-pressed", on ? "true" : "false");
   });
-  const input = document.getElementById(kind === "quota" ? "keyQuota" : "keyDaily");
+  const input = document.getElementById("keyQuota");
   if (input) {
     input.disabled = unlimited;
     if (unlimited) input.removeAttribute("required");
@@ -1730,39 +1653,21 @@ function setLimitMode(kind, mode) {
   }
 }
 
-function setOnLimit(mode) {
-  const group = document.getElementById("keyOnLimit");
-  if (!group) return;
-  group.querySelectorAll("[data-on-limit]").forEach((btn) => {
-    const on = btn.getAttribute("data-on-limit") === mode;
-    btn.classList.toggle("is-active", on);
-    btn.setAttribute("aria-pressed", on ? "true" : "false");
-  });
-  group.dataset.value = mode === "stop" ? "stop" : "alert";
-}
-
 function readLimitValue(kind) {
   const field = document.querySelector(`[data-limit="${kind}"]`);
   if (!field || field.classList.contains("is-unlimited")) return 0;
-  const input = document.getElementById(kind === "quota" ? "keyQuota" : "keyDaily");
+  const input = document.getElementById("keyQuota");
   const deep = Number(input?.value);
   if (!(Number.isFinite(deep) && deep > 0)) return 0;
   return deepToUsd(deep);
 }
 
-function readOnLimit() {
-  return document.getElementById("keyOnLimit")?.dataset.value === "stop" ? "stop" : "alert";
-}
-
 function resetKeyForm() {
   document.getElementById("keyName").value = "";
-  // Defaults in Deep (1 Deep = 0.1 USD): 500 Deep = $50, 50 Deep = $5
+  // Default in Deep (1 Deep = 0.1 USD): 500 Deep = $50
   document.getElementById("keyQuota").value = String(usdToDeep(50));
-  document.getElementById("keyDaily").value = String(usdToDeep(5));
   document.getElementById("keyEditId").value = "";
   setLimitMode("quota", "custom");
-  setLimitMode("daily", "custom");
-  setOnLimit("alert");
   const submit = document.getElementById("keyFormSubmit");
   const cancel = document.getElementById("keyFormCancel");
   if (submit) submit.textContent = t("rt.token.create");
@@ -1773,12 +1678,9 @@ function fillKeyForm(key) {
   document.getElementById("keyName").value = key.name || "";
   document.getElementById("keyEditId").value = key.id;
   const quota = Number(key.quotaUsd) || 0;
-  const daily = Number(key.dailyLimit) || 0;
-  setLimitMode("quota", quota > 0 ? "custom" : "unlimited");
-  setLimitMode("daily", daily > 0 ? "custom" : "unlimited");
-  if (quota > 0) document.getElementById("keyQuota").value = String(usdToDeep(quota));
-  if (daily > 0) document.getElementById("keyDaily").value = String(usdToDeep(daily));
-  setOnLimit(key.onLimit === "stop" ? "stop" : "alert");
+  const unlimited = key.unlimited ?? !(quota > 0);
+  setLimitMode("quota", unlimited ? "unlimited" : "custom");
+  if (!unlimited) document.getElementById("keyQuota").value = quota > 0 ? String(usdToDeep(quota)) : "";
   const submit = document.getElementById("keyFormSubmit");
   const cancel = document.getElementById("keyFormCancel");
   if (submit) submit.textContent = t("rt.token.save");
@@ -1810,7 +1712,10 @@ function renderUsage(user) {
   const usageEmpty = document.getElementById("usageEmpty");
   if (!body) return;
   const usage = user.usage || [];
-  const sig = `${usageFetchError ? "err" : "ok"}|${usageTableSignature(usage)}`;
+  const cardWindows = (user.freeCards || [])
+    .filter((c) => c?.activatedAt && c?.endsAt)
+    .map((c) => [Date.parse(c.activatedAt), Date.parse(c.endsAt)]);
+  const sig = `${getLang()}|${usageFetchError ? "err" : "ok"}|${cardWindows.join(";")}|${usageTableSignature(usage)}`;
   if (!usage.length) {
     if (body.dataset.usageSig === sig) return;
     body.dataset.usageSig = sig;
@@ -1831,12 +1736,10 @@ function renderUsage(user) {
   usage.forEach((u) => {
     const tr = document.createElement("tr");
     let hitCell = "—";
+    const at = Date.parse(u.when);
+    const cardFree = Boolean(u.freeCard) || cardWindows.some(([a, b]) => at >= a && at <= b);
     if (u.cache === "hit") {
-      const hitFree =
-        Boolean(getCachedSiteConfig()?.promo?.cacheHitFree) ||
-        Boolean(user.activeFreeCard) ||
-        Boolean(u.freeCard) ||
-        Number(u.cacheHitCost) === 0;
+      const hitFree = cardFree || Number(u.cacheHitCost) === 0;
       // Per-order would-be / actual hit cost — never the $/1M rate badge.
       const listCost = Number(u.listHitCost);
       const actualCost = Number(u.cacheHitCost);
@@ -1851,7 +1754,7 @@ function renderUsage(user) {
           wouldBe > 0
             ? `<s>${formatDeep(wouldBe, { digits: hitCostDigits(wouldBe) })}</s> `
             : "";
-        hitCell = `<span class="cd-free-chip" title=t("rt.usage.freeHit")>${struck}${t("rt.usage.free", { deep: formatDeep(0, { digits: 0 }) })}</span>`;
+        hitCell = `<span class="cd-free-chip" title="${t("rt.usage.freeHit")}">${struck}${t("rt.usage.free", { deep: formatDeep(0, { digits: 0 }) })}</span>`;
       } else {
         hitCell = formatDeep(actualCost || 0, { digits: hitCostDigits(actualCost || 0) });
       }
@@ -1867,7 +1770,7 @@ function renderUsage(user) {
       <td>${hitCell}</td>
       <td>${fmtMoney(u.cost)}</td>
       <td><span class="${latClass}">${formatLatency(u.latencyMs)}</span></td>`;
-    if (u.freeCard || user.activeFreeCard) tr.classList.add("is-free-card-row");
+    if (cardFree) tr.classList.add("is-free-card-row");
     body.appendChild(tr);
   });
 }
@@ -1889,6 +1792,7 @@ let opcPollTimer = null;
 /** @type {string | null} */
 let opcPollKey = null;
 const OPC_PENDING_POLL_KEY = "cachedeep-opc-pending-poll-v1";
+const STRIPE_CHECKOUT_TTL_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Merge order lists by idempotencyKey/id — keep newest status (paid wins).
@@ -1898,9 +1802,11 @@ const OPC_PENDING_POLL_KEY = "cachedeep-opc-pending-poll-v1";
 function mergeOrders(prev, next) {
   const out = new Map();
   const statusRank = (s) =>
-    s === "paid"
+    s === "refunded"
+      ? 4
+      : s === "paid"
       ? 3
-      : s === "failed" || s === "refunded" || s === "expired"
+      : s === "failed" || s === "expired"
         ? 2
         : 1;
   // Prefer explicit rails over generic stubs (stripe > opcpay).
@@ -1908,6 +1814,7 @@ function mergeOrders(prev, next) {
   const put = (o) => {
     if (!o || typeof o !== "object") return;
     const key =
+      (o.method === "redeem" && o.redeemCode && `redeem:${String(o.redeemCode).trim().toUpperCase()}`) ||
       (o.idempotencyKey && String(o.idempotencyKey)) ||
       (o.id && String(o.id)) ||
       "";
@@ -1953,6 +1860,10 @@ function readPendingPollJob() {
     if (!raw) return null;
     const job = JSON.parse(raw);
     if (!job?.idempotencyKey) return null;
+    if (job.userId != null && Number(job.userId) !== Number(loadApiSession()?.userId)) {
+      sessionStorage.removeItem(OPC_PENDING_POLL_KEY);
+      return null;
+    }
     return job;
   } catch {
     return null;
@@ -1965,7 +1876,7 @@ function writePendingPollJob(job) {
       sessionStorage.removeItem(OPC_PENDING_POLL_KEY);
       return;
     }
-    sessionStorage.setItem(OPC_PENDING_POLL_KEY, JSON.stringify(job));
+    sessionStorage.setItem(OPC_PENDING_POLL_KEY, JSON.stringify({ ...job, userId: loadApiSession()?.userId ?? null }));
   } catch {
     /* ignore quota */
   }
@@ -2037,6 +1948,9 @@ function openPayModal(purchase) {
     deepLink: resolved.deepLink,
   };
 
+  document.getElementById("payModalClose")?.setAttribute("aria-label", t("rt.pay.modal.close"));
+  document.getElementById("payModalQrImg")?.setAttribute("alt", t("rt.pay.modal.qr"));
+  document.getElementById("payModalQrFrame")?.setAttribute("title", t("rt.pay.modal.title"));
   const summary = document.getElementById("payModalSummary");
   if (summary) {
     const deep = purchase.deep != null ? formatDeep(deepToUsd(purchase.deep), { digits: 0 }) : "";
@@ -2119,7 +2033,7 @@ function syncStripeRailUi() {
     stripeBtn.setAttribute("aria-disabled", "true");
     stripeBtn.classList.add("is-soon");
     stripeBtn.title = t("rt.pay.soon");
-    if (label) label.textContent = "Coming soon";
+    if (label) label.textContent = t("rt.pay.soon");
     if (selectedPayRail === "stripe") selectedPayRail = "opcpay";
   }
   const opcBtn = document.getElementById("payRailOpc");
@@ -2197,7 +2111,7 @@ function paintOpcPackTiles() {
     pkgBox.innerHTML = `<span class="volt-muted">${t("rt.pay.packs.empty")}</span>`;
     return;
   }
-  const skuSig = opcLivePacks.map((p) => p.skuId).join("|");
+  const skuSig = [getLang(), ...opcLivePacks.map((p) => p.skuId)].join("|");
   const existingSig = pkgBox.dataset.skuSig || "";
   if (existingSig === skuSig && pkgBox.querySelectorAll("[data-opc-sku]").length) {
     // Update selection classes only — do not rebuild (stops flicker).
@@ -2253,7 +2167,7 @@ async function refreshOpcPacks(user, { force = false } = {}) {
   }
   if (opcPacksInflight && !force) {
     await opcPacksInflight;
-    paintOpcPackTiles();
+    if (opcPacksLoaded) paintOpcPackTiles();
     return;
   }
   const run = (async () => {
@@ -2275,10 +2189,11 @@ async function refreshOpcPacks(user, { force = false } = {}) {
       selectPack(null);
     }
   })();
-  opcPacksInflight = run.finally(() => {
-    if (opcPacksInflight === run) opcPacksInflight = null;
+  const flight = run.finally(() => {
+    if (opcPacksInflight === flight) opcPacksInflight = null;
   });
-  await opcPacksInflight;
+  opcPacksInflight = flight;
+  await flight;
 }
 
 function stopOpcPoll() {
@@ -2361,9 +2276,15 @@ function startOpcPoll(job) {
     }
     try {
       const tx = await queryOpcPayTransaction({ idempotencyKey: key });
+      if (opcPollKey !== key) return;
       const status = tx.status;
       setOpcStatus(t("rt.pay.status", { status: opcStatusLabel(status) }), true);
       if (status === "PAID") {
+        const pendingSettle = tx.cachedeep?.settlement;
+        if (pendingSettle && !pendingSettle.ok && pendingSettle.retryable) {
+          setOpcStatus(t("rt.pay.settling", { err: t("rt.pay.waitRefresh") }), true);
+          return;
+        }
         stopOpcPoll();
         clearPendingPollJob(key);
         closePayModal();
@@ -2401,19 +2322,13 @@ function startOpcPoll(job) {
             }
             user.firstTopupUsd = Math.max(user.firstTopupUsd || 0, usd);
             void maybeGrantInviteReward(user, state);
-            if (settlement?.inviteGrant?.ok && !settlement.inviteGrant.already) {
+            const ladder = settlement?.inviteLadder;
+            if ((ladder?.inviterGrant?.ok && !ladder.already && !ladder.inviterGrant.already) || (settlement?.inviteGrant?.ok && !settlement.inviteGrant.already)) {
               flash(t("rt.pay.confirmed.invite", { deep: formatDeep(usd) }));
             } else {
               flash(t("rt.pay.confirmed", { deep: formatDeep(usd) }));
             }
             setOpcStatus(t("rt.pay.credited", { deep: formatDeep(usd) }), true);
-          } else if (settlement?.credit?.already) {
-            const existing = (user.orders || []).find(
-              (o) => o.idempotencyKey === key && o.method === "opcpay"
-            );
-            if (existing) existing.status = "paid";
-            flash(t("rt.pay.already"));
-            setOpcStatus(t("rt.pay.done"), true);
           } else {
             flash(t("rt.pay.settling", { err: settlement?.error || t("rt.pay.waitRefresh") }));
           }
@@ -2442,6 +2357,18 @@ function startOpcPoll(job) {
       }
       // PENDING / UNKNOWN → keep polling until TTL (UNKNOWN ≠ unpaid)
     } catch (e) {
+      if (opcPollKey !== key) return;
+      if (e?.status === 404 || e?.status === 409) {
+        stopOpcPoll();
+        clearPendingPollJob(key);
+        closePayModal();
+        withUser((user) => {
+          user.orders = (user.orders || []).filter((o) => !(o.idempotencyKey === key && o.method === "opcpay" && o.status === "pending"));
+        });
+        setOpcStatus("", false);
+        render();
+        return;
+      }
       if (Date.now() - createdAtMs >= OPC_CONFIRM_TTL_MS) {
         expireOpcConfirmPoll(key, job);
         return;
@@ -2550,14 +2477,14 @@ async function syncPendingOpcOrders(user, opts = {}) {
     }
   }
   // Local pending OPCPay rows older than TTL → 已逾時 (do not keep 確認中 forever).
-  // Stripe pending stays until webhook / separate handling — never Alipay-poll expire.
+  // Stripe Checkout sessions last 24 hours; a later webhook still marks the row paid.
   // Quiet: avoid full render() — caller / live paint owns the DOM update.
   withUser((u) => {
     let changed = false;
     for (const o of u.orders || []) {
-      if (o?.method !== "opcpay" || o.status !== "pending") continue;
+      if ((o?.method !== "opcpay" && o?.method !== "stripe") || o.status !== "pending") continue;
       const t = Date.parse(o.createdAt || "");
-      if (Number.isFinite(t) && now - t >= OPC_CONFIRM_TTL_MS) {
+      if (Number.isFinite(t) && now - t >= (o.method === "stripe" ? STRIPE_CHECKOUT_TTL_MS : OPC_CONFIRM_TTL_MS)) {
         o.status = "expired";
         o.note = "confirm_timeout";
         changed = true;
@@ -2613,16 +2540,18 @@ function redeemOrderFromResult(code, res, userId) {
     createdAt: new Date().toISOString(),
     note: trimmed ? t("rt.order.redeem", { code: trimmed }) : t("rt.order.redeemShort"),
     redeemCode: trimmed,
-    idempotencyKey: `redeem:${userId || "user"}:${trimmed.toUpperCase()}`,
+    idempotencyKey: `redeem:${userId ? `cd_uid_${String(userId).replace(/^cd_uid_/, "")}` : "user"}:${trimmed.toUpperCase()}`,
   };
 }
 
 /** Fold legacy redeemHistory + sidecar orders into liveUser.orders. */
 async function mergeOrdersFromSidecar(user) {
   if (!user) return user;
-  const fromHistory = (user.redeemHistory || []).map((h) =>
-    redeemOrderFromResult(h.code, { credit: h.credit }, user.id)
-  );
+  const fromHistory = (user.redeemHistory || []).map((h) => {
+    const row = redeemOrderFromResult(h.code, { credit: h.credit }, user.id);
+    const known = (user.orders || []).find((o) => o.method === "redeem" && String(o.redeemCode || "").toUpperCase() === row.redeemCode.toUpperCase());
+    return { ...row, createdAt: h.at || known?.createdAt || row.createdAt };
+  });
   let fromServer = [];
   try {
     await ensurePaySession({
@@ -2650,7 +2579,7 @@ function paintOrdersBody(orders) {
   const tbody = document.getElementById("ordersBody");
   if (!tbody) return;
   const list = orders || [];
-  const sig = ordersTableSignature(list);
+  const sig = `${getLang()}|${ordersTableSignature(list)}`;
   if (tbody.dataset.ordersSig === sig) return;
   tbody.dataset.ordersSig = sig;
   tbody.innerHTML = "";
@@ -2671,7 +2600,19 @@ function paintOrdersBody(orders) {
   });
 }
 
+let welcomeDeep = 1;
+function paintWelcomeNote() {
+  const note = document.getElementById("welcomeDeepNote");
+  if (note) note.textContent = t("console.credits.welcomeNote", { welcome: welcomeDeep });
+}
+document.addEventListener("cd:site-config", (ev) => {
+  const n = Number(ev.detail?.welcome_deep);
+  if (n > 0) welcomeDeep = n;
+  paintWelcomeNote();
+});
+
 function renderCredits(user, { hydrate = true } = {}) {
+  paintWelcomeNote();
   document.getElementById("creditsBalance").textContent = fmtMoney(user.balance);
   document.getElementById("creditsSpent").textContent = fmtMoney(user.usedLifetime);
   paintOrdersBody(user.orders);
@@ -2704,6 +2645,7 @@ function methodLabel(m) {
     opcpay: "OPCPay",
     first_topup_bonus: t("rt.order.firstBonus"),
     invitee_first_topup: t("rt.order.inviteeBonus"),
+    invite_reward: t("rt.order.inviteReward"),
   };
   return map[m] || m;
 }
@@ -2984,7 +2926,6 @@ function render() {
       banner.classList.remove("is-hiding");
       banner.textContent = "";
     }
-    document.getElementById("entryModal").hidden = true;
     document.getElementById("consoleHero")?.classList.remove("is-app");
     return;
   }
@@ -3016,7 +2957,6 @@ function render() {
   renderCredits(user, { hydrate: true });
   renderInvite(user);
   renderSettings(user);
-  renderAnnouncementModal(state);
 
   const hash = (location.hash || "").replace("#", "");
   // Never re-trigger panel enter animation on routine paints.
@@ -3089,7 +3029,7 @@ function bind() {
     const username = document.getElementById("signupUser").value.trim().toLowerCase();
     const pass = document.getElementById("signupPass").value;
     const pass2 = document.getElementById("signupPass2").value;
-    if (!/^[a-z0-9_\-.]{3,32}$/i.test(username)) {
+    if (!/^[a-z0-9_\-.]{3,20}$/i.test(username)) {
       showAuthError("signupError", t("rt.flash.username"));
       return;
     }
@@ -3353,9 +3293,9 @@ function bind() {
       } catch {
         /* ignore */
       }
-      flash(t("rt.flash.register.ok"));
       render();
       setTab("credits");
+      flash(t("rt.flash.register.ok", { welcome: welcomeDeep }));
     } catch (err) {
       // Keep pending for retries — never clear on wrong OTP / network.
       savePendingRegister(pending);
@@ -3417,6 +3357,11 @@ function bind() {
   });
 
   document.getElementById("logoutBtn").addEventListener("click", async () => {
+    stopOpcPoll();
+    clearPendingPollJob();
+    closePayModal();
+    setOpcStatus("", false);
+    lastPendingSyncAt = 0;
     try {
       await logoutUser();
     } catch {
@@ -3437,13 +3382,8 @@ function bind() {
       setLimitMode(btn.getAttribute("data-limit-mode"), btn.getAttribute("data-mode"));
     });
   });
-  document.querySelectorAll("[data-on-limit]").forEach((btn) => {
-    btn.addEventListener("click", () => setOnLimit(btn.getAttribute("data-on-limit")));
-  });
   document.getElementById("keyFormCancel")?.addEventListener("click", () => resetKeyForm());
   setLimitMode("quota", "custom");
-  setLimitMode("daily", "custom");
-  setOnLimit("alert");
 
   document.getElementById("keyForm").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -3468,13 +3408,22 @@ function bind() {
     if (submitBtn) submitBtn.disabled = true;
     try {
       if (editId) {
+        const prev = (user.keys || []).find((k) => String(k.id) === String(editId));
+        const raw = prev?.raw || {};
+        const expiry = Number(raw.expired_time);
         await updateToken({
+          model_limits_enabled: Boolean(raw.model_limits_enabled),
+          model_limits: raw.model_limits || "",
+          allow_ips: raw.allow_ips || "",
+          group: raw.group || "",
+          cross_group_retry: Boolean(raw.cross_group_retry),
           id: Number(editId),
           name,
           remain_quota: quotaCustom ? usdToQuota(quotaUsd) : 0,
           unlimited_quota: !quotaCustom,
-          expired_time: -1,
+          expired_time: expiry > Date.now() / 1000 ? expiry : -1,
         });
+        if (prev?.status === "expired" || prev?.status === "exhausted") await setTokenStatus(editId, 1);
         flash(t("rt.flash.token.updated", { name }));
       } else {
         const created = await createTokenWithKey({
@@ -4205,6 +4154,11 @@ function bind() {
 
   document.getElementById("deleteAccountBtn")?.addEventListener("click", async () => {
     if (!confirm(t("rt.flash.logout.confirm"))) return;
+    stopOpcPoll();
+    clearPendingPollJob();
+    closePayModal();
+    setOpcStatus("", false);
+    lastPendingSyncAt = 0;
     try {
       await logoutUser();
     } catch {
@@ -4252,6 +4206,13 @@ function bind() {
         });
       } else if (payReturn === "stripe_cancel") {
         setOpcStatus(t("rt.flash.stripe.cancel"), true);
+        withUser((user) => {
+          const pending = (user.orders || []).find((o) => o.method === "stripe" && o.status === "pending" && o.note === "awaiting_stripe");
+          if (!pending) return false;
+          pending.status = "expired";
+          pending.note = "stripe_cancel";
+          return true;
+        }, { quiet: true });
       } else if (payReturn === "return") {
         setOpcStatus(t("rt.flash.pay.returnConfirm"), true);
         // Force pending hydrate + poll resume after Alipay callback.

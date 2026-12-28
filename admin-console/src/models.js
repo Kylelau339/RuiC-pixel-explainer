@@ -32,6 +32,7 @@ export function createModels({ store, ledger, gateway, actions, routing, upstrea
   const hasUsage = (name) => ledger.usage.refresh().some((r) => r.model === name);
   function reindex() {
     index = new Map([...archived(), ...list()].map((m) => [m.name, { ...costOf(m), costHistory: m.costHistory || [] }]));
+    ledger.usage.setPricing((name) => index.get(name) || null, JSON.stringify([...index]));
   }
   const builtIn = (m) => m.preset === "kimi" || m.name === KIMI_PUBLIC;
   const own = () => list().filter((m) => !builtIn(m));
@@ -61,7 +62,6 @@ export function createModels({ store, ledger, gateway, actions, routing, upstrea
   }
   reindex();
   adoptExternal();
-  ledger.usage.setPricing((name) => index.get(name) || null);
   const managed = (m) => { if (builtIn(m)) throw new HttpError(409, "external_model", "Kimi 由部署流程與付款服務管理"); };
 
   const cacheFree = () => Boolean(ledger.conf("site.json", {})?.promo?.cacheHitFree);

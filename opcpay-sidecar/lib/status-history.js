@@ -23,7 +23,7 @@ let probing = false;
 let lastProbe = null;
 let kimiProbing = null;
 let lastKimiProbe = null;
-let kimiDownStreak = 0;
+const downStreak = new Map();
 let kimiSkippedAt = 0;
 
 export function historyDir() {
@@ -405,19 +405,18 @@ async function maybeAlert(sample) {
   try {
     prev = JSON.parse(fs.readFileSync(alertStatePath(model), "utf8")).state || "ok";
   } catch {}
-  let next = sample.state === "ok" ? "ok" : "down";
-  if (model === KIMI_MODEL) {
-    if (sample.state === "down") {
-      kimiDownStreak += 1;
-      next = kimiDownStreak >= 2 ? "down" : prev;
-    } else if (sample.state === "degraded") {
-      kimiDownStreak = 0;
-      next = prev;
-    } else kimiDownStreak = 0;
-  }
+  let next = "ok";
+  if (sample.state === "down") {
+    const streak = (downStreak.get(model) || 0) + 1;
+    downStreak.set(model, streak);
+    next = streak >= 2 ? "down" : prev;
+  } else if (sample.state === "degraded") {
+    downStreak.set(model, 0);
+    next = prev;
+  } else downStreak.set(model, 0);
   if (prev === next) return;
-  fs.writeFileSync(alertStatePath(model), JSON.stringify({ state: next, at: sample.at }));
-  if (!key) return;
+  const save = () => fs.writeFileSync(alertStatePath(model), JSON.stringify({ state: next, at: sample.at }));
+  if (!key) return save();
   const down = next === "down";
   const subject = down
     ? `CacheDeep 中斷：${model} 探測失敗`
@@ -432,7 +431,7 @@ async function maybeAlert(sample) {
   ].filter(Boolean).join("\n");
   const from = process.env.RESEND_FROM || "CacheDeep <noreply@cachedeep.com>";
   try {
-    await fetch("https://api.resend.com/emails", {
+    const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: {
         Authorization: "Bearer " + key,
@@ -441,6 +440,8 @@ async function maybeAlert(sample) {
       body: JSON.stringify({ from, to: [to], subject, text: body }),
       signal: AbortSignal.timeout(10000),
     });
+    if (!res.ok) throw new Error(`resend_${res.status}`);
+    save();
   } catch (e) {
     console.error(JSON.stringify({ level: "error", msg: "status_alert_failed", error: String(e.message || e).slice(0, 120) }));
   }
@@ -518,6 +519,11 @@ export async function runAndRecordProbe(source = "sidecar") {
     sample.source = source;
     appendProbe(sample);
     await maybeAlert(sample);
+    // An external dead-man's switch notices when the sidecar or host stops probing.
+    const beat = String(process.env.CD_STATUS_HEARTBEAT_URL || "").trim();
+    if (source === "cron" && beat.startsWith("https://")) {
+      fetch(beat, { signal: AbortSignal.timeout(5000) }).catch(() => {});
+    }
     return { busy: false, sample, history: buildHistory() };
   } finally {
     probing = false;

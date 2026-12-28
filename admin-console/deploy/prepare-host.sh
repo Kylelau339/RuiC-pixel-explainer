@@ -3,7 +3,6 @@
 # Run as root on the VPS before starting the container. Safe to run again.
 set -euo pipefail
 ROOT="${CD_ROOT:-/opt/cachedeep}"
-LOGS="${CD_LOG_DIR:-/var/log/cachedeep}"
 ID=8795
 
 install -d -o "$ID" -g "$ID" -m 700 "$ROOT/data/admin-console"
@@ -28,25 +27,9 @@ if [ -f "$PAY/invite-ladder.json" ]; then
   chmod 640 "$PAY/invite-ladder.json"
 fi
 
-install -d -m 755 "$LOGS"
-for pair in "cachedeep-self-heal.log:self-heal.log" "od-channel-reaper.log:od-channel-reaper.log"; do
-  old="/var/log/${pair%%:*}"
-  new="$LOGS/${pair##*:}"
-  if [ -f "$old" ] && [ ! -e "$new" ]; then cp -p "$old" "$new"; fi
-  touch "$new"
-  chmod 644 "$new"
+# The host's systemd units and /etc/logrotate.d/cachedeep-host own these logs.
+for f in /var/log/cachedeep-self-heal.log /var/log/od-channel-reaper.log; do
+  [ -f "$f" ] || install -m 644 /dev/null "$f"
+  chmod o+r "$f"
 done
-if [ -d /etc/logrotate.d ]; then
-  cat > /etc/logrotate.d/cachedeep <<ROTATE
-$LOGS/*.log {
-  weekly
-  rotate 8
-  maxsize 20M
-  compress
-  missingok
-  notifempty
-  copytruncate
-}
-ROTATE
-fi
 echo "host prepared for cachedeep-admin"

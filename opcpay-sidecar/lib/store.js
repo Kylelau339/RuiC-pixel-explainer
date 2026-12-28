@@ -165,7 +165,9 @@ export function toConsoleOrder(o) {
             ? "first_topup_bonus"
             : rail === "invitee_first_topup"
               ? "invitee_first_topup"
-              : "opcpay";
+              : rail.startsWith("invite")
+                ? "invite_reward"
+                : "opcpay";
   const statusRaw = String(o.status || "paid").toLowerCase();
   const status =
     statusRaw === "paid" || statusRaw === "success"
@@ -340,6 +342,30 @@ export function saveIntent(intent) {
   };
   writeJson(intentsPath(), data);
   return data.intents[key];
+}
+
+function clearPendingBonus(userId, idempotencyKey) {
+  const cur = getIntent(userId, idempotencyKey);
+  if (cur?.pendingFirstTopupBonus) saveIntent({ ...cur, pendingFirstTopupBonus: null });
+}
+
+/** Retries first top-up bonuses that hit a transient failure after settlement. */
+export async function retryPendingFirstTopupBonuses({ limit = 8, now = Date.now() } = {}) {
+  const data = readJson(intentsPath(), { intents: {} });
+  const due = Object.values(data.intents || {})
+    .filter((i) => i?.settled && i.pendingFirstTopupBonus && now - (Date.parse(i.settledAt) || 0) <= SETTLE_RECOVER_MAX_AGE_MS)
+    .slice(0, limit);
+  let granted = 0;
+  for (const i of due) {
+    try {
+      const r = await grantFirstTopupBonus(i.pendingFirstTopupBonus);
+      if (r?.ok) granted += 1;
+      if (!r?.retryable) clearPendingBonus(i.userId, i.idempotencyKey);
+    } catch {
+      // Try again on the next run.
+    }
+  }
+  return { checked: due.length, granted };
 }
 
 /**
@@ -662,6 +688,19 @@ export async function settlePaid(ctx) {
     throw e;
   }
 
+  const bonusOpts = apiUserId && program.organicFirstTopupBonusEnabled !== false ? {
+    userId: apiUserId,
+    paidBeforeDeep,
+    paidAfterDeep,
+    minDeep: Number(program.organicFirstTopupMinDeep) || 50,
+    deep:
+      Number(program.organicFirstTopupDeep) ||
+      Number(program.firstTopupBonusDeep) ||
+      10,
+    relatedOrderId: order?.id || orderIdPreview || null,
+  } : null;
+  const bonusDue = Boolean(bonusOpts && crossesPaidThreshold({ paidBeforeDeep, paidAfterDeep, minDeep: bonusOpts.minDeep }));
+
   // Payment settled when wallet + order OK — invite is best-effort / outbox.
   if (intent) {
     saveIntent({
@@ -670,6 +709,7 @@ export async function settlePaid(ctx) {
       settledAt: new Date().toISOString(),
       status: "PAID",
       rail,
+      pendingFirstTopupBonus: bonusDue ? bonusOpts : null,
       inviteCrossingSnapshot: {
         paidBeforeDeep,
         paidAfterDeep,
@@ -681,18 +721,9 @@ export async function settlePaid(ctx) {
   // Organic ≥50 independent of invite retryable (uses SNAPSHOT only)
   let firstTopupBonus = null;
   if (apiUserId) {
-    if (program.organicFirstTopupBonusEnabled !== false) {
-      firstTopupBonus = await grantFirstTopupBonus({
-        userId: apiUserId,
-        paidBeforeDeep,
-        paidAfterDeep,
-        minDeep: Number(program.organicFirstTopupMinDeep) || 50,
-        deep:
-          Number(program.organicFirstTopupDeep) ||
-          Number(program.firstTopupBonusDeep) ||
-          10,
-        relatedOrderId: order?.id || orderIdPreview || null,
-      });
+    if (bonusOpts) {
+      firstTopupBonus = await grantFirstTopupBonus(bonusOpts);
+      if (intent && bonusDue && !firstTopupBonus?.retryable) clearPendingBonus(ctx.userId, ctx.idempotencyKey);
     } else {
       firstTopupBonus = { ok: false, error: "organic_disabled" };
     }

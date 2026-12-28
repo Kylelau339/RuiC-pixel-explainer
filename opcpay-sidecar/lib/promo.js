@@ -8,7 +8,8 @@ import path from "node:path";
 import { dataDir } from "./env.js";
 import { creditDeep, recordRedeemOrder } from "./store.js";
 import { toNewApiUserId } from "./free-cards.js";
-import { creditNewApiDeep } from "./newapi.js";
+import { creditNewApiDeep, isPreflightCreditError } from "./newapi.js";
+import { isSafeToken } from "./order-id-validate.js";
 
 function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
@@ -63,7 +64,7 @@ function readCredits() {
  * Pending rows are released on New API failure so the user can retry.
  * @returns {{ ok: true } | { ok: false, already: true, credit: object }}
  */
-function claimPromoIdempotencyKey(idemKey, stub = {}) {
+export function claimPromoIdempotencyKey(idemKey, stub = {}) {
   const data = readCredits();
   if (!data.creditedKeys || typeof data.creditedKeys !== "object") {
     data.creditedKeys = {};
@@ -84,7 +85,7 @@ function claimPromoIdempotencyKey(idemKey, stub = {}) {
   return { ok: true };
 }
 
-function releasePromoIdempotencyKey(idemKey) {
+export function releasePromoIdempotencyKey(idemKey) {
   const data = readCredits();
   const row = data.creditedKeys?.[idemKey];
   if (!row || row.pending !== true) return;
@@ -155,7 +156,7 @@ export function listPromos() {
  */
 export function createPromo(input = {}) {
   const code = normalizePromoCode(input.code);
-  if (!code || code.length < 2 || code.length > 64) {
+  if (!code || code.length < 2 || code.length > 64 || !isSafeToken(code)) {
     return { ok: false, error: "invalid_code", status: 400 };
   }
   const deep = Number(input.deep);
@@ -263,7 +264,9 @@ export async function grantPromoRedeem(userId, code) {
 
   const used = Number(promo.used_count) || 0;
   const maxUses = Number(promo.max_uses) || 0;
-  if (used >= maxUses) {
+  const prefix = `promo:${normalized}:`;
+  const pending = Object.entries(readCredits().creditedKeys || {}).filter(([k, v]) => v?.pending && k.startsWith(prefix) && !k.slice(prefix.length).includes(":")).length;
+  if (used + pending >= maxUses) {
     return redeemGateError("exhausted", 410, normalized);
   }
 
@@ -287,7 +290,8 @@ export async function grantPromoRedeem(userId, code) {
   const note = `promo:${normalized}`;
   const newApiCredit = await creditNewApiDeep(apiId, deep, note);
   if (!newApiCredit?.ok) {
-    releasePromoIdempotencyKey(idemKey);
+    // An ambiguous failure may have credited the wallet, so the claim stays.
+    if (isPreflightCreditError(newApiCredit)) releasePromoIdempotencyKey(idemKey);
     return {
       ok: false,
       error: newApiCredit?.error || "newapi_credit_failed",
@@ -306,13 +310,9 @@ export async function grantPromoRedeem(userId, code) {
     const store = readPromos();
     const row = store.promos[normalized];
     if (row) {
-      const usedNow = Number(row.used_count) || 0;
-      const maxNow = Number(row.max_uses) || 0;
-      if (usedNow < maxNow) {
-        row.used_count = usedNow + 1;
-        store.promos[normalized] = row;
-        writePromos(store);
-      }
+      row.used_count = (Number(row.used_count) || 0) + 1;
+      store.promos[normalized] = row;
+      writePromos(store);
     }
   }
 

@@ -48,6 +48,12 @@ export function upstreamModelFromLog(log) {
   return String(recorded || name);
 }
 
+/** Model the routing proxy asked New API for, before the log scrub rewrote model_name. */
+export function requestedModelFromLog(log) {
+  const other = parseOther(log);
+  return String(other.admin_info?.cd_requested_model || other.response_model?.requested_model || log?.model_name || "");
+}
+
 export function isKimiLog(log) {
   return upstreamModelFromLog(log) === KIMI_UPSTREAM_MODEL;
 }
@@ -249,7 +255,7 @@ export function aggregateConsumeLogs(items, { siteCacheHitFree = false } = {}) {
 
   for (const log of items || []) {
     if (Number(log.type) !== 2 && log.type != null) continue;
-    const bucket = isKimiLog(log) ? "kimi" : modelBucket(log.model_name);
+    const bucket = isKimiLog(log) ? "kimi" : modelBucket(requestedModelFromLog(log));
     const target =
       bucket === "kimi" ? kimi : bucket === "eco" ? eco : bucket === "flash" ? flash : other;
     const burn = burnUsdFromLog(log);

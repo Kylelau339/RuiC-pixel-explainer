@@ -13,7 +13,7 @@ import {
   FLASH_MODEL,
   ECO_MODEL,
   KIMI_MODEL,
-  isKimiLog,
+  requestedModelFromLog, isKimiLog,
   parseRange,
   rangeWindow,
   burnUsdFromLog,
@@ -34,7 +34,7 @@ function parseOther(log) {
 
 function modelBucket(log) {
   if (isKimiLog(log)) return "kimi";
-  const m = String(log?.model_name || "");
+  const m = requestedModelFromLog(log);
   if (m === ECO_MODEL || m.endsWith("-eco")) return "eco";
   if (m === FLASH_MODEL || m.includes("flash")) return "flash";
   return "other";

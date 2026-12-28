@@ -56,7 +56,7 @@ export function createFinance({ cfg, ledger, store, upstream, passes }) {
 
   function refunds() {
     const local = store.doc("refunds", {});
-    const remote = ledger.pay("refunds.json", {}).refunds || {};
+    const remote = ledger.payRefunds();
     const out = {};
     for (const [k, r] of Object.entries({ ...local, ...remote })) {
       if (!r || r.status === "cancelled") continue;
@@ -301,7 +301,9 @@ export function createFinance({ cfg, ledger, store, upstream, passes }) {
   }
 
   function publicModels() {
-    const reg = [...store.doc("models", []), ...store.doc("models_archived", []).map((m) => ({ ...m, status: "deleted" }))];
+    const live = store.doc("models", []);
+    const names = new Set(live.map((m) => m.name));
+    const reg = [...live, ...store.doc("models_archived", []).filter((m) => !names.has(m.name)).map((m) => ({ ...m, status: "deleted" }))];
     return [{ name: PUBLIC_MODEL, label: "DeepSeek V4.1 Flash", status: "published", listed: true }, ...reg.map((m) => ({ name: m.name, label: m.label || m.name, status: m.status, listed: Boolean(m.preset) || ["published", "publishing", "external"].includes(m.status) }))];
   }
   const publicRow = (model) => ({ model, requests: 0, tokens: 0, faceUsd: 0, credits: 0, sellUsd: 0, recognizedUsd: 0, costUsd: 0, forgoneUsd: 0, internalCostUsd: 0, internalRequests: 0, upstreams: new Set() });

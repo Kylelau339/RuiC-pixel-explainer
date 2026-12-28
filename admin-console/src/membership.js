@@ -2,7 +2,7 @@ import { amount } from "./actions.js";
 import { HttpError, bad, id, iso, num, parseJson, round, str } from "./util.js";
 
 const DOC = "membership";
-const RESERVED = new Set(["default", "standard", "promo", "auto"]);
+const RESERVED = new Set(["default", "standard", "promo", "pentest", "auto"]);
 
 const DEFAULTS = {
   enabled: false,
@@ -81,8 +81,8 @@ export function createMembership({ cfg, store, ledger, gateway, actions, finance
     let pending = 0, excluded = 0;
     for (const u of ledger.users()) {
       const r = resolve(u);
-      counts[r.tierId] = (counts[r.tierId] || 0) + 1;
       if (!r.eligible || (u.status !== "active" && !s.managed[u.id])) { excluded += 1; continue; }
+      counts[r.tierId] = (counts[r.tierId] || 0) + 1;
       if (r.applied) applied[r.tierId] = (applied[r.tierId] || 0) + 1; else pending += 1;
     }
     const base = num(ratios.default, 0);

@@ -67,7 +67,7 @@ export default async function (ctx) {
   const mail = () => [mailNote, card("客戶郵件", table([
     { t: "主旨", f: (b) => [b.subject, sub(`${b.by} · ${time(b.at)}`)] }, { t: "對象", f: (b) => AUD[b.audience] || b.audience },
     { t: "已寄出", r: true, f: (b) => `${int(b.sent)} / ${int(b.total)}` }, { t: "失敗", r: true, f: (b) => int(b.failed) },
-    { t: "狀態", f: (b) => (b.done ? pill("完成", b.failed ? "warn" : "ok") : pill("寄送中", "info")) },
+    { t: "狀態", f: (b) => (b.interrupted ? pill("已中斷", "bad", "寄送在完成前中斷，部分收件人未收到") : b.done ? pill("完成", b.failed ? "warn" : "ok") : pill("寄送中", "info")) },
   ], d.broadcasts, { emptyText: "尚未寄送過客戶郵件" }), { flush: true, sub: "只寄給啟用中且有電子郵件的客戶，不含內部帳號", actions: btn("撰寫郵件", compose, { sm: true, tone: "primary", role: "owner", live: true }) })];
 
   await tabView(ctx, [["inbox", "通知"], ["rules", "規則"], ["mail", "客戶郵件"]], (t) => ({ inbox, rules, mail })[t]());

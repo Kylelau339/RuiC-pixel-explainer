@@ -65,7 +65,7 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
   function series(cid) {
     const rows = ledger.usage.refresh();
     const s0 = state();
-    const key = ledger.usage.cloneKey() + JSON.stringify([s0.pools.map((p) => [p.multipliers, p.costHistory?.length]), s0.accounts.map((a) => [a.channelId, a.pastChannels, a.poolId])]);
+    const key = ledger.usage.cloneKey() + ledger.usage.pricingKey() + JSON.stringify([s0.pools.map((p) => [p.multipliers, p.costHistory?.length]), s0.accounts.map((a) => [a.channelId, a.pastChannels, a.poolId])]);
     if (sums.n !== rows.length || sums.key !== key) {
       const map = new Map();
       const s = s0;
@@ -381,6 +381,7 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
       if (reset) live.anchor = { at: reset, seen: t };
     }
     live.short = short ? { at: t, pct: short.remainingPct, reset: sec(short.resetsAt) } : null;
+    if (c.exhausted && t > c.exhausted.last && reading.remainingPct > 0 && reading.windows.every((w) => w.remainingPct > 0)) c.exhausted = null;
     save();
   }
 
@@ -476,9 +477,9 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
     }
     const start = a ? windowStart(a.at, now, len) : now - len;
     const from = Math.max(start, c.since || 0);
-    let b = a ? baseline(acc, start, now, c) : { at: from, pct: 100, snap: null };
+    let b = baseline(acc, start, now, c);
     const lw = live?.week;
-    if (a && lw && lw.at >= from && lw.at <= now && lw.at >= b.at) b = { at: lw.at, pct: lw.pct, snap: { at: iso(lw.at) }, live: true };
+    if (lw && lw.at >= from && lw.at <= now && lw.at >= b.at) b = { at: lw.at, pct: lw.pct, snap: { at: iso(lw.at) }, live: true };
     const u = used(acc.channelId, b.at, now + 1);
     const windowUsed = used(acc.channelId, from, now + 1);
     const weeks = live ? live.weeks || (lw ? [lw] : []) : [];
@@ -525,6 +526,7 @@ export function createQuota({ cfg, ledger, store, state, multiplierFor }) {
     const runsOut = perDay > 0 && left > 0 ? now + (left / perDay) * 86400 : null;
     return {
       state: st,
+      exhaustedAt: exhausted ? iso(exhausted.last || exhausted.at) : null,
       budget,
       burnPerDay: round(perDay),
       runsOutAt: runsOut && runsOut - now < 60 * 86400 ? iso(Math.round(runsOut)) : null,

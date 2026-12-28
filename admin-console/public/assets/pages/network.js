@@ -85,14 +85,14 @@ export default async function (ctx) {
         card("主機資源", d.host ? h("div", { class: "stack" },
           [["CPU", d.host.cpu], ["記憶體", d.host.memory], ["磁碟", d.host.disk]].map(([l, v]) => h("div", { class: "meter-row" }, h("div", { class: "row between" }, h("span", {}, l), h("span", { class: "num" }, v == null ? "—" : `${dec(v, 1)}%`)), bar([[(v || 0) / 100, v > 85 ? "var(--c4)" : "var(--c1)"]]))),
           kv([["New API 版本", d.host.version], ["啟動時間", time(d.host.startedAt)], ["最後回報", ago(d.host.lastSeenAt)], ["剩餘磁碟", d.host.diskFreeGb == null ? "—" : `${dec(d.host.diskFreeGb, 1)} GB`]])) : empty("沒有主機資料")),
-        card("付款服務", pay ? kv([
+        card("付款服務", pay && pay.ok !== false ? kv([
           ["Stripe", pill(pay.stripe?.stripe_ready ? "已就緒" : "未設定", pay.stripe?.stripe_ready ? "ok" : "warn")],
           ["免費卡計費", pay.free_cards ? `${pay.free_cards.billing_running ? "執行中" : "停止"} · ${ago(pay.free_cards.last_billing_at)}` : "—"],
           ["補單檢查", pay.settle_recover?.last_run ? `${ago(pay.settle_recover.last_run.at)} · 檢查 ${pay.settle_recover.last_run.checked} · 補單 ${pay.settle_recover.last_run.settled}` : "—"],
           ["免費 API 活動", pay.free_api_promo?.active ? "進行中" : "未進行"],
           ["滑塊驗證", pay.slide_captcha ? `通過 ${int(pay.slide_captcha.verifyOk)} · 失敗 ${int(pay.slide_captcha.verifyFail)}` : "—"],
           ["拋棄式信箱封鎖", pay.disposable_email ? `${pay.disposable_email.enabled ? "開啟" : "關閉"} · ${int(pay.disposable_email.count)} 個網域` : "—"],
-        ]) : empty("無法讀取付款服務狀態"), { actions: pay ? btn("執行免費卡計費", () => confirmRun("執行免費卡計費", "立即執行一次免費卡計費？", () => act("/network/free-card-billing"), { done: "已執行", after: ctx.reload }), { sm: true, role: "owner", live: true }) : null })),
+        ]) : empty(pay?.error ? `無法讀取付款服務狀態：${pay.error}` : "無法讀取付款服務狀態"), { actions: pay && pay.ok !== false ? btn("執行免費卡計費", () => confirmRun("執行免費卡計費", "立即執行一次免費卡計費？", () => act("/network/free-card-billing"), { done: "已執行", after: ctx.reload }), { sm: true, role: "owner", live: true }) : null })),
       card("探測延遲", chart(st.recent.map((r) => ({ ...r, label: time(r.at) })), [{ k: "ms", l: "探測耗時", c: "var(--c1)", type: "line" }], { x: (r) => hm(r.at), fmt: ms, axis: int, height: 160, label: "探測延遲" })),
       card("近期異常", table([
         { t: "開始（HKT）", f: (i) => time(i.start) }, { t: "結束", f: (i) => time(i.end) },
@@ -137,8 +137,8 @@ export default async function (ctx) {
           { t: "群組", f: (x) => [x.name, x.known ? null : h("span", { class: "sub" }, "群組已不存在")] },
           { t: "總請求上限", r: true, f: (x) => { const v = x.v ? x.v[0] : rl.total; return v ? int(v) : "不限"; } },
           { t: "成功請求上限", r: true, f: (x) => int(x.v ? x.v[1] : rl.success) },
-          { t: "來源", f: (x) => (x.v ? pill("自訂", "accent") : pill("預設")) },
-          { t: "", act: true, f: (x) => [x.known ? btn("編輯", () => groupLimit(x.name), { sm: true, role: "owner", live: true }) : null,
+          { t: "來源", f: (x) => (d.tierGroups?.includes(x.name) ? pill("會員等級", "info") : x.v ? pill("自訂", "accent") : pill("預設")) },
+          { t: "", act: true, f: (x) => d.tierGroups?.includes(x.name) ? h("a", { href: "#/customers?tab=tiers" }, "到會員等級修改") : [x.known ? btn("編輯", () => groupLimit(x.name), { sm: true, role: "owner", live: true }) : null,
             x.v ? btn("恢復預設", () => confirmRun("恢復預設限流", `移除 ${x.name} 的自訂限流？`, () => act("/network/policy", { method: "PUT", body: { groupLimits: { [x.name]: null } } }), { done: "已恢復預設", after: ctx.reload }), { sm: true, role: "owner", live: true }) : null] },
         ], groups, { dense: true }), { flush: true, sub: rl.enabled ? `每 ${rl.minutes} 分鐘計算一次。預設總請求 ${rl.total || "不限"}、成功 ${rl.success}。` : "限流目前關閉", actions: btn("編輯預設", rateForm, { sm: true, role: "owner", live: true }) }),
         h("div", { class: "grid g2" },

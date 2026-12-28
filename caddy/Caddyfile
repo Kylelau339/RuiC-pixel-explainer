@@ -1,6 +1,7 @@
 # API-217: only trust CF-Connecting-IP when peer is a Cloudflare edge.
 # Stock Caddy has static ip_source only — ranges from https://www.cloudflare.com/ips-v4|v6 (2026-11-28).
 {
+	admin unix//config/caddy-admin.sock|0600
 	servers {
 		trusted_proxies static \
 			173.245.48.0/20 \
@@ -172,6 +173,11 @@ cachedeep.com, www.cachedeep.com {
 		}
 	}
 
+	# Legacy console bookmark.
+	handle /console.html {
+		redir * /console/?{query} 302
+	}
+
 	# API-242t: Admin HTML always revalidates so Ops detectors stamp cannot stick on api243d stub.
 	@adminHtml path /admin /admin/ /admin/index.html
 	handle @adminHtml {
@@ -188,10 +194,29 @@ cachedeep.com, www.cachedeep.com {
 		file_server
 	}
 
+	handle / {
+		root * /srv
+		file_server
+	}
+
 	handle {
 		root * /srv
-		try_files {path} {path}/ /index.html
+		try_files {path} {path}/ {path}.html =404
 		file_server
+	}
+
+	handle_errors 404 {
+		@missingPage not path /api/* *.js *.mjs *.css *.map *.json *.webp *.png *.jpg *.jpeg *.gif *.svg *.ico *.woff *.woff2 *.ttf *.mp4 *.webm *.txt *.xml
+		handle @missingPage {
+			root * /srv
+			rewrite * /404.html
+			file_server {
+				status 404
+			}
+		}
+		handle {
+			respond 404
+		}
 	}
 }
 
@@ -258,6 +283,11 @@ api.cachedeep.com {
 				keepalive_idle_conns 64
 			}
 		}
+	}
+
+	# New API builds password reset links from ServerAddress, which is this host.
+	handle /user/reset {
+		redir * https://cachedeep.com/user/reset/?{query} 302
 	}
 
 	handle /api/verification* {

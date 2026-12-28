@@ -100,6 +100,7 @@ import {
 } from "./lib/invite-program.js";
 import {
   bindInvite,
+  resolveInviteCode,
   publicInviteProgram,
   buildInviteSummary,
   inviteFeatureFlags,
@@ -142,6 +143,7 @@ import {
   assertNewAccount,
   grantWelcomeDeep,
   grantWelcomeForUsername,
+  resolveUserIdByUsername,
   hasWelcomeGrant,
   welcomeDeepAmount,
   welcomeIdempotencyKey,
@@ -301,6 +303,9 @@ function requireExtOfficialWebOrigin(req, res) {
   }
   return true;
 }
+
+// Data files are created as 0640 for the admin console group.
+process.umask(0o027);
 
 const PORT = Number(process.env.PORT || 8790);
 const BIND = process.env.CD_PAY_BIND || "127.0.0.1";
@@ -737,12 +742,17 @@ async function handleStripeWebhook(req, res) {
       console.error(JSON.stringify({ level: "error", msg: "stripe_webhook_intent_mismatch", sessionId: session.id || null }));
       return send(req, res, 200, { received: true, settled: false, error: "intent_mismatch" });
     }
+    const paidGross = session.amount_total != null
+      ? Math.round((Number(session.amount_total) / 100 + Number.EPSILON) * 100) / 100
+      : undefined;
     if (!intent.settled) {
       saveIntent({
         ...intent,
         rail: "stripe",
         checkoutSessionId: session.id,
         status: "STRIPE_PAID_WEBHOOK",
+        paidGross: paidGross ?? null,
+        tradeNo: session.payment_intent || session.id,
       });
     }
     const settlement = await settlePaid({
@@ -752,15 +762,14 @@ async function handleStripeWebhook(req, res) {
       rail: "stripe",
       deep,
       packId,
-      gross:
-        session.amount_total != null
-          ? Math.round((Number(session.amount_total) / 100 + Number.EPSILON) * 100) /
-            100
-          : undefined,
+      gross: paidGross,
       tradeNo: session.payment_intent || session.id,
       checkoutSessionId: session.id,
       note: `Stripe Checkout ${event.type}`,
     });
+    if (!settlement?.ok && settlement?.retryable) {
+      return send(req, res, 503, { received: false, settled: false, error: "settlement_pending" });
+    }
     return send(req, res, 200, {
       received: true,
       settled: Boolean(settlement?.ok),
@@ -1578,7 +1587,7 @@ async function handler(req, res) {
             username: "",
           });
         }
-        if (!/^[a-z0-9_\-.]{3,32}$/i.test(normalized)) {
+        if (!/^[a-z0-9_\-.]{3,20}$/i.test(normalized)) {
           return send(req, res, 200, {
             ok: true,
             available: false,
@@ -1689,7 +1698,13 @@ async function handler(req, res) {
         const signupInvite = lookupSignupInvite(affRaw);
         // Special signup invites (e.g. FEIYU6767) are CacheDeep-only — do not
         // forward to New API aff (those are short per-user codes).
-        const affForUpstream = signupInvite ? undefined : affRaw || undefined;
+        let ladderInvite = null;
+        try {
+          ladderInvite = signupInvite ? null : resolveInviteCode(affRaw);
+        } catch {
+          ladderInvite = null;
+        }
+        const affForUpstream = signupInvite || ladderInvite ? undefined : affRaw || undefined;
         const registerUrl = new URL(`${newApiBase()}/api/user/register`);
         // Captcha already owned by CacheDeep on OTP send; New API turnstile_check=false.
         if (turnstile) registerUrl.searchParams.set("turnstile", turnstile);
@@ -1729,6 +1744,24 @@ async function handler(req, res) {
             message: upstream.data?.message || "register_failed",
             upstream: upstream.data,
           });
+        }
+
+        if (ladderInvite) {
+          try {
+            const inviteeId = await resolveUserIdByUsername(username);
+            if (inviteeId) {
+              bindInvite({
+                inviteeId,
+                body: { code: affRaw },
+                ip: regIp,
+                deviceId: String(body.device_id || body.deviceId || req.headers["x-cd-device-id"] || "").trim(),
+                inviteeEmail: email,
+                bindSource: "register",
+              });
+            }
+          } catch (e) {
+            console.error(JSON.stringify({ level: "error", msg: "register_invite_bind_failed", error: String(e?.message || e).slice(0, 120) }));
+          }
         }
 
         let welcome = null;
@@ -1951,13 +1984,12 @@ async function handler(req, res) {
         const force = Boolean(body?.force);
         const now = Date.now();
         if (body?.account && typeof body.account === "object") {
-          let acc = { ...body.account };
+          const acc = { ...body.account };
           if (acc.windowCountdownText && !acc.windowResetsAt) {
             const iso = parseCountdownToIso(acc.windowCountdownText, now);
             if (iso) acc.windowResetsAt = iso;
           }
-          acc = normalizeAccount(acc);
-          const check = validateAccountSave(acc, { force, now });
+          const check = validateAccountSave(normalizeAccount({ ...acc }), { force, now });
           if (!check.ok) {
             return send(req, res, 400, check);
           }
@@ -2046,10 +2078,11 @@ async function handler(req, res) {
         // Sync when ratios change, tier fields were posted, or caller forces it.
         if (forceSync || ratioChanged || body?.standard || body?.promo) {
           const sync = await syncNewApiGroupRatio(next);
+          const latest = readPricing();
           const hooked = {
-            ...next,
+            ...latest,
             billing_hook: {
-              ...next.billing_hook,
+              ...latest.billing_hook,
               last_sync: new Date().toISOString(),
               last_error: sync.ok ? null : sync.detail,
             },
@@ -2071,10 +2104,11 @@ async function handler(req, res) {
         if (!(await requireSiteAdminOrSession(req, res, url))) return;
         const cfg = readPricing();
         const sync = await syncNewApiGroupRatio(cfg);
+        const latest = readPricing();
         const hooked = {
-          ...cfg,
+          ...latest,
           billing_hook: {
-            ...cfg.billing_hook,
+            ...latest.billing_hook,
             last_sync: new Date().toISOString(),
             last_error: sync.ok ? null : sync.detail,
             last_window: cfg.active_window,
@@ -2943,7 +2977,7 @@ async function handler(req, res) {
       if (!session) return;
       const pending = listUnsettledIntentsForUser(session.userId, {
         maxAgeMs: CONFIRM_UI_TTL_MS,
-      }).map((i) => {
+      }).filter((i) => i.status !== "STRIPE_INTENT" && i.status !== "INTENT" && i.status !== "VOID_RETURNED").map((i) => {
         const rail = i.rail === "stripe" ? "stripe" : "opcpay";
         return {
           idempotency_key: i.idempotencyKey,
@@ -3359,6 +3393,9 @@ async function handler(req, res) {
           error: "unknown_code_value",
           message: "Cannot resolve redeem face value server-side",
         });
+      }
+      if (face.source !== "newapi_redemption" || !face.usedBy || String(toNewApiUserId(face.usedBy)) !== String(toNewApiUserId(session.userId))) {
+        return send(req, res, 409, { ok: false, error: "code_not_redeemed", message: "This code was not redeemed by this account" });
       }
       const result = recordRedeemOrder({
         userId: session.userId,
@@ -3952,7 +3989,7 @@ async function handler(req, res) {
       if (!me) return;
       const patch = (await readJson(req))?.groups || {};
       const entries = Object.entries(patch);
-      if (!entries.length || entries.some(([g, v]) => !/^[A-Za-z0-9_-]{1,32}$/.test(g) || ["default", "standard", "promo"].includes(g) || typeof v !== "number" || !(v >= 0 && v <= 10))) {
+      if (!entries.length || entries.some(([g, v]) => !/^[A-Za-z0-9_-]{1,32}$/.test(g) || ["default", "standard", "promo", "pentest"].includes(g) || typeof v !== "number" || !(v >= 0 && v <= 10))) {
         return send(req, res, 400, { ok: false, error: "invalid_groups" });
       }
       const result = await patchNewApiGroupRatio(patch);

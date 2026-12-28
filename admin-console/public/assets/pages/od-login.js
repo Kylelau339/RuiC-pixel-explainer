@@ -36,19 +36,29 @@ export function odLoginDialog(a, od, done) {
   async function start() {
     stop();
     cur = await act(`${base}/login`);
+    gone();
     if (closed) return abandon();
     shown = "";
     render();
     schedule();
   }
 
+  /** Route changes drop dialogs without a close event. */
+  function gone() {
+    if (!closed && !d.el.isConnected) shut();
+    return closed;
+  }
+
   function schedule() {
     clearTimeout(poll);
+    if (gone()) return;
     if (closed || !cur || !ACTIVE.has(cur.state)) return;
     poll = setTimeout(async () => {
+      if (gone()) return;
       if (busy) return schedule();
       try {
         const v = await api(path(), { background: true });
+        if (!closed && !d.el.isConnected) { cur = v; gone(); return; }
         if (closed) { if (!busy && v.state === "done") { cur = v; report(); } return; }
         cur = v; render();
       } catch (e) {
@@ -69,7 +79,7 @@ export function odLoginDialog(a, od, done) {
       cur = await api(path()).catch(() => cur);
       shown = "";
       render(errorText(e));
-    } finally { busy = false; if (closed) abandon(); else schedule(); }
+    } finally { busy = false; if (gone()) abandon(); else schedule(); }
   }
 
   const timer = () => {
@@ -96,7 +106,7 @@ export function odLoginDialog(a, od, done) {
           btn("連接", async () => {
             const r = await act(base, { body: { odProfile: pick.value } });
             d.close();
-            done(r.state === "live" ? `已連接，即時剩餘 ${pctText(r.remainingPct)}` : "已連接，稍後會自動讀取");
+            done(r.state === "live" ? `已連接，即時剩餘 ${pctText(r.remainingPct)}` : r.state === "error" ? `已連接，但讀取失敗：${r.error?.text || "請稍後再試"}` : "已連接，稍後會自動讀取");
           }, { sm: true }))) : null);
   }
 
@@ -136,7 +146,7 @@ export function odLoginDialog(a, od, done) {
         const input = h("input", { "aria-label": "工作區編號", placeholder: "工作區編號", autocomplete: "off" });
         return mount(body, ...head,
           banner("warn", `暫時無法列出工作區（${cur.listError}）。`),
-          h("div", { class: "row" }, btn("重新讀取工作區", async () => { busy = true; try { cur = await act(`${path()}/workspaces`); shown = ""; render(); } finally { busy = false; if (closed) abandon(); } }, { tone: "primary" })),
+          h("div", { class: "row" }, btn("重新讀取工作區", async () => { busy = true; try { cur = await act(`${path()}/workspaces`); shown = ""; render(); } finally { busy = false; if (gone()) abandon(); } }, { tone: "primary" })),
           h("label", { class: "field" }, h("span", {}, "或手動輸入工作區編號"), input),
           h("div", { class: "row" }, btn("使用此工作區", () => finish(input.value.trim()), { busyLabel: "確認中" })));
       }
@@ -157,11 +167,13 @@ export function odLoginDialog(a, od, done) {
   }
 
   const d = dialog(`連接 OpenDesign · ${a.label}`, body);
-  d.el.addEventListener("close", () => {
+  function shut() {
+    if (closed) return;
     closed = true;
     stop();
     if (!busy) abandon();
-  });
+  }
+  d.el.addEventListener("close", shut);
   intro();
   return d;
 }

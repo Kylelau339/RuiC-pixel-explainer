@@ -13,8 +13,8 @@ services:
     environment:
       CD_ADMIN_BIND: 127.0.0.1
       CD_ADMIN_PORT: "8795"
-      CD_SELF_HEAL_LOG: /var/log/cachedeep/self-heal.log
-      CD_REAPER_LOG: /var/log/cachedeep/od-channel-reaper.log
+      CD_SELF_HEAL_LOG: /var/log/cachedeep-self-heal.log
+      CD_REAPER_LOG: /var/log/od-channel-reaper.log
       TZ: Asia/Hong_Kong
       CD_OD_QUOTA_DIR: /var/lib/cachedeep-od-quota
     volumes:
@@ -26,7 +26,9 @@ services:
       - /opt/cachedeep/data/route-mix:/opt/cachedeep/data/route-mix:ro
       - /opt/cachedeep/data/route-mix/runtime:/opt/cachedeep/data/route-mix/runtime
       - /opt/cachedeep/data/status-history:/opt/cachedeep/data/status-history:ro
-      - /var/log/cachedeep:/var/log/cachedeep:ro
+      # Single files stay valid because the host rotates them with copytruncate.
+      - /var/log/cachedeep-self-heal.log:/var/log/cachedeep-self-heal.log:ro
+      - /var/log/od-channel-reaper.log:/var/log/od-channel-reaper.log:ro
       # Encrypted OpenDesign quota credentials. Unused while CD_OD_QUOTA=0.
       - od-quota:/var/lib/cachedeep-od-quota
     read_only: true

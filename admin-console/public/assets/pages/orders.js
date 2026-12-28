@@ -31,7 +31,8 @@ function refundForm(o, remote, after) {
     o.rail === "stripe" && remote && { k: "viaStripe", label: "透過 Stripe 線上退款", type: "checkbox", value: true, span: 2 },
   ], async (v, idempotencyKey) => {
     const r = await act(`/orders/${encodeURIComponent(o.id)}/refund`, { body: { ...v, idempotencyKey } });
-    if (r.refund?.status === "needs_review") toast("退款需要人工確認", "bad"); else toast("已記錄退款");
+    if (r.refund?.status === "needs_review") toast("退款需要人工確認", "bad"); else if (r.passRevoked !== false) toast("已記錄退款");
+    if (r.passRevoked === false) toast("退款已記錄，但通行證撤銷失敗，請到通行證頁面手動撤銷", "bad");
     after();
   }, {
     ok: "確認退款", danger: true,
@@ -94,11 +95,11 @@ export function orderDrawer(o, { remote, after } = {}) {
 }
 
 export const orderCols = (withUser = true) => [
-  { t: "時間", cls: "nowrap", sort: "at", f: (o) => time(o.at) },
-  withUser && { t: "客戶", sort: "user", f: (o) => [customerLink(o.userId, o.username), o.internal ? h("div", {}, pill("內部")) : null] },
+  { t: "時間", cls: "nowrap", sort: "at", local: (o) => o.at || "", f: (o) => time(o.at) },
+  withUser && { t: "客戶", sort: "user", local: (o) => o.username || "", f: (o) => [customerLink(o.userId, o.username), o.internal ? h("div", {}, pill("內部")) : null] },
   { t: "項目", f: (o) => [o.label || `${o.deep} Deep`, sub(railName(o.rail))] },
-  { t: "Deep", r: true, sort: "deep", f: (o) => dec(o.deep) },
-  { t: "金額", r: true, sort: "usd", f: (o) => (o.gross ? [gross(o), sub(usd(o.grossUsd))] : "—") },
+  { t: "Deep", r: true, sort: "deep", local: (o) => o.deep, f: (o) => dec(o.deep) },
+  { t: "金額", r: true, sort: "usd", local: (o) => o.grossUsd, f: (o) => (o.gross ? [gross(o), sub(usd(o.grossUsd))] : "—") },
   { t: "狀態", f: (o) => orderPill(o.status) },
 ];
 

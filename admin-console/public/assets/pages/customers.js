@@ -4,7 +4,7 @@ import { orderCols, orderDrawer } from "./orders.js";
 import { customerLink, modelFinanceTable, otherFaces, railName, sub } from "./shared.js";
 import { tokenCols, tokenDrawer, tokenForm } from "./tokens.js";
 
-const tierPill = (t, on = true) => (on ? pill(t.name + (t.source === "manual" ? " · 手動" : ""), t.rank > 0 ? "accent" : "") : pill(`${t.name}（未生效）`, "", "會員等級尚未啟用，不影響計費"));
+const tierPill = (t, on = true) => (on && !t.eligible ? pill(`${t.name}（不適用）`, "", "管理員帳號或自訂群組不套用會員等級") : on && !t.applied ? pill(`${t.name}（待同步）`, "warn", "等級尚未套用到客戶群組") : on ? pill(t.name + (t.source === "manual" ? " · 手動" : ""), t.rank > 0 ? "accent" : "") : pill(`${t.name}（未生效）`, "", "會員等級尚未啟用，不影響計費"));
 const statusPill = (u) => (u.status === "active" ? pill("正常", "ok") : pill("已停用", "bad"));
 const FILTERS = [["all", "全部客戶"], ["members", "會員"], ["paying", "付費客戶"], ["active", "7 天活躍"], ["disabled", "已停用"], ["negative", "負餘額"], ["internal", "內部帳號"]];
 const PASS = { active: ["有效", "ok"], paused: ["已暫停", "warn"], revoked: ["已撤銷", "bad"], expired: ["已過期", ""] };

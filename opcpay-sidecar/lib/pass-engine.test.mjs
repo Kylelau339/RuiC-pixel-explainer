@@ -61,7 +61,7 @@ assert.ok(Math.abs(agg.totals.shared_remaining_credits_usd - (74 - expected)) < 
 assert.equal(agg.models[0].pack_credit_usd, agg.models[1].pack_credit_usd);
 
 const seeded = readPassEngineConfig();
-assert.equal(seeded.plans.filter((p) => p.kind === "day" && p.published).length, 0);
+assert.deepEqual(seeded.plans.filter((p) => p.published).map((p) => p.id), ["day_std", "day_fast"]);
 assert.equal(seeded.plans.find((p) => p.id === "day_lite").price_cny, 3.9);
 assert.equal(seeded.plans.find((p) => p.id === "day_fast").hard_usd, 40);
 

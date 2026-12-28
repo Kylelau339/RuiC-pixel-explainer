@@ -15,7 +15,7 @@ delete process.env.CD_PASS_WINDOW_HOURS;
 delete process.env.CD_PASS_SKU_CAPS;
 
 const { createPassService } = await import("./pass-service.js");
-const { defaultPassEngineConfig, writePassEngineConfig } = await import("./pass-engine-config.js");
+const { defaultPassEngineConfig, validatePassEngineConfig, writePassEngineConfig } = await import("./pass-engine-config.js");
 const store = await import("./pass-store.js");
 const { admitPassRequest } = await import("./pass-admit.js");
 const { releasePassSlot } = await import("./pass-slots.js");
@@ -30,6 +30,7 @@ const config = defaultPassEngineConfig();
 config.plans = config.plans.map((plan) => {
   if (plan.id === "day_std") return { ...plan, sku_id: "sku_day", published: true };
   if (plan.id === "month_std") return { ...plan, sku_id: "sku_month", published: true, price_cny: 99 };
+  if (plan.id === "day_fast") return { ...plan, sku_id: "sku_pair", published: true };
   return plan;
 });
 writePassEngineConfig(config, "test");
@@ -62,7 +63,7 @@ function harness() {
       };
     },
     async product() {
-      return product;
+      return state.product || product;
     },
     async access() {
       return { remaining: state.remaining, quota_unit: "COUNT" };
@@ -79,8 +80,8 @@ function harness() {
       if (state.consumed.has(input.idempotencyKey)) return state.consumed.get(input.idempotencyKey);
       if (state.mode === "fail") return { status: "FAILED", confirmed: false, reason_code: "x" };
       if (state.mode === "unknown") return { status: "UNKNOWN", confirmed: false };
-      state.remaining -= 1;
-      const done = { status: "SUCCEEDED", confirmed: true, consumed: 1, quota_unit: "COUNT" };
+      state.remaining -= input.amount;
+      const done = { status: "SUCCEEDED", confirmed: true, consumed: input.amount, quota_unit: "COUNT" };
       state.consumed.set(input.idempotencyKey, done);
       if (state.mode === "lost") throw new Error("timeout");
       return done;
@@ -101,7 +102,7 @@ function harness() {
 async function buy(h, userId, key, skuId = "sku_day") {
   await h.service.purchase({ userId, skuId, idempotencyKey: key, callbackURL: "https://cachedeep.com/console" });
   h.state.tx[key] = "PAID";
-  h.state.remaining += product.charging_options.find((o) => o.sku_id === skuId).quota_amount;
+  h.state.remaining += (h.state.product || product).charging_options.find((o) => o.sku_id === skuId).quota_amount;
   const paid = await h.service.queryTransaction({ userId, idempotencyKey: key, force: true });
   assert.equal(paid.paid, true);
   return store.listPassCards(userId).filter((card) => card.purchaseKey === key);
@@ -148,7 +149,8 @@ await test("purchase saves an unused card only after payment", async () => {
   assert.equal(h.state.consumeCalls, 0);
 
   const pair = await buy(h, userId, "buy_pair", "sku_pair");
-  assert.equal(pair.length, 2);
+  assert.equal(pair.length, 1);
+  assert.equal(pair[0].consumeAmount, 2);
   const shown = await h.service.readProduct();
   assert.equal(shown.product.charging_options.find((o) => o.sku_id === "sku_month").kind, "month");
 });
@@ -451,16 +453,14 @@ await test("a refund during a pending activation cannot start a new consume", as
   assert.ok(store.listPassEvents({ userId }).some((e) => e.kind === "refund_after_activation" && e.cardId === slow.id));
 });
 
-await test("admin sale status follows queued, later, and refunded cards", async () => {
+await test("admin sale status follows active, queued, and refunded cards", async () => {
   const h = harness();
   const userId = "cd_uid_117";
   const status = (key) => listAdminPasses({ user: userId }).passes.find((row) => row.purchase_key === key).status;
-  h.clock.ms = Date.now() - 3 * DAY;
-  const [first, second] = await buy(h, userId, "buy_s1", "sku_pair");
-  await h.service.activateCard({ userId, cardId: first.id });
-  assert.equal(status("buy_s1"), "paid_unredeemed");
   h.clock.ms = Date.now() - 1000;
-  await h.service.activateCard({ userId, cardId: second.id });
+  const [first] = await buy(h, userId, "buy_s1", "sku_pair");
+  assert.equal(status("buy_s1"), "paid_unredeemed");
+  await h.service.activateCard({ userId, cardId: first.id });
   assert.equal(status("buy_s1"), "active");
   assert.equal(userPassSummary(117).status, "active");
   assert.equal(userPassSummary(117).gate.pass_access, true);
@@ -476,6 +476,131 @@ await test("admin sale status follows queued, later, and refunded cards", async 
   assert.equal(status("buy_s3"), "refunded");
   assert.equal(buildPassSummary().paid_unredeemed, before);
 });
+
+const realProduct = {
+  capability_status: "ENABLED",
+  product_name: "CacheDeep 通行证",
+  billing_mode: "QUANTITY",
+  quota_unit: "COUNT",
+  charging_options: [
+   {
+    "billing_mode": "QUANTITY",
+    "currency": "CNY",
+    "display_name": " A 性价比 - 日卡",
+    "entitlement_rule": "QUOTA",
+    "plan_id": "PI0806000221840947",
+    "price": "9.90",
+    "price_version": 1,
+    "quota_amount": 1,
+    "quota_unit": "COUNT",
+    "sku_id": "S0806000221850007"
+   },
+   {
+    "billing_mode": "QUANTITY",
+    "currency": "CNY",
+    "display_name": "B 开发者高速 - 日卡",
+    "entitlement_rule": "QUOTA",
+    "plan_id": "PI0806000221840948",
+    "price": "19.90",
+    "price_version": 1,
+    "quota_amount": 2,
+    "quota_unit": "COUNT",
+    "sku_id": "S0806000221850008"
+   }
+  ],
+};
+const [realA, realB] = realProduct.charging_options;
+
+async function withRealMapping(fn) {
+  writePassEngineConfig(defaultPassEngineConfig(), "test");
+  const h = harness();
+  h.state.product = structuredClone(realProduct);
+  try {
+    await fn(h);
+  } finally {
+    writePassEngineConfig(config, "test");
+  }
+}
+
+await test("real OPCPay options are offered with their live names and prices", () =>
+  withRealMapping(async (h) => {
+    const shown = (await h.service.readProduct()).product.charging_options;
+    assert.deepEqual(
+      shown.map((o) => [o.sku_id, o.plan_id, o.display_name, o.price, o.kind, o.cards]),
+      [
+        [realA.sku_id, "day_std", "A 性价比 - 日卡", "9.90", "day", 1],
+        [realB.sku_id, "day_fast", "B 开发者高速 - 日卡", "19.90", "day", 1],
+      ]
+    );
+    h.state.product.charging_options[0].price = "10.90";
+    assert.equal((await h.service.readPlans())[0].price_cny, 10.9);
+    h.state.product.charging_options.pop();
+    assert.deepEqual((await h.service.readPlans()).map((p) => p.id), ["day_std"]);
+    await assert.rejects(
+      () => h.service.purchase({ userId: "cd_uid_120", skuId: realB.sku_id, idempotencyKey: "gone" }),
+      (e) => e.body?.error === "unknown_sku"
+    );
+  })
+);
+
+await test("one B purchase issues one B card and activation consumes 2 counts", () =>
+  withRealMapping(async (h) => {
+    const userId = "cd_uid_121";
+    const b = await buy(h, userId, "real_b", realB.sku_id);
+    const a = await buy(h, userId, "real_a", realA.sku_id);
+    assert.equal(b.length, 1);
+    assert.equal(a.length, 1);
+    assert.equal(b[0].planId, "day_fast");
+    assert.equal(b[0].displayName, "B 开发者高速 - 日卡");
+    assert.equal(store.getPassLedger(b[0].passId).grossCny, 19.9);
+    assert.equal(h.state.remaining, 3);
+
+    h.state.mode = "lost";
+    await assert.rejects(() => h.service.activateCard({ userId, cardId: b[0].id }), (e) => e.body?.error === "consume_unconfirmed");
+    h.state.mode = "ok";
+    const done = await h.service.activateCard({ userId, cardId: b[0].id });
+    assert.equal(done.consumed, 2);
+    assert.equal(done.card.plan_id, "day_fast");
+    assert.equal(h.state.consumed.size, 1);
+    assert.equal(h.state.remaining, 1);
+    assert.equal((await admit(userId, h.clock.ms)).plan_id, "day_fast");
+    assert.equal((await h.service.activateCard({ userId, cardId: a[0].id })).consumed, 1);
+    assert.equal(h.state.remaining, 0);
+
+    const other = "cd_uid_122";
+    const [short] = await buy(h, other, "real_short", realB.sku_id);
+    h.state.remaining = 1;
+    await assert.rejects(() => h.service.activateCard({ userId: other, cardId: short.id }), (e) => e.body?.error === "purchase_required");
+    h.state.remaining = 2;
+    const legacy = await h.service.redeem({ userId: other, idempotencyKey: "passrdm_real" });
+    assert.equal(legacy.consumed, 2);
+    assert.equal(h.state.remaining, 0);
+  })
+);
+
+await test("a month card is offered once it exists in OPCPay and is mapped", () =>
+  withRealMapping(async (h) => {
+    const userId = "cd_uid_123";
+    h.state.product.charging_options.push({ ...realA, sku_id: "S_month", display_name: "C 月卡", price: "99.00", quota_amount: 10 });
+    assert.equal((await h.service.readPlans()).length, 2);
+    await assert.rejects(
+      () => h.service.purchase({ userId, skuId: "S_month", idempotencyKey: "early" }),
+      (e) => e.body?.error === "plan_not_offered"
+    );
+    const next = defaultPassEngineConfig();
+    next.plans = next.plans.map((p) => (p.id === "month_std" ? { ...p, sku_id: "S_month", published: true } : p));
+    writePassEngineConfig(next, "test");
+    const month = (await h.service.readPlans()).find((p) => p.id === "month_std");
+    assert.deepEqual([month.name, month.kind, month.price_cny, month.window], ["C 月卡", "month", 99, "30d"]);
+    const [card] = await buy(h, userId, "real_m", "S_month");
+    const done = await h.service.activateCard({ userId, cardId: card.id });
+    assert.equal(done.consumed, 10);
+    assert.equal(Date.parse(done.card.valid_until) - h.clock.ms, 30 * DAY);
+
+    next.plans = next.plans.map((p) => (p.id === "week_std" ? { ...p, sku_id: "S_month" } : p));
+    assert.ok(validatePassEngineConfig(next).errors.includes("sku_id:S_month"));
+  })
+);
 
 await test("legacy redeem uses up a card and cannot reuse card keys", async () => {
   const h = harness();

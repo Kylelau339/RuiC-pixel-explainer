@@ -43,12 +43,13 @@ Node 18+ service wrapping [`opcpay`](https://www.npmjs.com/package/opcpay) and S
 | POST | `/api/stripe/webhook` | Raw body; `checkout.session.completed` → settle |
 | POST | `/api/pay/consume` | Idempotent consume |
 | GET | `/api/pay/pass/status` | Pass project enabled? (`opcpay_pass_api_key` present). No key value |
-| GET | `/api/pay/pass/product` | Live count packs from the pass project |
+| GET | `/api/pay/pass/product` | Live OPCPay options mapped to published plans |
+| GET | `/api/pay/pass/plans` | The same offered plans with live names and prices |
 | POST | `/api/pay/pass/purchase` | Session + live `sku_id` → Alipay URL. Return ≠ paid |
 | POST | `/api/pay/pass/transaction/query` | Poll ≥15s. `PAID` records the voucher only — does not credit Deep |
 | GET | `/api/pay/pass/cards` | Session → 卡包: unused, active, queued, expired, refunded cards |
 | POST | `/api/pay/pass/cards/activate` | Session + `card_id` → start or queue that card's window. Idempotent per card |
-| POST | `/api/pay/pass/redeem` | Legacy: consume 1 count and start the oldest unused card |
+| POST | `/api/pay/pass/redeem` | Legacy: consume the oldest unused card's plan count and start it |
 | GET | `/api/pay/pass/entitlement` | Window, expiry, and usage-cap gate |
 | GET | `/api/pay/admin/passes/summary` | Admin pass sales, active, expired, failures |
 | GET | `/api/pay/admin/passes` | Admin pass ledger list |

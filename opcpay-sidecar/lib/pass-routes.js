@@ -6,7 +6,7 @@ import { passConfigured } from "./pass-config.js";
 import { createPassClient } from "./pass-client.js";
 import { createPassService, disabledPassPayload } from "./pass-service.js";
 import { readPassWindowUsage } from "./pass-meter.js";
-import { publicPublishedPlans, readPassEngineConfig } from "./pass-engine-config.js";
+import { readPassEngineConfig } from "./pass-engine-config.js";
 import { latestEntitlement } from "./pass-store.js";
 import { entitlementUsage } from "./pass-usage-ledger.js";
 import { getBillingMode, listBillingModes, setBillingMode } from "./pass-billing-mode.js";
@@ -64,12 +64,13 @@ export async function handlePassHttp(req, res, url, pathname, helpers) {
       configured: passConfigured(),
       env: "opcpay_pass_api_key",
       point_checkout_unchanged: true,
-      plans: publicPublishedPlans(),
     });
   }
 
   if (req.method === "GET" && sub === "/plans") {
-    return send(req, res, 200, { ok: true, plans: publicPublishedPlans() });
+    if (!passConfigured()) return send(req, res, 200, { ok: true, plans: [] });
+    const plans = await createPassService({ client: createPassClient() }).readPlans();
+    return send(req, res, 200, { ok: true, plans });
   }
 
   if (!passConfigured()) {
@@ -204,7 +205,7 @@ export async function handlePassHttp(req, res, url, pathname, helpers) {
       if (body.amount != null && Number(body.amount) !== 1) {
         return send(req, res, 400, {
           error: "amount_not_allowed",
-          message: "Redeem always consumes 1 count.",
+          message: "Redeem consumes the count of the card's plan.",
         });
       }
       let idem = readIdempotency(req, body);

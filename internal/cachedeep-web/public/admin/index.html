@@ -48,7 +48,7 @@
     <link rel="stylesheet" href="/volt/overlay.css?v=api104-03" />
     <link rel="stylesheet" href="/volt/admin.css?v=api248" />
     <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
-    <script type="module" src="/volt/admin.js?v=cards-03"></script>
+    <script type="module" src="/volt/admin.js?v=cards-04"></script>
   </head>
   <body class="volt-page cd-admin"><!-- Google Tag Manager (noscript) -->
 <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-M3LJ8TJK" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
@@ -806,8 +806,11 @@
         <label>80% 警示 <input id="passAlertPct" type="number" step="1" /></label>
         <label>PAYG 保留並行 <input id="passPaygSlots" type="number" step="1" /></label>
         <label>濫用最少請求 <input id="passAbuseReq" type="number" step="1" /></label>
+        <p class="cd-admin_note">方案須上架並填寫 OPCPay SKU，且該 SKU 存在於 OPCPay，才會在控制台出售。售價與名稱以 OPCPay 為準。</p>
+        <p class="cd-admin_note" id="passLiveOptions">—</p>
         <div id="passPlanEditor"></div>
         <div class="cd-admin_actions">
+          <button class="cd-admin_btn" type="button" id="passPlanAdd">新增方案</button>
           <button class="cd-admin_btn" type="button" id="passEngineSave">儲存設定</button>
         </div>
         <h3 style="margin:24px 0 8px;font-size:15px">人工調整</h3>

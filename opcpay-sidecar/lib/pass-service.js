@@ -35,15 +35,22 @@ import {
   savePassRedeem,
 } from "./pass-store.js";
 import { meterUserPass } from "./pass-meter.js";
-import { planForSku, readPassEngineConfig, windowMs as planWindowMs } from "./pass-engine-config.js";
+import {
+  offeredPlan,
+  planById,
+  planChannel,
+  planForSku,
+  readPassEngineConfig,
+  windowMs as planWindowMs,
+} from "./pass-engine-config.js";
 import {
   CARD_CONSUME_PREFIX,
   applySaleRefund,
+  cardConsumeAmount,
   cardConsumeKey,
   cardEntitlement,
   cardPlan,
   issuePassCards,
-  kindForWindow,
   markCardRefunded,
   nextCardStart,
   noteRefundAfterActivation,
@@ -235,7 +242,7 @@ export function annotatePassProduct(product) {
     ? product.charging_options.filter(countOption).map((opt) => ({
         sku_id: opt.sku_id,
         plan_id: opt.plan_id || null,
-        display_name: opt.display_name || opt.sku_id,
+        display_name: String(opt.display_name || "").trim() || opt.sku_id,
         billing_mode: opt.billing_mode,
         quota_unit: opt.quota_unit,
         quota_amount: Number(opt.quota_amount),
@@ -350,13 +357,38 @@ function publicEntitlement(userId, nowMs = Date.now()) {
   };
 }
 
-function consumeConfirmed(consumption) {
+function consumeConfirmed(consumption, amount) {
   return (
     consumption?.status === "SUCCEEDED" &&
     consumption?.confirmed === true &&
-    Number(consumption?.consumed) === 1 &&
+    Number(consumption?.consumed) === amount &&
     (consumption?.quota_unit == null || consumption.quota_unit === "COUNT")
   );
+}
+
+/** Live OPCPay options that are mapped to a published plan. Names and prices stay live. */
+export function offeredPassOptions(product, config = readPassEngineConfig()) {
+  return (product?.charging_options || []).flatMap((opt) => {
+    const plan = offeredPlan(config, opt.sku_id);
+    if (!plan || !(Number(opt.price) > 0)) return [];
+    return [
+      {
+        ...opt,
+        plan_id: plan.id,
+        kind: plan.kind,
+        window: plan.window,
+        window_ms: planWindowMs(plan.window) || opt.window_ms,
+        channel: planChannel(plan),
+        cards: 1,
+      },
+    ];
+  });
+}
+
+/** The count fixed for this consume key, so a retry repeats the same amount. */
+function pendingAmount(card) {
+  const saved = Number(getPassRedeem(card.userId, card.consumeKey)?.amount);
+  return Number.isInteger(saved) && saved >= 1 ? saved : cardConsumeAmount(card);
 }
 
 export function createPassService({
@@ -384,17 +416,7 @@ export function createPassService({
     const [caps, product] = await Promise.all([pay.capabilities(), pay.product()]);
     const annotated = annotatePassProduct(product);
     const sellable = productSellable(annotated);
-    const engine = readPassEngineConfig();
-    annotated.charging_options = annotated.charging_options.map((opt) => {
-      const plan = planForSku(engine, opt.sku_id);
-      const windowMs = (plan && planWindowMs(plan.window)) || opt.window_ms;
-      return {
-        ...opt,
-        plan_id: plan?.id || opt.plan_id,
-        kind: plan?.kind || kindForWindow(windowMs),
-        window_ms: windowMs,
-      };
-    });
+    annotated.charging_options = offeredPassOptions(annotated);
     return {
       ok: true,
       enabled: true,
@@ -414,6 +436,21 @@ export function createPassService({
       page_return_is_not_paid: true,
       ...passPublicConfig(),
     };
+  }
+
+  async function readPlans() {
+    const pay = await requireClient();
+    const product = annotatePassProduct(await pay.product());
+    if (!productSellable(product).ok) return [];
+    return offeredPassOptions(product).map((opt) => ({
+      id: opt.plan_id,
+      name: opt.display_name,
+      kind: opt.kind,
+      price_cny: Number(opt.price),
+      window: opt.window,
+      channel: opt.channel,
+      sku_id: opt.sku_id,
+    }));
   }
 
   async function recoverUserUnlocked(userId) {
@@ -527,6 +564,11 @@ export function createPassService({
         throw err;
       }
 
+      const plan = offeredPlan(readPassEngineConfig(), skuId);
+      if (!existing && !boundLedger && (!plan || !(Number(option.price) > 0))) {
+        throw passError(409, "plan_not_offered", "此通行證方案目前不可購買。");
+      }
+
       const createdAt = existing?.createdAt || new Date(now()).toISOString();
       const ledgerId = passLedgerId(userId, idempotencyKey);
       const chargeSku = boundSku || skuId;
@@ -540,6 +582,7 @@ export function createPassService({
           userId,
           purchaseKey: idempotencyKey,
           skuId: chargeSku,
+          planId: plan?.id || null,
           displayName: chargeOption.display_name,
           quotaAmount: chargeOption.quota_amount,
           grossCny: chargeOption.price != null ? Number(chargeOption.price) : null,
@@ -881,7 +924,7 @@ export function createPassService({
     const existing = getEntitlementByRedeemKey(userId, redeem.idempotencyKey);
     if (existing) return existing;
     syncPassCards(userId);
-    const sale = oldestPaidUnredeemed(userId);
+    const sale = (redeem.passId && getPassLedger(redeem.passId)) || oldestPaidUnredeemed(userId);
     if (!sale) {
       const err = new Error("payment_unconfirmed");
       err.status = 409;
@@ -894,7 +937,8 @@ export function createPassService({
     }
     const option = sale.chargingOption || redeem.chargingOption || null;
     const cap = resolveUsageCap(sale.skuId || null);
-    const mappedPlan = planForSku(readPassEngineConfig(), sale.skuId || null);
+    const engine = readPassEngineConfig();
+    const mappedPlan = planById(engine, sale.planId) || planForSku(engine, sale.skuId || null);
     const windowMs =
       mappedPlan && planWindowMs(mappedPlan.window)
         ? planWindowMs(mappedPlan.window)
@@ -1014,7 +1058,7 @@ export function createPassService({
         throw err;
       }
 
-      const sale = oldestPaidUnredeemed(userId);
+      const sale = (prior?.passId && getPassLedger(prior.passId)) || oldestPaidUnredeemed(userId);
       if (!sale && !prior) {
         const err = new Error("payment_unconfirmed");
         err.status = 409;
@@ -1026,8 +1070,16 @@ export function createPassService({
         throw err;
       }
 
-      const access = await pay.access(userId, 1);
-      if (Number(access?.remaining || 0) < 1 && !prior) {
+      const saleCard = sale
+        ? listPassCards(userId).find((row) => row.passId === sale.id && row.state === "unused")
+        : null;
+      const amount = prior?.amount
+        ? Number(prior.amount)
+        : saleCard
+          ? cardConsumeAmount(saleCard)
+          : Math.max(1, Math.floor(Number(sale?.quotaAmount) || 1));
+      const access = await pay.access(userId, amount);
+      if (Number(access?.remaining || 0) < amount && !prior) {
         const product = annotatePassProduct(await pay.product());
         const err = new Error("purchase_required");
         err.status = 402;
@@ -1035,7 +1087,7 @@ export function createPassService({
           error: "purchase_required",
           message: "可用次數不足，請先購買通行證次數包。",
           remaining: Number(access?.remaining || 0),
-          charging_options: product.charging_options,
+          charging_options: offeredPassOptions(product),
           page_return_is_not_paid: true,
         };
         throw err;
@@ -1049,7 +1101,8 @@ export function createPassService({
       const redeemRow = savePassRedeem({
         userId,
         idempotencyKey,
-        amount: 1,
+        amount,
+        passId: prior?.passId || sale?.id || null,
         reason: prior?.reason || "cachedeep_pass_redeem",
         skuId: sale?.skuId || prior?.skuId || null,
         chargingOption: option,
@@ -1067,11 +1120,11 @@ export function createPassService({
           consumption = null;
         }
       }
-      if (!consumeConfirmed(consumption)) {
+      if (!consumeConfirmed(consumption, amount)) {
         consumption = await pay.consume({
           userId,
           idempotencyKey,
-          amount: 1,
+          amount,
           reason: redeemRow.reason,
         });
       }
@@ -1102,7 +1155,7 @@ export function createPassService({
         };
         throw err;
       }
-      if (!consumeConfirmed(consumption)) {
+      if (!consumeConfirmed(consumption, amount)) {
         appendPassEvent({
           userId,
           kind: "consume_unconfirmed",
@@ -1139,7 +1192,7 @@ export function createPassService({
         ok: true,
         already: false,
         idempotency_key: idempotencyKey,
-        consumed: 1,
+        consumed: amount,
         entitlement,
         gate: evaluatePassGate(entitlement, now()),
         page_return_is_not_paid: true,
@@ -1251,7 +1304,7 @@ export function createPassService({
     } catch {
       consumption = null;
     }
-    if (consumeConfirmed(consumption)) {
+    if (consumeConfirmed(consumption, pendingAmount(card))) {
       return { entitlement: deliverCard(card.userId, card, card.consumeKey, null) };
     }
     if (consumption?.status !== "FAILED") return { pending: true };
@@ -1270,7 +1323,7 @@ export function createPassService({
     return {
       ok: true,
       already,
-      consumed: already ? 0 : 1,
+      consumed: already ? 0 : pendingAmount(card),
       card: publicPassCard(card, entitlement, nowMs),
       queued: Boolean(entitlement?.queued) && Date.parse(entitlement.validFrom) > nowMs,
       gate: evaluatePassGate(latestEntitlement(userId, nowMs), nowMs),
@@ -1287,7 +1340,7 @@ export function createPassService({
           continue;
         }
         const consumption = await pay.consumption(userId, card.consumeKey);
-        if (consumeConfirmed(consumption)) deliverCard(userId, card, card.consumeKey, null);
+        if (consumeConfirmed(consumption, pendingAmount(card))) deliverCard(userId, card, card.consumeKey, null);
       } catch {
         /* the customer can retry the same card */
       }
@@ -1332,12 +1385,13 @@ export function createPassService({
         if (settled.refunded) throw passError(409, "card_refunded", "此卡已退款，不能啟用。");
         throw passError(409, "consume_unconfirmed", "啟用尚未確認，請稍後再按一次啟用。");
       }
+      const amount = retry ? pendingAmount(card) : cardConsumeAmount(card);
       if (!retry) {
         if (await saleRefunded(pay, caps, userId, sale)) {
           throw passError(409, "card_refunded", "此卡已退款，不能啟用。");
         }
-        const access = await pay.access(userId, 1);
-        if (Number(access?.remaining || 0) < 1) {
+        const access = await pay.access(userId, amount);
+        if (Number(access?.remaining || 0) < amount) {
           throw passError(402, "purchase_required", "可用卡片不足，請先購買。", {
             remaining: Number(access?.remaining || 0),
           });
@@ -1350,7 +1404,7 @@ export function createPassService({
         userId,
         idempotencyKey: consumeKey,
         cardId: card.id,
-        amount: 1,
+        amount,
         reason: "cachedeep_pass_card",
         skuId: card.skuId || null,
         createdAt: getPassRedeem(userId, consumeKey)?.createdAt || new Date(now()).toISOString(),
@@ -1368,12 +1422,12 @@ export function createPassService({
           consumption = null;
         }
       }
-      if (!consumeConfirmed(consumption) && !priorFailed) {
+      if (!consumeConfirmed(consumption, amount) && !priorFailed) {
         try {
           consumption = await pay.consume({
             userId,
             idempotencyKey: consumeKey,
-            amount: 1,
+            amount,
             reason: "cachedeep_pass_card",
           });
         } catch {
@@ -1407,7 +1461,7 @@ export function createPassService({
           reason_code: consumption.reason_code || null,
         });
       }
-      if (!consumeConfirmed(consumption)) {
+      if (!consumeConfirmed(consumption, amount)) {
         appendPassEvent({
           passId: card.passId,
           userId,
@@ -1495,6 +1549,7 @@ export function createPassService({
   return {
     readCapabilities,
     readProduct,
+    readPlans,
     accessFor,
     purchase,
     queryTransaction,

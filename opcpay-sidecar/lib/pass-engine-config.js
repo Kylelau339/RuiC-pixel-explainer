@@ -1,7 +1,7 @@
 /**
  * Hot-reloaded pass engine config. Prices, multipliers, and caps live here.
  * Logic reads this file; it does not hardcode sell prices.
- * Missing file is seeded with unpublished day-card drafts.
+ * Missing file is seeded with the two live CacheDeep 通行证 day cards mapped.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -78,7 +78,9 @@ export function defaultPassEngineConfig() {
         hard_usd: 10,
         max_input: 128000,
       }),
-      dayPlan("day_std", "日卡標準", 7.9, {
+      dayPlan("day_std", "A 性价比 - 日卡", 9.9, {
+        published: true,
+        sku_id: "S0806000221850007",
         route: "eco",
         concurrency: 2,
         tok_s: 60,
@@ -87,7 +89,9 @@ export function defaultPassEngineConfig() {
         hard_usd: 25,
         max_input: 128000,
       }),
-      dayPlan("day_fast", "日卡高速", 16.9, {
+      dayPlan("day_fast", "B 开发者高速 - 日卡", 19.9, {
+        published: true,
+        sku_id: "S0806000221850008",
         route: "fast_then_eco",
         concurrency: 4,
         tok_s: 150,
@@ -182,6 +186,7 @@ export function validatePassEngineConfig(input) {
   const planSource = plansIn || base.plans;
   const plans = [];
   const seen = new Set();
+  const seenSkus = new Set();
   for (const raw of planSource) {
     const id = String(raw?.id || "").trim();
     if (!id || seen.has(id)) {
@@ -200,7 +205,11 @@ export function validatePassEngineConfig(input) {
     const price = raw.price_cny == null || raw.price_cny === "" ? null : Number(raw.price_cny);
     const hard = Number(raw.hard_usd);
     const published = raw.published === true;
-    if (published && (!(price > 0) || !(hard > 0))) {
+    const skuId = raw.sku_id ? String(raw.sku_id).trim().slice(0, 80) || null : null;
+    if (skuId && seenSkus.has(skuId)) errors.push(`sku_id:${skuId}`);
+    if (skuId) seenSkus.add(skuId);
+    // A mapped plan takes its price from OPCPay, so a local price is optional.
+    if (published && ((!skuId && !(price > 0)) || !(hard > 0))) {
       errors.push(`publish:${id}`);
     }
     plans.push({
@@ -221,7 +230,7 @@ export function validatePassEngineConfig(input) {
       eco_tok_s: raw.eco_tok_s == null ? null : Math.max(1, Math.floor(num(raw.eco_tok_s, 1))),
       throttle_usd: raw.throttle_usd == null ? null : Math.max(0, num(raw.throttle_usd, 0)),
       prefer_plus: raw.prefer_plus === true,
-      sku_id: raw.sku_id ? String(raw.sku_id).slice(0, 80) : null,
+      sku_id: skuId,
     });
   }
   const alert = num(src.pool?.alert_pct, base.pool.alert_pct);
@@ -350,17 +359,12 @@ export function planForSku(config, skuId) {
   return (config.plans || []).find((plan) => plan.sku_id && plan.sku_id === skuId) || null;
 }
 
-/** Customer-safe plan cards. No upstream names, no dollar caps. */
-export function publicPublishedPlans(config = readPassEngineConfig()) {
-  return (config.plans || [])
-    .filter((plan) => plan.published && plan.price_cny > 0)
-    .map((plan) => ({
-      id: plan.id,
-      name: plan.name,
-      kind: plan.kind,
-      price_cny: plan.price_cny,
-      window: plan.window,
-      channel: plan.route === "fast_then_eco" ? "高速通道" : "標準暢用通道",
-      sku_id: plan.sku_id,
-    }));
+/** The plan a live OPCPay SKU may be sold as. */
+export function offeredPlan(config, skuId) {
+  const plan = planForSku(config, skuId);
+  return plan?.published && plan.hard_usd > 0 ? plan : null;
+}
+
+export function planChannel(plan) {
+  return plan.route === "fast_then_eco" ? "高速通道" : "標準暢用通道";
 }

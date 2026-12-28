@@ -3398,6 +3398,21 @@ async function postPassAdmin(path, body) {
 }
 
 function bindPassEngineAdmin() {
+  $("#passPlanAdd")?.addEventListener("click", () => {
+    try {
+      const cfg = collectPassEngineConfig();
+      const template = cfg.plans.find((plan) => plan.kind === "month") || cfg.plans[0] || {};
+      let n = 1;
+      while (cfg.plans.some((plan) => plan.id === `plan_${n}`)) n += 1;
+      cfg.plans = [
+        ...cfg.plans,
+        { ...template, id: `plan_${n}`, kind: "month", window: "30d", name: "月卡", published: false, price_cny: null, sku_id: null },
+      ];
+      paintPassPlanEditor(cfg);
+    } catch (e) {
+      if ($("#passEngineNote")) $("#passEngineNote").textContent = e.message || "無法新增方案";
+    }
+  });
   $("#passEngineSave")?.addEventListener("click", async () => {
     try {
       await payAdminFetch("/admin/passes/engine", { method: "PUT", body: { config: collectPassEngineConfig() } });
@@ -3449,24 +3464,13 @@ async function loadPassEngine() {
   if ($("#passAlertPct")) $("#passAlertPct").value = cfg.pool?.alert_pct ?? "";
   if ($("#passPaygSlots")) $("#passPaygSlots").value = cfg.payg?.reserved_slots ?? "";
   if ($("#passAbuseReq")) $("#passAbuseReq").value = cfg.abuse?.min_requests ?? "";
-  const editor = $("#passPlanEditor");
-  if (editor) {
-    editor.innerHTML = "";
-    (cfg.plans || []).forEach((plan) => {
-      const row = document.createElement("div");
-      row.className = "cd-admin_actions";
-      row.dataset.planId = plan.id;
-      row.innerHTML = `<strong>${plan.id}</strong>
-        <label>名稱 <input data-k="name" value="${String(plan.name || "").replace(/"/g, "")}" /></label>
-        <label>CNY <input data-k="price_cny" type="number" step="0.1" value="${plan.price_cny ?? ""}" /></label>
-        <label>上架 <input data-k="published" type="checkbox" ${plan.published ? "checked" : ""} /></label>
-        <label>軟上限 <input data-k="soft_usd" type="number" step="0.1" value="${plan.soft_usd ?? ""}" /></label>
-        <label>硬上限 <input data-k="hard_usd" type="number" step="0.1" value="${plan.hard_usd ?? ""}" /></label>
-        <label>tok/s <input data-k="tok_s" type="number" value="${plan.tok_s ?? ""}" /></label>
-        <label>SKU <input data-k="sku_id" value="${String(plan.sku_id || "").replace(/"/g, "")}" /></label>`;
-      editor.appendChild(row);
-    });
+  const live = $("#passLiveOptions");
+  if (live) {
+    live.textContent = Array.isArray(data.live_options)
+      ? `OPCPay 現有 SKU：${data.live_options.map((o) => `${o.sku_id} ${o.display_name} ¥${o.price}（${o.quota_amount} 次）`).join("；") || "無"}`
+      : "暫時無法讀取 OPCPay SKU。";
   }
+  paintPassPlanEditor(cfg);
   const audit = $("#passAuditBox");
   if (audit) {
     audit.hidden = false;
@@ -3474,6 +3478,37 @@ async function loadPassEngine() {
   }
   window.__passEngineConfig = cfg;
   window.__passEngineReady = true;
+}
+
+function paintPassPlanEditor(cfg) {
+  const editor = $("#passPlanEditor");
+  if (editor) {
+    editor.innerHTML = "";
+    (cfg.plans || []).forEach((plan) => {
+      const row = document.createElement("div");
+      row.className = "cd-admin_actions";
+      row.dataset.planId = plan.id;
+      const pick = (key, current, choices) =>
+        `<select data-k="${key}">${choices
+          .map(([v, label]) => `<option value="${v}"${v === current ? " selected" : ""}>${label}</option>`)
+          .join("")}</select>`;
+      row.innerHTML = `<strong>${escapeHtml(String(plan.id))}</strong>
+        <label>名稱 <input data-k="name" value="${escapeHtml(String(plan.name || ""))}" /></label>
+        <label>類型 ${pick("kind", plan.kind, Object.entries(ADMIN_CARD_KIND))}</label>
+        <label>時效 ${pick("window", plan.window, ["5h", "24h", "7d", "30d"].map((w) => [w, w]))}</label>
+        <label>通道 ${pick("route", plan.route, [["eco", "標準"], ["fast_then_eco", "高速"]])}</label>
+        <label>CNY <input data-k="price_cny" type="number" step="0.1" value="${plan.price_cny ?? ""}" /></label>
+        <label>上架 <input data-k="published" type="checkbox" ${plan.published ? "checked" : ""} /></label>
+        <label>軟上限 <input data-k="soft_usd" type="number" step="0.1" value="${plan.soft_usd ?? ""}" /></label>
+        <label>硬上限 <input data-k="hard_usd" type="number" step="0.1" value="${plan.hard_usd ?? ""}" /></label>
+        <label>tok/s <input data-k="tok_s" type="number" value="${plan.tok_s ?? ""}" /></label>
+        <label>SKU <input data-k="sku_id" value="${String(plan.sku_id || "").replace(/"/g, "")}" /></label>`;
+      row.querySelector('[data-k="kind"]').addEventListener("change", (event) => {
+        row.querySelector('[data-k="window"]').value = { day: "24h", week: "7d", month: "30d" }[event.target.value];
+      });
+      editor.appendChild(row);
+    });
+  }
 }
 
 function collectPassEngineConfig() {
@@ -3504,6 +3539,9 @@ function collectPassEngineConfig() {
     return {
       ...plan,
       name: val("name")?.value || plan.name,
+      kind: val("kind")?.value || plan.kind,
+      window: val("window")?.value || plan.window,
+      route: val("route")?.value || plan.route,
       price_cny: val("price_cny")?.value === "" ? null : Number(val("price_cny")?.value),
       published: Boolean(val("published")?.checked),
       soft_usd: Number(val("soft_usd")?.value),

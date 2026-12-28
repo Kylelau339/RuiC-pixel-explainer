@@ -11,7 +11,7 @@ import {
   listPassLedger,
   savePassLedger,
 } from "./pass-store.js";
-import { createPassService, evaluatePassGate } from "./pass-service.js";
+import { annotatePassProduct, createPassService, evaluatePassGate } from "./pass-service.js";
 import { cardEntitlement, publicPassCard, syncPassCards } from "./pass-cards.js";
 import { appendPassAudit, readPassEngineConfig } from "./pass-engine-config.js";
 import { resolvePayUserId } from "./session.js";
@@ -347,4 +347,19 @@ export function userPassSummary(apiUserId) {
     pass_id: active?.id || latest?.id || null,
     gate,
   };
+}
+
+/** Live OPCPay SKUs an admin can map to a plan. Null when they cannot be read. */
+export async function livePassOptions(client = createPassClient()) {
+  if (!client) return null;
+  try {
+    return annotatePassProduct(await client.product()).charging_options.map((opt) => ({
+      sku_id: opt.sku_id,
+      display_name: opt.display_name,
+      price: opt.price,
+      quota_amount: opt.quota_amount,
+    }));
+  } catch {
+    return null;
+  }
 }

@@ -1,5 +1,5 @@
 /**
- * 卡包: one card per paid count. A card waits unused until the customer
+ * 卡包: one card per paid purchase. A card waits unused until the customer
  * activates it. Windows live on the entitlement rows that /v1 enforces.
  */
 import { createHash } from "node:crypto";
@@ -16,11 +16,10 @@ import {
   savePassLedger,
   updatePassCard,
 } from "./pass-store.js";
-import { planById, planForSku, readPassEngineConfig, windowMs as planWindowMs } from "./pass-engine-config.js";
+import { planById, planChannel, planForSku, readPassEngineConfig, windowMs as planWindowMs } from "./pass-engine-config.js";
 import { windowMsFromOption } from "./pass-config.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const MAX_CARDS_PER_SALE = 100;
 
 function digest(value) {
   return createHash("sha256").update(value).digest("hex").slice(0, 32);
@@ -56,40 +55,44 @@ export function cardPlan(card, config = readPassEngineConfig()) {
   };
 }
 
-function saleCardCount(sale) {
-  const n = Math.floor(Number(sale.quotaAmount || 1));
-  if (!Number.isFinite(n) || n < 1) return 1;
-  return Math.min(n, MAX_CARDS_PER_SALE);
+function countOf(value) {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 1 ? n : 1;
 }
 
-/** Save the cards of one paid sale. Repeating this never adds cards. */
+/** Counts one card spends when activated: the count its purchase credited. */
+export function cardConsumeAmount(card) {
+  if (card.consumeAmount != null) return countOf(card.consumeAmount);
+  const siblings = listPassCards(card.userId).filter((row) => row.passId === card.passId);
+  if (siblings.length > 1) return 1;
+  return countOf(getPassLedger(card.passId)?.quotaAmount);
+}
+
+/** Save the one card of a paid sale. Repeating this never adds cards. */
 export function issuePassCards(sale, config = readPassEngineConfig()) {
   if (!sale?.paidAt || !sale.userId || !sale.id) return [];
-  const count = saleCardCount(sale);
-  const existing = new Set(listPassCards(sale.userId).map((card) => card.id));
-  const fresh = [];
-  for (let i = 0; i < count; i += 1) {
-    const id = passCardId(sale.id, i);
-    if (existing.has(id)) continue;
-    const base = { skuId: sale.skuId || null, windowMs: sale.windowMs || null };
-    const { plan, windowMs, kind } = cardPlan(base, config);
-    fresh.push({
+  const id = passCardId(sale.id, 0);
+  if (getPassCard(id)) return [];
+  const base = { skuId: sale.skuId || null, planId: sale.planId || null, windowMs: sale.windowMs || null };
+  const { plan, windowMs, kind } = cardPlan(base, config);
+  const added = insertPassCards([
+    {
       id,
       userId: sale.userId,
       passId: sale.id,
       purchaseKey: sale.purchaseKey || null,
-      index: i,
+      index: 0,
       skuId: base.skuId,
       planId: plan?.id || null,
       kind,
       windowMs,
-      displayName: sale.displayName || plan?.name || null,
+      consumeAmount: countOf(sale.quotaAmount),
+      displayName: String(sale.displayName || "").trim() || plan?.name || null,
       paidAt: sale.paidAt,
       state: "unused",
       attempt: 0,
-    });
-  }
-  const added = insertPassCards(fresh);
+    },
+  ]);
   if (added.length) {
     appendPassEvent({ passId: sale.id, userId: sale.userId, kind: "cards_issued", count: added.length });
   }
@@ -231,7 +234,7 @@ export function publicPassCard(card, entitlement, nowMs, config = readPassEngine
     name: card.displayName || plan?.name || null,
     plan_id: plan?.id || null,
     sku_id: card.skuId || null,
-    channel: plan ? (plan.route === "fast_then_eco" ? "高速通道" : "標準暢用通道") : null,
+    channel: plan ? planChannel(plan) : null,
     window_ms: ent?.windowMs || windowMs,
     paid_at: card.paidAt || null,
     activated_at: card.activatedAt || null,

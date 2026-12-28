@@ -22,6 +22,15 @@ const { createPassService, evaluatePassGate, annotatePassProduct } = await impor
 );
 const { getCreditBalance, listOrders, paidCumulativeDeep } = await import("./store.js");
 
+const { defaultPassEngineConfig, writePassEngineConfig } = await import("./pass-engine-config.js");
+const mapped = defaultPassEngineConfig();
+mapped.plans = mapped.plans.map((plan) => {
+  if (plan.id === "day_std") return { ...plan, sku_id: "sku_live_a", published: true };
+  if (plan.id === "day_fast") return { ...plan, sku_id: "sku_live_b", published: true };
+  return plan;
+});
+writePassEngineConfig(mapped, "test");
+
 function caps(overrides = {}) {
   return {
     capabilities: {
@@ -102,11 +111,12 @@ function mockClient(state) {
       if (state.consumeMode === "unknown") {
         return { status: "UNKNOWN", confirmed: false, idempotency_key: input.idempotencyKey };
       }
-      state.remaining = Math.max(0, state.remaining - 1);
+      state.remaining = Math.max(0, state.remaining - input.amount);
+      state.lastAmount = input.amount;
       return {
         status: "SUCCEEDED",
         confirmed: true,
-        consumed: 1,
+        consumed: input.amount,
         quota_unit: "COUNT",
         idempotency_key: input.idempotencyKey,
       };
@@ -117,7 +127,7 @@ function mockClient(state) {
         return {
           status: "SUCCEEDED",
           confirmed: true,
-          consumed: 1,
+          consumed: state.lastAmount || 1,
           quota_unit: "COUNT",
           idempotency_key: key,
         };
@@ -246,7 +256,8 @@ async function buyAndPay(service, state, userId, key, skuId = "sku_live_a") {
     callbackURL: "https://cachedeep.com/console?tab=credits&pass=return",
   });
   state.txStatus = "PAID";
-  state.remaining = Math.max(1, Number(state.remaining || 0));
+  const credited = state.product.charging_options.find((row) => row.sku_id === skuId)?.quota_amount || 1;
+  state.remaining = Math.max(credited, Number(state.remaining || 0));
   const paid = await service.queryTransaction({
     userId,
     idempotencyKey: key,
@@ -430,7 +441,7 @@ await test("recover records a paid pass after the browser never polls", async ()
   assert.equal(redeemed.consumed, 1);
 });
 
-await test("redeem uses the paid package window and SKU cap", async () => {
+await test("redeem uses the mapped plan window and SKU cap", async () => {
   process.env.CD_PASS_SKU_CAPS = JSON.stringify({ sku_live_b: 7 });
   const state = {
     caps: caps(),
@@ -452,7 +463,8 @@ await test("redeem uses the paid package window and SKU cap", async () => {
     idempotencyKey: "passrdm_window",
   });
   assert.equal(redeemed.entitlement.usageCap, 7);
-  assert.equal(Date.parse(redeemed.entitlement.validUntil) - nowMs, 12 * 60 * 60 * 1000);
+  assert.equal(Date.parse(redeemed.entitlement.validUntil) - nowMs, 24 * 60 * 60 * 1000);
+  assert.equal(redeemed.consumed, 2);
   delete process.env.CD_PASS_SKU_CAPS;
 });
 
@@ -980,7 +992,6 @@ await test("expiry snapshot is not replaced by a later live balance", async () =
 });
 
 await test("redeem maps each paid sku to its plan", async () => {
-  const { defaultPassEngineConfig, writePassEngineConfig } = await import("./pass-engine-config.js");
   const { admitPassRequest } = await import("./pass-admit.js");
   const { releasePassSlot } = await import("./pass-slots.js");
   const config = defaultPassEngineConfig();

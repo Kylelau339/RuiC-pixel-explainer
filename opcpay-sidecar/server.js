@@ -15,6 +15,7 @@ import { startPassRecover } from "./lib/pass-recover.js";
 import {
   buildPassSummary,
   listAdminPasses,
+  livePassOptions,
   getAdminPass,
   refundAdminCard,
   userPassSummary,
@@ -222,7 +223,6 @@ import {
   readPassEngineConfig,
   writePassEngineConfig,
   readPassAudit,
-  publicPublishedPlans,
 } from "./lib/pass-engine-config.js";
 import { sharedPoolState } from "./lib/pass-pool.js";
 import {
@@ -3174,7 +3174,7 @@ async function handler(req, res) {
         pool,
         audit: readPassAudit(40),
         reset_cards: listResetCards(),
-        published_plans: publicPublishedPlans(config),
+        live_options: await livePassOptions(),
         pilot: {
           official_micro_usd_24h: day.official_micro_usd,
           cache_hit_pct: hitPct,

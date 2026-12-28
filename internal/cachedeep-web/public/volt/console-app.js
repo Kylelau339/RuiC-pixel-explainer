@@ -2294,10 +2294,10 @@ function paintPassPacks() {
     btn.setAttribute("role", "option");
     btn.setAttribute("aria-selected", selectedPassSku === pack.skuId ? "true" : "false");
     if (selectedPassSku === pack.skuId) btn.classList.add("is-selected");
-    const count = Number(pack.counts || 1);
     const hint = [
       pack.windowMs ? formatDuration(pack.windowMs, t) : "",
-      count === 1 ? t("console.pass.countOne") : t("console.pass.counts", { n: count }),
+      t("console.pass.countOne"),
+      pack.channel || "",
     ].filter(Boolean).join(" · ");
     btn.innerHTML = `
       <span class="cd-pack-tile_badge">${escapeHtml(passKindLabel(pack.kind))}</span>
@@ -2467,7 +2467,7 @@ async function refreshPassPanel(user) {
       skuId: opt.sku_id,
       name: opt.display_name || opt.sku_id,
       cny: opt.price,
-      counts: opt.quota_amount,
+      channel: opt.channel || "",
       kind: opt.kind,
       windowMs: opt.window_ms,
     }));

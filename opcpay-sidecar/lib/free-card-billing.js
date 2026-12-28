@@ -17,6 +17,8 @@ import {
   creditNewApiQuota,
   getUserById,
 } from "./newapi.js";
+import { passClaimedLogIds, passHoldCoversLog } from "./pass-wallet.js";
+import { passUsageLogIds } from "./pass-usage-ledger.js";
 
 const DEFAULT_INTERVAL_MS = 2 * 60 * 1000; // 2 min
 
@@ -72,6 +74,9 @@ export async function processActiveCard(card) {
   let failed = 0;
   const details = [];
 
+  const passLogs = passClaimedLogIds();
+  const passUsage = passUsageLogIds(userId);
+
   for (const log of logs.items) {
     // Only logs for this user in the window
     if (String(log.user_id) !== String(userId) && log.username !== username) {
@@ -88,6 +93,11 @@ export async function processActiveCard(card) {
     }
     const logId = log.id;
     if (logId == null) {
+      skipped += 1;
+      continue;
+    }
+    // Usage a pass refunded, or may still refund, earns no rebate.
+    if (passLogs.has(String(logId)) || passUsage.has(String(logId)) || passHoldCoversLog(userId, log)) {
       skipped += 1;
       continue;
     }

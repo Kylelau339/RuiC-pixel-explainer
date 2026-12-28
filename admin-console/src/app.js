@@ -603,7 +603,7 @@ export function createApp(cfg) {
     const flash = pool.multipliers[UPSTREAM_1214]?.plan, eco = pool.multipliers[ECO_MODEL]?.plan;
     if (flash == null || eco == null) return;
     if (config.multipliers?.flash_1214 === flash && config.multipliers?.eco === eco) return;
-    await passes.saveEngine({ ...config, multipliers: { ...config.multipliers, flash_1214: flash, eco } });
+    await passes.saveEngine({ ...config, multipliers: { ...config.multipliers, flash_1214: flash, eco } }, "console-sync");
   }
   get("/passes", async ({ q }) => {
     const v = await passes.view(q);
@@ -611,8 +611,8 @@ export function createApp(cfg) {
     const pool = upstream.state().pools[0];
     return { ...v, shared: { flash_1214: pool.multipliers[UPSTREAM_1214]?.plan ?? null, eco: pool.multipliers[ECO_MODEL]?.plan ?? null } };
   });
-  put("/passes/engine", async ({ body }) => {
-    const saved = await passes.saveEngine(body.config);
+  put("/passes/engine", async ({ body, session }) => {
+    const saved = await passes.saveEngine(body.config, who(session));
     const pool = upstream.state().pools[0];
     const m = saved?.multipliers || {};
     const next = structuredClone(pool.multipliers);
@@ -620,15 +620,19 @@ export function createApp(cfg) {
     if (m.eco != null && next[ECO_MODEL]) next[ECO_MODEL].plan = m.eco;
     upstream.savePool({ multipliers: next }, pool.id);
     return { config: saved };
-  }, live("passes.engine", owner({ before: () => { const c = passes.engineFile(); return c && { multipliers: c.multipliers, pool: c.pool, plans: (c.plans || []).map((p) => `${p.id}:${p.price_cny}:${p.published ? "on" : "off"}`) }; } })));
+  }, live("passes.engine", owner({ before: () => { const c = passes.engineFile(); return c && { multipliers: c.multipliers, pool: c.pool, plans: (c.plans || []).map((p) => `${p.id}:${p.sku_id || "-"}:${p.published ? "on" : "off"}`) }; } })));
   post("/passes/sync", async () => {
     await syncPassMultipliers(upstream.state().pools[0]);
-    await passes.syncResets(upstream.view().accounts);
+    const accounts = upstream.view().accounts;
+    await passes.syncResets(accounts);
+    await passes.syncChannels(accounts);
     return { ok: true };
   }, live("passes.sync", owner()));
   get("/passes/:id", ({ params }) => passes.detail(params.id));
-  post("/passes/grant", ({ body }) => passes.act("grant", body), live("passes.grant", owner({ idem: true })));
-  for (const a of ["pause", "extend", "revoke", "reset-card"]) post(`/passes/${a}`, ({ body }) => passes.act(a, body), live(`passes.${a}`, a === "revoke" || a === "extend" ? owner() : {}));
+  post("/passes/grant", ({ body, session }) => passes.act("grant", body, who(session)), live("passes.grant", owner({ idem: true })));
+  // Voiding a refunded card moves money, so it needs the owner and a fresh verification, like refunds.
+  post("/passes/refund-card", ({ body, session }) => passes.act("refund-card", body, who(session)), live("passes.refund_card", owner({ stepUp: true })));
+  for (const a of ["pause", "extend", "revoke", "reset-card"]) post(`/passes/${a}`, ({ body, session }) => passes.act(a, body, who(session)), live(`passes.${a}`, a === "revoke" || a === "extend" ? owner() : {}));
 
   // ---------- models ----------
   get("/models", async ({ q }) => {
@@ -1178,7 +1182,12 @@ export function createApp(cfg) {
     every("quota", 60000, () => upstream.quota.scan());
     if (upstream.odQuota.enabled) every("od_quota", 60000, () => upstream.odQuota.tick());
     every("models", 60000, () => { models.adoptExternal(); return cfg.writes ? models.reconcile() : null; });
-    every("passes", 15 * 60000, () => (cfg.writes ? passes.syncResets(upstream.view().accounts) : null));
+    every("passes", 15 * 60000, async () => {
+      if (!cfg.writes) return null;
+      const accounts = upstream.view().accounts;
+      await passes.syncResets(accounts);
+      return passes.syncChannels(accounts);
+    });
     every("backup", 6 * 3600e3, () => store.backup());
   }
 

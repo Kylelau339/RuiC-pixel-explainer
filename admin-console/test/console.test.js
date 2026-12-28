@@ -585,3 +585,116 @@ describe("prelaunch hardening", () => {
     assert.equal((await d("POST", "/login", { username: "owner", password: "correct-horse-battery" }, from("8.8.8.8"))).status, 200);
   });
 });
+
+describe("pass card wallet", () => {
+  const pw = { confirmPassword: "correct-horse-battery" };
+  const iso = (ms) => new Date(ms).toISOString();
+
+  /** A sidecar that serves the pass admin routes and records what the console sends. */
+  function passSidecar(f, cards) {
+    const sent = [];
+    f.fake.ops = () => ({ ok: true, features: ["refunds"] });
+    f.fake.routes = {
+      "/api/pay/admin/passes/summary": () => ({ ok: true, configured: false, key_present: true, switched_on: false, today: { count: 0 }, month: { count: 0, by_sku: [] }, failures: {} }),
+      "/api/pay/admin/passes": () => ({ ok: true, passes: [] }),
+      "/api/pay/admin/passes/engine": () => ({ ok: true, config: { plans: [], pool: { channels: {} }, multipliers: {} }, pool: { window_7d: {}, window_5h: {} }, live_options: [{ sku_id: "S1", display_name: "A 性价比 - 日卡", price: 9.9 }] }),
+      "/api/pay/admin/passes/order-card/ord_pass_1": () => ({ ok: true, user_id: "cd_uid_2", card: cards.one }),
+      "/api/pay/admin/passes/order-card/ord_pass_2": () => ({ ok: true, user_id: "cd_uid_2", card: cards.two }),
+      "/api/pay/admin/passes/refund-card": (b) => { sent.push(b); return { ok: true, already: false }; },
+      "/api/pay/admin/refunds/ord_pass_1": () => ({ ok: true, refund: { orderId: "ord_pass_1", status: "refunded", amount: 9.9, debits: [] } }),
+      "/api/pay/admin/refunds/ord_pass_2": () => ({ ok: true, refund: { orderId: "ord_pass_2", status: "refunded", amount: 19.9, debits: [] } }),
+    };
+    return sent;
+  }
+
+  test("the card wallet shows every state and actions target the sidecar's entitlement", async () => {
+    const f = await fixture();
+    try {
+      const c = await f.operator();
+      const now = Date.now();
+      passSidecar(f, {});
+      f.write("opcpay-sidecar/data/pass-cards.json", { cards: [
+        { id: "card_unused", userId: "cd_uid_2", passId: "p1", planId: "day_std", displayName: "A 性价比 - 日卡", kind: "day", paidAt: iso(now - 3600e3), state: "unused" },
+        { id: "card_active", userId: "cd_uid_2", passId: "p2", planId: "day_std", displayName: "A 性价比 - 日卡", kind: "day", paidAt: iso(now - 7200e3), state: "activated" },
+        { id: "card_queued", userId: "cd_uid_2", passId: "p3", planId: "day_fast", displayName: "B 开发者高速 - 日卡", kind: "day", paidAt: iso(now - 600e3), state: "activated" },
+        { id: "card_expired", userId: "cd_uid_2", passId: "p4", planId: "day_std", kind: "day", paidAt: iso(now - 3 * 86400e3), state: "activated" },
+        { id: "card_refunded", userId: "cd_uid_2", passId: "p5", planId: "day_std", kind: "day", paidAt: iso(now - 86400e3), state: "refunded", refundReason: "客戶要求" },
+      ] });
+      f.write("opcpay-sidecar/data/pass-entitlements.json", { byUser: { cd_uid_2: [
+        { id: "e_active", cardId: "card_active", planId: "day_std", validFrom: iso(now - 3600e3), validUntil: iso(now + 3600e3) },
+        { id: "e_queued", cardId: "card_queued", planId: "day_fast", queued: true, validFrom: iso(now + 3600e3), validUntil: iso(now + 27 * 3600e3) },
+        { id: "e_expired", cardId: "card_expired", planId: "day_std", validFrom: iso(now - 2 * 86400e3), validUntil: iso(now - 86400e3) },
+      ] } });
+      const v = (await c("GET", "/passes")).json;
+      assert.equal(v.available, true);
+      assert.equal(v.summary.switched_on, false);
+      assert.deepEqual(Object.fromEntries(v.cards.map((x) => [x.id, x.status])), { card_active: "active", card_queued: "queued", card_unused: "unused", card_refunded: "refunded", card_expired: "expired" });
+      assert.equal(v.cards.find((x) => x.id === "card_unused").refundable, true);
+      assert.equal(v.cards.find((x) => x.id === "card_active").refundable, false);
+      assert.deepEqual(v.entitlements.filter((e) => e.current).map((e) => e.id), ["e_active"]);
+      assert.equal(v.entitlements.find((e) => e.id === "e_queued").status, "queued");
+      assert.equal(v.engine.liveOptions[0].display_name, "A 性价比 - 日卡");
+      assert.deepEqual((await c("GET", "/customers/2")).json.passes.map((e) => e.status).sort(), ["active", "expired", "queued"]);
+    } finally { f.close(); }
+  });
+
+  test("card refunds need the owner and verification, and pass order refunds void only that order's unused card", async () => {
+    const f = await fixture();
+    try {
+      const c = await f.operator();
+      const op = await f.operator("helper", "operator");
+      const sent = passSidecar(f, {
+        one: { id: "card_one", status: "unused", refundable: true },
+        two: { id: "card_two", status: "active", refundable: false },
+      });
+      f.write("opcpay-sidecar/data/pass-cards.json", { cards: [{ id: "card_one", userId: "cd_uid_2", passId: "p1", state: "unused", paidAt: new Date().toISOString() }] });
+      const at = new Date().toISOString();
+      f.write("opcpay-sidecar/data/orders.json", { orders: [
+        { id: "ord_pass_1", rail: "opcpay", product: "pass", status: "paid", currency: "CNY", gross: 9.9, deep: 0, userId: "cd_uid_2", idempotencyKey: "pass:cd_uid_2:k1", purchaseKey: "k1", createdAt: at },
+        { id: "ord_pass_2", rail: "opcpay", product: "pass", status: "paid", currency: "CNY", gross: 19.9, deep: 0, userId: "cd_uid_2", idempotencyKey: "pass:cd_uid_2:k2", purchaseKey: "k2", createdAt: at },
+      ] });
+      f.app.ledger.invalidate();
+      const body = { userId: 2, cardId: "card_one", reason: "客戶要求" };
+      assert.equal((await op("POST", "/passes/refund-card", { ...body, ...pw })).status, 403);
+      assert.equal((await c("POST", "/passes/refund-card", body)).json.error, "step_up_required");
+      assert.equal((await c("POST", "/passes/refund-card", { ...body, reason: "", ...pw })).json.error, "reason_required");
+      assert.equal((await c("POST", "/passes/refund-card", { ...body, ...pw })).status, 200);
+      assert.deepEqual(sent.at(-1), { user_id: "cd_uid_2", card_id: "card_one", reason: "客戶要求", by: "owner" });
+      const passCall = f.calls.find((x) => x.path === "/api/pay/admin/passes/refund-card");
+      assert.ok(String(passCall.headers["x-cd-console-token"] || "").length >= 32, "pass admin calls carry the console token");
+
+      const one = (await c("POST", "/orders/ord_pass_1/refund", { note: "重複購買", ...pw })).json;
+      assert.equal(one.refund.status, "refunded");
+      assert.deepEqual(one.cardRefund, { refunded: true, cardId: "card_one", status: "refunded" });
+      assert.equal(sent.at(-1).card_id, "card_one");
+      const before = sent.length;
+      const two = (await c("POST", "/orders/ord_pass_2/refund", { note: "重複購買", ...pw })).json;
+      assert.equal(two.refund.status, "refunded");
+      assert.equal(two.cardRefund.refunded, false);
+      assert.equal(two.cardRefund.reason, "card_not_refundable");
+      assert.equal(sent.length, before, "an activated card is never voided and no pass is revoked");
+      assert.ok(!f.calls.some((x) => x.path === "/api/pay/admin/passes/revoke"));
+    } finally { f.close(); }
+  });
+
+  test("upstream account tiers sync into the pass pool channel map only when they change", async () => {
+    const f = await fixture();
+    try {
+      const c = await f.operator();
+      passSidecar(f, {});
+      const saved = [];
+      f.fake.routes["/api/pay/admin/passes/engine"] = (b, method) => { if (method === "PUT") saved.push(b); return { ok: true, config: { plans: [], pool: { channels: {} }, multipliers: {} }, pool: {} }; };
+      f.write("opcpay-sidecar/data/pass-engine.json", { plans: [], multipliers: { flash_1214: 0.42, eco: 0.27 }, pool: { channels: { 1: { tier: "plus", credits_7d: 20, credits_5h: null } } } });
+      assert.equal((await c("POST", "/passes/sync")).status, 200);
+      const last = saved.at(-1);
+      assert.deepEqual(last.config.pool.channels["1"], { tier: "plus", credits_7d: 20, credits_5h: null });
+      assert.deepEqual(last.config.pool.channels["2"], { tier: "plus", credits_7d: 20, credits_5h: null });
+      assert.equal(last.by, "console-sync");
+      // The fake sidecar does not persist writes, so store what it was sent.
+      f.write("opcpay-sidecar/data/pass-engine.json", last.config);
+      const n = saved.length;
+      assert.equal((await c("POST", "/passes/sync")).status, 200);
+      assert.equal(saved.length, n, "nothing changed, nothing written");
+    } finally { f.close(); }
+  });
+});

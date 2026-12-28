@@ -2,7 +2,7 @@
  * CacheDeep live announcement bar + loud cache-hit free promo band.
  * Reads GET /api/site-config (no reboot). Optional session dismiss.
  */
-import { t, getLang } from "./i18n.js?v=prelaunch-01";
+import { t, getLang } from "./i18n.js?v=passes-01";
 
 const CONFIG_URL = "/api/site-config";
 const DISMISS_PREFIX = "cd_announce_dismiss_v1:";

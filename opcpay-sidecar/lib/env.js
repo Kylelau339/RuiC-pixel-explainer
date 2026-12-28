@@ -8,6 +8,7 @@ import path from "node:path";
 const DEFAULT_SECRETS = "/opt/cachedeep/secrets/opcpay.env";
 const SESSION_SECRETS = "/opt/cachedeep/secrets/opcpay-session.env";
 const STRIPE_SECRETS = "/opt/cachedeep/secrets/stripe.env";
+const PASS_SECRETS = "/opt/cachedeep/secrets/opcpay-pass.env";
 
 /**
  * Parse KEY=VALUE lines into process.env (does not overwrite existing).
@@ -40,11 +41,14 @@ export function bootEnv() {
   const opcPath = process.env.OPCPAY_ENV_FILE || DEFAULT_SECRETS;
   const sessionPath = process.env.OPCPAY_SESSION_ENV_FILE || SESSION_SECRETS;
   const stripePath = process.env.STRIPE_ENV_FILE || STRIPE_SECRETS;
+  const passPath = process.env.OPCPAY_PASS_ENV_FILE || PASS_SECRETS;
   const loadedOpc = loadEnvFile(opcPath);
   loadEnvFile(sessionPath);
   const loadedStripe = loadEnvFile(stripePath);
+  const loadedPass = loadEnvFile(passPath);
 
   const hasKey = Boolean(process.env.opcpay_api_key);
+  const hasPassKey = Boolean(String(process.env.opcpay_pass_api_key || "").trim());
   const hasSession = Boolean(process.env.CD_PAY_SESSION_SECRET);
   const hasStripeSecret = Boolean(process.env.STRIPE_SECRET_KEY?.trim());
   const hasStripeWebhook = Boolean(process.env.STRIPE_WEBHOOK_SECRET?.trim());
@@ -53,16 +57,19 @@ export function bootEnv() {
     opcPath,
     sessionPath,
     stripePath,
+    passPath,
     loadedOpc,
     loadedStripe,
+    loadedPass,
     hasKey,
+    hasPassKey,
     hasSession,
     hasStripeSecret,
     hasStripeWebhook,
     stripeConfigured: hasStripeSecret && hasStripeWebhook,
     // names only — never values
     secretNamesPresent: Object.keys(process.env).filter((k) =>
-      /^(opcpay_api_key|CD_PAY_SESSION_SECRET|STRIPE_SECRET_KEY|STRIPE_PUBLISHABLE_KEY|STRIPE_WEBHOOK_SECRET)$/.test(
+      /^(opcpay_api_key|opcpay_pass_api_key|CD_PAY_SESSION_SECRET|STRIPE_SECRET_KEY|STRIPE_PUBLISHABLE_KEY|STRIPE_WEBHOOK_SECRET)$/.test(
         k
       )
     ),

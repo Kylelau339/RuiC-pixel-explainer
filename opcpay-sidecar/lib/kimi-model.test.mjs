@@ -133,8 +133,9 @@ try {
     assert.equal(mapUsageRow(l).route, "kimi");
     assert.equal(mapAdminUsageRow(l).route, "kimi");
   }
-  assert.equal(codingBurnFromLog(log(ECO), defaultCostModel()).multiplier, 0.27);
-  assert.equal(codingBurnFromLog(log(FLASH), defaultCostModel()).multiplier, 0.5);
+  // Without a saved provider cost model, the pass engine's multipliers apply, and eco served by 1214 costs the 1214 rate.
+  assert.equal(codingBurnFromLog(log(ECO), defaultCostModel()).multiplier, 0.42);
+  assert.equal(codingBurnFromLog(log(FLASH), defaultCostModel()).multiplier, 0.42);
 
   const agg = aggregateConsumeLogs([log(FLASH), log(ECO), kimiLogs[1]]);
   assert.deepEqual(agg.models.map((m) => [m.id, m.requests]), [[FLASH, 1], [ECO, 1], [KIMI, 1]]);

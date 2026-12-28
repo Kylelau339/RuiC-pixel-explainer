@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { findRelatedPaidOrder } from "./admin-orders-enrich.js";
 import { dataDir } from "./env.js";
 import { debitNewApiDeep, getUserById, QUOTA_PER_DEEP } from "./newapi.js";
+import { openPassHoldForUser } from "./pass-wallet.js";
 
 const file = () => path.join(dataDir(), "refunds.json");
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -128,6 +129,8 @@ export function createRefund(orders, orderId, body = {}) {
     if (!(amount > 0) || amount > gross) return fail(400, "invalid_amount");
 
     if (body.viaStripe && rail !== "stripe") return fail(400, "not_stripe");
+    // A pass request holds temporary quota on the wallet; a debit now would take that quota back.
+    if (body.debit && Number(order.deep) > 0 && openPassHoldForUser(order.userId)) return fail(409, "pass_hold");
     let prev;
     try { prev = loadRefunds()[orderId]; } catch { return fail(500, "refunds_unreadable"); }
     if (prev && prev.status !== "cancelled") {

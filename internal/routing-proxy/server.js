@@ -40,9 +40,10 @@
  * retries New API so flaps and post-disable races can succeed on the next try.
  */
 
+import fs from "node:fs";
 import http from "node:http";
 import dns from "node:dns";
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { Readable } from "node:stream";
 import { decidePool } from "./lib/score.js";
 import { foldKimiKeys, normalizeKimiRequest, kimiClientError, kimiUnsupportedRequest } from "./lib/kimi.js";
@@ -54,15 +55,36 @@ import {
   accountKeyFromIdentity,
   publicRpmTiers,
 } from "./lib/free-api-rpm.js";
-import { requestTokenKey, resolveNewApiGroup, resolveNewApiIdentity, lookupNewApiToken } from "./lib/newapi-identity.js";
+import {
+  requestTokenKey,
+  resolveNewApiGroup,
+  resolveNewApiIdentity,
+  lookupNewApiToken,
+  tokenOwner,
+  tokenQuota,
+} from "./lib/newapi-identity.js";
 import { DEFAULT_WEIGHTS, routingConfig } from "./lib/config.js";
 import { GATEWAY_LIMITS, isModelKey, runtimeAuthorized, urlModels, watchRuntime } from "./lib/runtime.js";
+import { adjustTokenQuota, tokenQuotaWritable } from "./lib/pass-token-quota.js";
 import {
   addAccountTokens,
   tokensFromChatJson,
   tokensFromStreamText,
   freeApiUsageStats,
 } from "./lib/free-api-usage.js";
+import {
+  admitPass,
+  attachPassRequest,
+  passBreakerState,
+  passEnabled,
+  pendingPassRetries,
+  settlePass,
+  releasePass,
+  usageFromSseText,
+} from "./lib/pass-bridge.js";
+import { GEMINI_GENERATE, isChatCompletions, isHeavyRelayPath, isModelsList, isResponsesPath } from "./lib/pass-paths.js";
+import { paceSseBlock, createPacer, createSseFramer, sseContentChars } from "./lib/sse-pace.js";
+import { createInflightSplit } from "./lib/inflight-split.js";
 
 // Prefer IPv4 on Docker / dual-stack hosts (avoids AAAA stall quirks).
 try {
@@ -276,96 +298,45 @@ let INFLIGHT_QUEUE_MAX = (() => {
   return Math.min(200, Math.floor(n));
 })();
 
-let inflightCount = 0;
-/** @type {{ resolve: (v: {ok:boolean,queued?:boolean,reason?:string}) => void, timer: NodeJS.Timeout }[]} */
-const inflightWaiters = [];
+const PAYG_RESERVED_SLOTS = (() => {
+  const n = Number(process.env.CD_PAYG_RESERVED_SLOTS ?? 4);
+  if (!Number.isFinite(n) || n < 0) return 4;
+  return Math.floor(n);
+})();
+
+const inflightSplit = createInflightSplit({
+  max: MAX_INFLIGHT,
+  reserved: PAYG_RESERVED_SLOTS,
+  waitMs: INFLIGHT_WAIT_MS,
+  queueMax: INFLIGHT_QUEUE_MAX,
+});
 
 function inflightSnapshot() {
   return {
-    max: MAX_INFLIGHT,
-    active: inflightCount,
-    waiting: inflightWaiters.length,
+    ...inflightSplit.snapshot(),
     wait_ms: INFLIGHT_WAIT_MS,
     queue_max: INFLIGHT_QUEUE_MAX,
   };
 }
 
-/**
- * @returns {Promise<{ ok: true, queued: boolean } | { ok: false, reason: string }>}
- */
-async function acquireInflightSlot(res) {
-  if (res?.destroyed) return { ok: false, reason: "client_closed" };
-  if (MAX_INFLIGHT <= 0) return { ok: true, queued: false, uncapped: true };
-  if (inflightCount < MAX_INFLIGHT) {
-    inflightCount += 1;
-    return { ok: true, queued: false };
-  }
-  if (inflightWaiters.length >= INFLIGHT_QUEUE_MAX) {
-    return { ok: false, reason: "queue_full" };
-  }
-  return new Promise((resolve) => {
-    const drop = (reason) => {
-      const i = inflightWaiters.indexOf(entry);
-      if (i < 0) return;
-      inflightWaiters.splice(i, 1);
-      clearTimeout(entry.timer);
-      entry.resolve({ ok: false, reason });
-    };
-    const onClose = () => drop("client_closed");
-    const entry = {
-      resolve: (v) => {
-        res?.off("close", onClose);
-        resolve(v);
-      },
-      timer: setTimeout(() => drop("queue_timeout"), INFLIGHT_WAIT_MS),
-    };
-    inflightWaiters.push(entry);
-    res?.once("close", onClose);
-  });
-}
-
-/** Takes an inflight slot tied to the response. Returns false when the request must stop. */
-async function admitInflight(res, locale) {
-  const slot = await acquireInflightSlot(res);
-  if (!slot.ok) {
-    if (slot.reason === "client_closed" || res.destroyed) return false;
-    const soft = softUnavailableError({
-      status: 503,
-      detail: slot.reason === "queue_full" ? "busy_queue_full" : "busy_retry",
-      retryable: true,
-      locale,
-      retryAfter: 5,
-    });
-    soft.headers["x-cd-inflight"] = "shed";
-    res.writeHead(soft.status, soft.headers);
-    res.end(JSON.stringify(soft.body));
-    return false;
-  }
-  let done = false;
-  const releaseOnce = () => {
-    if (done) return;
-    done = true;
-    releaseInflightSlot(slot);
-  };
-  if (res.destroyed || res.writableEnded) {
-    releaseOnce();
-    return false;
-  }
-  res.on("close", releaseOnce);
-  res.on("finish", releaseOnce);
-  return true;
-}
-
-function releaseInflightSlot(slot) {
-  if (slot?.uncapped) return;
-  if (inflightWaiters.length && inflightCount <= MAX_INFLIGHT) {
-    const w = inflightWaiters.shift();
-    clearTimeout(w.timer);
-    // Transfer the active slot to the waiter (inflightCount unchanged).
-    w.resolve({ ok: true, queued: true });
+function refreshPassLimits() {
+  if (!passEnabled()) {
+    inflightSplit.setReserved(0);
     return;
   }
-  inflightCount = Math.max(0, inflightCount - 1);
+  const file =
+    process.env.CD_PASS_ENGINE_PATH || "/opt/cachedeep/config/pass-engine.json";
+  try {
+    const cfg = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (cfg?.payg?.reserved_slots != null) inflightSplit.setReserved(cfg.payg.reserved_slots);
+  } catch {
+    /* keep boot default */
+  }
+}
+
+async function acquireInflightSlot(kind = "payg", signal) {
+  refreshPassLimits();
+  return inflightSplit.acquire(kind, signal);
 }
 
 const GATEWAY_DEFAULTS = Object.freeze({
@@ -407,12 +378,7 @@ function applyRuntime({ settings }) {
   upstreamAgent.maxFreeSockets = Math.min(32, UPSTREAM_MAX_SOCKETS);
   upstreamAgent.keepAliveMsecs = UPSTREAM_KEEPALIVE_MS;
   try { server.keepAliveTimeout = CLIENT_KEEPALIVE_MS; } catch { /* before server creation */ }
-  while (inflightWaiters.length && (MAX_INFLIGHT <= 0 || inflightCount < MAX_INFLIGHT)) {
-    const w = inflightWaiters.shift();
-    clearTimeout(w.timer);
-    inflightCount += 1;
-    w.resolve({ ok: true, queued: true });
-  }
+  inflightSplit.configure({ max: MAX_INFLIGHT, waitMs: INFLIGHT_WAIT_MS, queueMax: INFLIGHT_QUEUE_MAX });
 }
 
 const runtime = watchRuntime(applyRuntime);
@@ -580,31 +546,6 @@ function authFingerprint(authHeader) {
   const raw = String(authHeader || "").trim();
   if (!raw) return null;
   return createHash("sha256").update(raw).digest("hex").slice(0, 12);
-}
-
-function isChatCompletions(pathname) {
-  return pathname === "/v1/chat/completions";
-}
-
-const GEMINI_GENERATE = /^\/v1beta\/models\/[^:]+(?::|%3[aA])(?:generateContent|streamGenerateContent)$/;
-
-/** Relay endpoints the gateway serves. Every one takes an inflight slot. */
-function isHeavyRelayPath(pathname) {
-  return (
-    isChatCompletions(pathname) ||
-    pathname === "/v1/completions" ||
-    pathname === "/v1/responses" ||
-    pathname === "/v1/messages" ||
-    GEMINI_GENERATE.test(pathname)
-  );
-}
-
-function isModelsList(pathname) {
-  return (
-    pathname === "/v1/models" ||
-    pathname === "/v1beta/models" ||
-    pathname === "/v1beta/openai/models"
-  );
 }
 
 function isInternalModel(id) {
@@ -979,6 +920,8 @@ function stripClientForceHeaders(headers) {
     "x-cd-route-reason",
     "x-cd-upstream-model",
     "x-cd-vision-hint",
+    "x-cd-prefer-pool",
+    "x-cd-sticky",
   ]);
   for (const k of Object.keys(headers)) {
     const low = k.toLowerCase();
@@ -1621,12 +1564,166 @@ async function fetchUpstreamWithRetry(target, init, { retries = UPSTREAM_RETRIES
   };
 }
 
-async function proxy(req, res, { rewriteBody, filterModels, publicModel } = {}) {
+function upstreamRequestId(response) {
+  return response?.headers?.get?.("x-oneapi-request-id") || response?.headers?.get?.("x-one-api-request-id") || null;
+}
+
+function requestIdentity(req) {
+  try {
+    return resolveNewApiIdentity(clientAuth(req));
+  } catch {
+    return { userId: null, username: null, tokenKey: null };
+  }
+}
+
+function writePassReject(res, decision) {
+  const headers = { "content-type": "application/json" };
+  if (decision.retry_after) headers["retry-after"] = String(decision.retry_after);
+  res.writeHead(decision.http_status || 403, headers);
+  res.end(
+    JSON.stringify({
+      error: {
+        message: decision.message || "通行證請求未能完成。",
+        type: "invalid_request_error",
+        code: decision.error || "pass_rejected",
+      },
+    })
+  );
+}
+
+/**
+ * Tracks one admitted request. Cleanup is attached before admission and slot
+ * acquisition so a client that leaves early cannot leak either.
+ */
+function createPassSession(res, identity, { payload, model, nonChat = false } = {}) {
+  const s = {
+    decision: null,
+    slot: null,
+    gone: false,
+    closed: false,
+    settled: false,
+    upstreamStarted: false,
+    upstreamOk: false,
+    requestId: null,
+    usageText: "",
+    abort: new AbortController(),
+    get active() {
+      return s.decision?.billing === "pass";
+    },
+    sawUpstream(response) {
+      s.awaitingUpstream = false;
+      s.upstreamOk = Boolean(response && response.status >= 200 && response.status < 300);
+      const id = upstreamRequestId(response);
+      if (id && id !== s.requestId) {
+        s.requestId = id;
+        if (s.active && s.upstreamOk) attachPassRequest(s.decision.lease_id, id);
+      }
+      if (s.closed && s.active && !s.settled) void s.finish(s.usageText, true);
+    },
+    async finish(text, disconnected) {
+      if (!s.active || s.settled) return;
+      s.settled = true;
+      if (!s.upstreamOk) {
+        await releasePass(s.decision.lease_id);
+        return;
+      }
+      const usage = usageFromSseText(text || "", payload || {});
+      await settlePass({
+        lease_id: s.decision.lease_id,
+        user_id: identity.userId,
+        plan_id: s.decision.plan_id,
+        model: model || (nonChat ? undefined : s.decision.model),
+        route: s.decision.route,
+        request_id: s.requestId || undefined,
+        non_chat: nonChat,
+        prompt_tokens: usage.prompt_tokens,
+        completion_tokens: usage.completion_tokens,
+        cache_tokens: usage.cache_tokens,
+        disconnected: Boolean(disconnected),
+        estimated: usage.estimated,
+      });
+    },
+    cleanup() {
+      s.slot?.release?.();
+      s.slot = null;
+      if (!s.decision) return;
+      if (s.active) {
+        // Upstream may still bill a request whose headers have not arrived.
+        if (!s.settled && !s.awaitingUpstream) void s.finish(s.usageText, true);
+      } else if (s.decision.payg_lease_id && !s.settled) {
+        s.settled = true;
+        void releasePass(s.decision.payg_lease_id);
+      }
+    },
+    async admit(opts = {}) {
+      let token = null;
+      // Without a writable token table the key's own limit applies to pass requests too.
+      if (passEnabled() && identity.userId && identity.tokenKey && !opts.paygOnly && tokenQuotaWritable()) {
+        token = tokenQuota(identity.tokenKey);
+      }
+      s.decision = await admitPass({
+        userId: identity.userId,
+        tokenKey: identity.tokenKey,
+        payload: payload || {},
+        billingModel: model,
+        anyModel: nonChat && !model,
+        token,
+        cancelled: () => s.closed,
+        ...opts,
+      });
+      if (s.closed) {
+        s.cleanup();
+        return false;
+      }
+      if (s.decision?.billing === "reject") {
+        s.settled = true;
+        writePassReject(res, s.decision);
+        return false;
+      }
+      return true;
+    },
+    async acquire(locale) {
+      const slot = await acquireInflightSlot(s.active ? "pass" : "payg", s.abort.signal);
+      if (slot.ok) s.slot = slot;
+      if (s.closed) {
+        s.cleanup();
+        return false;
+      }
+      if (!slot.ok) {
+        s.cleanup();
+        const soft = softUnavailableError({
+          status: 503,
+          detail: slot.reason === "queue_full" ? "busy_queue_full" : "busy_retry",
+          retryable: true,
+          locale,
+          retryAfter: 5,
+        });
+        soft.headers["x-cd-inflight"] = "shed";
+        res.writeHead(soft.status, soft.headers);
+        res.end(JSON.stringify(soft.body));
+        return false;
+      }
+      return true;
+    },
+  };
+  const close = () => {
+    if (!res.writableEnded) s.gone = true;
+    s.closed = true;
+    s.abort.abort();
+    s.cleanup();
+  };
+  res.on("close", close);
+  res.on("finish", close);
+  if (res.destroyed) close();
+  return s;
+}
+
+async function proxy(req, res, { rewriteBody, filterModels, publicModel, pass } = {}) {
   const url = new URL(req.url || "/", `http://${req.headers.host}`);
-  const target = `${UPSTREAM}${url.pathname}${url.search}`;
   const clientLocale = resolveClientLocale(req.headers["accept-language"]);
 
   const headers = { ...req.headers };
+  const target = `${UPSTREAM}${url.pathname}${url.search}`;
   delete headers.host;
   delete headers["content-length"];
   stripClientForceHeaders(headers);
@@ -1644,21 +1741,6 @@ async function proxy(req, res, { rewriteBody, filterModels, publicModel } = {}) 
       /* non-JSON body */
     }
   }
-  if (scrubModel === KIMI_MODEL && req.method === "POST" && isHeavyRelayPath(url.pathname)) {
-    const err = Buffer.from(
-      JSON.stringify({
-        error: {
-          message: `${KIMI_MODEL} is available on /v1/chat/completions only.`,
-          type: "invalid_request_error",
-          param: "model",
-          code: "unsupported_endpoint",
-        },
-      })
-    );
-    res.writeHead(400, { "content-type": "application/json", "content-length": String(err.length) });
-    res.end(err);
-    return;
-  }
   if (body && !headers["content-type"]) {
     headers["content-type"] = "application/json";
   }
@@ -1666,6 +1748,7 @@ async function proxy(req, res, { rewriteBody, filterModels, publicModel } = {}) 
     headers["content-length"] = String(body.length);
   }
 
+  if (pass?.active) pass.awaitingUpstream = true;
   const fetched = await fetchUpstreamWithRetry(target, {
     method: req.method,
     headers,
@@ -1674,6 +1757,7 @@ async function proxy(req, res, { rewriteBody, filterModels, publicModel } = {}) 
   });
 
   if (fetched.error && !fetched.response) {
+    pass?.sawUpstream(null);
     const soft = softUnavailableError({
       status: 503,
       detail: fetched.error?.message || "upstream_unreachable",
@@ -1685,6 +1769,7 @@ async function proxy(req, res, { rewriteBody, filterModels, publicModel } = {}) 
   }
 
   const upstream = fetched.response;
+  pass?.sawUpstream(upstream);
   const outHeaders = {};
   upstream.headers.forEach((v, k) => {
     if (k === "transfer-encoding") return;
@@ -1735,24 +1820,38 @@ async function proxy(req, res, { rewriteBody, filterModels, publicModel } = {}) 
     return;
   }
 
+  if (pass?.active) {
+    pass.usageText = outBuf.toString("utf8");
+    await pass.finish(pass.usageText, pass.gone);
+  }
   // Always scrub OD/provider strings on proxied JSON/text (errors + models).
   outBuf = scrubClientResponseBuffer(outBuf, scrubModel, url.pathname === "/v1/responses");
   outHeaders["content-length"] = String(outBuf.length);
 
   res.writeHead(upstream.status, outHeaders);
   res.end(outBuf);
+  return { status: upstream.status, body: outBuf };
+}
+
+function refuseKimiRelay(res) {
+  res.writeHead(400, { "content-type": "application/json" });
+  res.end(
+    JSON.stringify({
+      error: {
+        message: `${KIMI_MODEL} is available on /v1/chat/completions only.`,
+        type: "invalid_request_error",
+        param: "model",
+        code: "unsupported_endpoint",
+      },
+    })
+  );
 }
 
 async function handleChat(req, res) {
   const authHeader = req.headers.authorization;
   const authFp = authFingerprint(authHeader) || "anon";
   const clientLocale = resolveClientLocale(req.headers["accept-language"]);
-  let identity = { userId: null, username: null, tokenKey: null };
-  try {
-    identity = resolveNewApiIdentity(clientAuth(req));
-  } catch {
-    /* identity optional */
-  }
+  const identity = requestIdentity(req);
   const accountKey = accountKeyFromIdentity(identity, authFp);
   const rpm = checkFreeApiRpm({ accountKey, identity });
   if (!rpm.ok) {
@@ -1766,9 +1865,7 @@ async function handleChat(req, res) {
     return;
   }
 
-  // API-192: soft admit before we open another OD-bound stream
   const raw = await readBody(req, CHAT_BODY_LIMIT);
-  if (!(await admitInflight(res, clientLocale))) return;
   const publicModel = enforcePublicModelBody(raw);
   if (!publicModel.ok) {
     res.writeHead(400, { "content-type": "application/json" });
@@ -1862,10 +1959,24 @@ async function handleChat(req, res) {
   const kimiShape = isKimi ? normalizeKimiRequest(next, MAX_TOKENS_CAP || undefined) : null;
   if (kimiShape?.clamped) maxTok.clamped = true;
 
+  const pass = createPassSession(res, identity, { payload: next });
+  // Passes cover DeepSeek only. Kimi and published models are billed as PAYG.
+  if (!(await pass.admit({ paygOnly: Boolean(isKimi || extra) }))) return;
+  const passDecision = pass.decision;
+  const passActive = pass.active;
+  if (passActive && passDecision.model) {
+    next.model = passDecision.model;
+  }
+  if (next.stream && (passActive || next.stream_options?.include_usage)) {
+    next.stream_options = { ...(next.stream_options || {}), include_usage: true };
+  }
+  if (!(await pass.acquire(clientLocale))) return;
+  const finishPass = (text, disconnected) => pass.finish(text, disconnected);
+
   const routeMeta = {
     pool: decision.pool,
     reason: decision.reason,
-    upstream_model: upstreamModel,
+    upstream_model: next.model,
     vision_reply_hint: decision.vision_reply_hint || null,
     max_tokens_clamped: maxTok.clamped,
     max_tokens_sanitized: maxTok.sanitized,
@@ -1887,6 +1998,12 @@ async function handleChat(req, res) {
   headers["content-length"] = String(rewriteBody.length);
   headers["x-cd-route-pool"] = decision.pool;
   headers["x-cd-route-reason"] = String(decision.reason || "").slice(0, 120);
+  if (identity.userId) {
+    headers["x-cd-sticky"] = createHash("sha256")
+      .update(String(identity.userId))
+      .digest("hex")
+      .slice(0, 16);
+  }
   if (debug.msgId) {
     headers["x-cd-msg-id"] = debug.msgId;
     headers["x-cd-msg-ts"] = debug.ts;
@@ -1895,6 +2012,7 @@ async function handleChat(req, res) {
   const wantsStream = Boolean(next.stream);
 
   let fetched;
+  pass.awaitingUpstream = passActive;
   try {
     fetched = await fetchUpstreamWithRetry(target, {
       method: "POST",
@@ -1902,6 +2020,7 @@ async function handleChat(req, res) {
       body: rewriteBody,
     });
   } catch (e) {
+    pass.sawUpstream(null);
     const soft = softUnavailableError({
       status: 503,
       detail: e?.message || "upstream_unreachable",
@@ -1914,6 +2033,7 @@ async function handleChat(req, res) {
   }
 
   if (fetched.error && !fetched.response) {
+    pass.sawUpstream(null);
     const soft = softUnavailableError({
       status: 503,
       detail: fetched.error?.message || "upstream_unreachable",
@@ -1926,6 +2046,7 @@ async function handleChat(req, res) {
   }
 
   const upstream = fetched.response;
+  pass.sawUpstream(upstream);
   const outHeaders = {};
   upstream.headers.forEach((v, k) => {
     if (k === "transfer-encoding" || k === "content-length") return;
@@ -1975,7 +2096,7 @@ async function handleChat(req, res) {
           pool: decision.pool,
           reason: decision.reason,
           client_model: clientModel,
-          upstream_model: upstreamModel,
+          upstream_model: routeMeta.upstream_model,
           status: 403,
           auth_fp: authFp,
           debug_ts: routeMeta.debug_ts,
@@ -1999,7 +2120,7 @@ async function handleChat(req, res) {
           pool: decision.pool,
           reason: decision.reason,
           client_model: clientModel,
-          upstream_model: upstreamModel,
+          upstream_model: routeMeta.upstream_model,
           status: upstream.status,
           auth_fp: authFp,
           debug_ts: routeMeta.debug_ts,
@@ -2034,7 +2155,7 @@ async function handleChat(req, res) {
       pool: decision.pool,
       reason: decision.reason,
       client_model: clientModel,
-      upstream_model: upstreamModel,
+      upstream_model: routeMeta.upstream_model,
       status: upstream.status,
       auth_fp: authFp,
       debug_ts: routeMeta.debug_ts,
@@ -2102,7 +2223,7 @@ async function handleChat(req, res) {
       kaTimer = setTimeout(() => {
         try {
           if (!clientGone && !res.writableEnded && !res.destroyed) {
-            res.write(": cd-ka\n\n");
+            res.write(passActive ? ": ping\n\n" : ": cd-ka\n\n");
             armKa();
           }
         } catch {
@@ -2204,6 +2325,7 @@ async function handleChat(req, res) {
             headers,
             body: rewriteBody,
           });
+          if (retryFetched.response) pass.sawUpstream(retryFetched.response);
           if (clientGone) return;
           if (retryFetched.error && !retryFetched.response) {
             // fetchUpstreamWithRetry already exhausted API-174 flaps
@@ -2350,6 +2472,7 @@ async function handleChat(req, res) {
     } else if (clientGone) {
       clearKa();
       cancelActiveReader();
+      await finishPass(pass.usageText, true);
       return;
     } else {
       if (bootstrapResumed) {
@@ -2361,19 +2484,41 @@ async function handleChat(req, res) {
       const scrubber = createClientBodyScrubber(scrubModel); // API-168 eco + API-172 OD
       let textBuf = "";
       let clientBytes = 0;
-      const writeScrubbed = (rawChunk) => {
-        if (!rawChunk || clientGone) return;
+      const paced = passActive && Number(passDecision.tok_s) > 0;
+      const framer = paced ? createSseFramer() : null;
+      const pacer = paced ? createPacer(passDecision.tok_s) : null;
+      const writeScrubbed = async (rawChunk) => {
+        if (!rawChunk) return;
         textBuf += rawChunk;
+        pass.usageText = textBuf;
+        if (clientGone) return;
         if (textBuf.length > 2_000_000) {
           textBuf = textBuf.slice(-500_000);
         }
-        const scrubbed = scrubber.push(rawChunk);
-        if (scrubbed) {
+        let scrubbed = scrubber.push(rawChunk);
+        const pieces = [];
+        if (scrubbed && paced) {
+          for (const block of framer.push(String(scrubbed))) {
+            pieces.push(...paceSseBlock(block, {
+              jsonObject: Boolean(passDecision.json_object),
+              maxChars: Math.max(8, Math.floor(Number(passDecision.tok_s) / 2)),
+            }));
+          }
+        } else if (scrubbed) {
+          pieces.push(scrubbed);
+        }
+        for (const piece of pieces) {
+          if (clientGone) return;
           try {
-            res.write(Buffer.from(scrubbed));
-            clientBytes += Buffer.byteLength(scrubbed);
+            res.write(Buffer.from(piece));
+            clientBytes += Buffer.byteLength(piece);
           } catch {
             markClientGone();
+            return;
+          }
+          if (paced) {
+            const wait = pacer.delayFor(sseContentChars(piece));
+            if (wait >= 4) await sleep(Math.min(wait, 1000));
           }
         }
       };
@@ -2381,7 +2526,7 @@ async function handleChat(req, res) {
         // Process peeked first chunk
         if (firstChunk && !firstChunk.done && firstChunk.value) {
           armKa();
-          writeScrubbed(decoder.decode(firstChunk.value, { stream: true }));
+          await writeScrubbed(decoder.decode(firstChunk.value, { stream: true }));
         }
         if (!firstChunk || !firstChunk.done) {
           while (!clientGone) {
@@ -2389,17 +2534,19 @@ async function handleChat(req, res) {
             if (done) break;
             if (value && value.byteLength) {
               armKa();
-              writeScrubbed(decoder.decode(value, { stream: true }));
+              await writeScrubbed(decoder.decode(value, { stream: true }));
             }
           }
         }
         if (clientGone) {
           clearKa();
           cancelActiveReader();
+          await finishPass(textBuf, true);
           return;
         }
         textBuf += decoder.decode();
-        const tail = scrubber.flush();
+        pass.usageText = textBuf;
+        const tail = (framer ? framer.flush() : "") + (scrubber.flush() || "");
         if (tail) {
           try {
             res.write(Buffer.from(tail));
@@ -2407,10 +2554,12 @@ async function handleChat(req, res) {
           } catch {
             markClientGone();
             clearKa();
+            await finishPass(textBuf, true);
             return;
           }
         }
         recordUsage(tokensFromStreamText(textBuf));
+        await finishPass(textBuf, false);
         // If upstream ended without [DONE] and no deltas, surface soft SSE (rare)
         if (
           clientBytes === 0 &&
@@ -2430,6 +2579,7 @@ async function handleChat(req, res) {
         // API-194: client already left — release quietly (inflight via close/finish)
         if (clientGone || res.writableEnded || res.destroyed) {
           cancelActiveReader();
+          await finishPass(pass.usageText || textBuf, true);
           return;
         }
         // API-181: never abrupt destroy — soft SSE if client already got headers
@@ -2448,6 +2598,7 @@ async function handleChat(req, res) {
                     headers,
                     body: rewriteBody,
                   });
+                  if (mid.response && mid.response.status >= 200 && mid.response.status < 300) pass.sawUpstream(mid.response);
                   // Only resume into a successful 2xx stream — never pipe 4xx/5xx bodies
                   if (
                     !clientGone &&
@@ -2461,6 +2612,7 @@ async function handleChat(req, res) {
                     const midReader = mid.response.body.getReader();
                     reader = midReader;
                     scrubber.flush();
+                    framer?.flush();
                     decoder = new TextDecoder();
                     armKa();
                     while (!clientGone) {
@@ -2468,7 +2620,7 @@ async function handleChat(req, res) {
                       if (done) break;
                       if (value && value.byteLength) {
                         armKa();
-                        writeScrubbed(
+                        await writeScrubbed(
                           decoder.decode(value, { stream: true })
                         );
                       }
@@ -2476,12 +2628,15 @@ async function handleChat(req, res) {
                     if (clientGone) {
                       clearKa();
                       cancelActiveReader();
+                      await finishPass(textBuf, true);
                       return;
                     }
                     textBuf += decoder.decode();
-                    const midTail = scrubber.flush();
+                    pass.usageText = textBuf;
+                    const midTail = (framer ? framer.flush() : "") + (scrubber.flush() || "");
                     if (midTail) res.write(Buffer.from(midTail));
                     recordUsage(tokensFromStreamText(textBuf));
+                    await finishPass(textBuf, false);
                     clearKa();
                     res.end();
                     return;
@@ -2558,11 +2713,52 @@ async function handleChat(req, res) {
     return;
   }
   recordUsage(tokensFromChatJson(outBuf));
+  if (passActive) {
+    pass.usageText = outBuf.toString("utf8");
+    await finishPass(pass.usageText, false);
+  }
   outBuf = scrubResponseModelJson(outBuf, scrubModel); // API-168 eco model field
   outBuf = scrubClientResponseBuffer(outBuf, scrubModel); // API-172 OD ids/strings
   outHeaders["content-length"] = String(outBuf.length);
   res.writeHead(finalUpstream.status, outHeaders);
   res.end(outBuf);
+}
+
+/** Loopback alone is not proof: a local reverse proxy also connects from it. */
+function passInternalAllowed(req) {
+  if (req.headers["x-forwarded-for"] || req.headers.forwarded || req.headers["x-cd-client-ip"]) return false;
+  const secret = String(process.env.CD_PASS_INTERNAL_SECRET || "");
+  if (!secret) {
+    const remote = String(req.socket?.remoteAddress || "").replace(/^::ffff:/, "");
+    return remote === "127.0.0.1" || remote === "::1";
+  }
+  const got = String(req.headers["x-cd-pass-internal"] || "");
+  const a = createHash("sha256").update(got).digest();
+  const b = createHash("sha256").update(secret).digest();
+  return timingSafeEqual(a, b);
+}
+
+async function handlePassInternal(req, res, url) {
+  const reply = (status, body) => {
+    res.writeHead(status, { "content-type": "application/json" });
+    res.end(JSON.stringify(body));
+  };
+  if (!passInternalAllowed(req)) return reply(403, { ok: false, error: "internal_only" });
+  if (req.method !== "POST") return reply(405, { ok: false, error: "method" });
+  let body;
+  try {
+    body = JSON.parse((await readBody(req)).toString("utf8") || "{}");
+  } catch {
+    return reply(400, { ok: false, error: "invalid_json" });
+  }
+  if (url.pathname === "/internal/pass/token-owner") {
+    return reply(200, { ok: true, ...tokenOwner(body.token_key) });
+  }
+  if (url.pathname === "/internal/pass/token-quota") {
+    const out = adjustTokenQuota(body);
+    return reply(out.status, out.body);
+  }
+  return reply(404, { ok: false, error: "not_found" });
 }
 
 const server = http.createServer({ connectionsCheckingInterval: 5_000 }, async (req, res) => {
@@ -2608,6 +2804,7 @@ const server = http.createServer({ connectionsCheckingInterval: 5_000 }, async (
           soft_locales: ["en", "zh-Hans", "zh-Hant"],
           // API-192 soft concurrency
           inflight: inflightSnapshot(),
+          pass: { enabled: passEnabled(), breaker: passBreakerState(), retries: pendingPassRetries() },
           soft_map_cf_edge: "520-524",
           // API-194 mid-stream disconnect / clearer stream cuts
           stream_cut_code: "stream_interrupted",
@@ -2744,6 +2941,11 @@ const server = http.createServer({ connectionsCheckingInterval: 5_000 }, async (
       return;
     }
 
+    if (url.pathname.startsWith("/internal/pass/")) {
+      await handlePassInternal(req, res, url);
+      return;
+    }
+
     const path = url.pathname;
     const modelPrefix = ["/v1/models/", "/v1beta/models/", "/v1beta/openai/models/"].find((p) => path.startsWith(p));
     const relay = req.method === "POST" && isHeavyRelayPath(path);
@@ -2825,7 +3027,6 @@ const server = http.createServer({ connectionsCheckingInterval: 5_000 }, async (
 
     const locale = resolveClientLocale(req.headers["accept-language"]);
     const raw = await readBody(req, RELAY_BODY_LIMIT);
-    if (!(await admitInflight(res, locale))) return;
     const publicModel = enforcePublicModelBody(raw, { normalize: false });
     if (!publicModel.ok) {
       res.writeHead(publicModel.status, { "content-type": "application/json" });
@@ -2868,7 +3069,8 @@ const server = http.createServer({ connectionsCheckingInterval: 5_000 }, async (
         if (!capped.ok) return sendError(res, 400, capped.error, "max_tokens_insane");
       }
     }
-    if (asked !== KIMI_MODEL && baseModel(payload.model) === KIMI_MODEL) return rejectModel(res);
+    if (asked === KIMI_MODEL) return refuseKimiRelay(res);
+    if (baseModel(payload.model) === KIMI_MODEL) return rejectModel(res);
     if (Array.isArray(payload.messages)) {
       const debug = applyPayloadLastUserDebugPrefix(payload);
       if (debug.msgId) {
@@ -2876,10 +3078,30 @@ const server = http.createServer({ connectionsCheckingInterval: 5_000 }, async (
       }
       payload = debug.payload;
     }
+    // Messages and Gemini requests keep the public id upstream. The others take the pass plan's model.
+    const planModel = !gemini && path !== "/v1/messages";
+    const pass = createPassSession(res, requestIdentity(req), {
+      payload,
+      model: planModel ? undefined : asked,
+      nonChat: !planModel,
+    });
+    if (!(await pass.admit({ paygOnly: asked !== PUBLIC_MODEL }))) return;
+    if (planModel && pass.active && pass.decision.model) {
+      payload.model = pass.decision.model;
+      if (payload.stream && !isResponsesPath(path)) {
+        payload.stream_options = { ...(payload.stream_options || {}), include_usage: true };
+      }
+    }
+    if (!(await pass.acquire(locale))) return;
     // Reserialize so New API sees exactly the fields checked here.
     const rewriteBody = Buffer.from(JSON.stringify(payload));
     req.headers["content-type"] = "application/json";
-    await proxy(req, res, { rewriteBody, publicModel: asked === KIMI_MODEL ? KIMI_MODEL : extra?.id });
+    try {
+      await proxy(req, res, { rewriteBody, publicModel: extra?.id, pass });
+    } finally {
+      pass.awaitingUpstream = false;
+      pass.cleanup();
+    }
   } catch (e) {
     if (e instanceof BodyError) {
       if (res.destroyed || res.headersSent) { res.destroy(); return; }

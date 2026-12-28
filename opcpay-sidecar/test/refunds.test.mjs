@@ -113,3 +113,17 @@ test("an uncertain Stripe failure is held for review", async () => {
   assert.equal(r.refund.status, "needs_review");
   assert.equal(r.refund.debits[0].state, "pending");
 });
+
+test("a debit waits while the customer has an open pass hold", async () => {
+  const holds = path.join(dir, "pass-wallet-holds.json");
+  fs.writeFileSync(holds, JSON.stringify({ holds: { lease1: { apiId: "7", userId: "cd_uid_7", settled: false, request_done: false } }, users: {} }));
+  try {
+    assert.equal((await R.createRefund([order()], "o1", { debit: true })).error, "pass_hold");
+    assert.equal(debits.length, 0);
+    assert.equal(fs.existsSync(file), false);
+    // Recording a refund without a debit is still allowed.
+    assert.equal((await R.createRefund([order()], "o1", { debit: false })).refund.status, "refunded");
+  } finally {
+    fs.rmSync(holds, { force: true });
+  }
+});

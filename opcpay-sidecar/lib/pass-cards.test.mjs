@@ -397,6 +397,20 @@ await test("a refund during a pending activation cannot start a new consume", as
   h.state.mode = "ok";
   h.state.tx.buy_p1 = "REFUNDED";
   const calls = h.state.consumeCalls;
+  const key = store.getPassCard(card.id).consumeKey;
+  await assert.rejects(() => h.service.activateCard({ userId, cardId: card.id }), (e) => e.body?.error === "consume_unconfirmed");
+  assert.equal(store.getPassCard(card.id).state, "activating");
+  h.state.consumed.set(key, { status: "PROCESSING", confirmed: false });
+  await h.service.pocket(userId);
+  assert.equal(store.getPassCard(card.id).state, "activating");
+  const lookup = h.client.consumption;
+  h.client.consumption = async () => {
+    throw Object.assign(new Error("missing"), { status: 404 });
+  };
+  await h.service.pocket(userId);
+  assert.equal(store.getPassCard(card.id).state, "activating");
+  h.client.consumption = lookup;
+  h.state.consumed.set(key, { status: "FAILED", confirmed: false });
   await assert.rejects(() => h.service.activateCard({ userId, cardId: card.id }), (e) => e.body?.error === "card_refunded");
   assert.equal(h.state.consumeCalls, calls);
   assert.equal(store.getPassCard(card.id).state, "refunded");
@@ -409,6 +423,9 @@ await test("a refund during a pending activation cannot start a new consume", as
   h.state.tx.buy_p3 = "REFUNDED";
   await h.service.queryTransaction({ userId, idempotencyKey: "buy_p3", force: true });
   await h.service.pocket(userId);
+  assert.equal(store.getPassCard(seen.id).state, "activating");
+  h.state.consumed.set(store.getPassCard(seen.id).consumeKey, { status: "FAILED", confirmed: false });
+  await h.service.pocket(userId);
   assert.equal(store.getPassCard(seen.id).state, "refunded");
 
   const [spent] = await buy(h, userId, "buy_p4");
@@ -419,6 +436,19 @@ await test("a refund during a pending activation cannot start a new consume", as
   const done = await h.service.activateCard({ userId, cardId: spent.id });
   assert.equal(done.card.status, "active");
   assert.ok(store.listPassEvents({ userId }).some((e) => e.kind === "refund_after_activation" && e.cardId === spent.id));
+
+  const [slow] = await buy(h, userId, "buy_p5");
+  h.state.mode = "unknown";
+  await assert.rejects(() => h.service.activateCard({ userId, cardId: slow.id }));
+  h.state.mode = "ok";
+  h.state.tx.buy_p5 = "REFUNDED";
+  await h.service.queryTransaction({ userId, idempotencyKey: "buy_p5", force: true });
+  await h.service.pocket(userId);
+  assert.equal(store.getPassCard(slow.id).state, "activating");
+  h.state.consumed.set(store.getPassCard(slow.id).consumeKey, { status: "SUCCEEDED", confirmed: true, consumed: 1, quota_unit: "COUNT" });
+  await h.service.pocket(userId);
+  assert.equal(store.getPassCard(slow.id).state, "activated");
+  assert.ok(store.listPassEvents({ userId }).some((e) => e.kind === "refund_after_activation" && e.cardId === slow.id));
 });
 
 await test("admin sale status follows queued, later, and refunded cards", async () => {

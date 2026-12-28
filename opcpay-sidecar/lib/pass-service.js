@@ -1240,21 +1240,21 @@ export function createPassService({
     return true;
   }
 
-  /** Settle a pending activation whose purchase was refunded. Never consumes again. */
+  /**
+   * Settle a pending activation whose purchase was refunded. Never consumes again.
+   * Only an explicit FAILED voids the card; any unconfirmed outcome stays pending.
+   */
   async function settleRefundedPending(pay, card) {
     let consumption = null;
     try {
       consumption = await pay.consumption(card.userId, card.consumeKey);
-    } catch (e) {
-      if (Number(e?.status) === 404) consumption = { status: "FAILED", confirmed: false };
+    } catch {
+      consumption = null;
     }
     if (consumeConfirmed(consumption)) {
       return { entitlement: deliverCard(card.userId, card, card.consumeKey, null) };
     }
-    const notConsumed =
-      consumption?.status === "FAILED" ||
-      (consumption?.status === "UNKNOWN" && !consumption.consume_order_id);
-    if (!notConsumed) return { pending: true };
+    if (consumption?.status !== "FAILED") return { pending: true };
     markCardRefunded(card, {
       at: new Date(now()).toISOString(),
       actor: "opcpay",

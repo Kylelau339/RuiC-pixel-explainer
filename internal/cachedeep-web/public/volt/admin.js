@@ -3345,7 +3345,7 @@ async function loadPassAdmin() {
     const summary = await payAdminFetch("/admin/passes/summary");
     const status = $("#passStatusFilter")?.value || "";
     const user = $("#passUserFilter")?.value || "";
-    const list = await payAdminFetch("/admin/passes", { query: { status, user } });
+    const list = await payAdminFetch("/admin/passes", { query: { user } });
     if ($("#passKpiMonth")) $("#passKpiMonth").textContent = String(summary.month?.count ?? 0);
     if ($("#passKpiMonthSub")) {
       $("#passKpiMonthSub").textContent = `淨額 ¥${summary.month?.net_cny ?? 0}`;
@@ -3361,7 +3361,8 @@ async function loadPassAdmin() {
     const tbody = $("#passRows");
     const empty = $("#passEmpty");
     if (tbody) tbody.innerHTML = "";
-    const rows = Array.isArray(list.passes) ? list.passes : [];
+    const allRows = Array.isArray(list.passes) ? list.passes : [];
+    const rows = status ? allRows.filter((row) => row.status === status) : allRows;
     if (empty) empty.hidden = rows.length > 0;
     rows.forEach((row) => {
       const tr = document.createElement("tr");
@@ -3378,7 +3379,7 @@ async function loadPassAdmin() {
       tr.addEventListener("click", () => void showPassDetail(row.id));
       tbody?.appendChild(tr);
     });
-    adminPassCards = rows.flatMap((row) =>
+    adminPassCards = allRows.flatMap((row) =>
       (Array.isArray(row.cards) ? row.cards : []).map((card) => ({ ...card, user_id: row.user_id }))
     );
     paintAdminPassCards();

@@ -1,0 +1,25 @@
+{
+  "announcement": {
+    "enabled": true,
+    "text_en": "DeepSeek models updated on Dec 14; CacheDeep synced to the 1214 build. Model id deepseek-v4.1-flash is unchanged—no config changes needed. Pricing and cache billing stay the same. Contact support if anything looks wrong.",
+    "text_zh": "DeepSeek 模型已於 12 月 14 日更新，CacheDeep 已同步升級至 1214 版本。模型名稱 deepseek-v4.1-flash 不變，無需修改任何設定；價格與快取計費維持不變。如遇異常請聯絡客服。",
+    "link": "",
+    "severity": "info"
+  },
+  "promo": {
+    "cacheHitFree": true,
+    "label": "命中完全不計費",
+    "label_en": "Cache hits free"
+  },
+  "welcome_deep": 3,
+  "updated_at": "2026-12-15T02:16:53.316Z",
+  "billing_hook": {
+    "target": "new-api",
+    "option_key": "CacheRatio",
+    "model": "deepseek-v4.1-flash",
+    "normal_cache_ratio": 0.02,
+    "promo_cache_ratio": 0,
+    "last_sync": "2026-11-17T16:17:22.569Z",
+    "last_error": null
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "discoveredAt": "2026-11-15T11:50:00Z",
+  "capability_status": "ENABLED",
+  "product_name": "CacheDeep",
+  "billing_mode": "QUANTITY",
+  "transaction_query": true,
+  "consumption": true,
+  "charging_options": [
+    { "sku_id": "S0806000214843932", "display_name": "30 Deep", "price": "20.00", "currency": "CNY", "quota_amount": 30, "mapped_deep": 30 },
+    { "sku_id": "S0806000214843933", "display_name": "50 Deep", "price": "33.50", "currency": "CNY", "quota_amount": 50, "mapped_deep": 50 },
+    { "sku_id": "S0806000214843934", "display_name": "100 Deep", "price": "66.00", "currency": "CNY", "quota_amount": 100, "mapped_deep": 100 },
+    { "sku_id": "S0806000214843935", "display_name": "500 Deep", "price": "330.00", "currency": "CNY", "quota_amount": 500, "mapped_deep": 500 },
+    { "sku_id": "S0806000214843936", "display_name": "1000 Deep", "price": "665.00", "currency": "CNY", "quota_amount": 1000, "mapped_deep": 1000 }
+  ]
+}

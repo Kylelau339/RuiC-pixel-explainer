@@ -1,0 +1,1087 @@
+openapi: 3.1.0
+info:
+  title: CacheDeep Admin & Public API
+  version: 0.1.0
+  description: |
+    Thin Admin BFF in front of stock New API. Public pricing is read-only.
+    Mock mode is default until VPS; shapes stay stable for frontend wiring.
+    Brand model: deepseek-v4.1-flash.
+servers:
+  - url: http://localhost:8787
+    description: Local Admin BFF (mock)
+  - url: https://api.<domain>
+    description: Production (after VPS)
+tags:
+  - name: public
+  - name: campaigns
+  - name: notify
+  - name: vault
+  - name: redemption
+  - name: users
+  - name: models
+  - name: ops
+  - name: routing
+
+paths:
+  /api/public/pricing:
+    get:
+      tags: [public]
+      summary: Published pricing snapshot for landing/docs
+      operationId: getPublicPricing
+      responses:
+        "200":
+          description: Current published pricing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicPricing"
+              example:
+                model: deepseek-v4.1-flash
+                currency: USD
+                unit: per_1M_tokens
+                headline:
+                  zh-Hant: 約官方一半。快取命中價格再低。
+                  zh-Hans: 约官方一半。缓存命中价格再低。
+                  en: About half official peak. Cache hits even lower.
+                standard:
+                  group: standard
+                  group_ratio: 0.5
+                  input_miss: 0.15
+                  input_cache_hit: 0.003
+                  output: 0.6
+                promo:
+                  group: promo
+                  group_ratio: 0.45
+                  input_miss: 0.135
+                  input_cache_hit: 0.0027
+                  output: 0.54
+                official_peak:
+                  input_miss: 0.3
+                  input_cache_hit: 0.006
+                  output: 1.2
+                active_campaign: null
+                published_at: "2026-11-14T00:00:00Z"
+                etag: "pricing-v1"
+
+  /api/admin/campaigns:
+    get:
+      tags: [campaigns]
+      summary: List campaigns
+      operationId: listCampaigns
+      security:
+        - AdminBearer: []
+      responses:
+        "200":
+          description: Campaign list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Campaign"
+    post:
+      tags: [campaigns]
+      summary: Create campaign
+      operationId: createCampaign
+      security:
+        - AdminBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CampaignCreate"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Campaign"
+
+  /api/admin/campaigns/{id}:
+    parameters:
+      - $ref: "#/components/parameters/CampaignId"
+    get:
+      tags: [campaigns]
+      summary: Get campaign
+      operationId: getCampaign
+      security:
+        - AdminBearer: []
+      responses:
+        "200":
+          description: Campaign
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Campaign"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [campaigns]
+      summary: Update campaign
+      operationId: updateCampaign
+      security:
+        - AdminBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CampaignUpdate"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Campaign"
+    delete:
+      tags: [campaigns]
+      summary: Delete campaign
+      operationId: deleteCampaign
+      security:
+        - AdminBearer: []
+      responses:
+        "204":
+          description: Deleted
+
+  /api/admin/campaigns/templates:
+    get:
+      tags: [campaigns]
+      summary: Built-in campaign templates
+      operationId: listCampaignTemplates
+      security:
+        - AdminBearer: []
+      responses:
+        "200":
+          description: Templates
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CampaignTemplate"
+
+  /api/admin/notify/send:
+    post:
+      tags: [notify]
+      summary: Send inbox notification
+      operationId: sendNotify
+      security:
+        - AdminBearer: [notify:user, notify:group, notify:broadcast]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NotifySendRequest"
+      responses:
+        "200":
+          description: Accepted / delivered to outbox
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotifySendResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          description: Missing scope or forbidden content (e.g. sk- in body)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Idempotency key reuse with different body
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/admin/vault/suppliers:
+    get:
+      tags: [vault]
+      summary: List supplier slots (masked metadata only)
+      description: Never returns plaintext API keys or passwords.
+      operationId: listVaultSuppliers
+      security:
+        - AdminBearer: []
+      responses:
+        "200":
+          description: Masked supplier metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/VaultSupplierMeta"
+
+  /api/admin/vault/suppliers/{slot}:
+    parameters:
+      - $ref: "#/components/parameters/VaultSlot"
+    get:
+      tags: [vault]
+      summary: Get one supplier slot (masked)
+      operationId: getVaultSupplier
+      security:
+        - AdminBearer: []
+      responses:
+        "200":
+          description: Masked metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VaultSupplierMeta"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [vault]
+      summary: Upsert encrypted credentials for a slot
+      description: |
+        Request may include plaintext once for encryption at rest.
+        Response is always masked metadata — never echo plaintext.
+      operationId: putVaultSupplier
+      security:
+        - AdminBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VaultSupplierWrite"
+      responses:
+        "200":
+          description: Stored; masked metadata returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VaultSupplierMeta"
+
+  /api/admin/redemption/codes:
+    get:
+      tags: [redemption]
+      summary: List redemption codes (wraps New API)
+      operationId: listRedemptionCodes
+      security:
+        - AdminBearer: []
+      responses:
+        "200":
+          description: Code list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RedemptionCode"
+    post:
+      tags: [redemption]
+      summary: Create redemption code(s)
+      operationId: createRedemptionCodes
+      security:
+        - AdminBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RedemptionCreate"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RedemptionCode"
+
+  /api/admin/redemption/codes/{id}/revoke:
+    post:
+      tags: [redemption]
+      summary: Revoke a code
+      operationId: revokeRedemptionCode
+      security:
+        - AdminBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Revoked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RedemptionCode"
+
+  /api/admin/users:
+    get:
+      tags: [users]
+      summary: List users (New API wrap)
+      operationId: listUsers
+      security:
+        - AdminBearer: []
+      parameters:
+        - name: p
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: size
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: Users page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserPage"
+
+  /api/admin/models:
+    get:
+      tags: [models]
+      summary: List model / channel config (New API wrap)
+      operationId: listModels
+      security:
+        - AdminBearer: []
+      responses:
+        "200":
+          description: Models
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ModelConfig"
+
+  /api/admin/ops/summary:
+    get:
+      tags: [ops]
+      summary: Ops home aggregates
+      operationId: getOpsSummary
+      security:
+        - AdminBearer: []
+      responses:
+        "200":
+          description: Dashboard summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpsSummary"
+
+  /api/admin/routing/settings:
+    get:
+      tags: [routing]
+      summary: Routing sidecar Admin toggles
+      description: |
+        Tunables for the multi-account routing sidecar.
+        See docs/routing-sidecar-plan.md. Customers never see pool names.
+      operationId: getRoutingSettings
+      security:
+        - AdminBearer: []
+      responses:
+        "200":
+          description: Current routing settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoutingSettings"
+    put:
+      tags: [routing]
+      summary: Update routing toggles
+      operationId: putRoutingSettings
+      security:
+        - AdminBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoutingSettingsPatch"
+      responses:
+        "200":
+          description: Updated settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoutingSettings"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/admin/routing/metrics:
+    get:
+      tags: [routing]
+      summary: Routing metrics snapshot (stub)
+      description: In-process counters + score percentiles for post-live T_simple tuning.
+      operationId: getRoutingMetrics
+      security:
+        - AdminBearer: []
+      responses:
+        "200":
+          description: Metrics snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoutingMetrics"
+
+  /api/user/inbox:
+    get:
+      tags: [notify]
+      summary: Current user inbox
+      operationId: getUserInbox
+      security:
+        - UserBearer: []
+      responses:
+        "200":
+          description: Inbox messages + unread count
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InboxResponse"
+
+  /api/public/announcements:
+    get:
+      tags: [public]
+      summary: Active announcements for marketing/console strip
+      operationId: listPublicAnnouncements
+      responses:
+        "200":
+          description: Active announcements
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Announcement"
+
+  /api/admin/announcements:
+    get:
+      tags: [campaigns]
+      summary: List all announcements (Admin)
+      operationId: listAnnouncements
+      security:
+        - AdminBearer: []
+      responses:
+        "200":
+          description: Announcements
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Announcement"
+    post:
+      tags: [campaigns]
+      summary: Create announcement
+      operationId: createAnnouncement
+      security:
+        - AdminBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnnouncementCreate"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Announcement"
+
+  /api/user/invites:
+    get:
+      tags: [users]
+      summary: List invite codes for current user (console)
+      operationId: listUserInvites
+      security:
+        - UserBearer: []
+      responses:
+        "200":
+          description: Invite codes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/InviteCode"
+    post:
+      tags: [users]
+      summary: Create invite code for current user
+      operationId: createUserInvite
+      security:
+        - UserBearer: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InviteCreate"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InviteCode"
+
+  /api/public/invites/redeem:
+    post:
+      tags: [public]
+      summary: Redeem / apply an invite code (stub)
+      operationId: redeemInvite
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string }
+                user_id: { type: string }
+      responses:
+        "200":
+          description: Applied
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Exhausted
+
+components:
+  securitySchemes:
+    AdminBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: Admin service token
+      description: |
+        Admin service token with optional scopes:
+        notify:user, notify:group, notify:broadcast.
+        Not a user LLM sk- token.
+    UserBearer:
+      type: http
+      scheme: bearer
+      description: User console session / access token (New API style).
+
+  parameters:
+    CampaignId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    VaultSlot:
+      name: slot
+      in: path
+      required: true
+      schema:
+        type: string
+        enum: [primary, backup, vision]
+      description: Supplier slot id
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+
+  responses:
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+
+    PublicPricing:
+      type: object
+      required:
+        - model
+        - currency
+        - unit
+        - headline
+        - standard
+        - published_at
+      properties:
+        model:
+          type: string
+          enum: [deepseek-v4.1-flash]
+        currency:
+          type: string
+          enum: [USD]
+        unit:
+          type: string
+          enum: [per_1M_tokens]
+        headline:
+          type: object
+          additionalProperties:
+            type: string
+          description: Locked short lead; do not stuff dollar amounts here
+        standard:
+          $ref: "#/components/schemas/PriceTier"
+        promo:
+          $ref: "#/components/schemas/PriceTier"
+        official_peak:
+          type: object
+          properties:
+            input_miss: { type: number }
+            input_cache_hit: { type: number }
+            output: { type: number }
+        active_campaign:
+          oneOf:
+            - $ref: "#/components/schemas/CampaignBadge"
+            - type: "null"
+        published_at:
+          type: string
+          format: date-time
+        etag:
+          type: string
+
+    PriceTier:
+      type: object
+      required: [group, group_ratio, input_miss, input_cache_hit, output]
+      properties:
+        group: { type: string }
+        group_ratio: { type: number }
+        input_miss: { type: number, description: USD per 1M input (cache miss) }
+        input_cache_hit: { type: number, description: USD per 1M input (cache hit) }
+        output: { type: number, description: USD per 1M output }
+
+    CampaignBadge:
+      type: object
+      required: [id, name, badge_label]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        badge_label: { type: string }
+        template: { type: string, enum: [holiday, grand-opening, custom] }
+
+    Campaign:
+      allOf:
+        - $ref: "#/components/schemas/CampaignBadge"
+        - type: object
+          required: [status, starts_at, ends_at]
+          properties:
+            status:
+              type: string
+              enum: [draft, scheduled, active, ended]
+            starts_at: { type: string, format: date-time }
+            ends_at: { type: string, format: date-time }
+            promo_group_ratio: { type: number }
+            message: { type: string }
+
+    CampaignCreate:
+      type: object
+      required: [name, template, starts_at, ends_at]
+      properties:
+        name: { type: string }
+        template: { type: string, enum: [holiday, grand-opening, custom] }
+        badge_label: { type: string }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        promo_group_ratio: { type: number }
+        message: { type: string }
+        activate: { type: boolean, default: false }
+
+    CampaignUpdate:
+      type: object
+      properties:
+        name: { type: string }
+        badge_label: { type: string }
+        status: { type: string, enum: [draft, scheduled, active, ended] }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        promo_group_ratio: { type: number }
+        message: { type: string }
+
+    CampaignTemplate:
+      type: object
+      required: [id, label, defaults]
+      properties:
+        id: { type: string, enum: [holiday, grand-opening] }
+        label: { type: string }
+        defaults:
+          type: object
+          properties:
+            badge_label: { type: string }
+            message: { type: string }
+            promo_group_ratio: { type: number }
+
+    NotifyAudience:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [all, user, group]
+        ids:
+          type: array
+          items: { type: string }
+          description: Required when type is user or group
+
+    NotifySendRequest:
+      type: object
+      required: [audience, title, body]
+      properties:
+        audience:
+          $ref: "#/components/schemas/NotifyAudience"
+        title:
+          type: string
+          maxLength: 120
+        body:
+          type: string
+          maxLength: 2000
+          description: Must not contain supplier secrets or sk- tokens
+        severity:
+          type: string
+          enum: [info, success, warning, critical]
+          default: info
+        deepLink:
+          type: string
+          format: uri
+        confirm_broadcast:
+          type: boolean
+          description: Required true when audience.type=all
+
+    NotifySendResponse:
+      type: object
+      required: [id, status, delivered_estimate]
+      properties:
+        id: { type: string }
+        status: { type: string, enum: [queued, delivered] }
+        delivered_estimate: { type: integer }
+        idempotency_key: { type: string }
+
+    InboxMessage:
+      type: object
+      required: [id, title, body, created_at, read]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        body: { type: string }
+        severity: { type: string }
+        deepLink: { type: string }
+        created_at: { type: string, format: date-time }
+        read: { type: boolean }
+
+    InboxResponse:
+      type: object
+      required: [unread, data]
+      properties:
+        unread: { type: integer }
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/InboxMessage"
+
+    VaultSupplierMeta:
+      type: object
+      required: [slot, label, status, key_masked, updated_at]
+      properties:
+        slot: { type: string, enum: [primary, backup, vision] }
+        label: { type: string }
+        status: { type: string, enum: [empty, ready, error] }
+        key_masked:
+          type: string
+          description: e.g. sk-••••••ab12 — never full key
+        has_password: { type: boolean }
+        last_health:
+          type: string
+          enum: [unknown, ok, degraded, down]
+        failover_priority: { type: integer }
+        updated_at: { type: string, format: date-time }
+        rotated_at: { type: string, format: date-time }
+
+    VaultSupplierWrite:
+      type: object
+      required: [label]
+      properties:
+        label: { type: string }
+        api_key:
+          type: string
+          description: Plaintext accepted once; encrypted at rest; never returned
+        password:
+          type: string
+          description: Optional; encrypted at rest; never returned
+        failover_priority: { type: integer }
+
+    RedemptionCode:
+      type: object
+      required: [id, code, quota_usd, status, created_at]
+      properties:
+        id: { type: string }
+        code: { type: string }
+        quota_usd: { type: number }
+        status: { type: string, enum: [unused, used, revoked] }
+        used_by: { type: string, nullable: true }
+        used_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+        note: { type: string }
+
+    RedemptionCreate:
+      type: object
+      required: [quota_usd, count]
+      properties:
+        quota_usd: { type: number, minimum: 0.01 }
+        count: { type: integer, minimum: 1, maximum: 100 }
+        note: { type: string }
+        prefix: { type: string }
+
+    UserPage:
+      type: object
+      required: [data, page, size, total]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/UserRow"
+        page: { type: integer }
+        size: { type: integer }
+        total: { type: integer }
+
+    UserRow:
+      type: object
+      required: [id, username, group, quota, status]
+      properties:
+        id: { type: string }
+        username: { type: string }
+        group: { type: string }
+        quota: { type: number, description: New API quota points }
+        used_quota: { type: number }
+        status: { type: string }
+
+    ModelConfig:
+      type: object
+      required: [id, model, enabled]
+      properties:
+        id: { type: string }
+        model:
+          type: string
+          enum: [deepseek-v4.1-flash]
+        display_name: { type: string }
+        enabled: { type: boolean }
+        model_ratio: { type: number }
+        completion_ratio: { type: number }
+        cache_ratio: { type: number }
+        channel_label: { type: string }
+
+    OpsSummary:
+      type: object
+      required: [balance_usd, upstream, active_campaign, recent_redemptions, pricing_preview]
+      properties:
+        balance_usd:
+          type: object
+          properties:
+            upstream_face: { type: number }
+            sellable_estimate: { type: number }
+            note: { type: string }
+        upstream:
+          type: object
+          properties:
+            primary: { type: string, enum: [ok, degraded, down, unknown] }
+            backup: { type: string, enum: [ok, degraded, down, unknown] }
+            vision: { type: string, enum: [ok, degraded, down, unknown] }
+        active_campaign:
+          oneOf:
+            - $ref: "#/components/schemas/CampaignBadge"
+            - type: "null"
+        recent_redemptions:
+          type: array
+          items:
+            $ref: "#/components/schemas/RedemptionCode"
+        pricing_preview:
+          $ref: "#/components/schemas/PublicPricing"
+        routing:
+          $ref: "#/components/schemas/RoutingSettings"
+          description: Optional embed of routing toggles on Ops home
+
+    RoutingSettings:
+      type: object
+      required:
+        - enable_heuristic
+        - T_simple
+        - sticky_ttl_seconds
+        - weights
+        - public_model
+        - pools
+        - same_session_downgrade
+        - fail_open_pool
+      properties:
+        enable_heuristic:
+          type: boolean
+          description: When false, text traffic always uses text_full (vision hard rule still applies)
+          default: true
+        T_simple:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: ComplexityScore below this → text_simple
+          default: 40
+        sticky_ttl_seconds:
+          type: integer
+          minimum: 60
+          maximum: 86400
+          description: Sliding sticky TTL (Redis / memory)
+          default: 3600
+        weights:
+          type: object
+          description: Score component weights (v1 defaults)
+          properties:
+            input_tokens: { type: number, default: 25 }
+            output_demand: { type: number, default: 15 }
+            structure: { type: number, default: 20 }
+            multi_turn: { type: number, default: 15 }
+            cognitive_verbs: { type: number, default: 15 }
+            trivial: { type: number, default: -20 }
+            tools: { type: number, default: 10 }
+        public_model:
+          type: string
+          enum: [deepseek-v4.1-flash]
+        pools:
+          type: array
+          items:
+            type: string
+            enum: [text_simple, text_full, vision]
+        same_session_downgrade:
+          type: boolean
+          description: Locked true — later simple turns may leave text_full
+        fail_open_pool:
+          type: string
+          enum: [text_full]
+
+    RoutingSettingsPatch:
+      type: object
+      properties:
+        enable_heuristic: { type: boolean }
+        T_simple: { type: number, minimum: 0, maximum: 100 }
+        sticky_ttl_seconds: { type: integer, minimum: 60, maximum: 86400 }
+        weights:
+          type: object
+          additionalProperties: { type: number }
+
+    RoutingMetrics:
+      type: object
+      properties:
+        counters:
+          type: object
+          additionalProperties: { type: number }
+        complexity_score:
+          type: object
+          properties:
+            n: { type: integer }
+            p50: { type: number, nullable: true }
+            p90: { type: number, nullable: true }
+            p99: { type: number, nullable: true }
+        tune_hints:
+          type: array
+          items: { type: string }
+
+    Announcement:
+      type: object
+      required: [id, title, body, severity, created_at]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        body: { type: string }
+        severity: { type: string, enum: [info, success, warning, critical] }
+        audience: { type: string, enum: [all, user, group] }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+
+    AnnouncementCreate:
+      type: object
+      required: [title, body]
+      properties:
+        title: { type: string }
+        body: { type: string }
+        severity: { type: string, enum: [info, success, warning, critical] }
+        audience: { type: string }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+
+    InviteCode:
+      type: object
+      required: [id, code, owner_user_id, rebate_ratio, status]
+      properties:
+        id: { type: string }
+        code: { type: string }
+        owner_user_id: { type: string }
+        rebate_ratio: { type: number }
+        uses: { type: integer }
+        max_uses: { type: integer }
+        status: { type: string, enum: [active, disabled] }
+        created_at: { type: string, format: date-time }
+
+    InviteCreate:
+      type: object
+      properties:
+        code: { type: string }
+        owner_user_id: { type: string }
+        rebate_ratio: { type: number }
+        max_uses: { type: integer }

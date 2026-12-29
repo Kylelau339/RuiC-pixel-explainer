@@ -1,0 +1,31 @@
+{
+  "accounts": [
+    {
+      "id": "od-plus-1",
+      "label": "OpenDesign Go Plus #1",
+      "plan": "Go Plus",
+      "monthlyUsdCost": 14,
+      "periodEndsAt": "2026-12-15T00:00:00.000Z",
+      "codingRemainPct": 72,
+      "codingRemainPctBaseline": 72,
+      "codingSnapshotAt": "2026-11-23T13:20:21.931Z",
+      "windowResetsAt": "2026-11-29T14:20:21.931Z",
+      "paygUsd": 20.1,
+      "resetCards": 1,
+      "windowBudgetCodingUsd": 74,
+      "notes": "API-148 autofill path; window from relative 6d 1h",
+      "updatedAt": "2026-11-23T13:20:21.931Z",
+      "windowBudgetFlashUsd": 74
+    }
+  ],
+  "costModel": {
+    "flashMultiplier": 0.5,
+    "ecoMultiplier": 0.27,
+    "planLabel": "Go Plus",
+    "newAccountMonthlyUsd": 14,
+    "rotateMonthly": true,
+    "sellMissUsdPer1M": 0.15,
+    "sellOutUsdPer1M": 0.6
+  },
+  "updated_at": "2026-11-23T13:20:21.933Z"
+}

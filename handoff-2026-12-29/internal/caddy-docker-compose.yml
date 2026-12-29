@@ -1,0 +1,17 @@
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: cachedeep-caddy
+    restart: unless-stopped
+    network_mode: host
+    # API-71
+    mem_limit: 128m
+    mem_reservation: 32m
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - /opt/cachedeep/frontend-live:/srv:ro
+      - caddy_data:/data
+      - caddy_config:/config
+volumes:
+  caddy_data:
+  caddy_config:

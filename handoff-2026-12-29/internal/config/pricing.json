@@ -1,0 +1,75 @@
+{
+  "model": "deepseek-v4.1-flash",
+  "currency": "USD",
+  "unit": "per_1M_tokens",
+  "headline": {
+    "zh-Hant": "官方一半價。快取命中價格再低。",
+    "zh-Hans": "官方一半价。缓存命中价格再低。",
+    "en": "About half official. Cache hits even lower."
+  },
+  "billing_base": {
+    "model_ratio": 0.15,
+    "completion_ratio": 4,
+    "cache_ratio": 0.02,
+    "note": "Peak / cache-miss anchor. Sell via group_ratio only. Peak sell=0.5; off-peak sell=0.25."
+  },
+  "official_peak": {
+    "input_miss": 0.3,
+    "input_cache_hit": 0.006,
+    "output": 1.2
+  },
+  "official_off_peak": {
+    "input_miss": 0.15,
+    "input_cache_hit": 0.003,
+    "output": 0.6
+  },
+  "standard": {
+    "group": "standard",
+    "peak": {
+      "group_ratio": 0.5,
+      "input_miss": 0.15,
+      "input_cache_hit": 0.003,
+      "output": 0.6
+    },
+    "off_peak": {
+      "group_ratio": 0.25,
+      "input_miss": 0.075,
+      "input_cache_hit": 0.0015,
+      "output": 0.3
+    },
+    "group_ratio": 0.25,
+    "input_miss": 0.075,
+    "input_cache_hit": 0.0015,
+    "output": 0.3
+  },
+  "promo": {
+    "group": "promo",
+    "group_ratio": 0.225,
+    "input_miss": 0.0675,
+    "input_cache_hit": 0.00135,
+    "output": 0.27
+  },
+  "schedule": {
+    "timezone_note": "Windows in UTC; Beijing = UTC+8 (09:00–12:00 and 14:00–18:00).",
+    "peak_windows_utc": [
+      { "days": "Mon-Fri", "start": "01:00", "end": "04:00" },
+      { "days": "Mon-Fri", "start": "06:00", "end": "10:00" }
+    ],
+    "off_peak_all_day": "Weekends + Mainland China public holidays",
+    "cn_holidays": {
+      "covered_years": [2026],
+      "source": "国务院办公厅 国办发明电〔2025〕7号 (2025-11-04)"
+    }
+  },
+  "active_window": "off_peak",
+  "active_campaign": null,
+  "published_at": "2026-11-18T04:20:00Z",
+  "etag": "pricing-v3-half-official",
+  "billing_hook": {
+    "target": "new-api",
+    "option_key": "GroupRatio",
+    "last_sync": null,
+    "last_error": null,
+    "last_window": null
+  }
+}

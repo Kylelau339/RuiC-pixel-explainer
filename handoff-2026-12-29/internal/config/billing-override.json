@@ -1,0 +1,20 @@
+{
+  "CacheRatio": {
+    "deepseek-v4.1-flash": 0,
+    "deepseek-v4.1-flash-eco": 0
+  },
+  "cacheHitFree": true,
+  "note": "API-134 free API window: GroupRatio forced to 0 (zero customer cost).",
+  "updated_at": "2026-11-23T04:31:09.967Z",
+  "GroupRatio": {
+    "default": 0,
+    "standard": 0,
+    "promo": 0
+  },
+  "pricing_etag": "pricing-v3-half-official",
+  "promo_mode": "threshold",
+  "free_above_deep": 0.005,
+  "active_window": "off_peak",
+  "free_api_active": true,
+  "free_api_reason": "in_window"
+}

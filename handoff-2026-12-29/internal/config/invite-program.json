@@ -1,0 +1,23 @@
+{
+  "activeType": "cache_hit_free_3d",
+  "minTopupDeep": 30,
+  "minTopupUsd": 3,
+  "unusedExpiresDays": 180,
+  "activeWindowDays": 3,
+  "rebatePercent": 5,
+  "inviteeBonusDeep": 5,
+  "firstTopupBonusDeep": 10,
+  "successMinDeep": 30,
+  "perFriendInviterDeep": 5,
+  "perFriendInviteeDeep": 5,
+  "tiers": { "3": 10, "5": 20, "10": 50 },
+  "hitCardEnabled": false,
+  "rewardsEnabled": true,
+  "dailySuccessCapPerInviter": 5,
+  "organicFirstTopupBonusEnabled": true,
+  "organicFirstTopupMinDeep": 50,
+  "organicFirstTopupDeep": 10,
+  "inviteLadderUiEnabled": true,
+  "grayscalePercent": 100,
+  "updated_at": "2026-11-28T05:35:00.000Z"
+}

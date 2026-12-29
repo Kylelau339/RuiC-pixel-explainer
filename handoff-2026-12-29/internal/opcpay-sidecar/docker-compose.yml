@@ -1,0 +1,72 @@
+services:
+  opcpay-sidecar:
+    build: .
+    container_name: cachedeep-opcpay
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8790:8790"
+    env_file:
+      - /opt/cachedeep/secrets/opcpay.env
+      - /opt/cachedeep/secrets/opcpay-session.env
+      - /opt/cachedeep/secrets/site-admin.env
+      # CD_NEWAPI_ADMIN_TOKEN + CD_NEWAPI_ADMIN_USER_ID (empty file ok until set)
+      - /opt/cachedeep/secrets/newapi-admin.env
+      # Turnstile for /api/auth (optional; mock when unset)
+      - /opt/cachedeep/secrets/turnstile.env
+      # Optional Resend (OTP mail still via New API; used for live flags)
+      - /opt/cachedeep/secrets/resend.env
+      # Stripe Checkout (template OK empty → FE stays Coming soon)
+      - /opt/cachedeep/secrets/stripe.env
+      # Extension device trial upstream key + device hash salt (API-125)
+      - /opt/cachedeep/secrets/ext-trial.env
+    environment:
+      - PORT=8790
+      - CD_PAY_BIND=0.0.0.0
+      - CD_PAY_DATA_DIR=/data
+      - CD_PAY_COOKIE_SECURE=1
+      - CD_PAY_CORS=https://cachedeep.com,https://www.cachedeep.com
+      - CD_SITE_CONFIG_PATH=/opt/cachedeep/config/site.json
+      - CD_BILLING_OVERRIDE_PATH=/opt/cachedeep/config/billing-override.json
+      - CD_INVITE_PROGRAM_PATH=/opt/cachedeep/config/invite-program.json
+      - CD_PROVIDERS_PATH=/opt/cachedeep/config/providers.json
+      - CD_PRICING_PATH=/opt/cachedeep/config/pricing.json
+      - CD_FREE_API_PROMO_PATH=/opt/cachedeep/config/free-api-promo.json
+      # Reach New API on shared compose network (host 127.0.0.1:3001 is not visible via host-gateway).
+      - CD_NEWAPI_BASE=http://new-api:3000
+      - CD_ROUTING_PROXY_URL=http://cachedeep-routing:8788
+      - CD_ROUTE_MIX_DIR=/opt/cachedeep/data/route-mix
+      - CD_STATUS_HISTORY_DIR=/opt/cachedeep/data/status-history
+      - CD_FREE_CARD_BILLING_MS=120000
+      - CD_OTP_COOLDOWN_SEC=60
+      - CD_FREE_API_SYNC_MS=30000
+      - TZ=Asia/Hong_Kong
+      - NODE_OPTIONS=--max-old-space-size=256
+    # API-71: modest Node heap + hard container cap
+    mem_limit: 384m
+    mem_reservation: 64m
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./data:/data
+      - /opt/cachedeep/config:/opt/cachedeep/config
+      - /opt/cachedeep/data/route-mix:/opt/cachedeep/data/route-mix
+      - /opt/cachedeep/data/status-history:/opt/cachedeep/data/status-history
+    networks:
+      - default
+      - new-api-network
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8790/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+networks:
+  new-api-network:
+    external: true
+    name: new-api_new-api-network

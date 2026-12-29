@@ -1,0 +1,20 @@
+{
+  "enabled": true,
+  "timezone": "Asia/Hong_Kong",
+  "starts_at": "2026-11-23T00:00:00+08:00",
+  "ends_at": "2026-11-25T23:59:59+08:00",
+  "rpm_enabled": false,
+  "rpm_limit": 100,
+  "rpm_tiers": [
+    { "upto_tokens": 1000000, "rpm": 100 },
+    { "upto_tokens": 25000000, "rpm": 65 },
+    { "upto_tokens": 70000000, "rpm": 40 },
+    { "upto_tokens": 300000000, "rpm": 30 },
+    { "upto_tokens": null, "rpm": 25 }
+  ],
+  "rpm_bypass_usernames": ["kylelau340", "kylelau339"],
+  "rpm_bypass_user_ids": [10, 3],
+  "force_active": null,
+  "force_inactive": false,
+  "note": "API-149: free window ON (GroupRatio=0). rpm_enabled=false — RPM clamp off for everyone; set true to restore 階梯. Bypass list retained."
+}

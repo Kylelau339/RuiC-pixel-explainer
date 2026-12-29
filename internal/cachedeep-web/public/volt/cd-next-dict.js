@@ -54,8 +54,8 @@ const zhHant = {
   "foot.console": "控制台",
 
   // Hero
-  "hero.h1": "<span class=\"cd-nw\">把 DeepSeek 費用減半，</span><strong>為每次呼叫加上雙模型容災防線。</strong>",
-  "hero.lead": "單一 OpenAI 相容端點 https://api.cachedeep.com/v1，同時接通 deepseek-v4.1-flash（雙時段皆為官方一半價）與 kimi-k3.2-flash（232K 上下文、全日平價）。快取命中獨立計費，無需改寫業務程式。",
+  "hero.h1": "<strong>DeepSeek 半價直連，</strong>內建 Kimi 雙模型容災與快取獨立計費。",
+  "hero.lead": "單一 OpenAI 相容端點 https://api.cachedeep.com/v1 · 離峰 $0.075 / $0.0015 / $0.30（每 1M） · 註冊即送 1 Deep",
   "hero.fact1": "離峰 $0.075 / $0.0015 / $0.30（每 1M）",
   "hero.fact2": "快取命中 1/50 單價",
   "hero.fact3": "註冊即送 1 Deep",
@@ -327,8 +327,8 @@ const zhHans = {
   "foot.terms": "条款",
   "foot.console": "控制台",
 
-  "hero.h1": "<span class=\"cd-nw\">把 DeepSeek 费用减半，</span><strong>为每次调用加上双模型容灾防线。</strong>",
-  "hero.lead": "单一 OpenAI 兼容端点 https://api.cachedeep.com/v1，同时接通 deepseek-v4.1-flash（双时段均为官方一半价）与 kimi-k3.2-flash（232K 上下文、全日平价）。缓存命中独立计费，无需改写业务代码。",
+  "hero.h1": "<strong>DeepSeek 半价直连，</strong>内置 Kimi 双模型容灾与缓存独立计费。",
+  "hero.lead": "单一 OpenAI 兼容端点 https://api.cachedeep.com/v1 · 离峰 $0.075 / $0.0015 / $0.30（每 1M） · 注册即送 1 Deep",
   "hero.fact1": "离峰 $0.075 / $0.0015 / $0.30（每 1M）",
   "hero.fact2": "缓存命中 1/50 单价",
   "hero.fact3": "注册即送 1 Deep",
@@ -593,8 +593,8 @@ const en = {
   "foot.terms": "Terms",
   "foot.console": "Console",
 
-  "hero.h1": "Half-price DeepSeek API, <strong>backed by cross-model Kimi failover.</strong>",
-  "hero.lead": "One OpenAI-compatible endpoint at https://api.cachedeep.com/v1 serving deepseek-v4.1-flash (half official in both windows) and kimi-k3.2-flash (232K context, flat all-day rate). Cache hits billed separately with zero SDK rewrite.",
+  "hero.h1": "<strong>Half-price DeepSeek API,</strong> built with Kimi failover and split cache billing.",
+  "hero.lead": "One OpenAI-compatible endpoint · https://api.cachedeep.com/v1 · Off-peak $0.075 / $0.0015 / $0.30 per 1M · 1 free Deep",
   "hero.fact1": "Off-peak $0.075 / $0.0015 / $0.30 per 1M",
   "hero.fact2": "Cache hits at 1/50 input rate",
   "hero.fact3": "1 Deep welcome credit",

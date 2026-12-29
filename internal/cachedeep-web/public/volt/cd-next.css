@@ -2,8 +2,8 @@
 
 :root {
   /* Fonts */
-  --font-display: "Inter Tight", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
-  --font-body: "Inter", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+  --font-display: "Montserrat", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+  --font-body: "Montserrat", "Inter", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
 
   /* Radii — crisp architectural 0px controls */
@@ -40,6 +40,7 @@
   --line-strong: rgb(242 242 239 / 0.28);
   --accent: #ed6f5c;
   --accent-soft: rgb(237 111 92 / 0.14);
+  --glow-color: rgb(237 111 92 / 0.18);
   --accent-border: rgb(237 111 92 / 0.45);
   --on-accent: #140b09;
   --ok: #5cd69a;
@@ -68,7 +69,8 @@
   --line: rgb(14 14 16 / 0.13);
   --line-strong: rgb(14 14 16 / 0.28);
   --accent: #b03522;
-  --accent-soft: rgb(176 53 34 / 0.1);
+  --accent-soft: rgb(176 53 34 / 0.11);
+  --glow-color: rgb(201 56 34 / 0.16);
   --accent-border: rgb(176 53 34 / 0.42);
   --on-accent: #faf6ee;
   --ok: #136c45;
@@ -215,10 +217,10 @@ textarea {
 
 .cd-pointer-glow {
   position: fixed;
-  width: 240px;
-  height: 240px;
+  width: 280px;
+  height: 280px;
   border-radius: 50%;
-  background: radial-gradient(circle, var(--accent-soft) 0%, transparent 68%);
+  background: radial-gradient(circle, var(--glow-color) 0%, transparent 68%);
   pointer-events: none;
   z-index: 1;
   transform: translate3d(-999px, -999px, 0);
@@ -2243,9 +2245,9 @@ textarea {
   position: absolute;
   right: clamp(-80px, 5vw, 60px);
   bottom: -60px;
-  width: min(460px, 70vw);
-  height: 220px;
-  background: radial-gradient(ellipse at center, var(--accent-soft) 0%, transparent 70%);
+  width: min(520px, 85vw);
+  height: 260px;
+  background: radial-gradient(ellipse at center, var(--glow-color) 0%, transparent 70%);
   pointer-events: none;
   z-index: 0;
 }
@@ -2349,8 +2351,6 @@ textarea {
 @media (max-width: 1080px) {
   .cd-nav__links,
   .cd-nav__divider,
-  .cd-nav__right .cd-lang-switch,
-  .cd-nav__right .cd-rocker,
   .cd-nav__right .cd-nav__cta {
     display: none;
   }
@@ -2382,6 +2382,10 @@ textarea {
 }
 
 @media (max-width: 680px) {
+  .cd-nav__right .cd-lang-switch,
+  .cd-nav__right .cd-rocker {
+    display: none;
+  }
   .cd-ws-stage,
   .cd-logo-grid,
   .cd-guarantee-grid {
@@ -2393,16 +2397,18 @@ textarea {
   .cd-section--hero {
     padding-bottom: 92px;
   }
-  .cd-hero-actions .cd-btn,
-  .cd-hero-actions .cd-btn--tilt {
+  .cd-hero-actions .cd-btn {
     width: 100%;
-    transform: none;
+  }
+  .cd-hero-actions .cd-btn--tilt {
+    transform: rotate(-0.8deg);
   }
   .cd-cmd-trigger kbd {
     display: none;
   }
   .cd-clock__mode {
-    display: none;
+    display: inline;
+    opacity: 0.82;
   }
   .cd-status_live-ms {
     margin-left: 0;
@@ -2410,10 +2416,505 @@ textarea {
   }
   .cd-outro__lead,
   .cd-outro__cta {
-    transform: none;
+    transform: rotate(-0.6deg);
   }
   .cd-corner-bar {
     padding-block: 10px;
+  }
+}
+
+@media (max-width: 480px) {
+  .cd-hero-actions .cd-btn--tilt,
+  .cd-outro__lead,
+  .cd-outro__cta {
+    transform: none;
+  }
+  .cd-clock__mode {
+    display: none;
+  }
+}
+
+/* =========================================================
+   v3 Cinema Scroll-Pin Stages, 3D Tilt & Chapter Rail
+   ========================================================= */
+.cd-scroll-rail {
+  position: fixed;
+  right: clamp(10px, 1.5vw, 22px);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  pointer-events: none;
+}
+.cd-scroll-rail__num {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.cd-scroll-rail__track {
+  width: 2px;
+  height: 112px;
+  background: var(--line);
+  position: relative;
+  overflow: hidden;
+}
+.cd-scroll-rail__fill {
+  position: absolute;
+  inset: 0;
+  background: var(--accent);
+  transform-origin: top;
+  transform: scaleY(0);
+}
+.cd-scroll-rail__dots {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  pointer-events: auto;
+}
+.cd-scroll-rail__dots a {
+  width: 6px;
+  height: 6px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  display: block;
+  transition: background-color 200ms var(--ease-out), border-color 200ms var(--ease-out), transform 200ms var(--ease-out);
+}
+.cd-scroll-rail__dots a.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  transform: scale(1.25);
+}
+@media (max-width: 1160px) {
+  .cd-scroll-rail {
+    display: none;
+  }
+}
+
+/* Sticky pinned chapter tracks (desktop + landscape height >= 640px) */
+.cd-pin-track {
+  position: relative;
+  z-index: 2;
+  border-top: 1px solid var(--line);
+}
+.cd-pin-viewport {
+  position: relative;
+}
+.cd-pin-viewport > .cd-section {
+  border-top: 0;
+}
+
+@media (min-width: 960px) and (min-height: 640px) {
+  .cd-pin-track--arch {
+    height: 250svh;
+  }
+  .cd-pin-track--models {
+    height: 185svh;
+  }
+  .cd-pin-track--status {
+    height: 235svh;
+  }
+  .cd-pin-viewport {
+    position: sticky;
+    top: var(--nav-h);
+    height: calc(100svh - var(--nav-h) - 42px);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    overflow: hidden;
+  }
+  .cd-pin-viewport > .cd-section {
+    padding-block: clamp(20px, 3vh, 42px);
+    width: 100%;
+  }
+  /* 3D Perspective Stage inside pinned sections */
+  .cd-stage-3d {
+    perspective: 1400px;
+    transform-style: preserve-3d;
+  }
+  .cd-stage-3d__inner {
+    transform:
+      perspective(1400px)
+      rotateX(var(--stage-rx, 0deg))
+      rotateY(var(--stage-ry, 0deg))
+      translate3d(var(--stage-tx, 0px), var(--stage-ty, 0px), 0);
+    transition: transform 90ms linear;
+    will-change: transform;
+  }
+  .cd-ws-panel-stack {
+    position: relative;
+    min-height: 260px;
+  }
+  .cd-ws-panel-stack > .cd-ws-panel {
+    position: relative;
+  }
+  /* Slight sculptural perspective tilt on architectural workbench cards */
+  .cd-ws-stage {
+    perspective: 1300px;
+  }
+  .cd-ws-stage .cd-ws-card:nth-child(1) { transform: rotateY(3.5deg) translateZ(0px); }
+  .cd-ws-stage .cd-ws-card:nth-child(2) { transform: rotateY(1.2deg) translateZ(14px); }
+  .cd-ws-stage .cd-ws-card:nth-child(3) { transform: rotateY(-1.2deg) translateZ(24px); }
+  .cd-ws-stage .cd-ws-card:nth-child(4) { transform: rotateY(-3.5deg) translateZ(8px); }
+  @media (hover: hover) {
+    .cd-ws-stage .cd-ws-card:hover {
+      transform: translateY(-4px) translateZ(34px) rotateY(0deg);
+      border-color: var(--accent-border);
+    }
+  }
+  /* Models sweeping 3D arc */
+  .cd-models-grid {
+    perspective: 1400px;
+  }
+  .cd-models-grid .cd-model-card:nth-child(1) {
+    transform: rotateY(calc(6deg - var(--models-p, 0.5) * 9deg)) translateY(calc((var(--models-p, 0.5) - 0.5) * -20px));
+  }
+  .cd-models-grid .cd-model-card:nth-child(2) {
+    transform: translateZ(calc(var(--models-arc, 1) * 30px)) translateY(calc((0.5 - var(--models-p, 0.5)) * 14px));
+  }
+  .cd-models-grid .cd-model-card:nth-child(3) {
+    transform: rotateY(calc(-6deg + var(--models-p, 0.5) * 9deg)) translateY(calc((var(--models-p, 0.5) - 0.5) * 20px));
+  }
+  @media (hover: hover) {
+    .cd-models-grid .cd-model-card:hover {
+      transform: translateY(-4px) translateZ(36px) rotateY(0deg);
+    }
+  }
+  /* Thin pinned chapter progress bar under Workbench tabs */
+  .cd-pin-bar {
+    height: 2px;
+    background: var(--line);
+    margin-bottom: 18px;
+    overflow: hidden;
+  }
+  .cd-pin-bar span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    transform-origin: left;
+    transform: scaleX(var(--pin-p, 0));
+  }
+}
+
+/* Narrow / Mobile horizontal swipe peek for Architecture cards so it stays app-like */
+@media (max-width: 959px) {
+  .cd-pin-bar {
+    display: none;
+  }
+  .cd-ws-stage {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    gap: 12px;
+    padding-bottom: 8px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .cd-ws-stage .cd-ws-card {
+    flex: 0 0 82%;
+    min-width: 250px;
+    scroll-snap-align: start;
+  }
+}
+
+/* Pointer-reactive 3D specular border & surface sheen on cards */
+.cd-ws-card,
+.cd-model-card,
+.cd-hero-telemetry {
+  position: relative;
+  overflow: hidden;
+}
+.cd-ws-card::after,
+.cd-model-card::after,
+.cd-hero-telemetry::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(320px circle at var(--mx, 50%) var(--my, 50%), var(--glow-color), transparent 65%);
+  transition: opacity 220ms var(--ease-out);
+}
+@media (hover: hover) {
+  .cd-ws-card:hover::after,
+  .cd-model-card:hover::after,
+  .cd-hero-telemetry:hover::after {
+    opacity: 0.72;
+  }
+}
+
+/* Dual-layer vertical hover label roll (inspired by editorial roll links) */
+.cd-nav__link {
+  overflow: hidden;
+}
+.cd-roll {
+  position: relative;
+  display: inline-block;
+  overflow: hidden;
+  line-height: 1.25;
+}
+.cd-roll > span {
+  display: block;
+  transition: transform 320ms var(--ease-out);
+}
+.cd-roll__alt {
+  position: absolute;
+  left: 0;
+  top: 100%;
+  color: var(--accent);
+}
+@media (hover: hover) {
+  a:hover .cd-roll > span,
+  button:hover .cd-roll > span {
+    transform: translateY(-100%);
+  }
+}
+
+/* =========================================================
+   v4 Editorial Carmelo-Grade Type, Hero Air & Smooth Scroll Cinema
+   ========================================================= */
+.cd-h1 {
+  font-family: var(--font-display);
+  font-weight: 300;
+  font-size: clamp(1.75rem, 3.1vw, 2.7rem);
+  line-height: 1.24;
+  letter-spacing: -0.028em;
+  color: var(--ink-2);
+  max-width: 24ch;
+  text-wrap: balance;
+}
+.cd-h1 strong {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.cd-h2 {
+  font-family: var(--font-display);
+  font-weight: 300;
+  font-size: clamp(1.65rem, 2.9vw, 2.65rem);
+  line-height: 1.18;
+  letter-spacing: -0.03em;
+  color: var(--ink-2);
+  max-width: 28ch;
+  text-wrap: balance;
+}
+.cd-h2 strong {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+/* Soft radial calm behind Hero copy so small monospace specs stay crisp over 3D caldera */
+.cd-hero-air {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: clamp(22px, 3vh, 34px);
+  max-width: 680px;
+  position: relative;
+}
+.cd-hero-air::before {
+  content: "";
+  position: absolute;
+  inset: -36px -48px;
+  background: radial-gradient(ellipse at 32% 52%, var(--bg-glass) 0%, transparent 72%);
+  pointer-events: none;
+  z-index: -1;
+}
+.cd-hero-spec {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.cd-hero-whisper {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin-top: clamp(28px, 6vh, 64px);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.cd-hero-whisper a {
+  color: var(--ink-2);
+  border-bottom: 1px solid var(--line-strong);
+  padding-bottom: 2px;
+  transition: color 180ms var(--ease-out), border-color 180ms var(--ease-out);
+}
+@media (hover: hover) {
+  .cd-hero-whisper a:hover {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+  }
+}
+
+/* Velocity-linked subtle editorial tilt */
+.cd-tilt-live {
+  transform: rotate(-1.3deg) skewY(var(--scroll-skew, 0deg));
+  transform-origin: left center;
+  transition: transform 140ms linear;
+}
+@media (max-width: 680px) {
+  .cd-tilt-live {
+    transform: none;
+  }
+}
+
+/* Scroll-illuminated statement (words brighten 0.16 -> 1.0 as you scroll) */
+.cd-lit-word {
+  color: var(--ink);
+  opacity: var(--lit, 0.22);
+  transition: opacity 90ms linear;
+  display: inline;
+}
+
+/* Continuous Horizontal Glide Track inside pinned #architecture */
+.cd-arch-viewport {
+  overflow: hidden;
+  width: 100%;
+}
+.cd-arch-rail {
+  display: flex;
+  width: 300%;
+  transform: translate3d(calc(var(--arch-p, 0) * -66.6666%), 0, 0);
+  will-change: transform;
+}
+.cd-arch-slide {
+  width: 33.3333%;
+  flex-shrink: 0;
+  padding-right: clamp(20px, 4vw, 60px);
+}
+/* Frameless schematic beats with soft glass tint so text stays razor-sharp over 3D wave */
+.cd-arch-slide .cd-ws-card {
+  border: 0;
+  border-top: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--bg) 68%, transparent);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  padding: 20px 14px 18px 12px;
+  min-height: 185px;
+}
+.cd-arch-slide .cd-ws-card--accent {
+  border-top: 2px solid var(--accent);
+  background: linear-gradient(180deg, var(--accent-soft) 0%, transparent 60%), color-mix(in srgb, var(--bg) 74%, transparent);
+  padding-inline: 14px;
+}
+.cd-arch-slide .cd-ws-card::after {
+  display: none;
+}
+
+/* Frameless editorial model columns inside #models with subtle readability scrim */
+.cd-models-grid .cd-model-card {
+  border: 0;
+  border-top: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  padding: 26px 18px 24px 16px;
+}
+.cd-models-grid .cd-model-card::after {
+  display: none;
+}
+@media (hover: hover) {
+  .cd-models-grid .cd-model-card:hover {
+    border-top-color: var(--accent);
+  }
+}
+
+/* Continuous cross-fade Track Record stack */
+@media (min-width: 960px) and (min-height: 640px) {
+  .cd-pin-track--arch {
+    height: 320svh;
+  }
+  .cd-pin-track--models {
+    height: 210svh;
+  }
+  .cd-pin-track--status {
+    height: 265svh;
+  }
+  .cd-models-grid {
+    transform: rotate(-1.3deg);
+  }
+  .cd-track-panel-stack {
+    position: relative;
+    min-height: 380px;
+  }
+  .cd-track-panel-stack > .cd-track-panel {
+    position: absolute;
+    inset: 0 0 auto 0;
+    display: block !important;
+    opacity: var(--tr-op, 0);
+    transform: translate3d(0, var(--tr-y, 26px), 0);
+    pointer-events: none;
+    transition: opacity 220ms var(--ease-out), transform 360ms var(--ease-out);
+  }
+  .cd-track-panel-stack > .cd-track-panel.is-live {
+    pointer-events: auto;
+  }
+}
+@media (max-width: 959px) {
+  .cd-arch-rail {
+    display: block;
+    width: 100%;
+    transform: none !important;
+  }
+  .cd-arch-slide {
+    width: 100%;
+    padding-right: 0;
+    margin-bottom: 24px;
+  }
+  .cd-arch-slide[data-slide-idx="1"],
+  .cd-arch-slide[data-slide-idx="2"] {
+    display: none;
+  }
+  .cd-arch-slide.is-mobile-active {
+    display: block !important;
+  }
+}
+
+/* Subtle footer cycling kicker */
+.cd-foot-cycle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+}
+.cd-foot-cycle .cd-caret {
+  width: 6px;
+  height: 11px;
+}
+
+/* Respect reduced motion — keep all slides visible/accessible cleanly */
+@media (prefers-reduced-motion: reduce) {
+  .cd-lit-word {
+    opacity: 1 !important;
+  }
+  .cd-arch-rail {
+    display: block !important;
+    width: 100% !important;
+    transform: none !important;
+  }
+  .cd-arch-slide {
+    width: 100% !important;
+    padding-right: 0 !important;
+    margin-bottom: 28px;
+  }
+  .cd-track-panel-stack > .cd-track-panel {
+    position: relative !important;
+    opacity: 1 !important;
+    transform: none !important;
+    pointer-events: auto !important;
+  }
+  .cd-tilt-live,
+  .cd-models-grid {
+    transform: none !important;
   }
 }
 

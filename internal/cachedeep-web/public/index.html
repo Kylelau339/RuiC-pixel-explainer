@@ -67,10 +67,10 @@
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+TC:wght@300;400;500;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+TC:wght@300;400;500&display=swap" rel="stylesheet" />
 
   <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
-  <link rel="stylesheet" href="/volt/cd-next.css?v=v2-01" />
+  <link rel="stylesheet" href="/volt/cd-next.css?v=v4-02" />
   <script>
     try {
       var t = localStorage.getItem("cachedeep-next-theme");
@@ -176,101 +176,84 @@
   </div>
 
   <main id="main">
-    <!-- Section 1: Hero -->
+    <!-- Section 1: Serene Carmelo-Grade Hero (Full Unobstructed 3D Caldera) -->
     <section class="cd-section cd-section--hero" id="top">
       <div class="cd-wrap">
-        <div class="cd-hero-grid">
-          <div class="cd-hero-copy">
-            <p class="cd-kicker cd-enter">
-              <span id="cdKickerText">OPENAI-COMPATIBLE GATEWAY</span>
-              <span class="cd-caret" aria-hidden="true"></span>
-            </p>
-            <h1 class="cd-h1 cd-enter cd-enter-d1" data-next-i18n="hero.h1" data-next-mode="html">
-              把 DeepSeek 費用減半，<strong>為每次呼叫加上雙模型容災防線。</strong>
-            </h1>
-            <p class="cd-lead cd-enter cd-enter-d2" data-next-i18n="hero.lead">
-              單一 OpenAI 相容端點 https://api.cachedeep.com/v1，同時接通 deepseek-v4.1-flash（雙時段皆為官方一半價）與 kimi-k3.2-flash（232K 上下文、全日平價）。快取命中獨立計費，無需改寫業務程式。
-            </p>
-            <div class="cd-hero-facts cd-enter cd-enter-d2">
-              <span><i></i><span data-next-i18n="hero.fact1">離峰 $0.075 / $0.0015 / $0.30（每 1M）</span></span>
-              <span><i></i><span data-next-i18n="hero.fact2">快取命中 1/50 單價</span></span>
-              <span><i></i><span data-next-i18n="hero.fact3">註冊即送 1 Deep</span></span>
-            </div>
-            <div class="cd-hero-actions cd-enter cd-enter-d3">
-              <a class="cd-btn cd-btn--primary cd-btn--tilt" href="/console/?auth=signup">
-                <span data-next-i18n="hero.ctaPrimary">免費試用 1 Deep</span>
-                <span class="cd-btn__arrow" aria-hidden="true">→</span>
-              </a>
-              <a class="cd-btn cd-btn--ghost" href="#models">
-                <span data-next-i18n="hero.ctaSecondary">查看模型與定價</span>
-                <span class="cd-btn__arrow" aria-hidden="true">↓</span>
-              </a>
-            </div>
-          </div>
-
-          <!-- Live Gateway Telemetry Card -->
-          <aside class="cd-hero-telemetry cd-enter cd-enter-d3" aria-label="Live gateway status">
-            <div class="cd-hero-telemetry__head">
-              <span data-next-i18n="hero.telTitle">即時閘道狀態</span>
-              <span class="cd-mono" style="color:var(--accent)" data-next-i18n="hero.telLive">REAL PROBE</span>
-            </div>
-            <div class="cd-hero-telemetry__row">
-              <span class="cd-hero-telemetry__model">
-                <span class="cd-status-dot" id="heroDsDot" data-state="none" aria-hidden="true"></span>
-                deepseek-v4.1-flash
-              </span>
-              <span class="cd-hero-telemetry__val" id="heroDsVal" data-next-i18n="hero.telLoading">讀取中…</span>
-            </div>
-            <div class="cd-hero-telemetry__row">
-              <span class="cd-hero-telemetry__model">
-                <span class="cd-status-dot" id="heroKmDot" data-state="none" aria-hidden="true"></span>
-                kimi-k3.2-flash
-              </span>
-              <span class="cd-hero-telemetry__val" id="heroKmVal" data-next-i18n="hero.telLoading">讀取中…</span>
-            </div>
-            <a class="cd-hero-telemetry__link" href="/status/">
-              <span data-next-i18n="hero.telLink">查看近 90 日可用性與測試</span>
-              <span aria-hidden="true">→</span>
+        <div class="cd-hero-air">
+          <p class="cd-kicker cd-enter">
+            <span id="cdKickerText">OPENAI-COMPATIBLE GATEWAY</span>
+            <span class="cd-caret" aria-hidden="true"></span>
+          </p>
+          <h1 class="cd-h1 cd-enter cd-enter-d1" data-next-i18n="hero.h1" data-next-mode="html">
+            <strong>DeepSeek 半價直連，</strong>內建 Kimi 雙模型容災與快取獨立計費。
+          </h1>
+          <p class="cd-hero-spec cd-enter cd-enter-d2" data-next-i18n="hero.lead">
+            單一 OpenAI 相容端點 https://api.cachedeep.com/v1 · 離峰 $0.075 / $0.0015 / $0.30（每 1M） · 註冊即送 1 Deep
+          </p>
+          <div class="cd-hero-actions cd-enter cd-enter-d3">
+            <a class="cd-btn cd-btn--primary cd-btn--tilt cd-tilt-live" href="/console/?auth=signup">
+              <span data-next-i18n="hero.ctaPrimary">免費試用 1 Deep</span>
+              <span class="cd-btn__arrow" aria-hidden="true">→</span>
             </a>
-          </aside>
+            <a class="cd-text-link cd-mono" style="font-size:11.5px;letter-spacing:.1em;text-transform:uppercase" href="#models">
+              <span data-next-i18n="hero.ctaSecondary">查看模型與定價</span> ↓
+            </a>
+          </div>
+          <div class="cd-hero-whisper cd-enter cd-enter-d3" aria-label="Live gateway status">
+            <span>
+              <span class="cd-status-dot" id="heroDsDot" data-state="none" aria-hidden="true"></span>
+              deepseek-v4.1-flash <strong id="heroDsVal" data-next-i18n="hero.telLoading">讀取中…</strong>
+            </span>
+            <span>
+              <span class="cd-status-dot" id="heroKmDot" data-state="none" aria-hidden="true"></span>
+              kimi-k3.2-flash <strong id="heroKmVal" data-next-i18n="hero.telLoading">讀取中…</strong>
+            </span>
+            <a href="/status/" data-next-i18n="hero.telLink">查看近 90 日可用性與測試</a>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- Section 2: Architecture Workbench -->
-    <section class="cd-section" id="architecture">
-      <div class="cd-wrap">
-        <div class="cd-sec-meta">
-          <span data-next-i18n="ws.metaLeft">閘道架構 / Architecture</span>
-          <span class="cd-sec-meta__idx" data-next-i18n="ws.metaRight">02 / 06</span>
-        </div>
+    <!-- Section 2: Architecture Workbench (Pinned 3D Scroll Stage) -->
+    <div class="cd-pin-track cd-pin-track--arch">
+      <div class="cd-pin-viewport">
+        <section class="cd-section" id="architecture">
+          <div class="cd-wrap cd-stage-3d">
+            <div class="cd-stage-3d__inner">
+              <div class="cd-sec-meta">
+                <span data-next-i18n="ws.metaLeft">閘道架構 / Architecture</span>
+                <span class="cd-sec-meta__idx" data-next-i18n="ws.metaRight">02 / 06</span>
+              </div>
 
-        <h2 class="cd-h2" data-next-i18n="ws.h2" data-next-mode="html">
-          換一行 Base URL，<strong>同時接通半價路由、容災切換與透明帳單。</strong>
-        </h2>
+              <h2 class="cd-h2" data-lit-statement data-next-i18n="ws.h2" data-next-mode="html">
+                換一行 Base URL，<strong>同時接通半價路由、容災切換與透明帳單。</strong>
+              </h2>
 
-        <div class="cd-ws-tabs" role="tablist" aria-label="Gateway architecture">
-          <button class="cd-ws-tab" role="tab" type="button" id="ws-tab-1" aria-controls="ws-panel-1" aria-selected="true">
-            <span class="cd-ws-tab__num">01</span>
-            <span data-next-i18n="ws.t1">智慧分流</span>
-          </button>
-          <button class="cd-ws-tab" role="tab" type="button" id="ws-tab-2" aria-controls="ws-panel-2" aria-selected="false" tabindex="-1">
-            <span class="cd-ws-tab__num">02</span>
-            <span data-next-i18n="ws.t2">雙模型容災</span>
-          </button>
-          <button class="cd-ws-tab" role="tab" type="button" id="ws-tab-3" aria-controls="ws-panel-3" aria-selected="false" tabindex="-1">
-            <span class="cd-ws-tab__num">03</span>
-            <span data-next-i18n="ws.t3">快取獨立計費</span>
-          </button>
-        </div>
+              <div class="cd-ws-tabs" role="tablist" aria-label="Gateway architecture">
+                <button class="cd-ws-tab" role="tab" type="button" id="ws-tab-1" aria-controls="ws-panel-1" aria-selected="true">
+                  <span class="cd-ws-tab__num">01</span>
+                  <span data-next-i18n="ws.t1">智慧分流</span>
+                </button>
+                <button class="cd-ws-tab" role="tab" type="button" id="ws-tab-2" aria-controls="ws-panel-2" aria-selected="false" tabindex="-1">
+                  <span class="cd-ws-tab__num">02</span>
+                  <span data-next-i18n="ws.t2">雙模型容災</span>
+                </button>
+                <button class="cd-ws-tab" role="tab" type="button" id="ws-tab-3" aria-controls="ws-panel-3" aria-selected="false" tabindex="-1">
+                  <span class="cd-ws-tab__num">03</span>
+                  <span data-next-i18n="ws.t3">快取獨立計費</span>
+                </button>
+              </div>
+              <div class="cd-pin-bar" id="cdArchPinBar" aria-hidden="true"><span></span></div>
 
-        <div class="cd-ws-strip">
-          <span data-next-i18n="ws.stripLeft">單一公開模型名稱 · 後端自動排程</span>
-          <span data-next-i18n="ws.stripRight">OPENAI /v1 相容 · 24H 長串流保活</span>
-        </div>
+              <div class="cd-ws-strip">
+                <span data-next-i18n="ws.stripLeft">單一公開模型名稱 · 後端自動排程</span>
+                <span data-next-i18n="ws.stripRight">OPENAI /v1 相容 · 24H 長串流保活</span>
+              </div>
 
-        <!-- Panel 01: Smart Routing -->
-        <div class="cd-ws-panel" id="ws-panel-1" role="tabpanel" aria-labelledby="ws-tab-1">
+              <div class="cd-arch-viewport">
+                <div class="cd-arch-rail" id="cdArchRail">
+                  <!-- Slide 01: Smart Routing -->
+                  <div class="cd-arch-slide is-mobile-active" data-slide-idx="0" id="ws-panel-1" role="tabpanel" aria-labelledby="ws-tab-1">
           <div class="cd-ws-stage">
             <article class="cd-ws-card">
               <div class="cd-ws-card__top"><span data-next-i18n="ws.p1.c1.top">STEP 01</span><span class="cd-ws-card__tag" data-next-i18n="ws.p1.c1.tag">CLIENT</span></div>
@@ -304,8 +287,8 @@
           </div>
         </div>
 
-        <!-- Panel 02: Cross-Model Failover -->
-        <div class="cd-ws-panel" id="ws-panel-2" role="tabpanel" aria-labelledby="ws-tab-2" hidden>
+        <!-- Slide 02: Cross-Model Failover -->
+        <div class="cd-arch-slide" data-slide-idx="1" id="ws-panel-2" role="tabpanel" aria-labelledby="ws-tab-2">
           <div class="cd-ws-stage">
             <article class="cd-ws-card">
               <div class="cd-ws-card__top"><span data-next-i18n="ws.p2.c1.top">PRIMARY</span><span class="cd-ws-card__tag" data-next-i18n="ws.p2.c1.tag">ACTIVE</span></div>
@@ -334,8 +317,8 @@
           </div>
         </div>
 
-        <!-- Panel 03: Split Cache Billing -->
-        <div class="cd-ws-panel" id="ws-panel-3" role="tabpanel" aria-labelledby="ws-tab-3" hidden>
+        <!-- Slide 03: Split Cache Billing -->
+        <div class="cd-arch-slide" data-slide-idx="2" id="ws-panel-3" role="tabpanel" aria-labelledby="ws-tab-3">
           <div class="cd-ws-stage">
             <article class="cd-ws-card">
               <div class="cd-ws-card__top"><span data-next-i18n="ws.p3.c1.top">PREFIX</span><span class="cd-ws-card__tag" data-next-i18n="ws.p3.c1.tag">CACHE</span></div>
@@ -362,12 +345,19 @@
               <div class="cd-ws-diagram" data-next-i18n="ws.p3.c4.foot">支援匯出與即時查核</div>
             </article>
           </div>
-        </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
-    </section>
+    </div>
 
-    <!-- Section 3: Public Models Showcase -->
-    <section class="cd-section" id="models">
+    <!-- Section 3: Public Models Showcase (Pinned 3D Arc Stage) -->
+    <div class="cd-pin-track cd-pin-track--models">
+      <div class="cd-pin-viewport">
+        <section class="cd-section" id="models">
       <div class="cd-wrap">
         <div class="cd-sec-meta">
           <span data-next-i18n="models.metaLeft">公開模型 / Models</span>
@@ -455,7 +445,9 @@
           </article>
         </div>
       </div>
-    </section>
+        </section>
+      </div>
+    </div>
 
     <!-- Section 4: Pricing Comparison & Interactive Calculator -->
     <section class="cd-section" id="pricing">
@@ -608,38 +600,40 @@
       </div>
     </section>
 
-    <!-- Section 5: Status Telemetry, Ecosystem & Guarantees -->
-    <section class="cd-section" id="status">
-      <div class="cd-wrap">
-        <div class="cd-sec-meta">
-          <span data-next-i18n="status.metaLeft">狀態與生態 / Telemetry</span>
-          <span class="cd-sec-meta__idx" data-next-i18n="status.metaRight">05 / 06</span>
-        </div>
-
-        <h2 class="cd-h2" style="margin-bottom:clamp(32px,4vw,52px)" data-next-i18n="status.h2" data-next-mode="html">真實可用性，<strong>不靠口號靠探測數據。</strong></h2>
-
-        <div class="cd-track-layout">
-          <div>
-            <div class="cd-track-nav" role="tablist" aria-label="Telemetry and ecosystem">
-              <button class="cd-track-btn" role="tab" type="button" id="tr-tab-1" aria-controls="tr-panel-1" aria-selected="true">
-                <span>01</span>
-                <span data-next-i18n="status.tab1">模型狀態與測試</span>
-              </button>
-              <button class="cd-track-btn" role="tab" type="button" id="tr-tab-2" aria-controls="tr-panel-2" aria-selected="false" tabindex="-1">
-                <span>02</span>
-                <span data-next-i18n="status.tab2">支援工具與客戶端</span>
-              </button>
-              <button class="cd-track-btn" role="tab" type="button" id="tr-tab-3" aria-controls="tr-panel-3" aria-selected="false" tabindex="-1">
-                <span>03</span>
-                <span data-next-i18n="status.tab3">儲值與工程保障</span>
-              </button>
+    <!-- Section 5: Status Telemetry, Ecosystem & Guarantees (Pinned 3-Chapter Track) -->
+    <div class="cd-pin-track cd-pin-track--status">
+      <div class="cd-pin-viewport">
+        <section class="cd-section" id="status">
+          <div class="cd-wrap">
+            <div class="cd-sec-meta">
+              <span data-next-i18n="status.metaLeft">狀態與生態 / Telemetry</span>
+              <span class="cd-sec-meta__idx" data-next-i18n="status.metaRight">05 / 06</span>
             </div>
-            <div class="cd-track-progress" aria-hidden="true"><span id="cdTrackProgress"></span></div>
-          </div>
 
-          <div>
-            <!-- Track 01: Live 90-day Status Bars + Real Probe -->
-            <div class="cd-track-panel" id="tr-panel-1" role="tabpanel" aria-labelledby="tr-tab-1">
+            <h2 class="cd-h2" style="margin-bottom:clamp(24px,3.5vw,44px)" data-next-i18n="status.h2" data-next-mode="html">真實可用性，<strong>不靠口號靠探測數據。</strong></h2>
+
+            <div class="cd-track-layout">
+              <div>
+                <div class="cd-track-nav" role="tablist" aria-label="Telemetry and ecosystem">
+                  <button class="cd-track-btn" role="tab" type="button" id="tr-tab-1" aria-controls="tr-panel-1" aria-selected="true">
+                    <span>01</span>
+                    <span data-next-i18n="status.tab1">模型狀態與測試</span>
+                  </button>
+                  <button class="cd-track-btn" role="tab" type="button" id="tr-tab-2" aria-controls="tr-panel-2" aria-selected="false" tabindex="-1">
+                    <span>02</span>
+                    <span data-next-i18n="status.tab2">支援工具與客戶端</span>
+                  </button>
+                  <button class="cd-track-btn" role="tab" type="button" id="tr-tab-3" aria-controls="tr-panel-3" aria-selected="false" tabindex="-1">
+                    <span>03</span>
+                    <span data-next-i18n="status.tab3">儲值與工程保障</span>
+                  </button>
+                </div>
+                <div class="cd-track-progress" aria-hidden="true"><span id="cdTrackProgress"></span></div>
+              </div>
+
+              <div class="cd-track-panel-stack">
+                <!-- Track 01: Live 90-day Status Bars + Real Probe -->
+                <div class="cd-track-panel" id="tr-panel-1" role="tabpanel" aria-labelledby="tr-tab-1">
               <div class="cd-status-card">
                 <div class="cd-status-card__top">
                   <div class="cd-status-card__id">
@@ -723,8 +717,10 @@
             </div>
           </div>
         </div>
+          </div>
+        </section>
       </div>
-    </section>
+    </div>
 
     <!-- Section 6: Quickstart Code Slab & FAQ -->
     <section class="cd-section" id="quickstart">
@@ -848,6 +844,20 @@ console.log(res.choices[0].message.content);</pre>
     </div>
   </footer>
 
+  <!-- Fixed Right-Edge Live Chapter Scroll Rail -->
+  <nav class="cd-scroll-rail" aria-label="Section progress">
+    <span class="cd-scroll-rail__num" id="cdScrollRailNum">01</span>
+    <div class="cd-scroll-rail__track" aria-hidden="true"><span class="cd-scroll-rail__fill" id="cdScrollRailFill"></span></div>
+    <div class="cd-scroll-rail__dots">
+      <a href="#top" class="is-active" aria-label="Hero"></a>
+      <a href="#architecture" aria-label="Architecture"></a>
+      <a href="#models" aria-label="Models"></a>
+      <a href="#pricing" aria-label="Pricing"></a>
+      <a href="#status" aria-label="Status"></a>
+      <a href="#quickstart" aria-label="Quickstart"></a>
+    </div>
+  </nav>
+
   <!-- Persistent Corner Telemetry Bar -->
   <div class="cd-corner-bar">
     <button class="cd-cmd-trigger" type="button" id="cdCmdTrigger" aria-haspopup="dialog" aria-controls="cdCmdDialog">
@@ -881,7 +891,7 @@ console.log(res.choices[0].message.content);</pre>
 
   <script type="module" src="/volt/site-announce.js?v=passes-01"></script>
   <script type="module" src="/volt/pricing-boot.js?v=passes-01"></script>
-  <script type="module" src="/volt/cd-next-shell.js?v=v2-01"></script>
-  <script type="module" src="/volt/cd-next-app.js?v=v2-01"></script>
+  <script type="module" src="/volt/cd-next-shell.js?v=v4-01"></script>
+  <script type="module" src="/volt/cd-next-app.js?v=v4-01"></script>
 </body>
 </html>

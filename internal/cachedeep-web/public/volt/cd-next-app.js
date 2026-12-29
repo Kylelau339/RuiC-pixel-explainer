@@ -9,7 +9,7 @@
  *  - Home live status telemetry (GET /api/status-history?days=90 + manual probe)
  *  - Copy buttons + FAQ accordion
  */
-import { copyToClipboard, dictFor, getLang } from "./cd-next-shell.js?v=v2-01";
+import { copyToClipboard, dictFor, getLang } from "./cd-next-shell.js?v=v4-01";
 
 const FALLBACK_RATES = {
   "deepseek-v4.1-flash": {
@@ -489,20 +489,352 @@ function initFaq() {
   });
 }
 
+/* =========================================================
+   v4 Cinema Inertial Wheel Smoother + Continuous Scroll Scrub
+   - Smooths mouse-wheel steps gently (Lenis-style feel) without locking scrollbar/keys
+   - Drives continuous horizontal glide on #architecture, word-by-word illumination,
+     3D arc on #models, continuous cross-fade on #status, and subtle velocity skew
+   ========================================================= */
+let smoothCtrl = null;
+function initSmoothScroll() {
+  const fine = window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!fine || reduce) return null;
+
+  let targetY = window.scrollY;
+  let currentY = window.scrollY;
+  let velocity = 0;
+  let active = false;
+  let raf = 0;
+
+  const maxY = () => Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+  const clampY = (y) => Math.max(0, Math.min(maxY(), y));
+
+  const step = () => {
+    const prev = currentY;
+    currentY += (targetY - currentY) * 0.088;
+    velocity = currentY - prev;
+    if (Math.abs(targetY - currentY) < 0.35) {
+      currentY = targetY;
+      velocity = 0;
+      active = false;
+      window.scrollTo(0, currentY);
+      document.documentElement.style.setProperty("--scroll-skew", "0deg");
+      return;
+    }
+    window.scrollTo(0, currentY);
+    const skew = Math.max(-1.8, Math.min(1.8, -velocity * 0.032));
+    document.documentElement.style.setProperty("--scroll-skew", `${skew.toFixed(3)}deg`);
+    raf = requestAnimationFrame(step);
+  };
+
+  window.addEventListener(
+    "wheel",
+    (e) => {
+      if (e.ctrlKey || e.metaKey || e.defaultPrevented) return;
+      if (document.querySelector("dialog[open]")) return;
+      // Yield to nested horizontally/vertically scrollable containers
+      let node = e.target;
+      while (node && node !== document.body) {
+        if (node.scrollHeight > node.clientHeight + 2) {
+          const ov = getComputedStyle(node).overflowY;
+          if (ov === "auto" || ov === "scroll") return;
+        }
+        node = node.parentElement;
+      }
+      e.preventDefault();
+      if (!active) {
+        targetY = window.scrollY;
+        currentY = window.scrollY;
+      }
+      targetY = clampY(targetY + e.deltaY * 1.05);
+      if (!active) {
+        active = true;
+        raf = requestAnimationFrame(step);
+      }
+    },
+    { passive: false }
+  );
+
+  // Sync immediately if user drags scrollbar, uses keyboard, or jumps via anchor
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (!active) {
+        targetY = window.scrollY;
+        currentY = window.scrollY;
+      }
+    },
+    { passive: true }
+  );
+
+  window.addEventListener("keydown", (e) => {
+    if (["Space", "PageDown", "PageUp", "ArrowDown", "ArrowUp", "Home", "End"].includes(e.code)) {
+      cancelAnimationFrame(raf);
+      active = false;
+      targetY = window.scrollY;
+      currentY = window.scrollY;
+    }
+  });
+
+  return {
+    jumpTo(y) {
+      cancelAnimationFrame(raf);
+      active = true;
+      targetY = clampY(y);
+      currentY = window.scrollY;
+      raf = requestAnimationFrame(step);
+    },
+  };
+}
+
+function splitLitWords() {
+  document.querySelectorAll("[data-lit-statement]").forEach((el) => {
+    if (el.dataset.litSplit === "1") return;
+    el.dataset.litSplit = "1";
+    const walk = (node) => {
+      if (node.nodeType === Node.TEXT_NODE) {
+        const raw = node.textContent || "";
+        if (!raw.trim()) return;
+        const tokens = /[\u4e00-\u9fff]/.test(raw)
+          ? raw.match(/[\u4e00-\u9fff]{1,2}|[A-Za-z0-9./-]+|\s+|[^\s]/g) || [raw]
+          : raw.split(/(\s+)/);
+        const frag = document.createDocumentFragment();
+        tokens.forEach((tk) => {
+          if (/^\s+$/.test(tk)) {
+            frag.appendChild(document.createTextNode(tk));
+          } else {
+            const sp = document.createElement("span");
+            sp.className = "cd-lit-word";
+            sp.textContent = tk;
+            frag.appendChild(sp);
+          }
+        });
+        node.parentNode?.replaceChild(frag, node);
+      } else if (node.nodeType === Node.ELEMENT_NODE) {
+        Array.from(node.childNodes).forEach(walk);
+      }
+    };
+    Array.from(el.childNodes).forEach(walk);
+  });
+}
+
+function isPinActive() {
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return !reduce && window.innerWidth >= 960 && window.innerHeight >= 640;
+}
+
+function selectTabIndex(selector, idx) {
+  const tabs = Array.from(document.querySelectorAll(selector));
+  const target = tabs[Math.max(0, Math.min(tabs.length - 1, idx))];
+  if (!target) return;
+  tabs.forEach((t, i) => {
+    const active = t === target;
+    t.setAttribute("aria-selected", active ? "true" : "false");
+    t.classList.toggle("is-active", active);
+    t.tabIndex = active ? 0 : -1;
+    if (selector === ".cd-ws-tab") {
+      const slide = document.querySelector(`.cd-arch-slide[data-slide-idx="${i}"]`);
+      if (slide) slide.classList.toggle("is-mobile-active", active);
+    }
+    if (selector === ".cd-track-btn") {
+      const pid = t.getAttribute("aria-controls");
+      const panel = pid ? document.getElementById(pid) : null;
+      if (panel && !isPinActive()) panel.hidden = !active;
+    }
+  });
+  if (selector === ".cd-track-btn") {
+    const bar = document.getElementById("cdTrackProgress");
+    if (bar) bar.style.transform = `translateX(${idx * 100}%)`;
+  }
+}
+
+function initScrollChoreography() {
+  smoothCtrl = initSmoothScroll();
+  splitLitWords();
+
+  const archTrack = document.querySelector(".cd-pin-track--arch");
+  const archRail = document.getElementById("cdArchRail");
+  const archBar = document.getElementById("cdArchPinBar");
+  const modelsTrack = document.querySelector(".cd-pin-track--models");
+  const statusTrack = document.querySelector(".cd-pin-track--status");
+  const statusPanels = Array.from(document.querySelectorAll(".cd-track-panel-stack > .cd-track-panel"));
+  const litWords = Array.from(document.querySelectorAll(".cd-lit-word"));
+  const railFill = document.getElementById("cdScrollRailFill");
+  const railNum = document.getElementById("cdScrollRailNum");
+  const railDots = Array.from(document.querySelectorAll(".cd-scroll-rail__dots a"));
+  const sections = ["top", "architecture", "models", "pricing", "status", "quickstart"]
+    .map((id) => document.getElementById(id))
+    .filter(Boolean);
+
+  if (!sections.length && !railFill) return;
+
+  // Override tab clicks to glide cleanly to pinned stops on desktop or toggle on mobile
+  const bindPinClick = (track, selector) => {
+    const tabs = Array.from(document.querySelectorAll(selector));
+    tabs.forEach((tab, idx) => {
+      tab.addEventListener("click", () => {
+        selectTabIndex(selector, idx);
+        if (track && isPinActive()) {
+          const maxTravel = Math.max(1, track.offsetHeight - window.innerHeight + 68);
+          const targetFrac = tabs.length <= 1 ? 0 : idx / (tabs.length - 1);
+          const top = track.offsetTop + maxTravel * Math.min(0.98, Math.max(0.02, targetFrac));
+          if (smoothCtrl) smoothCtrl.jumpTo(top);
+          else window.scrollTo({ top, behavior: "smooth" });
+        }
+      });
+    });
+  };
+  bindPinClick(archTrack, ".cd-ws-tab");
+  bindPinClick(statusTrack, ".cd-track-btn");
+
+  // Re-split words when language changes
+  document.addEventListener("cd:next-lang", () => {
+    document.querySelectorAll("[data-lit-statement]").forEach((el) => {
+      el.dataset.litSplit = "0";
+    });
+    splitLitWords();
+  });
+
+  // Smooth anchor links
+  document.querySelectorAll('a[href^="#"]').forEach((a) => {
+    a.addEventListener("click", (e) => {
+      const id = a.getAttribute("href").slice(1);
+      const target = id ? document.getElementById(id) : null;
+      if (!target) return;
+      const anchor = target.closest(".cd-pin-track") || target;
+      if (smoothCtrl) {
+        e.preventDefault();
+        smoothCtrl.jumpTo(anchor.offsetTop - 64);
+      }
+    });
+  });
+
+  const trackProgress = (el) => {
+    if (!el) return 0;
+    const r = el.getBoundingClientRect();
+    const travel = Math.max(1, r.height - window.innerHeight + 68);
+    return Math.min(1, Math.max(0, -r.top / travel));
+  };
+
+  let curArchP = 0;
+  let curModelsP = 0.5;
+  let curStatusP = 0;
+  let lastArchIdx = -1;
+  let lastStatusIdx = -1;
+
+  // Ensure initial mobile visibility
+  selectTabIndex(".cd-ws-tab", 0);
+  selectTabIndex(".cd-track-btn", 0);
+
+  const frame = () => {
+    const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+    const globalP = Math.min(1, Math.max(0, window.scrollY / maxScroll));
+    if (railFill) railFill.style.transform = `scaleY(${globalP.toFixed(4)})`;
+
+    let activeIdx = 0;
+    const probeY = window.scrollY + window.innerHeight * 0.35;
+    sections.forEach((sec, i) => {
+      const anchor = sec.closest(".cd-pin-track") || sec;
+      if (anchor.offsetTop <= probeY) activeIdx = i;
+    });
+    if (railNum) railNum.textContent = `0${activeIdx + 1}`;
+    railDots.forEach((a, i) => a.classList.toggle("is-active", i === activeIdx));
+
+    if (isPinActive()) {
+      // Continuous horizontal glide rail inside pinned #architecture
+      if (archTrack) {
+        const targetP = trackProgress(archTrack);
+        curArchP += (targetP - curArchP) * 0.14;
+        if (archRail) archRail.style.setProperty("--arch-p", curArchP.toFixed(4));
+        if (archBar) archBar.style.setProperty("--pin-p", curArchP.toFixed(3));
+
+        // Word-by-word illumination completes smoothly across first 45% of pinned travel
+        const words = document.querySelectorAll(".cd-lit-word");
+        if (words.length) {
+          const litProg = Math.min(1, curArchP * 2.2 + 0.18);
+          words.forEach((w, i) => {
+            const thresh = i / Math.max(1, words.length);
+            const lit = Math.max(0.18, Math.min(1, (litProg - thresh) * 6 + 0.18));
+            w.style.setProperty("--lit", lit.toFixed(2));
+          });
+        }
+
+        const idx = curArchP < 0.33 ? 0 : curArchP < 0.67 ? 1 : 2;
+        if (idx !== lastArchIdx) {
+          lastArchIdx = idx;
+          selectTabIndex(".cd-ws-tab", idx);
+        }
+        const inner = archTrack.querySelector(".cd-stage-3d__inner");
+        if (inner) {
+          const rx = (0.5 - curArchP) * 2.8;
+          const ry = (curArchP - 0.5) * 4.2;
+          inner.style.setProperty("--stage-rx", `${rx.toFixed(2)}deg`);
+          inner.style.setProperty("--stage-ry", `${ry.toFixed(2)}deg`);
+        }
+      }
+
+      // Models 3D sweeping arc
+      if (modelsTrack) {
+        const targetP = trackProgress(modelsTrack);
+        curModelsP += (targetP - curModelsP) * 0.13;
+        modelsTrack.style.setProperty("--models-p", curModelsP.toFixed(4));
+        modelsTrack.style.setProperty("--models-arc", Math.sin(curModelsP * Math.PI).toFixed(4));
+      }
+
+      // Continuous cross-fade + depth slide inside pinned #status
+      if (statusTrack && statusPanels.length === 3) {
+        const targetP = trackProgress(statusTrack);
+        curStatusP += (targetP - curStatusP) * 0.14;
+        statusPanels.forEach((panel, i) => {
+          panel.hidden = false;
+          const center = i / 2;
+          const dist = (curStatusP - center) * 2.4;
+          const op = Math.max(0, 1 - Math.abs(dist) * 1.45);
+          const y = -dist * 34;
+          panel.style.setProperty("--tr-op", op.toFixed(3));
+          panel.style.setProperty("--tr-y", `${y.toFixed(1)}px`);
+          panel.classList.toggle("is-live", op > 0.45);
+        });
+        const idx = curStatusP < 0.34 ? 0 : curStatusP < 0.68 ? 1 : 2;
+        if (idx !== lastStatusIdx) {
+          lastStatusIdx = idx;
+          selectTabIndex(".cd-track-btn", idx);
+        }
+      }
+    }
+
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+function initCardSpecularTilt() {
+  const fine = window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!fine || reduce) return;
+  document.querySelectorAll(".cd-ws-card, .cd-model-card, .cd-hero-telemetry").forEach((card) => {
+    card.addEventListener("pointermove", (e) => {
+      const r = card.getBoundingClientRect();
+      const x = ((e.clientX - r.left) / Math.max(r.width, 1)) * 100;
+      const y = ((e.clientY - r.top) / Math.max(r.height, 1)) * 100;
+      card.style.setProperty("--mx", `${x.toFixed(1)}%`);
+      card.style.setProperty("--my", `${y.toFixed(1)}%`);
+    });
+  });
+}
+
 // Boot page interactions
 initPreloader();
 initTypewriter();
-wireTabGroup(".cd-ws-tab");
 wireTabGroup(".cd-price-tab");
 wireTabGroup(".cd-code-tab");
-wireTabGroup(".cd-track-btn", (idx) => {
-  const bar = document.getElementById("cdTrackProgress");
-  if (bar) bar.style.transform = `translateX(${idx * 100}%)`;
-});
 initCalculator();
 initCodeAndCopy();
 initFaq();
 initHomeStatus();
+initScrollChoreography();
+initCardSpecularTilt();
 
 document.addEventListener("cd:pricing", (ev) => {
   if (ev?.detail?.pricing) ingestPricing(ev.detail.pricing);

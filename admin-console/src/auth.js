@@ -391,7 +391,7 @@ export function createAuth(store, cfg) {
       store.audit({ operator: pending.operator.username, action: "auth.email_password", ip: meta.ip });
       const op = byId(pending.operator.id);
       if (needsEmailEnroll(op)) {
-        db.prepare("UPDATE email_challenges SET password_set = 1 WHERE id = ?").run(pending.challengeId);
+        db.prepare("UPDATE email_challenges SET password_set = 1, expires_at = ? WHERE id = ?").run(Date.now() + EMAIL_SETUP_TTL_MS, pending.challengeId);
         return { username: op.username, totpRequired: false, totpEnroll: true, setup: token };
       }
       db.prepare("UPDATE email_challenges SET used_at = ?, password_set = 1 WHERE id = ?").run(Date.now(), pending.challengeId);

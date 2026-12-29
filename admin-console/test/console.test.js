@@ -164,9 +164,12 @@ describe("admin email login", () => {
       const verified = await guest("POST", "/login/email/verify", { email: allowed, code: mailCode(f) });
       assert.equal(verified.json.totpEnroll, true);
       assert.equal(verified.json.totpRequired, false);
+      f.app.store.db.prepare("UPDATE email_challenges SET expires_at = ? WHERE email = ?").run(Date.now() + 30000, allowed);
       const saved = await guest("POST", "/login/email/password", { password: "new-owner-password" });
       assert.equal(saved.status, 200);
       assert.equal(saved.json.totpEnroll, true);
+      const left = f.app.store.db.prepare("SELECT expires_at FROM email_challenges WHERE email = ? AND used_at IS NULL").get(allowed);
+      assert.ok(left.expires_at > Date.now() + 9 * 60 * 1000);
       assert.equal(saved.json.setup, undefined);
       assert.equal((await guest("GET", "/session")).status, 401);
       const begun = await guest("POST", "/login/email/totp/begin", {});

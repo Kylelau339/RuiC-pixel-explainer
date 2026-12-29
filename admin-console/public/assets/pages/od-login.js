@@ -44,10 +44,15 @@ export function odLoginDialog(a, od, done, opts = {}) {
     await new Promise((r) => setTimeout(r, wait + 200));
   }
 
+  const cancelled = () => Object.assign(new Error("已取消"), { code: "cancelled" });
+  function release() {
+    if (!reported) opts.onCancel?.();
+  }
+
   async function startLogin() {
     for (let i = 0; i < 3; i++) {
       await waitLoginGap();
-      if (closed) throw Object.assign(new Error("已取消"), { code: "cancelled" });
+      if (gone()) throw cancelled();
       try {
         const v = await act(`${base}/login`);
         lastLoginAt = Date.now();
@@ -108,7 +113,11 @@ export function odLoginDialog(a, od, done, opts = {}) {
       cur = await api(path()).catch(() => cur);
       shown = "";
       render(errorText(e));
-    } finally { busy = false; if (gone()) abandon(); else schedule(); }
+    } finally {
+      busy = false;
+      if (gone()) { abandon(); release(); }
+      else schedule();
+    }
   }
 
   const timer = () => {
@@ -181,7 +190,7 @@ export function odLoginDialog(a, od, done, opts = {}) {
         const input = h("input", { "aria-label": "工作區編號", placeholder: "工作區編號", autocomplete: "off" });
         return mount(body, ...head,
           banner("warn", `暫時無法列出工作區（${cur.listError}）。`),
-          h("div", { class: "row" }, btn("重新讀取工作區", async () => { busy = true; try { cur = await act(`${path()}/workspaces`); shown = ""; render(); } finally { busy = false; if (gone()) abandon(); } }, { tone: "primary" })),
+          h("div", { class: "row" }, btn("重新讀取工作區", async () => { busy = true; try { cur = await act(`${path()}/workspaces`); shown = ""; render(); } finally { busy = false; if (gone()) { abandon(); release(); } } }, { tone: "primary" })),
           h("label", { class: "field" }, h("span", {}, "或手動輸入工作區編號"), input),
           h("div", { class: "row" }, btn("使用此工作區", () => finish(input.value.trim()), { busyLabel: "確認中" })));
       }
@@ -206,8 +215,9 @@ export function odLoginDialog(a, od, done, opts = {}) {
     if (closed) return;
     closed = true;
     stop();
-    if (!busy) abandon();
-    if (!reported) opts.onCancel?.();
+    if (busy) return;
+    abandon();
+    release();
   }
   d.el.addEventListener("close", shut);
   if (opts.autoStart) start().catch((e) => {

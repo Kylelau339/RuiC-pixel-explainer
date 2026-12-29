@@ -47,23 +47,34 @@ export default async function (ctx) {
     .sort((a, b) => (a.channelId || 999) - (b.channelId || 999) || String(a.label).localeCompare(String(b.label), "zh-Hant"));
 
   let sequencing = false;
+  let seqGen = 0;
   async function connectSequence(accounts, continuing = false) {
     if (!od.enabled || !od.ready) {
       dialog("依序連接 OpenDesign", banner("info", !od.enabled ? "伺服器尚未啟用 OpenDesign 即時額度讀取，目前只顯示估算。" : od.problem));
       return;
     }
     if (!continuing && sequencing) return;
+    const gen = continuing ? seqGen : ++seqGen;
     sequencing = true;
     const queue = pendingOd(accounts);
     if (!queue.length) { sequencing = false; toast("全部帳號已連接 OpenDesign"); ctx.reload(); return; }
     const next = queue[0];
     odLoginDialog(next, od, async (msg, info) => {
+      if (gen !== seqGen) return;
       toast(msg);
       if (info?.dismissed || !ctx.alive()) { sequencing = false; if (ctx.alive()) ctx.reload(); return; }
-      const fresh = await api("/upstream");
-      if (!ctx.alive()) { sequencing = false; return; }
-      await connectSequence(fresh.accounts, true);
-    }, { autoStart: true, sequence: true, remaining: queue.length, onCancel: () => { sequencing = false; } });
+      try {
+        const fresh = await api("/upstream");
+        if (gen !== seqGen) return;
+        if (!ctx.alive()) { sequencing = false; return; }
+        await connectSequence(fresh.accounts, true);
+      } catch (e) {
+        if (gen !== seqGen) return;
+        sequencing = false;
+        toast(errorText(e), "bad");
+        if (ctx.alive()) ctx.reload();
+      }
+    }, { autoStart: true, sequence: true, remaining: queue.length, onCancel: () => { if (gen === seqGen) sequencing = false; } });
   }
 
   async function refreshLive(a) {

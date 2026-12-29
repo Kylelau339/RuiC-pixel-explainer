@@ -48,7 +48,7 @@ import http from "node:http";
 import dns from "node:dns";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { Readable } from "node:stream";
-import { decidePool } from "./lib/score.js";
+import { decidePool, payloadForScore } from "./lib/score.js";
 import { foldKimiKeys, normalizeKimiRequest, kimiClientError, kimiUnsupportedRequest } from "./lib/kimi.js";
 import { applyPayloadLastUserDebugPrefix } from "./lib/debug-prefix.js";
 import { recordRoute, snapshot, aggregateJsonlSince } from "./lib/counters.js";
@@ -478,6 +478,23 @@ function applyEcoUpstreamBudget(payload) {
     }
   }
   return raised;
+}
+
+function snapshotOutputLimits(payload) {
+  const snap = {};
+  if (!payload || typeof payload !== "object") return snap;
+  for (const key of ["max_tokens", "max_completion_tokens", "max_output_tokens"]) {
+    if (Object.prototype.hasOwnProperty.call(payload, key)) snap[key] = payload[key];
+  }
+  return snap;
+}
+
+function restoreOutputLimits(payload, snap) {
+  if (!payload || typeof payload !== "object" || !snap) return;
+  for (const key of ["max_tokens", "max_completion_tokens", "max_output_tokens"]) {
+    if (Object.prototype.hasOwnProperty.call(snap, key)) payload[key] = snap[key];
+    else delete payload[key];
+  }
 }
 
 async function ecoAttemptFailed(fetched) {
@@ -1643,10 +1660,14 @@ function writePassReject(res, decision) {
 function createPassSession(res, identity, { payload, model, nonChat = false } = {}) {
   const s = {
     decision: null,
+    servedModel: model || null,
     slot: null,
     gone: false,
     closed: false,
     settled: false,
+    setServedModel(nextModel) {
+      if (nextModel) s.servedModel = nextModel;
+    },
     upstreamStarted: false,
     upstreamOk: false,
     requestId: null,
@@ -1677,7 +1698,7 @@ function createPassSession(res, identity, { payload, model, nonChat = false } = 
         lease_id: s.decision.lease_id,
         user_id: identity.userId,
         plan_id: s.decision.plan_id,
-        model: model || (nonChat ? undefined : s.decision.model),
+        model: s.servedModel || model || (nonChat ? undefined : s.decision.model),
         route: s.decision.route,
         request_id: s.requestId || undefined,
         non_chat: nonChat,
@@ -1763,7 +1784,7 @@ function createPassSession(res, identity, { payload, model, nonChat = false } = 
   return s;
 }
 
-async function proxy(req, res, { rewriteBody, filterModels, publicModel, pass } = {}) {
+async function proxy(req, res, { rewriteBody, filterModels, publicModel, pass, ecoClientLimits } = {}) {
   const url = new URL(req.url || "/", `http://${req.headers.host}`);
   const clientLocale = resolveClientLocale(req.headers["accept-language"]);
 
@@ -1805,6 +1826,8 @@ async function proxy(req, res, { rewriteBody, filterModels, publicModel, pass } 
       const parsed = JSON.parse(body.toString("utf8"));
       if (parsed?.model === ECO_MODEL && (await ecoAttemptFailed(fetched))) {
         parsed.model = PUBLIC_MODEL;
+        restoreOutputLimits(parsed, ecoClientLimits);
+        pass?.setServedModel?.(PUBLIC_MODEL);
         body = Buffer.from(JSON.stringify(parsed));
         headers["content-length"] = String(body.length);
         fetched = await fetchUpstreamWithRetry(target, {
@@ -2022,12 +2045,13 @@ async function handleChat(req, res) {
   const kimiShape = isKimi ? normalizeKimiRequest(next, MAX_TOKENS_CAP || undefined) : null;
   if (kimiShape?.clamped) maxTok.clamped = true;
 
-  const pass = createPassSession(res, identity, { payload: next });
+  const pass = createPassSession(res, identity, { payload: next, model: next.model });
   // Passes cover DeepSeek only. Kimi and published models are billed as PAYG.
   if (!(await pass.admit({ paygOnly: Boolean(isKimi || extra) }))) return;
   const passDecision = pass.decision;
   const passActive = pass.active;
   // Pass admission stays on. The upstream model follows auto-detect, not the pass plan.
+  const ecoClientLimits = snapshotOutputLimits(next);
   if (applyEcoUpstreamBudget(next)) maxTok.sanitized = true;
   if (next.stream && (passActive || next.stream_options?.include_usage)) {
     next.stream_options = { ...(next.stream_options || {}), include_usage: true };
@@ -2084,6 +2108,8 @@ async function handleChat(req, res) {
     });
     if (next.model === ECO_MODEL && (await ecoAttemptFailed(fetched))) {
       next.model = PUBLIC_MODEL;
+      restoreOutputLimits(next, ecoClientLimits);
+      pass.setServedModel(PUBLIC_MODEL);
       routeMeta.upstream_model = PUBLIC_MODEL;
       routeMeta.reason = `${decision.reason || "eco"}; eco_fallback_1214`;
       outboundBody = Buffer.from(JSON.stringify(next));
@@ -3147,11 +3173,10 @@ const server = http.createServer({ connectionsCheckingInterval: 5_000 }, async (
     }
     if (asked === KIMI_MODEL) return refuseKimiRelay(res);
     if (baseModel(payload.model) === KIMI_MODEL) return rejectModel(res);
+    let ecoClientLimits = null;
     if (!gemini && (!asked || asked === PUBLIC_MODEL)) {
-      const scorePayload = Array.isArray(payload.messages)
-        ? payload
-        : { ...payload, messages: payload.prompt != null ? [{ role: "user", content: String(payload.prompt) }] : [] };
-      payload.model = mapUpstreamModel(decidePool(scorePayload).pool);
+      payload.model = mapUpstreamModel(decidePool(payloadForScore(payload)).pool);
+      ecoClientLimits = snapshotOutputLimits(payload);
       applyEcoUpstreamBudget(payload);
     }
     if (Array.isArray(payload.messages)) {
@@ -3161,11 +3186,11 @@ const server = http.createServer({ connectionsCheckingInterval: 5_000 }, async (
       }
       payload = debug.payload;
     }
-    // Messages and Gemini requests keep the public id upstream. Pass billing does not replace the auto-detected model.
+    // Pass settlement records the upstream model that was sent, not the pass plan model.
     const planModel = !gemini && path !== "/v1/messages";
     const pass = createPassSession(res, requestIdentity(req), {
       payload,
-      model: planModel ? undefined : asked,
+      model: payload.model || asked,
       nonChat: !planModel,
     });
     if (!(await pass.admit({ paygOnly: asked !== PUBLIC_MODEL }))) return;
@@ -3177,7 +3202,7 @@ const server = http.createServer({ connectionsCheckingInterval: 5_000 }, async (
     const rewriteBody = Buffer.from(JSON.stringify(payload));
     req.headers["content-type"] = "application/json";
     try {
-      await proxy(req, res, { rewriteBody, publicModel: extra?.id, pass });
+      await proxy(req, res, { rewriteBody, publicModel: extra?.id, pass, ecoClientLimits });
     } finally {
       pass.awaitingUpstream = false;
       pass.cleanup();

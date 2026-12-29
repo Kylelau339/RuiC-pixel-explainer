@@ -80,6 +80,7 @@ const calls = [];
 let admitDelay = 0;
 let settleFails = 0;
 let billing = "pass";
+let planModel = "deepseek-v4.1-flash-eco";
 let n = 0;
 const sidecar = http.createServer(async (req, res) => {
   const b = await body(req);
@@ -89,7 +90,7 @@ const sidecar = http.createServer(async (req, res) => {
     if (admitDelay) await sleep(admitDelay);
     n++;
     const out = billing === "pass" && !b.payg_only
-      ? { ok: true, billing: "pass", lease_id: b.lease_id, plan_id: "day_std", model: "deepseek-v4.1-flash-eco", route: "eco", tok_s: 1000 }
+      ? { ok: true, billing: "pass", lease_id: b.lease_id, plan_id: "day_std", model: planModel, route: "eco", tok_s: 1000 }
       : { ok: true, billing: "payg", payg_lease_id: b.payg_lease_id };
     return res.end(JSON.stringify(out));
   }
@@ -251,6 +252,15 @@ try {
     assert.equal(upstreamCalls.at(-1).body.model, "deepseek-v4.1-flash-eco", p);
     assert.ok(!text.includes("eco"), p);
   }
+
+  // Settlement follows the model that was sent, not the pass plan model.
+  planModel = "deepseek-v4.1-flash";
+  const settledBefore = of("/internal/pass/settle").length;
+  assert.equal((await send(on)).status, 200);
+  await until(() => of("/internal/pass/settle").length > settledBefore, "served-model settle");
+  assert.equal(upstreamCalls.at(-1).body.model, "deepseek-v4.1-flash-eco");
+  assert.equal(of("/internal/pass/settle").at(-1).model, "deepseek-v4.1-flash-eco");
+  planModel = "deepseek-v4.1-flash-eco";
 
   // Internal calls need the shared secret when one is set, and are refused through the public proxy.
   const locked = await startProxy({ CD_PASS_ENABLED: "1", CD_PASS_INTERNAL_SECRET: "s3" });

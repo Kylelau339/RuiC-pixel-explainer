@@ -43,7 +43,7 @@ export function flattenContent(content) {
   return content
     .map((p) => {
       if (typeof p === "string") return p;
-      if (p?.type === "text") return p.text || "";
+      if (p?.type === "text" || p?.type === "input_text") return p.text || "";
       return "";
     })
     .join("\n");
@@ -61,12 +61,66 @@ export function flattenContentForScore(content) {
 /**
  * @param {Array<{ role?: string, content?: unknown }>|undefined} messages
  */
+function partIsImage(part) {
+  if (!part || typeof part !== "object") return false;
+  const type = part.type;
+  return type === "image_url" || type === "image" || type === "input_image" || Boolean(part.image_url);
+}
+
 export function hasImageParts(messages) {
   const list = Array.isArray(messages) ? messages : [];
   return list.some((m) => {
     if (!Array.isArray(m?.content)) return false;
-    return m.content.some((p) => p?.type === "image_url" || p?.image_url);
+    return m.content.some(partIsImage);
   });
+}
+
+/**
+ * Chat `messages`, completions `prompt`, and Responses `input` all score
+ * as messages. A Responses body has no `messages`, so scoring it as empty
+ * would send every complex or long request to Eco.
+ */
+export function messagesForScore(payload = {}) {
+  if (Array.isArray(payload.messages) && payload.messages.length) return payload.messages;
+  if (payload.prompt != null) {
+    const prompt = Array.isArray(payload.prompt) ? payload.prompt.map((part) => String(part ?? "")).join("\n") : String(payload.prompt);
+    return [{ role: "user", content: prompt }];
+  }
+  return messagesFromResponsesInput(payload.input);
+}
+
+export function payloadForScore(payload = {}) {
+  return { ...payload, messages: messagesForScore(payload) };
+}
+
+function messagesFromResponsesInput(input) {
+  if (typeof input === "string") return [{ role: "user", content: input }];
+  if (!Array.isArray(input)) return [];
+  const messages = [];
+  let loose = [];
+  const flush = () => {
+    if (!loose.length) return;
+    messages.push({ role: "user", content: loose });
+    loose = [];
+  };
+  for (const item of input) {
+    if (typeof item === "string") {
+      flush();
+      messages.push({ role: "user", content: item });
+      continue;
+    }
+    if (!item || typeof item !== "object") continue;
+    if (item.role || item.type === "message") {
+      flush();
+      messages.push({ role: item.role || "user", content: item.content ?? item.text ?? "" });
+      continue;
+    }
+    if (item.type === "input_text" || item.type === "text" || item.type === "input_image" || item.type === "image" || item.type === "image_url") {
+      loose.push(item);
+    }
+  }
+  flush();
+  return messages;
 }
 
 /**

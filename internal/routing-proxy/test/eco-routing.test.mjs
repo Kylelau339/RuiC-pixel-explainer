@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { tokenDb } from "./token-db.mjs";
-import { decidePool, LONG_TASK_LAST_USER_TOKENS } from "../lib/score.js";
+import { decidePool, LONG_TASK_LAST_USER_TOKENS, payloadForScore } from "../lib/score.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const FLASH = "deepseek-v4.1-flash";
@@ -84,11 +84,15 @@ after(() => {
 });
 
 async function chat(model, extra = {}) {
+  return post("/v1/chat/completions", { model, messages: [{ role: "user", content: "hi" }], ...extra });
+}
+
+async function post(pathname, body) {
   seen.length = 0;
-  const res = await fetch(`${base}/v1/chat/completions`, {
+  const res = await fetch(`${base}${pathname}`, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: "Bearer sk-test" },
-    body: JSON.stringify({ model, messages: [{ role: "user", content: "hi" }], ...extra }),
+    body: JSON.stringify(body),
   });
   return { res, text: await res.text() };
 }
@@ -112,6 +116,17 @@ test("long last-user turns leave the simple pool", () => {
     messages: [{ role: "user", content: [{ type: "text", text: longText }, { type: "image_url", image_url: { url: "data:image/png;base64,xx" } }] }],
   });
   assert.equal(image.pool, "vision");
+  const anthropicImage = decidePool(payloadForScore({
+    messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: "xx" } }, { type: "text", text: longText }] }],
+  }));
+  assert.equal(anthropicImage.pool, "vision");
+  const responsesLong = decidePool(payloadForScore({ input: longText }));
+  assert.equal(responsesLong.pool, "text_full");
+  assert.match(responsesLong.reason, /^long_last_user /);
+  const responsesImage = decidePool(payloadForScore({
+    input: [{ role: "user", content: [{ type: "input_text", text: longText }, { type: "input_image", image_url: "data:image/png;base64,xx" }] }],
+  }));
+  assert.equal(responsesImage.pool, "vision");
 });
 
 test("easy text, images, complex, long, and Kimi pick the approved upstream", async () => {
@@ -148,17 +163,45 @@ test("easy text, images, complex, long, and Kimi pick the approved upstream", as
 test("Eco 404 falls back to public Flash and still hides internal ids", async () => {
   ecoMode = "fail";
   try {
-    const easy = await chat(FLASH);
+    const easy = await chat(FLASH, { max_tokens: 64 });
     assert.equal(easy.res.status, 200);
     assert.equal(seen.length, 2);
     assert.equal(seen[0].model, ECO);
+    assert.equal(seen[0].max_tokens, 1024);
     assert.equal(seen[1].model, FLASH);
+    assert.equal(seen[1].max_tokens, 64);
     assert.equal(JSON.parse(easy.text).model, FLASH);
     assert.ok(!easy.text.includes("1214"));
     assert.ok(!easy.text.includes(ECO));
   } finally {
     ecoMode = "ok";
   }
+});
+
+test("Responses input and Messages images use the same upstream choice", async () => {
+  const longText = "word ".repeat(LONG_TASK_LAST_USER_TOKENS * 4);
+  const easy = await post("/v1/responses", { model: FLASH, input: "hi", max_output_tokens: 32 });
+  assert.equal(easy.res.status, 200);
+  assert.equal(seen[0].model, ECO);
+  assert.equal(seen[0].max_output_tokens, 1024);
+
+  const long = await post("/v1/responses", { model: FLASH, input: longText });
+  assert.equal(seen[0].model, FLASH);
+
+  const image = await post("/v1/messages", {
+    model: FLASH,
+    max_tokens: 32,
+    messages: [{
+      role: "user",
+      content: [
+        { type: "image", source: { type: "base64", media_type: "image/png", data: "xx" } },
+        { type: "text", text: longText },
+      ],
+    }],
+  });
+  assert.equal(image.res.status, 200);
+  assert.equal(seen[0].model, ECO);
+  assert.equal(seen[0].max_tokens, 1024);
 });
 
 test("public model list stays the two public ids", async () => {

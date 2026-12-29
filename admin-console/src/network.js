@@ -136,11 +136,18 @@ export function createNetwork({ cfg, ledger, gateway, upstream }) {
     return out;
   }
 
+  async function detectors() {
+    if (!gateway.configured) return null;
+    try { return await gateway.sidecar("/api/admin/detectors", { timeout: 5000 }); }
+    catch (e) { return { ok: false, error: e.message }; }
+  }
+
   async function services() {
-    const [routing, newapi, sidecar, edge, site] = await Promise.all([
+    const [routing, newapi, sidecar, det, edge, site] = await Promise.all([
       gateway.probe(`${cfg.routingBase}/health`),
       gateway.probe(`${cfg.newApiBase}/api/status`),
       gateway.probe(`${cfg.sidecarBase}/health`),
+      detectors(),
       cfg.edgeProbeUrl ? gateway.probe(cfg.edgeProbeUrl, 6000) : null,
       cfg.siteProbeUrl ? gateway.probe(cfg.siteProbeUrl, 6000) : null,
     ]);
@@ -150,10 +157,22 @@ export function createNetwork({ cfg, ledger, gateway, upstream }) {
       svc("newapi", "New API 帳本與閘道", newapi, newapi.ok && newapi.data?.success !== false),
       svc("sidecar", "付款服務", sidecar),
     ];
+    // Include Caddy probe sourced live from opcpay-sidecar /api/admin/detectors.
+    const caddySvc = det?.services?.caddy || det?.detectors?.caddy || det?.caddy;
+    if (caddySvc && typeof caddySvc === "object") {
+      list.push({
+        key: "caddy",
+        label: "Caddy 反向代理",
+        ok: Boolean(caddySvc.ok),
+        status: caddySvc.status ?? (caddySvc.ok ? 200 : 0),
+        ms: caddySvc.ms ?? null,
+        error: caddySvc.error || null,
+      });
+    }
     // An unauthenticated /v1 probe is expected to be refused by the gateway.
     if (edge) list.push(svc("edge", "公開 /v1 入口", edge, cfg.edgeExpected.includes(edge.status)));
     if (site) list.push(svc("site", "客戶控制台", site, site.status > 0 && site.status < 400));
-    return { list, routing: routing.data, stripe: sidecar.data?.stripe || null };
+    return { list, routing: routing.data, detectors: det, stripe: sidecar.data?.stripe || null };
   }
 
   function latency(w) {
@@ -256,13 +275,15 @@ export function createNetwork({ cfg, ledger, gateway, upstream }) {
   function concurrency(inflight) {
     const pool = upstream?.state().pools[0];
     const cap = pool?.concurrency || LOCKED.odConcurrency;
-    const limit = num(inflight?.max) > 0 ? Math.min(cap, num(inflight.max)) : cap;
+    const gwMax = num(inflight?.max);
+    const limit = gwMax > 0 ? Math.min(cap, gwMax) : cap;
+    const mismatch = gwMax > 0 && gwMax !== cap;
     const raw = inflight?.active ?? inflight?.total;
-    if (raw == null || !Number.isFinite(Number(raw))) return { active: null, limit, level: "unknown" };
+    if (raw == null || !Number.isFinite(Number(raw))) return { active: null, limit, poolCap: cap, gatewayMax: gwMax || null, mismatch, level: "unknown" };
     const active = Number(raw), waiting = num(inflight.waiting);
     const ratio = limit ? active / limit : 0;
     const level = active >= limit || (waiting > 0 && ratio >= 0.75) ? "at_cap" : waiting > 0 || ratio >= 0.75 ? "near" : "ok";
-    return { active, waiting, limit, ratio: round(ratio, 3), level, gatewayMax: num(inflight.max), pass: inflight.pass ?? null, payg: inflight.payg ?? null };
+    return { active, waiting, limit, poolCap: cap, mismatch, ratio: round(ratio, 3), level, gatewayMax: gwMax || null, pass: inflight.pass ?? null, payg: inflight.payg ?? null };
   }
 
   async function payments() {
@@ -281,6 +302,7 @@ export function createNetwork({ cfg, ledger, gateway, upstream }) {
       range: w.range,
       status: status(),
       services: svc.list,
+      detectors: svc.detectors || null,
       payments: pay,
       host: ledger.instance(),
       latency: lat,
@@ -294,6 +316,7 @@ export function createNetwork({ cfg, ledger, gateway, upstream }) {
         streamBootstrapRetries: r.stream_bootstrap_retries,
         softMapEdge: r.soft_map_cf_edge,
         maxTokensCap: r.max_tokens_cap,
+        crossFallback: r.cross_fallback || null,
       } : null,
       policy: {
         retryTimes: num(o.RetryTimes, 0),

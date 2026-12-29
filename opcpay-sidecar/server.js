@@ -257,6 +257,7 @@ import {
   buildHistory,
   runAndRecordProbe,
   runCachedLiveProbe,
+  runKimiProbeNow,
   startStatusHistoryJob,
   getStatusHistoryJobStatus,
   setProbeIntervalMinutes,
@@ -1908,6 +1909,32 @@ async function handler(req, res) {
         (req.method === "POST" || req.method === "GET") &&
         (shPath === "/probe" || shPath === "/check")
       ) {
+        const body = req.method === "POST" ? ((await readJson(req).catch(() => null)) || {}) : {};
+        const forceAdmin = (body.force === true || req.headers["x-cd-force-probe"] === "1") && Boolean(req.headers.authorization || req.headers["x-cd-sidecar-token"]);
+        if (forceAdmin) {
+          if (!(await requireAdminOrSend(req, res))) return;
+          if (body.model === "kimi") {
+            const kr = await runKimiProbeNow("admin");
+            return send(req, res, 200, {
+              ok: kr?.ok !== false,
+              model: "kimi-k3.2-flash",
+              sample: kr?.sample || kr,
+              error: kr?.error || null,
+              cached: false,
+            });
+          }
+          const result = await runAndRecordProbe("admin");
+          const kimi = body.model === "all" ? await runKimiProbeNow("admin") : null;
+          return send(req, res, 200, {
+            ok: true,
+            model: STATUS_PUBLIC_MODEL,
+            sample: result.sample,
+            kimi: kimi?.sample || null,
+            history: result.history,
+            busy: result.busy || false,
+            cached: false,
+          });
+        }
         const ip = clientIp(req);
         const rl = checkAuthRateLimit(
           "status_probe",

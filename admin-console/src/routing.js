@@ -17,6 +17,8 @@ export const GATEWAY_FIELDS = Object.freeze({
   client_keepalive_ms: [5_000, 600_000, "客戶端保活"],
   upstream_keepalive_ms: [1_000, 600_000, "上游保活"],
   upstream_max_sockets: [4, 256, "上游連線數"],
+  cross_model_breaker_failures: [1, 20, "熔斷連續失敗門檻"],
+  cross_model_breaker_cooldown_ms: [10_000, 600_000, "熔斷冷卻毫秒"],
 });
 export const WEIGHT_KEYS = ["input_tokens", "output_demand", "structure", "multi_turn", "cognitive_verbs", "trivial", "tools"];
 
@@ -85,18 +87,45 @@ export function createRouting({ cfg, gateway }) {
   async function view() {
     const rt = await live();
     const doc = read();
-    const capable = rt ? true : (await gateway.probe(`${cfg.routingBase}/health`)).data?.runtime_config === 1;
+    const tokenPresent = Boolean(secret(false));
+    const healthProbe = await gateway.probe(`${cfg.routingBase}/health`);
+    const capable = rt ? true : healthProbe.data?.runtime_config === 1;
+    const reason = rt ? null : !tokenPresent ? "missing_token" : capable ? "runtime_unreachable" : "unsupported_gateway";
     return {
       supported: Boolean(rt),
       capable,
+      tokenPresent,
+      reason,
       settings: rt?.settings || null,
       defaults: rt?.defaults || null,
       overrides: doc.settings || {},
       models: rt?.models || [],
       deniedTokens: rt?.denied_tokens || [],
+      crossFallback: rt?.cross_fallback || healthProbe.data?.cross_fallback || null,
       updatedAt: doc.updated_at || null,
       error: rt?.error || null,
     };
+  }
+
+  async function routeMixLive(range = "24h") {
+    const r = await gateway.probe(`${cfg.routingBase}/route-mix?range=${encodeURIComponent(range)}`, 4000);
+    if (!r.ok || !r.data?.ok) return { ok: false, error: r.error || `http_${r.status}`, data: null };
+    return { ok: true, error: null, data: r.data };
+  }
+
+  async function resetCrossBreaker(family = "all") {
+    const token = secret(false);
+    if (!token) throw new HttpError(409, "routing_missing_token", "尚未建立路由閘道 runtime/token（唯讀模式）");
+    const targetFamily = family === "deepseek" || family === "kimi" ? family : "all";
+    const r = await fetch(`${cfg.routingBase}/internal/cross-fallback/reset`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ family: targetFamily }),
+      signal: AbortSignal.timeout(4000),
+      redirect: "manual",
+    });
+    if (!r.ok) throw new HttpError(502, "routing_reset_failed", `重置熔斷失敗（HTTP ${r.status}）`);
+    return r.json();
   }
 
   async function save(input) {
@@ -104,6 +133,8 @@ export function createRouting({ cfg, gateway }) {
     if (input.reset) return write((d) => { d.settings = {}; });
     const next = {};
     if (input.enable_heuristic != null) next.enable_heuristic = Boolean(input.enable_heuristic);
+    if (input.cross_model_fallback_enabled != null) next.cross_model_fallback_enabled = Boolean(input.cross_model_fallback_enabled);
+    if (input.cross_model_clamp_max_tokens != null) next.cross_model_clamp_max_tokens = Boolean(input.cross_model_clamp_max_tokens);
     if (input.T_simple != null && input.T_simple !== "") next.T_simple = amount(input.T_simple, { min: 0, max: 100, label: "T_simple" });
     if (input.weights && typeof input.weights === "object") {
       next.weights = {};
@@ -129,5 +160,5 @@ export function createRouting({ cfg, gateway }) {
   }
 
   const init = () => { if (cfg.writes) secret(true); };
-  return { view, save, write, read, requireSupport, live, init };
+  return { view, save, write, read, requireSupport, live, routeMixLive, resetCrossBreaker, init };
 }

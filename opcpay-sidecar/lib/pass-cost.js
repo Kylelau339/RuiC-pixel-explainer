@@ -60,6 +60,7 @@ export function microToUsd(micro) {
 export function publicModelName(model, config = readPassEngineConfig()) {
   const name = String(model || "");
   if (!name) return name;
+  if (name.startsWith("kimi-")) return "kimi-k3.2-flash";
   if (name === config.models.eco || name === config.models.fast || name.endsWith("-eco")) return config.models.public;
   return name;
 }

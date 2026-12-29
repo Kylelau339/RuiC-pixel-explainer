@@ -5,6 +5,7 @@ import { qrSvg } from "./qr.js";
 const PAGES = [
   { group: "營運" },
   { id: "overview", label: "總覽", desc: "服務狀態、待處理事項與收支", icon: "M3 13h8V3H3zM13 21h8V11h-8zM13 3h8v6h-8zM3 21h8v-6H3z" },
+  { id: "routing", label: "路由與容錯", desc: "可視化拓撲、DeepSeek↔Kimi 防護與閘道設定", icon: "M4 6h4l3 6 3-6h6M4 18h4l3-6 3 6h6", page: "workbench" },
   { id: "upstream", label: "上游", desc: "上游帳號、額度估算、帳號池與渠道", icon: "M12 2l9 5-9 5-9-5zM3 12l9 5 9-5M3 17l9 5 9-5" },
   { id: "finance", label: "成本與營收", desc: "收入、手續費、上游成本與淨利", icon: "M3 3v18h18M7 15l4-4 3 3 5-6" },
   { group: "客戶" },
@@ -385,7 +386,7 @@ async function route() {
       if (!soft) mount(ui.content, skeleton(2));
       const y = window.scrollY;
       try {
-        mod ||= await import(`./pages/${page.id}.js`);
+        mod ||= await import(`./pages/${page.page || page.id}.js`);
         state.background = Boolean(background);
         let run;
         try { run = mod.default(ctx); } finally { state.background = false; }

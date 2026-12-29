@@ -516,6 +516,17 @@ export async function buildRouteMixReport(rangeRaw = "24h") {
   const cache_hit = cacheHitSummary(agg.models);
   cache_hit.range_label = rangeLabel(window.range);
 
+  const countReason = (needle) =>
+    Object.entries(requestMix.by_reason || {}).reduce(
+      (sum, [k, n]) => (String(k).includes(needle) ? sum + (Number(n) || 0) : sum),
+      0
+    );
+  const fallbacks = {
+    eco_fallback_1214: countReason("eco_fallback_1214"),
+    cross_fallback_kimi: countReason("cross_fallback_kimi"),
+    cross_fallback_deepseek: countReason("cross_fallback_deepseek"),
+  };
+
   return {
     ok: true,
     range: window.range,
@@ -535,10 +546,11 @@ export async function buildRouteMixReport(rangeRaw = "24h") {
         eco_credit_usd: packTotal,
       },
       shared_pool: pool,
-      note: "Flash 1214 與 Eco 共用一個 1× Coding Plan 池；扣減 = 官方面額 × 模型倍率",
+      note: "Flash 1214 與 Eco 共用一個 1× Coding Plan 池；扣減 = 官方面額 × 模型倍率（Kimi 為獨立倍率紀錄）",
     },
     models: agg.models,
     cache_hit,
+    fallbacks,
     totals: {
       ...agg.totals,
       pack_credit_total_usd: packTotal,

@@ -1,6 +1,5 @@
 import { act, ago, api, banner, bar, btn, can, card, changed, chart, confirmRun, dec, empty, formDialog, h, hm, int, kpi, kv, latencyClass, pct, pill, seg, tabView, table, time, toast } from "../ui.js";
 import { logsHref } from "./logs.js";
-import { gatewayCard, splitCard } from "./routing.js";
 import { CHANNEL, STATUS, levelPill, serviceList, statusHero, uptimeBars, uptimeText } from "./shared.js";
 
 const sec = (v) => (v == null ? "—" : pill(`${dec(v, 1)} 秒`, latencyClass(v)));
@@ -35,7 +34,12 @@ export default async function (ctx) {
 
   const probe = async () => {
     const r = await act("/network/probe");
-    toast(r.cached ? "沿用最近一次探測結果" : `探測完成：${STATUS[r.sample?.state]?.[0] || "完成"}`);
+    toast(r.cached ? "沿用最近一次探測結果" : `DeepSeek 探測完成：${STATUS[r.sample?.state]?.[0] || "完成"}`);
+    ctx.reload();
+  };
+  const probeKimi = async () => {
+    const r = await act("/network/probe-kimi");
+    toast(r.ok ? `Kimi 探測完成：${STATUS[r.sample?.state]?.[0] || "完成"}` : `Kimi 探測失敗：${probeError(r.error)}`);
     ctx.reload();
   };
   const setIntervalMinutes = async (minutes) => {
@@ -96,7 +100,9 @@ export default async function (ctx) {
       st.kimi ? card("Kimi 可用率", h("div", { class: "stack" },
         h("div", { class: "row" }, h("span", {}, "24 小時 ", uptimeText(st.kimi.day.uptime)), h("span", {}, "7 天 ", uptimeText(st.kimi.week.uptime)), h("span", { class: "faint sm-t" }, `最近探測 ${ago(st.kimi.at)}`), st.kimi.error ? pill(probeError(st.kimi.error), "bad") : null),
         h("div", { class: "row", style: { gap: "2px", flexWrap: "nowrap" }, role: "img", "aria-label": "Kimi 最近探測結果" }, st.kimi.recent.map((x) => h("i", { title: `${time(x.at)} · ${STATUS[x.state]?.[0] || x.state} · ${ms(x.ms)}`, style: { flex: "1", height: "18px", borderRadius: "2px", background: x.state === "ok" ? "#22c55e" : x.state === "degraded" ? "#f59e0b" : "#ef4444" } })))),
-        { actions: h("a", { class: "btn sm", href: logsHref({ model: "kimi-k3.2-flash", range: "24h" }) }, "查看 Kimi 日誌") }) : null,
+        { actions: h("div", { class: "row" },
+          btn("探測 Kimi", probeKimi, { sm: true, role: "operator", live: true, busyLabel: "探測中" }),
+          h("a", { class: "btn sm", href: logsHref({ model: "kimi-k3.2-flash", range: "24h" }) }, "查看 Kimi 日誌")) }) : null,
       card("服務", serviceList(d.services)),
       h("div", { class: "grid g2" },
         card("主機資源", d.host ? h("div", { class: "stack" },
@@ -148,7 +154,9 @@ export default async function (ctx) {
       const c = g?.concurrency;
       const groups = [...new Set([...p.groups, ...Object.keys(rl.groups)])].map((name) => ({ name, v: rl.groups[name], known: p.groups.includes(name) }));
       return [
-        c?.active != null ? card("目前並發", h("div", { class: "meter-row" }, h("div", { class: "row between" }, h("b", {}, `${int(c.active)} / ${int(c.limit)}`), h("span", { class: "muted sm-t" }, `排隊 ${int(c.waiting)} · 閘道上限 ${int(c.gatewayMax)}`)), bar([[c.ratio || 0, c.level === "ok" ? "var(--c1)" : c.level === "near" ? "var(--c3)" : "var(--c4)"]], true),
+        c?.active != null ? card("目前並發", h("div", { class: "meter-row" },
+          c.mismatch ? banner("warn", `帳號池上限 ${int(c.poolCap)} 與閘道實際限流 max_inflight ${int(c.gatewayMax)} 不一致；實際以閘道 max_inflight 為準。`) : null,
+          h("div", { class: "row between" }, h("b", {}, `${int(c.active)} / ${int(c.limit)}`), h("span", { class: "muted sm-t" }, `排隊 ${int(c.waiting)} · 閘道上限 ${int(c.gatewayMax)}`)), bar([[c.ratio || 0, c.level === "ok" ? "var(--c1)" : c.level === "near" ? "var(--c3)" : "var(--c4)"]], true),
           c.pass != null ? h("span", { class: "sm-t muted" }, `通行證 ${int(c.pass)} · 錢包 ${int(c.payg)}`) : null)) : null,
         card("請求限流", table([
           { t: "群組", f: (x) => [x.name, x.known ? null : h("span", { class: "sub" }, "群組已不存在")] },
@@ -159,7 +167,13 @@ export default async function (ctx) {
             x.v ? btn("恢復預設", () => confirmRun("恢復預設限流", `移除 ${x.name} 的自訂限流？`, () => act("/network/policy", { method: "PUT", body: { groupLimits: { [x.name]: null } } }), { done: "已恢復預設", after: ctx.reload }), { sm: true, role: "owner", live: true }) : null] },
         ], groups, { dense: true }), { flush: true, sub: rl.enabled ? `每 ${rl.minutes} 分鐘計算一次。預設總請求 ${rl.total || "不限"}、成功 ${rl.success}。` : "限流目前關閉", actions: btn("編輯預設", rateForm, { sm: true, role: "owner", live: true }) }),
         h("div", { class: "grid g2" },
-          gatewayCard(d.routing, g, ctx.reload),
+          card("路由閘道與跨模型防護", h("div", { class: "stack" },
+            h("p", { class: "muted sm-t", style: { margin: 0 } }, "max_inflight、上游重試、保活、複雜度分流權重與 DeepSeek↔Kimi 最後一道防護已統一收斂到「路由與容錯」工作台。"),
+            d.gateway?.crossFallback ? kv([
+              ["跨模型防護", pill(d.gateway.crossFallback.enabled === false ? "關閉" : "開啟", d.gateway.crossFallback.enabled === false ? "warn" : "ok")],
+              ["DS → Kimi / Kimi → DS", `${int(d.gateway.crossFallback.counts?.deepseek_to_kimi || 0)} / ${int(d.gateway.crossFallback.counts?.kimi_to_deepseek || 0)}`],
+            ]) : null,
+          ), { actions: h("a", { class: "btn sm primary", href: "#/routing" }, "開啟工作台") }),
           card("重試與渠道策略", kv([
             ["渠道重試次數", pill(p.retryTimes, p.retryTimes >= 2 ? "ok" : "bad")], ["重試狀態碼", p.retryCodes || "預設"],
             ["自動停用", p.autoDisable ? "開啟" : "關閉"], ["自動停用狀態碼", p.autoDisableCodes || "預設"],
@@ -168,7 +182,6 @@ export default async function (ctx) {
           ]), { actions: btn("編輯", policyForm, { sm: true, role: "owner", live: true }) })),
         card("新客戶註冊", h("div", { class: "row between" }, h("span", {}, p.registerEnabled ? "目前開放新客戶註冊。" : "目前關閉新客戶註冊。"),
           btn(p.registerEnabled ? "關閉註冊" : "開放註冊", () => confirmRun(p.registerEnabled ? "關閉註冊" : "開放註冊", p.registerEnabled ? "關閉後新客戶將無法註冊帳號。" : "開放後任何人都可以註冊帳號。", () => act("/network/policy", { method: "PUT", body: { registerEnabled: !p.registerEnabled } }), { danger: p.registerEnabled, done: "註冊設定已更新", after: ctx.reload }), { sm: true, role: "owner", live: true }))),
-        d.routing?.supported ? splitCard(d.routing, ctx.reload) : null,
       ];
     },
     heal: () => [

@@ -19,6 +19,8 @@ export const GATEWAY_LIMITS = Object.freeze({
   client_keepalive_ms: [5_000, 600_000],
   upstream_keepalive_ms: [1_000, 600_000],
   upstream_max_sockets: [4, 256],
+  cross_model_breaker_failures: [1, 20],
+  cross_model_breaker_cooldown_ms: [10_000, 600_000],
 });
 
 export function runtimePath() {
@@ -35,6 +37,8 @@ export function normalizeRuntime(raw) {
   const s = src.settings && typeof src.settings === "object" ? src.settings : {};
   const settings = {};
   if (typeof s.enable_heuristic === "boolean") settings.enable_heuristic = s.enable_heuristic;
+  if (typeof s.cross_model_fallback_enabled === "boolean") settings.cross_model_fallback_enabled = s.cross_model_fallback_enabled;
+  if (typeof s.cross_model_clamp_max_tokens === "boolean") settings.cross_model_clamp_max_tokens = s.cross_model_clamp_max_tokens;
   const t = Number(s.T_simple);
   if (s.T_simple != null && Number.isFinite(t) && t >= 0 && t <= 100) settings.T_simple = t;
   if (s.weights && typeof s.weights === "object") {

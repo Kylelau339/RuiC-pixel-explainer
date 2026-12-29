@@ -1,5 +1,5 @@
 import { act, ago, api, banner, bar, btn, can, card, chart, confirmBox, confirmRun, dec, dialog, formDialog, h, int, kv, live, latencyClass, pct, pill, seg, signed, tabView, table, toast, toggle, toneClass, usd } from "../ui.js";
-import { routingUnsupported, splitCard } from "./routing.js";
+import { routingUnsupported } from "./routing.js";
 import { logsHref } from "./logs.js";
 import { STATUS, channelPill, costGrid, modelPill, mono, priceGrid, sub, uptimeText } from "./shared.js";
 
@@ -141,7 +141,9 @@ export default async function (ctx) {
         { t: "客戶實收", r: true, f: (p) => (p.child ? "" : usd(p.recognizedUsd, 3)) },
         { t: "毛利", r: true, f: (p) => (p.child ? "" : [signed(p.marginUsd, 3), p.marginPct != null ? sub(pct(p.marginPct)) : null]) },
       ], d.perf.flatMap((p) => [p, ...p.routes.map((x) => ({ ...x, child: true, parent: p.model }))]), { emptyText: "此期間沒有資料", onRow: (p) => { location.hash = logsHref({ model: p.parent || p.model, range: d.range }); } }), { flush: true, sub: "全部請求包含內部帳號。實收與毛利只計客戶用量。點選可查看日誌。" }),
-      splitCard(d.gateway, ctx.reload),
+      card("分流權重與跨模型防護", h("div", { class: "row between" },
+        h("span", { class: "muted sm-t" }, "複雜度門檻（T_simple）、評分權重、DeepSeek↔Kimi 最後一道防護與熔斷狀態已收斂到工作台。"),
+        h("a", { class: "btn sm primary", href: "#/routing" }, "開啟路由與容錯工作台"))),
       r.available ? [
         card("路由分布", chart(r.daily, [{ k: "eco", l: "簡單文字", c: "var(--c1)" }, { k: "full", l: "完整文字", c: "var(--c2)" }, { k: "vision", l: "圖片", c: "var(--c3)" }, { k: "kimi", l: "Kimi", c: "var(--c4)" }, { k: "model", l: "獨立模型", c: "#64748b" }].filter((s) => r.daily.some((x) => x[s.k])), { fmt: int, label: "路由分布" }), { sub: `共 ${int(r.total)} 次請求` }),
         h("div", { class: "grid g2" },

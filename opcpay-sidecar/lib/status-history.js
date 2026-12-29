@@ -547,6 +547,27 @@ export function runKimiProbeIfDue(source = "sidecar") {
   return kimiProbing;
 }
 
+/** Force an immediate Kimi probe for operator diagnostics (bypasses due interval). */
+export function runKimiProbeNow(source = "admin") {
+  if (kimiProbing) return kimiProbing;
+  kimiProbing = (async () => {
+    const sample = await probeModelGateway(KIMI_MODEL);
+    if (sample.error === "kimi_gateway_unavailable") {
+      kimiSkippedAt = Date.now();
+      return { ok: false, error: sample.error, sample };
+    }
+    kimiSkippedAt = 0;
+    sample.source = source;
+    writeProbe(kimiProbesPath(), sample);
+    lastKimiProbe = sample;
+    await maybeAlert(sample);
+    return { ok: true, sample };
+  })().finally(() => {
+    kimiProbing = null;
+  });
+  return kimiProbing;
+}
+
 export async function runAndRecordProbe(source = "sidecar") {
   if (probing) {
     return { busy: true, sample: lastProbe, history: buildHistory() };

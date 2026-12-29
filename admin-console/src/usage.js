@@ -10,6 +10,7 @@ export function createRouteMix(dir) {
   const files = new Map();
   const days = new Map();
   const hours = new Map();
+  const fallbackRows = [];
   let checked = 0;
   function refresh(force = false) {
     if (!force && Date.now() - checked < 5000) return;
@@ -41,6 +42,10 @@ export function createRouteMix(dir) {
     agg.status[st] = (agg.status[st] || 0) + 1;
     const reason = String(r.reason || "unknown").replace(/\d+(\.\d+)?/g, (m, _d, off, full) => (full.slice(Math.max(0, off - 9), off).includes("T_simple") ? m : "N")).slice(0, 80);
     agg.reasons[reason] = (agg.reasons[reason] || 0) + 1;
+    if (reason.includes("eco_fallback_1214") || reason.includes("cross_fallback_")) {
+      fallbackRows.push({ day, ts: r.ts, pool, reason: String(r.reason || ""), client_model: r.client_model, upstream_model: up, status: r.status });
+      if (fallbackRows.length > 200) fallbackRows.shift();
+    }
     const th = /T_simple\s+(\d+)/.exec(r.reason || "");
     if (th) agg.threshold = Number(th[1]);
     if (Number.isFinite(t) && pool !== "model" && pool !== "kimi" && (up === "unknown" || isInternalModel(up))) {
@@ -55,6 +60,12 @@ export function createRouteMix(dir) {
     refresh,
     ecoShare: (hour) => { const a = hours.get(hour); return a?.total ? a.eco / a.total : null; },
     files: () => (refresh(), [...days].sort((x, y) => (x[0] < y[0] ? -1 : 1)).map(([day, agg]) => ({ day, agg }))),
+    recentRows: (maxDays = 7) => {
+      refresh();
+      const cutoff = dayKey(Math.floor(Date.now() / 1000) - (maxDays - 1) * 86400);
+      const filtered = fallbackRows.filter((x) => x.day >= cutoff);
+      return [{ day: cutoff, rows: filtered }];
+    },
   };
 }
 

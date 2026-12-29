@@ -50,6 +50,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { Readable } from "node:stream";
 import { decidePool, payloadForScore } from "./lib/score.js";
 import { foldKimiKeys, normalizeKimiRequest, kimiClientError, kimiUnsupportedRequest } from "./lib/kimi.js";
+import { canFallbackToDeepSeek, canFallbackToKimi, createCrossBreaker } from "./lib/cross-fallback.js";
 import { applyPayloadLastUserDebugPrefix } from "./lib/debug-prefix.js";
 import { recordRoute, snapshot, aggregateJsonlSince } from "./lib/counters.js";
 import {
@@ -342,6 +343,15 @@ async function acquireInflightSlot(kind = "payg", signal) {
   return inflightSplit.acquire(kind, signal);
 }
 
+let CROSS_MODEL_FALLBACK_ENABLED = process.env.CD_CROSS_MODEL_FALLBACK !== "0";
+let CROSS_MODEL_CLAMP_MAX_TOKENS = process.env.CD_CROSS_MODEL_CLAMP_MAX_TOKENS === "1";
+let CROSS_MODEL_BREAKER_FAILURES = Number(process.env.CD_CROSS_BREAKER_FAILURES) || 3;
+let CROSS_MODEL_BREAKER_COOLDOWN_MS = Number(process.env.CD_CROSS_BREAKER_COOLDOWN_MS) || 60_000;
+const crossBreaker = createCrossBreaker({
+  failureThreshold: CROSS_MODEL_BREAKER_FAILURES,
+  cooldownMs: CROSS_MODEL_BREAKER_COOLDOWN_MS,
+});
+
 const GATEWAY_DEFAULTS = Object.freeze({
   enable_heuristic: routingConfig.enable_heuristic,
   T_simple: routingConfig.T_simple,
@@ -358,6 +368,10 @@ const GATEWAY_DEFAULTS = Object.freeze({
   client_keepalive_ms: CLIENT_KEEPALIVE_MS,
   upstream_keepalive_ms: UPSTREAM_KEEPALIVE_MS,
   upstream_max_sockets: UPSTREAM_MAX_SOCKETS,
+  cross_model_fallback_enabled: CROSS_MODEL_FALLBACK_ENABLED,
+  cross_model_clamp_max_tokens: CROSS_MODEL_CLAMP_MAX_TOKENS,
+  cross_model_breaker_failures: CROSS_MODEL_BREAKER_FAILURES,
+  cross_model_breaker_cooldown_ms: CROSS_MODEL_BREAKER_COOLDOWN_MS,
 });
 
 function applyRuntime({ settings }) {
@@ -377,6 +391,14 @@ function applyRuntime({ settings }) {
   CLIENT_KEEPALIVE_MS = v.client_keepalive_ms;
   UPSTREAM_KEEPALIVE_MS = v.upstream_keepalive_ms;
   UPSTREAM_MAX_SOCKETS = v.upstream_max_sockets;
+  CROSS_MODEL_FALLBACK_ENABLED = v.cross_model_fallback_enabled !== false;
+  CROSS_MODEL_CLAMP_MAX_TOKENS = v.cross_model_clamp_max_tokens === true;
+  CROSS_MODEL_BREAKER_FAILURES = v.cross_model_breaker_failures;
+  CROSS_MODEL_BREAKER_COOLDOWN_MS = v.cross_model_breaker_cooldown_ms;
+  crossBreaker.configure({
+    failureThreshold: CROSS_MODEL_BREAKER_FAILURES,
+    cooldownMs: CROSS_MODEL_BREAKER_COOLDOWN_MS,
+  });
   upstreamAgent.maxSockets = UPSTREAM_MAX_SOCKETS;
   upstreamAgent.maxFreeSockets = Math.min(32, UPSTREAM_MAX_SOCKETS);
   upstreamAgent.keepAliveMsecs = UPSTREAM_KEEPALIVE_MS;
@@ -917,6 +939,10 @@ function scrubEcoModelText(text, publicModel = PUBLIC_MODEL) {
     /"model"\s*:\s*"[^"]*-(?:eco|1214)"/g,
     `"model":"${publicModel}"`
   );
+  // Prevent leaking kimi-k3.2-flash when DeepSeek falls back to Kimi as last resort.
+  if (publicModel === PUBLIC_MODEL && out.includes(KIMI_MODEL)) {
+    out = pinKimiResponseModel(out, PUBLIC_MODEL);
+  }
   return out;
 }
 
@@ -2036,6 +2062,7 @@ async function handleChat(req, res) {
     return;
   }
 
+  const rawPreShape = isKimi ? structuredClone(next) : null;
   const kimiRefused = isKimi ? kimiUnsupportedRequest(next) : null;
   if (kimiRefused) {
     res.writeHead(kimiRefused.status, { "content-type": "application/json" });
@@ -2099,6 +2126,39 @@ async function handleChat(req, res) {
 
   let fetched;
   let outboundBody = rewriteBody;
+  let attemptedCrossFallback = false;
+  const primaryFamily = isKimi ? "kimi" : extra ? null : "deepseek";
+  async function attemptLooksUpstreamFailure(resObj) {
+    if (!resObj) return { fail: true, label: "upstream_empty" };
+    if (resObj.error && !resObj.response) return { fail: true, label: String(resObj.error?.message || "connection_error").slice(0, 80) };
+    const resp = resObj.response;
+    if (!resp) return { fail: true, label: "upstream_empty" };
+    const st = resp.status;
+    if (st >= 200 && st < 300) return { fail: false, label: "" };
+    if (st < 400) return { fail: false, label: "" };
+    let text = "";
+    try {
+      const buf = resObj.buffer != null ? resObj.buffer : Buffer.from(await resp.clone().arrayBuffer());
+      resObj.buffer = buf;
+      text = buf.toString("utf8").slice(0, 4000);
+    } catch {
+      /* ignore peek errors */
+    }
+    if (isCustomerQuotaInsufficient(st, text) || bodyLooksCustomerAuthFailure(text)) {
+      return { fail: false, label: "" };
+    }
+    if (
+      st === 402 ||
+      isRetryableHttpStatus(st) ||
+      isCfEdgeTimeoutStatus(st) ||
+      bodyLooksNoAvailableChannel(text) ||
+      isUpstreamAccountUnusable(st, text) ||
+      st >= 500
+    ) {
+      return { fail: true, label: `http_${st}` };
+    }
+    return { fail: false, label: "" };
+  }
   pass.awaitingUpstream = passActive;
   try {
     fetched = await fetchUpstreamWithRetry(target, {
@@ -2121,6 +2181,84 @@ async function handleChat(req, res) {
         body: outboundBody,
       });
     }
+
+    if (primaryFamily && !attemptedCrossFallback) {
+      const check = await attemptLooksUpstreamFailure(fetched);
+      if (!check.fail) {
+        crossBreaker.recordSuccess(primaryFamily);
+      } else {
+        crossBreaker.recordFailure(primaryFamily, check.label);
+        if (primaryFamily === "deepseek") {
+          const allow = canFallbackToKimi(next, {
+            enabled: CROSS_MODEL_FALLBACK_ENABLED,
+            passActive,
+            targetOpen: crossBreaker.isOpen("kimi"),
+            clampMaxTokens: CROSS_MODEL_CLAMP_MAX_TOKENS,
+            maxTokensCap: MAX_TOKENS_CAP || 0,
+          });
+          if (!allow.ok) {
+            crossBreaker.recordSkip(allow.reason);
+          } else {
+            attemptedCrossFallback = true;
+            const kimiPayload = structuredClone(next);
+            kimiPayload.model = KIMI_MODEL;
+            restoreOutputLimits(kimiPayload, ecoClientLimits);
+            const fallbackShape = normalizeKimiRequest(kimiPayload, MAX_TOKENS_CAP || undefined);
+            if (fallbackShape.clamped) maxTok.clamped = true;
+            outboundBody = Buffer.from(JSON.stringify(kimiPayload));
+            headers["content-length"] = String(outboundBody.length);
+            routeMeta.upstream_model = KIMI_UPSTREAM;
+            routeMeta.reason = `${routeMeta.reason || "deepseek"}; cross_fallback_kimi`;
+            headers["x-cd-route-reason"] = String(routeMeta.reason).slice(0, 120);
+            const fbFetched = await fetchUpstreamWithRetry(target, {
+              method: "POST",
+              headers,
+              body: outboundBody,
+            });
+            const fbCheck = await attemptLooksUpstreamFailure(fbFetched);
+            if (fbCheck.fail) {
+              crossBreaker.recordFailure("kimi", fbCheck.label);
+              crossBreaker.recordFallbackAttempt("deepseek_to_kimi", false);
+            } else {
+              crossBreaker.recordSuccess("kimi");
+              crossBreaker.recordFallbackAttempt("deepseek_to_kimi", true);
+            }
+            fetched = fbFetched;
+          }
+        } else if (primaryFamily === "kimi") {
+          const allow = canFallbackToDeepSeek({
+            enabled: CROSS_MODEL_FALLBACK_ENABLED,
+            targetOpen: crossBreaker.isOpen("deepseek"),
+          });
+          if (!allow.ok) {
+            crossBreaker.recordSkip(allow.reason);
+          } else {
+            attemptedCrossFallback = true;
+            const dsPayload = structuredClone(rawPreShape || next);
+            dsPayload.model = PUBLIC_MODEL;
+            outboundBody = Buffer.from(JSON.stringify(dsPayload));
+            headers["content-length"] = String(outboundBody.length);
+            routeMeta.upstream_model = PUBLIC_MODEL;
+            routeMeta.reason = `${routeMeta.reason || "kimi"}; cross_fallback_deepseek`;
+            headers["x-cd-route-reason"] = String(routeMeta.reason).slice(0, 120);
+            const fbFetched = await fetchUpstreamWithRetry(target, {
+              method: "POST",
+              headers,
+              body: outboundBody,
+            });
+            const fbCheck = await attemptLooksUpstreamFailure(fbFetched);
+            if (fbCheck.fail) {
+              crossBreaker.recordFailure("deepseek", fbCheck.label);
+              crossBreaker.recordFallbackAttempt("kimi_to_deepseek", false);
+            } else {
+              crossBreaker.recordSuccess("deepseek");
+              crossBreaker.recordFallbackAttempt("kimi_to_deepseek", true);
+            }
+            fetched = fbFetched;
+          }
+        }
+      }
+    }
   } catch (e) {
     pass.sawUpstream(null);
     const soft = softUnavailableError({
@@ -2135,6 +2273,20 @@ async function handleChat(req, res) {
   }
 
   if (fetched.error && !fetched.response) {
+    try {
+      recordRoute({
+        pool: decision.pool,
+        reason: routeMeta.reason,
+        client_model: clientModel,
+        upstream_model: routeMeta.upstream_model,
+        status: 503,
+        auth_fp: authFp,
+        debug_ts: routeMeta.debug_ts,
+        debug_msg: routeMeta.debug_msg,
+      });
+    } catch {
+      /* ignore */
+    }
     pass.sawUpstream(null);
     const soft = softUnavailableError({
       status: 503,
@@ -2196,7 +2348,7 @@ async function handleChat(req, res) {
       try {
         recordRoute({
           pool: decision.pool,
-          reason: decision.reason,
+          reason: routeMeta.reason,
           client_model: clientModel,
           upstream_model: routeMeta.upstream_model,
           status: 403,
@@ -2220,7 +2372,7 @@ async function handleChat(req, res) {
       try {
         recordRoute({
           pool: decision.pool,
-          reason: decision.reason,
+          reason: routeMeta.reason,
           client_model: clientModel,
           upstream_model: routeMeta.upstream_model,
           status: upstream.status,
@@ -2255,7 +2407,7 @@ async function handleChat(req, res) {
   try {
     recordRoute({
       pool: decision.pool,
-      reason: decision.reason,
+      reason: routeMeta.reason,
       client_model: clientModel,
       upstream_model: routeMeta.upstream_model,
       status: upstream.status,
@@ -2907,6 +3059,7 @@ const server = http.createServer({ connectionsCheckingInterval: 5_000 }, async (
           // API-192 soft concurrency
           inflight: inflightSnapshot(),
           pass: { enabled: passEnabled(), breaker: passBreakerState(), retries: pendingPassRetries() },
+          cross_fallback: { enabled: CROSS_MODEL_FALLBACK_ENABLED, clamp_max_tokens: CROSS_MODEL_CLAMP_MAX_TOKENS, ...crossBreaker.snapshot() },
           soft_map_cf_edge: "520-524",
           // API-194 mid-stream disconnect / clearer stream cuts
           stream_cut_code: "stream_interrupted",
@@ -2959,11 +3112,35 @@ const server = http.createServer({ connectionsCheckingInterval: 5_000 }, async (
           client_keepalive_ms: CLIENT_KEEPALIVE_MS,
           upstream_keepalive_ms: UPSTREAM_KEEPALIVE_MS,
           upstream_max_sockets: UPSTREAM_MAX_SOCKETS,
+          cross_model_fallback_enabled: CROSS_MODEL_FALLBACK_ENABLED,
+          cross_model_clamp_max_tokens: CROSS_MODEL_CLAMP_MAX_TOKENS,
+          cross_model_breaker_failures: CROSS_MODEL_BREAKER_FAILURES,
+          cross_model_breaker_cooldown_ms: CROSS_MODEL_BREAKER_COOLDOWN_MS,
         },
+        cross_fallback: crossBreaker.snapshot(),
         models: [...rt.models.values()].map((m) => ({ id: m.id, groups: m.groups, max_tokens: m.maxTokens })),
         hidden_models: [...rt.hidden],
         denied_tokens: [...rt.denied],
       }));
+      return;
+    }
+
+    if (req.method === "POST" && url.pathname === "/internal/cross-fallback/reset") {
+      if (!runtimeAuthorized(req.headers.authorization)) {
+        res.writeHead(401, { "content-type": "application/json", "x-cd-runtime": "1" });
+        res.end(JSON.stringify({ error: "unauthorized" }));
+        return;
+      }
+      let body = {};
+      try {
+        body = JSON.parse((await readBody(req)).toString("utf8") || "{}");
+      } catch {
+        /* empty body resets all */
+      }
+      const family = body?.family === "deepseek" || body?.family === "kimi" ? body.family : "all";
+      crossBreaker.reset(family);
+      res.writeHead(200, { "content-type": "application/json", "x-cd-runtime": "1" });
+      res.end(JSON.stringify({ ok: true, reset: family, cross_fallback: crossBreaker.snapshot() }));
       return;
     }
 

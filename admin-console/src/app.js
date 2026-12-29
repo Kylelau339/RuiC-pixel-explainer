@@ -153,6 +153,15 @@ export function createApp(cfg) {
     gateway: gateway.configured,
     unread: notify.unread(),
     vision: Boolean(cfg.visionKey),
+    odQuota: Boolean(upstream.odQuota.enabled),
+    mail: Boolean(cfg.resendKey),
+    featureGates: {
+      writes: Boolean(cfg.writes),
+      odQuota: Boolean(upstream.odQuota.enabled),
+      visionOcr: Boolean(cfg.visionKey),
+      mail: Boolean(cfg.resendKey),
+      gateway: Boolean(gateway.configured),
+    },
     needsTotp: session.needsTotp,
     requireTotp: cfg.requireTotp,
     passes: session.needsTotp ? false : await passes.available(),
@@ -183,10 +192,11 @@ export function createApp(cfg) {
       scopes = row ? parseJson(row.scopes, []) : [];
     }
     let backups = [];
-    try { backups = store.backups(); } catch {}
+    let backupsError = null;
+    try { backups = store.backups(); } catch (e) { backupsError = String(e?.message || "backup_list_failed").slice(0, 120); }
     return {
-      gateway: gateway.configured, missingScopes: scopes ? required.filter((s) => !scopes.includes(s)) : [], mail: Boolean(cfg.resendKey), vision: Boolean(cfg.visionKey), writes: cfg.writes,
-      secretKey: Boolean(cfg.secretKey), requireTotp: cfg.requireTotp, host: cfg.allowedHost, sidecar: await gateway.knownFeatures(), backups: backups.slice(0, 3),
+      gateway: gateway.configured, missingScopes: scopes ? required.filter((s) => !scopes.includes(s)) : [], mail: Boolean(cfg.resendKey), vision: Boolean(cfg.visionKey), odQuota: Boolean(upstream.odQuota.enabled), writes: cfg.writes,
+      secretKey: Boolean(cfg.secretKey), requireTotp: cfg.requireTotp, host: cfg.allowedHost, sidecar: await gateway.knownFeatures(), backups: backups.slice(0, 3), backupsError,
       caps: { perAction: cfg.operatorMaxDeep, daily: cfg.operatorDailyDeep }, jobs: Object.entries(jobs).map(([name, j]) => ({ name, ...j })),
     };
   }, owner());
@@ -499,10 +509,12 @@ export function createApp(cfg) {
     const ratios = ledger.optionMap("GroupRatio");
     const served = actions.servedGroups();
     let twoFactor = false;
-    try { twoFactor = ledger.hasTable("two_fas") && Boolean(ledger.one("SELECT 1 AS x FROM two_fas WHERE user_id = ? AND is_enabled = 1", uid)); } catch {}
+    let twoFactorError = null;
+    try { twoFactor = ledger.hasTable("two_fas") && Boolean(ledger.one("SELECT 1 AS x FROM two_fas WHERE user_id = ? AND is_enabled = 1", uid)); } catch (e) { twoFactorError = String(e?.message || "two_fa_check_failed").slice(0, 120); }
     return {
       customer: u,
       twoFactor,
+      twoFactorError,
       passHold: passes.openHold(uid),
       refundsRemote: await refunds.remote().catch(() => false),
       passes: passes.entitlements().filter((e) => e.userId === uid),
@@ -611,9 +623,13 @@ export function createApp(cfg) {
     const pool = upstream.state().pools[0];
     return { ...v, shared: { flash_1214: pool.multipliers[UPSTREAM_1214]?.plan ?? null, eco: pool.multipliers[ECO_MODEL]?.plan ?? null } };
   });
+  const primaryPassPool = () => {
+    const pools = upstream.state().pools || [];
+    return pools.find((p) => p?.multipliers && (UPSTREAM_1214 in p.multipliers || ECO_MODEL in p.multipliers)) || pools[0];
+  };
   put("/passes/engine", async ({ body, session }) => {
     const saved = await passes.saveEngine(body.config, who(session));
-    const pool = upstream.state().pools[0];
+    const pool = primaryPassPool();
     const m = saved?.multipliers || {};
     const next = structuredClone(pool.multipliers);
     if (m.flash_1214 != null && next[UPSTREAM_1214]) next[UPSTREAM_1214].plan = m.flash_1214;
@@ -622,7 +638,7 @@ export function createApp(cfg) {
     return { config: saved };
   }, live("passes.engine", owner({ before: () => { const c = passes.engineFile(); return c && { multipliers: c.multipliers, pool: c.pool, plans: (c.plans || []).map((p) => `${p.id}:${p.sku_id || "-"}:${p.published ? "on" : "off"}`) }; } })));
   post("/passes/sync", async () => {
-    await syncPassMultipliers(upstream.state().pools[0]);
+    await syncPassMultipliers(primaryPassPool());
     const accounts = upstream.view().accounts;
     await passes.syncResets(accounts);
     await passes.syncChannels(accounts);
@@ -665,7 +681,11 @@ export function createApp(cfg) {
     const labels = new Map(finance.publicModels().map((m) => [m.name, m.label]));
     const channels = ledger.channels();
     let issues = null;
-    if (gateway.configured) { try { issues = (await gateway.newApi("/api/option/model_pricing/issues", { timeout: 5000 })).data || []; } catch {} }
+    let issuesError = null;
+    if (gateway.configured) {
+      try { issues = (await gateway.newApi("/api/option/model_pricing/issues", { timeout: 5000 })).data || []; }
+      catch (e) { issuesError = String(e?.message || "pricing_issues_unavailable").slice(0, 120); }
+    }
     const catalog = ledger.hasTable("models") ? ledger.all("SELECT model_name, description, status FROM models WHERE deleted_at IS NULL ORDER BY model_name LIMIT 200").map((m) => ({ name: m.model_name, description: m.description || "", enabled: m.status === 1 })) : [];
     const std = ledger.conf("pricing.json", {})?.standard || {};
     const peak = num(std.peak?.group_ratio, LOCKED.peakGroupRatio), offPeak = num(std.off_peak?.group_ratio, LOCKED.offPeakGroupRatio);
@@ -699,7 +719,7 @@ export function createApp(cfg) {
       channels: channels.filter((c) => !c.sourceId).map((c) => ({ id: c.id, name: c.name, state: c.state, kimi: c.cloneId ? channels.find((k) => k.id === c.cloneId)?.state : null })),
       groups: actions.servedGroups(),
       pools: upstream.state().pools.map((p) => ({ id: p.id, name: p.name })),
-      issues, catalog, days,
+      issues, issuesError, catalog, days,
     };
   });
   put("/model-settings", ({ body }) => models.saveSettings(body), live("model.settings", owner()));
@@ -726,12 +746,93 @@ export function createApp(cfg) {
     const mem = membership.state();
     return { ...(await network.report(q.get("range") || "24h")), routing: await routing.view(), tierGroups: mem.enabled ? mem.tiers.filter((t) => !t.base).map((t) => t.group) : [] };
   });
+  get("/routing", async ({ q }) => {
+    const range = q.get("range") || "24h";
+    const days = range === "30d" ? 30 : range === "7d" ? 7 : 1;
+    const [rtView, mixLive, net] = await Promise.all([
+      routing.view(),
+      routing.routeMixLive(range === "30d" ? "30d" : range === "7d" ? "7d" : "24h"),
+      network.report(range),
+    ]);
+    const diskMix = network.routeMix(days);
+    const liveData = mixLive.ok ? mixLive.data : null;
+    const liveReasons = liveData?.jsonl?.by_reason || liveData?.by_reason || {};
+    const countReason = (needle) =>
+      Object.entries(liveReasons).reduce((s, [k, n]) => (String(k).includes(needle) ? s + (Number(n) || 0) : s), 0);
+    const diskReason = (needle) =>
+      (diskMix.reasons || []).reduce((s, r) => (String(r.reason).includes(needle) ? s + (Number(r.count) || 0) : s), 0);
+    const fallbacks = {
+      eco_fallback_1214: liveData ? countReason("eco_fallback_1214") : diskReason("eco_fallback_1214"),
+      cross_fallback_kimi: liveData ? countReason("cross_fallback_kimi") : diskReason("cross_fallback_kimi"),
+      cross_fallback_deepseek: liveData ? countReason("cross_fallback_deepseek") : diskReason("cross_fallback_deepseek"),
+    };
+    // Collect recent fallback rows from route-mix JSONL (read-only mount)
+    const fallbackEvents = [];
+    try {
+      for (const { day, rows } of (ledger.mix.recentRows ? ledger.mix.recentRows(days) : [])) {
+        for (const r of rows) {
+          const rs = String(r.reason || "");
+          if (rs.includes("eco_fallback_1214") || rs.includes("cross_fallback_")) {
+            fallbackEvents.push({ day, ts: r.ts, pool: r.pool, reason: rs, clientModel: r.client_model, upstream: r.upstream_model, status: r.status });
+          }
+        }
+      }
+    } catch { /* optional JSONL events */ }
+    const channels = ledger.channels();
+    const dsChannels = channels.filter((c) => !c.sourceId && c.models.includes(PUBLIC_MODEL));
+    const kimiChannels = channels.filter((c) => c.tag?.startsWith("cd-kimi-") || c.models.includes("kimi-k3.2-flash"));
+    const accs = upstream.view().accounts || [];
+    return {
+      range,
+      routing: rtView,
+      liveMix: liveData,
+      liveMixOk: mixLive.ok,
+      liveMixError: mixLive.error,
+      diskMix,
+      fallbacks,
+      fallbackEvents: fallbackEvents.sort((a, b) => String(b.ts).localeCompare(String(a.ts))).slice(0, 40),
+      crossFallback: rtView.crossFallback || net.gateway?.crossFallback || null,
+      services: net.services,
+      detectors: net.detectors,
+      gateway: net.gateway,
+      policy: net.policy,
+      kimiProbe: net.status?.kimi || null,
+      channels: {
+        deepseek: { total: dsChannels.length, active: dsChannels.filter((c) => c.state === "active").length, disabled: dsChannels.filter((c) => c.state !== "active").length },
+        kimi: { total: kimiChannels.length, active: kimiChannels.filter((c) => c.state === "active").length, disabled: kimiChannels.filter((c) => c.state !== "active").length },
+      },
+      accounts: accs.map((a) => ({
+        id: a.id,
+        label: a.label,
+        tier: a.tier,
+        state: a.channel?.state || "unknown",
+        remainingPct: a.quota?.live?.remainingPct ?? a.quota?.estimate?.remainingPct ?? null,
+        quotaSource: a.quota?.live ? "live" : "estimate",
+        kimiState: a.channel?.cloneId ? (channels.find((k) => k.id === a.channel.cloneId)?.state || null) : null,
+      })),
+    };
+  });
   put("/routing", async ({ body }) => (await routing.save(body), routing.view()), live("routing.update", owner({ before: () => routing.read().settings || {} })));
+  put("/routing/cross-fallback", async ({ body }) => {
+    const patch = {};
+    if (body.enabled != null) patch.cross_model_fallback_enabled = Boolean(body.enabled);
+    if (body.clampMaxTokens != null) patch.cross_model_clamp_max_tokens = Boolean(body.clampMaxTokens);
+    if (body.failureThreshold != null && body.failureThreshold !== "") patch.cross_model_breaker_failures = Math.trunc(amount(body.failureThreshold, { min: 1, max: 20, label: "熔斷門檻" }));
+    if (body.cooldownMs != null && body.cooldownMs !== "") patch.cross_model_breaker_cooldown_ms = Math.trunc(amount(body.cooldownMs, { min: 10000, max: 600000, label: "冷卻毫秒" }));
+    await routing.save(patch);
+    return routing.view();
+  }, live("routing.cross_fallback", owner({ before: () => routing.read().settings || {} })));
+  post("/routing/cross-fallback/reset", async ({ body }) => routing.resetCrossBreaker(body?.family || "all"), live("routing.cross_fallback_reset", owner()));
   post("/network/probe", async () => {
-    const r = await gateway.sidecar("/api/status-history/probe", { method: "POST", auth: false, timeout: 30000 });
+    const r = await gateway.sidecar("/api/status-history/probe", { method: "POST", body: { force: true, model: "deepseek" }, timeout: 30000 });
     network.invalidate();
-    return { sample: r.sample, cached: r.cached };
+    return { sample: r.sample, cached: Boolean(r.cached) };
   }, live("network.probe"));
+  post("/network/probe-kimi", async () => {
+    const r = await gateway.sidecar("/api/status-history/probe", { method: "POST", body: { force: true, model: "kimi" }, timeout: 30000 });
+    network.invalidate();
+    return { ok: r.ok !== false, sample: r.sample, error: r.error || null };
+  }, live("network.probe_kimi"));
   put("/network/probe-interval", async ({ body }) => {
     const minutes = Number(body?.intervalMinutes);
     if (minutes !== 10 && minutes !== 60) throw bad("interval_invalid", "探測間隔只能是 10 分鐘或 1 小時");

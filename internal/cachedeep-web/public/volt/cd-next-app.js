@@ -9,7 +9,7 @@
  *  - Home live status telemetry (GET /api/status-history?days=90 + manual probe)
  *  - Copy buttons + FAQ accordion
  */
-import { copyToClipboard, dictFor, getLang } from "./cd-next-shell.js?v=v4-03";
+import { copyToClipboard, dictFor, getLang } from "./cd-next-shell.js?v=v4-04";
 
 const FALLBACK_RATES = {
   "deepseek-v4.1-flash": {
@@ -490,16 +490,134 @@ function initFaq() {
 }
 
 /* =========================================================
-   v4-03 Zero-Lag GPU-Composited Scroll Choreography
-   - Native hardware-composited scrolling (no wheel hijack, no scrollTo vs smooth-behavior conflict!)
-   - Cached DOM metrics + dirty-check writes = silky 60-120 FPS
-   - Smoothly damped visual progress drives:
-       #architecture horizontal glide + word-by-word illumination
-       #models 3D sweeping arc
-       #status 3-chapter cross-fade + depth slide
+   v4-04 True Lenis-Physics Weighted Smooth Scroll (Zero-Lag)
+   - Uses behavior: "instant" (never fights CSS scroll-behavior: smooth!)
+   - Normalizes wheel deltaMode (px/line/page), handles mouse wheel & trackpad cleanly
+   - Yields to open <dialog>, Ctrl/Meta zoom, nested scroll containers, keyboard & scrollbar
+   - Drives cached rAF visual choreography in lockstep on the same frame
    ========================================================= */
-function initSmoothScroll() {
-  return null;
+function createLenisStyleScroll(onScrollStep) {
+  const fine = window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!fine || reduce) return null;
+
+  let targetY = window.scrollY;
+  let currentY = window.scrollY;
+  let isAnimating = false;
+  let lerpAmt = 0.085;
+  let rafId = 0;
+
+  const getMax = () => Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+  const clamp = (y) => Math.max(0, Math.min(getMax(), y));
+
+  const normalizeDelta = (e) => {
+    let dy = e.deltaY;
+    if (e.deltaMode === 1) dy *= 32; // Firefox lines
+    else if (e.deltaMode === 2) dy *= window.innerHeight; // Page
+    return dy;
+  };
+
+  const canScrollChild = (target, dy) => {
+    let el = target;
+    while (el && el !== document.body && el !== document.documentElement) {
+      if (el.scrollHeight > el.clientHeight + 2) {
+        const ov = getComputedStyle(el).overflowY;
+        if (ov === "auto" || ov === "scroll") {
+          if ((dy < 0 && el.scrollTop > 0) || (dy > 0 && el.scrollTop + el.clientHeight < el.scrollHeight - 1)) {
+            return true;
+          }
+        }
+      }
+      el = el.parentElement;
+    }
+    return false;
+  };
+
+  const stop = () => {
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = 0;
+    isAnimating = false;
+  };
+
+  const frame = () => {
+    const diff = targetY - currentY;
+    if (Math.abs(diff) < 0.25) {
+      currentY = targetY;
+      window.scrollTo({ top: currentY, behavior: "instant" });
+      if (onScrollStep) onScrollStep(currentY);
+      stop();
+      return;
+    }
+    currentY += diff * lerpAmt;
+    window.scrollTo({ top: currentY, behavior: "instant" });
+    if (onScrollStep) onScrollStep(currentY);
+    rafId = requestAnimationFrame(frame);
+  };
+
+  const kick = () => {
+    if (!isAnimating) {
+      isAnimating = true;
+      rafId = requestAnimationFrame(frame);
+    }
+  };
+
+  window.addEventListener(
+    "wheel",
+    (e) => {
+      if (e.ctrlKey || e.metaKey || e.defaultPrevented) return;
+      if (document.querySelector("dialog[open]")) return;
+      const dy = normalizeDelta(e);
+      if (Math.abs(dy) < 0.1) return;
+      if (canScrollChild(e.target, dy)) return;
+
+      e.preventDefault();
+      if (!isAnimating) {
+        targetY = window.scrollY;
+        currentY = window.scrollY;
+      }
+      // Trackpad micro-events stay snappy (0.14); discrete mouse-wheel notches glide silkily (0.082)
+      lerpAmt = Math.abs(dy) < 35 ? 0.14 : 0.082;
+      targetY = clamp(targetY + dy);
+      kick();
+    },
+    { passive: false }
+  );
+
+  // Instant yield when user grabs scrollbar or uses keyboard navigation
+  window.addEventListener("pointerdown", () => {
+    stop();
+    targetY = window.scrollY;
+    currentY = window.scrollY;
+  }, { passive: true });
+
+  window.addEventListener("keydown", (e) => {
+    if (["Space", "PageDown", "PageUp", "ArrowDown", "ArrowUp", "Home", "End"].includes(e.code)) {
+      stop();
+      targetY = window.scrollY;
+      currentY = window.scrollY;
+    }
+  }, { passive: true });
+
+  window.addEventListener("scroll", () => {
+    if (!isAnimating) {
+      targetY = window.scrollY;
+      currentY = window.scrollY;
+    }
+  }, { passive: true });
+
+  window.addEventListener("resize", () => {
+    targetY = clamp(targetY);
+    currentY = clamp(currentY);
+  }, { passive: true });
+
+  return {
+    scrollTo(y) {
+      targetY = clamp(y);
+      currentY = window.scrollY;
+      lerpAmt = 0.095;
+      kick();
+    },
+  };
 }
 
 let cachedLitWords = [];
@@ -614,6 +732,7 @@ function initScrollChoreography() {
   window.addEventListener("resize", measure, { passive: true });
   window.addEventListener("load", measure, { passive: true });
 
+  let smoothScroll = null;
   const bindPinClick = (track, selector) => {
     const tabs = Array.from(document.querySelectorAll(selector));
     tabs.forEach((tab, idx) => {
@@ -624,7 +743,8 @@ function initScrollChoreography() {
           const maxTravel = Math.max(1, track.offsetHeight - window.innerHeight + 68);
           const targetFrac = tabs.length <= 1 ? 0 : idx / (tabs.length - 1);
           const top = track.offsetTop + maxTravel * Math.min(0.98, Math.max(0.02, targetFrac));
-          window.scrollTo({ top, behavior: "smooth" });
+          if (smoothScroll) smoothScroll.scrollTo(top);
+          else window.scrollTo({ top, behavior: "smooth" });
         }
       });
     });
@@ -647,7 +767,9 @@ function initScrollChoreography() {
       if (!target) return;
       e.preventDefault();
       const anchor = target.closest(".cd-pin-track") || target;
-      window.scrollTo({ top: Math.max(0, anchor.offsetTop - 64), behavior: "smooth" });
+      const dest = Math.max(0, anchor.offsetTop - 64);
+      if (smoothScroll) smoothScroll.scrollTo(dest);
+      else window.scrollTo({ top: dest, behavior: "smooth" });
     });
   });
 
@@ -755,6 +877,8 @@ function initScrollChoreography() {
       requestAnimationFrame(tick);
     }
   };
+  // Drive smooth Lenis-physics scroll in lockstep with visual choreography (zero lag!)
+  smoothScroll = createLenisStyleScroll(() => schedule());
   window.addEventListener("scroll", schedule, { passive: true });
   window.addEventListener("resize", schedule, { passive: true });
   schedule();

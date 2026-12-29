@@ -85,7 +85,7 @@ export async function act(path, { method = "POST", body = {} } = {}) {
       async (v) => {
         try { result = await api(path, { method, body: { ...body, ...v } }); } catch (x) {
           if (OVERRIDES[x.code] && !body[OVERRIDES[x.code]]) { result = { retry: x }; return; }
-          if (["invalid_totp", "confirm_failed", "step_up_required", "totp_reused", "rate_limited", "too_many_attempts"].includes(x.code) || x.status === 429) throw x;
+          if (["invalid_totp", "confirm_failed", "step_up_required", "totp_reused", "rate_limited", "too_many_attempts"].includes(x.code)) throw x;
           result = { failed: x };
         }
       }, { ok: "驗證並執行" });

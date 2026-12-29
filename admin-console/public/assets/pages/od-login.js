@@ -2,6 +2,8 @@ import { act, api, banner, btn, copy, dialog, errorText, h, mount, pill } from "
 import { WORKSPACE_ROLE, WORKSPACE_TYPE, countdownText, pctText } from "../quota-display.js";
 
 const ACTIVE = new Set(["starting", "waiting", "listing", "choose", "saving"]);
+const LOGIN_GAP_MS = 20_000;
+let lastLoginAt = 0;
 
 export const accountTitle = (a) => (a.channelId ? `${a.label} · 渠道 ${a.channelId}` : a.label);
 
@@ -13,15 +15,15 @@ export function odLoginDialog(a, od, done, opts = {}) {
 
   const stop = () => { clearTimeout(poll); clearInterval(clock); poll = clock = null; };
   const path = () => `${base}/login/${cur.loginId}`;
-  const report = () => {
+  const report = (dismissed = closed) => {
     if (reported) return;
     reported = true;
-    done(`已連接，即時剩餘 ${pctText(cur.quota?.remainingPct)}`);
+    done(`已連接，即時剩餘 ${pctText(cur.quota?.remainingPct)}`, { dismissed });
   };
   /** Ends a login whose dialog is gone, or reports one that finished meanwhile. */
   function abandon() {
     if (!cur?.loginId) return;
-    if (cur.state === "done") report();
+    if (cur.state === "done") report(true);
     else if (ACTIVE.has(cur.state)) {
       const at = path();
       const settle = async (v) => {
@@ -29,22 +31,35 @@ export function odLoginDialog(a, od, done, opts = {}) {
           await new Promise((r) => setTimeout(r, 1000));
           v = await api(at, { background: true });
         }
-        if (v.state === "done") { cur = v; report(); }
+        if (v.state === "done") { cur = v; report(true); }
       };
       api(at, { method: "DELETE", body: {} }).then(settle).catch(() => {});
     }
   }
 
+  async function waitLoginGap(until = lastLoginAt ? lastLoginAt + LOGIN_GAP_MS : 0) {
+    const wait = Math.max(0, until - Date.now());
+    if (!wait) return;
+    mount(body, h("p", { class: "muted" }, `請稍候 ${Math.ceil(wait / 1000)} 秒再開始下一個登入…`));
+    await new Promise((r) => setTimeout(r, wait + 200));
+  }
+
   async function startLogin() {
-    try {
-      return await act(`${base}/login`);
-    } catch (e) {
-      if (e.code !== "od_login_cooldown" || !e.data?.retryAt) throw e;
-      const wait = Math.max(0, Date.parse(e.data.retryAt) - Date.now()) + 400;
-      mount(body, h("p", { class: "muted" }, `請稍候 ${Math.ceil(wait / 1000)} 秒再開始下一個登入…`));
-      await new Promise((r) => setTimeout(r, wait));
-      return act(`${base}/login`);
+    for (let i = 0; i < 3; i++) {
+      await waitLoginGap();
+      if (closed) throw Object.assign(new Error("已取消"), { code: "cancelled" });
+      try {
+        const v = await act(`${base}/login`);
+        lastLoginAt = Date.now();
+        return v;
+      } catch (e) {
+        if (e.code !== "od_login_cooldown") throw e;
+        const retryAt = e.data?.retryAt ? Date.parse(e.data.retryAt) : Date.now() + LOGIN_GAP_MS;
+        lastLoginAt = retryAt - LOGIN_GAP_MS;
+        await waitLoginGap(retryAt);
+      }
     }
+    throw Object.assign(new Error("請稍候片刻再開始新的登入"), { code: "od_login_cooldown" });
   }
 
   async function start() {
@@ -73,7 +88,7 @@ export function odLoginDialog(a, od, done, opts = {}) {
       try {
         const v = await api(path(), { background: true });
         if (!closed && !d.el.isConnected) { cur = v; gone(); return; }
-        if (closed) { if (!busy && v.state === "done") { cur = v; report(); } return; }
+        if (closed) { if (!busy && v.state === "done") { cur = v; report(true); } return; }
         cur = v; render();
       } catch (e) {
         if (e.status === 404) { cur = { state: "expired", error: { text: e.message } }; render(); return; }
@@ -121,7 +136,7 @@ export function odLoginDialog(a, od, done, opts = {}) {
           btn("連接", async () => {
             const r = await act(base, { body: { odProfile: pick.value } });
             d.close();
-            done(r.state === "live" ? `已連接，即時剩餘 ${pctText(r.remainingPct)}` : r.state === "error" ? `已連接，但讀取失敗：${r.error?.text || "請稍後再試"}` : "已連接，稍後會自動讀取");
+            done(r.state === "live" ? `已連接，即時剩餘 ${pctText(r.remainingPct)}` : r.state === "error" ? `已連接，但讀取失敗：${r.error?.text || "請稍後再試"}` : "已連接，稍後會自動讀取", { dismissed: false });
           }, { sm: true }))) : null);
   }
 
@@ -134,7 +149,7 @@ export function odLoginDialog(a, od, done, opts = {}) {
     const s = cur.state;
     if (s === "done") {
       stop();
-      report();
+      report(false);
       d.close();
       return;
     }
@@ -192,6 +207,7 @@ export function odLoginDialog(a, od, done, opts = {}) {
     closed = true;
     stop();
     if (!busy) abandon();
+    if (!reported) opts.onCancel?.();
   }
   d.el.addEventListener("close", shut);
   if (opts.autoStart) start().catch((e) => {

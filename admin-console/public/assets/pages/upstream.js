@@ -46,19 +46,24 @@ export default async function (ctx) {
     .filter((a) => !a.archived && !a.liveQuota?.connected)
     .sort((a, b) => (a.channelId || 999) - (b.channelId || 999) || String(a.label).localeCompare(String(b.label), "zh-Hant"));
 
-  async function connectSequence(accounts) {
+  let sequencing = false;
+  async function connectSequence(accounts, continuing = false) {
     if (!od.enabled || !od.ready) {
       dialog("依序連接 OpenDesign", banner("info", !od.enabled ? "伺服器尚未啟用 OpenDesign 即時額度讀取，目前只顯示估算。" : od.problem));
       return;
     }
+    if (!continuing && sequencing) return;
+    sequencing = true;
     const queue = pendingOd(accounts);
-    if (!queue.length) { toast("全部帳號已連接 OpenDesign"); ctx.reload(); return; }
+    if (!queue.length) { sequencing = false; toast("全部帳號已連接 OpenDesign"); ctx.reload(); return; }
     const next = queue[0];
-    odLoginDialog(next, od, async (msg) => {
+    odLoginDialog(next, od, async (msg, info) => {
       toast(msg);
+      if (info?.dismissed || !ctx.alive()) { sequencing = false; if (ctx.alive()) ctx.reload(); return; }
       const fresh = await api("/upstream");
-      await connectSequence(fresh.accounts);
-    }, { autoStart: true, sequence: true, remaining: queue.length });
+      if (!ctx.alive()) { sequencing = false; return; }
+      await connectSequence(fresh.accounts, true);
+    }, { autoStart: true, sequence: true, remaining: queue.length, onCancel: () => { sequencing = false; } });
   }
 
   async function refreshLive(a) {
@@ -276,7 +281,7 @@ export default async function (ctx) {
         : banner("info", h("b", {}, "估算說明："), "這是依我們的請求日誌推算的即時估算，不是 OpenDesign 官方餘額。若帳號在其他地方也被使用，估算的剩餘額度會偏高。"),
       od.enabled && od.ready && pendingOd().length ? banner("warn", h("div", { class: "row between" },
         h("span", {}, `還有 ${pendingOd().length} 個帳號尚未連接 OpenDesign。請依對話框上的渠道編號，登入該渠道所屬的 OpenDesign 帳號。`),
-        btn("依序連接剩餘帳號", () => connectSequence(), { sm: true, tone: "primary", role: "owner" }))) : null,
+        btn("依序連接剩餘帳號", () => connectSequence(), { sm: true, tone: "primary", role: "owner", disabled: sequencing }))) : null,
       h("div", { class: "row between" }, h("span", { class: "muted sm-t" }, "記錄快照可校準估算。"), h("div", { class: "row" },
         d.unlinkedChannels.length ? btn("綁定現有渠道", () => accountForm(), { role: "owner" }) : null,
         btn("新增帳號", newChannel, { tone: "primary", role: "owner", live: true }))),

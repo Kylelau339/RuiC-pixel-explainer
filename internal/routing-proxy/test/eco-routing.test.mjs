@@ -127,6 +127,14 @@ test("long last-user turns leave the simple pool", () => {
     input: [{ role: "user", content: [{ type: "input_text", text: longText }, { type: "input_image", image_url: "data:image/png;base64,xx" }] }],
   }));
   assert.equal(responsesImage.pool, "vision");
+  const near = "Analyze, compare, and refactor this service.\n```js\nexport function route(req) { return {\"ok\": true, \"path\": req}; }\n```\nTraceback (most recent call last):\n  File \"app.py\", line 9, in <module>\n" + "plain words ".repeat(420);
+  assert.equal(decidePool(payloadForScore({ input: near })).pool, "text_simple");
+  const limited = decidePool(payloadForScore({ input: near, max_output_tokens: 2000 }));
+  assert.equal(limited.pool, "text_full");
+  assert.ok(limited.score >= 75);
+  const visionAsk = decidePool(payloadForScore({ input: longText, instructions: "Can you see images?" }));
+  assert.equal(visionAsk.pool, "vision");
+  assert.equal(visionAsk.reason, "vision_capability_ask");
 });
 
 test("easy text, images, complex, long, and Kimi pick the approved upstream", async () => {
@@ -187,6 +195,16 @@ test("Responses input and Messages images use the same upstream choice", async (
 
   const long = await post("/v1/responses", { model: FLASH, input: longText });
   assert.equal(seen[0].model, FLASH);
+
+  const near = "Analyze, compare, and refactor this service.\n```js\nexport function route(req) { return {\"ok\": true, \"path\": req}; }\n```\nTraceback (most recent call last):\n  File \"app.py\", line 9, in <module>\n" + "plain words ".repeat(420);
+  const limited = await post("/v1/responses", { model: FLASH, input: near, max_output_tokens: 2000 });
+  assert.equal(limited.res.status, 200);
+  assert.equal(seen[0].model, FLASH);
+  assert.equal(seen[0].max_output_tokens, 2000);
+
+  const visionAsk = await post("/v1/responses", { model: FLASH, input: longText, instructions: "Can you see images?" });
+  assert.equal(visionAsk.res.status, 200);
+  assert.equal(seen[0].model, ECO);
 
   const image = await post("/v1/messages", {
     model: FLASH,

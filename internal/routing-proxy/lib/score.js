@@ -90,7 +90,18 @@ export function messagesForScore(payload = {}) {
 }
 
 export function payloadForScore(payload = {}) {
-  return { ...payload, messages: messagesForScore(payload) };
+  const messages = messagesForScore(payload);
+  // Responses puts the system ask in `instructions`. Vision scans every message,
+  // and last-user scoring ignores a system turn, matching a chat system message.
+  const scored = payload.instructions == null || payload.instructions === ""
+    ? messages
+    : [{ role: "system", content: payload.instructions }, ...messages];
+  const limit = Math.max(
+    Number(payload.max_tokens) || 0,
+    Number(payload.max_completion_tokens) || 0,
+    Number(payload.max_output_tokens) || 0,
+  );
+  return { ...payload, messages: scored, max_tokens: limit || payload.max_tokens };
 }
 
 function messagesFromResponsesInput(input) {

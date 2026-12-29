@@ -1,5 +1,5 @@
 import { BRAND, PRICING } from "./brand.js?v=api103-01";
-import { dictionaries, defaultLocale, locales } from "./dictionaries.js?v=od-status-02";
+import { dictionaries, defaultLocale, locales } from "./dictionaries.js?v=kimi-03";
 import { getLang, LANG_KEY, persistLang } from "./i18n.js?v=passes-01";
 import {
   deepStackWordmarkHtml,

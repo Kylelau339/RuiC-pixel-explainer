@@ -224,6 +224,74 @@
   font-size: 12px;
 }
 
+/* Model switcher for calculator and code slab */
+.cd-model-switch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bone) 70%, transparent);
+  margin-bottom: 16px;
+}
+
+.cd-model-switch button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--ink-mute);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.01em;
+  padding: 6px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.cd-model-switch button:hover {
+  color: var(--ink);
+}
+
+.cd-model-switch button.is-active,
+.cd-model-switch button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.code-head .cd-model-switch {
+  margin-bottom: 0;
+  border-color: rgba(247, 241, 222, 0.24);
+  background: rgba(247, 241, 222, 0.08);
+}
+
+.code-head .cd-model-switch button {
+  color: rgba(247, 241, 222, 0.72);
+}
+
+.code-head .cd-model-switch button:hover {
+  color: var(--bone);
+}
+
+.code-head .cd-model-switch button.is-active,
+.code-head .cd-model-switch button[aria-pressed="true"] {
+  background: var(--bone);
+  color: var(--ink);
+}
+
+.cd-code-kimi-note {
+  padding: 10px 22px 14px;
+  border-top: 1px solid rgba(247, 241, 222, 0.14);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: rgba(247, 241, 222, 0.8);
+}
+
+.cd-code-kimi-note[hidden] {
+  display: none;
+}
+
 /* Trust strips */
 .cd-trust {
   position: relative;

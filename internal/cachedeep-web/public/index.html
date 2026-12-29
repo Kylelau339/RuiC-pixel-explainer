@@ -12,12 +12,61 @@
 <link rel="stylesheet" href="/volt/free-days-popup.css?v=api158-poster" />
 <link rel="stylesheet" href="/volt/cd-network-edge.css?v=api194-network" />
 <link rel="stylesheet" href="/volt/cd-layer-motion.css?v=api189b-layer-motion" />
-<link rel="stylesheet" href="/volt/cd-trust-price.css?v=kimi-02" />
+<link rel="stylesheet" href="/volt/cd-trust-price.css?v=kimi-03" />
 
 <meta charset='utf-8' />
 <meta name='viewport' content='width=device-width, initial-scale=1' />
-<title>CacheDeep — 官方價的一半，快取命中再打骨折。</title>
-<meta name='description' content='CacheDeep 是 OpenAI 相容閘道。公開模型 deepseek-v4.1-flash 與 kimi-k3.2-flash。deepseek-v4.1-flash 輸入未命中 $0.075、快取命中 $0.0015、輸出 $0.30（每 1M tokens），控制台管理金鑰與用量。' />
+<title>CacheDeep — deepseek-v4.1-flash 與 kimi-k3.2-flash API 閘道</title>
+<meta name='description' content='CacheDeep 是 OpenAI 相容閘道。公開模型 deepseek-v4.1-flash 與 kimi-k3.2-flash。deepseek-v4.1-flash 輸入未命中 $0.075、快取命中 $0.0015、輸出 $0.30（每 1M tokens）；kimi-k3.2-flash 全日 $0.15 / $0.003 / $0.60。' />
+<meta property='og:type' content='website' />
+<meta property='og:site_name' content='CacheDeep' />
+<meta property='og:title' content='CacheDeep — deepseek-v4.1-flash 與 kimi-k3.2-flash API 閘道' />
+<meta property='og:description' content='CacheDeep 是 OpenAI 相容閘道。公開模型 deepseek-v4.1-flash（官方一半價）與 kimi-k3.2-flash（全日 $0.15/$0.003/$0.60，232K 上下文）。' />
+<meta property='og:url' content='https://cachedeep.com/' />
+<meta property='og:image' content='https://cachedeep.com/og.jpg?v=api103' />
+<meta property='og:locale' content='zh_Hant' />
+<meta name='twitter:card' content='summary_large_image' />
+<meta name='twitter:title' content='CacheDeep — deepseek-v4.1-flash 與 kimi-k3.2-flash API 閘道' />
+<meta name='twitter:description' content='OpenAI 相容閘道。公開模型 deepseek-v4.1-flash 與 kimi-k3.2-flash。控制台管理金鑰與用量。' />
+<meta name='twitter:image' content='https://cachedeep.com/og.jpg?v=api103' />
+<script type='application/ld+json'>
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "name": "CacheDeep",
+      "url": "https://cachedeep.com/",
+      "description": "OpenAI 相容 API 閘道，公開模型 deepseek-v4.1-flash 與 kimi-k3.2-flash。"
+    },
+    {
+      "@type": "Service",
+      "name": "CacheDeep API Gateway",
+      "url": "https://api.cachedeep.com/v1",
+      "provider": { "@type": "Organization", "name": "CacheDeep", "url": "https://cachedeep.com/" },
+      "hasOfferCatalog": {
+        "@type": "OfferCatalog",
+        "name": "Public models",
+        "itemListElement": [
+          {
+            "@type": "Offer",
+            "name": "deepseek-v4.1-flash",
+            "url": "https://cachedeep.com/docs/#models",
+            "priceCurrency": "USD"
+          },
+          {
+            "@type": "Offer",
+            "name": "kimi-k3.2-flash",
+            "url": "https://cachedeep.com/docs/#kimi-pricing",
+            "price": "0.15",
+            "priceCurrency": "USD"
+          }
+        ]
+      }
+    }
+  ]
+}
+</script>
 <link rel='preconnect' href='https://fonts.googleapis.com' />
 <link rel='preconnect' href='https://fonts.gstatic.com' crossorigin />
 <link href='https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800;900&family=Inter:wght@300;400;500;600&family=Noto+Serif+TC:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;1,400;1,500;1,600;1,700&family=JetBrains+Mono:wght@400;500&display=swap' rel='stylesheet' />
@@ -975,6 +1024,7 @@ footer { border-top: 1px solid var(--line); padding: 56px 0 28px; margin-top: 56
       <ul class='nav-links'>
         <li><a href='#capabilities' data-i18n='od.nav.capabilities'>能力</a></li>
         <li><a href='#pricing' data-i18n='od.nav.pricing'>定價</a></li>
+        <li><a href='/docs/#models' data-i18n='od.nav.models'>模型</a></li>
         <li><a href='/docs/' data-i18n='od.nav.docs'>文件</a></li>
         <li><a href='#steps' data-i18n='od.nav.steps'>接通</a></li>
         <li><a href='#deepselect'>DeepSelect</a></li>
@@ -1047,13 +1097,13 @@ footer { border-top: 1px solid var(--line); padding: 56px 0 28px; margin-top: 56
       <span class='corner br' aria-hidden='true'></span>
       <span class='annot annot-tl coord'>FIG. 01 / CD-04</span>
       <span class='annot annot-tr'>Plate Nº 01</span>
-      <span class='annot annot-bl coord'>MODEL · deepseek-v4.1-flash</span>
+      <span class='annot annot-bl coord'>MODELS · deepseek-v4.1-flash · kimi-k3.2-flash</span>
       <span class='annot annot-br' data-i18n='od.hero.atelier'>紙張拼貼 / Atelier Zero</span>
       <img src='/od-landing/assets/hero.jpg' width='1024' height='1024' alt='' fetchpriority='high' />
       <div class='index' aria-hidden='true'>
         <span><span class='n'>01</span><span data-i18n='od.hero.idx1'>開金鑰</span></span>
         <span class='on'><span class='n'>02</span><span data-i18n='od.hero.idx2'>指閘道</span></span>
-        <span><span class='n'>03</span><span data-i18n='od.hero.idx3'>送 Flash</span></span>
+        <span><span class='n'>03</span><span data-i18n='od.hero.idx3'>選模型</span></span>
         <span><span class='n'>04</span><span data-i18n='od.hero.idx4'>看用量</span></span>
       </div>
     </div>
@@ -1120,7 +1170,7 @@ footer { border-top: 1px solid var(--line); padding: 56px 0 28px; margin-top: 56
     <div class='about-grid'>
       <div class='about-copy' data-reveal>
         <span class='label'><span data-i18n='od.about.label'>關於閘道</span> <span class='ix'>· Nº 02</span></span>
-        <h2 class='display' data-i18n='od.about.h2' data-i18n-mode='html'>主打 Deepseek V4.1 Flash，官方直連，<em>不摻水</em><span class='dot'>。</span></h2>
+        <h2 class='display' data-i18n='od.about.h2' data-i18n-mode='html'>Deepseek V4.1 Flash 與 Kimi K3.2 Flash，官方直連，<em>不摻水</em><span class='dot'>。</span></h2>
         <a class='btn btn-ghost' href='/docs/'>
           <span data-i18n='od.about.cta'>閱讀計價方式</span>
           <span class='arrow' aria-hidden='true'><svg viewBox='0 0 24 24'><path d='M5 19L19 5M19 5H8M19 5v11'/></svg></span>
@@ -1319,7 +1369,7 @@ footer { border-top: 1px solid var(--line); padding: 56px 0 28px; margin-top: 56
           <p class='cd-pc-caption' data-i18n='od.price.caption' data-i18n-mode='html'>高峰約官方 <b>0.5×</b>，離峰約官方 <b>0.25×</b>。數字接實時定價；完整價目見 <a href='/docs/'>文件</a>。</p>
         </div>
         <div class='cd-pc-ours cd-kimi-card' id='kimi'>
-          <p class='cd-pc-kicker' data-i18n='od.kimi.kicker'>新模型 · Kimi K3.2 Flash</p>
+          <p class='cd-pc-kicker' data-i18n='od.kimi.kicker'>Kimi K3.2 Flash · 已上線</p>
           <p class='cd-pc-window' data-i18n='od.kimi.window'>kimi-k3.2-flash · 全日同一價格</p>
           <p class='cd-pc-hero'><span data-cd-price='kimi.miss'>$0.15</span><span class='unit' data-i18n='od.price.perIn'>/ 1M 輸入</span></p>
           <p class='cd-pc-sub' data-i18n='od.kimi.sub' data-i18n-mode='html'>命中 <b data-cd-price='kimi.hit'>$0.003</b> · 輸出 <b data-cd-price='kimi.out'>$0.60</b></p>
@@ -1339,7 +1389,11 @@ footer { border-top: 1px solid var(--line); padding: 56px 0 28px; margin-top: 56
       <div class='calc' data-od-id='calculator' data-reveal='right'>
         <div class='calc-head'>
           <h3 data-i18n='od.calc.h'>估算帳單</h3>
-          <span data-i18n='od.calc.sub' data-i18n-mode='html'>USD<br/>離峰標準檔</span>
+          <span id='calc-sub' data-i18n='od.calc.sub' data-i18n-mode='html'>USD<br/>離峰標準檔</span>
+        </div>
+        <div class='cd-model-switch' role='group' aria-label='估算模型' data-i18n='od.calc.modelLabel' data-i18n-mode='attr' data-i18n-attr='aria-label'>
+          <button type='button' data-calc-model='deepseek-v4.1-flash' aria-pressed='true' class='is-active'>deepseek-v4.1-flash</button>
+          <button type='button' data-calc-model='kimi-k3.2-flash' aria-pressed='false'>kimi-k3.2-flash</button>
         </div>
         <div class='calc-field'>
           <div class='row'>
@@ -1366,7 +1420,7 @@ footer { border-top: 1px solid var(--line); padding: 56px 0 28px; margin-top: 56
           <div class='big' id='calc-total'>$0.84<small>/ 估算</small></div>
           <p class='sub' id='calc-summary' aria-live='polite'>混合輸入價 <b>$0.0236</b> / 1M · 無快取 <b>$1.35</b> · 快取省下 <b class='save'>38%</b></p>
         </div>
-        <p class='calc-note' data-i18n='od.calc.note'>示意估算。實際以控制台為準。</p>
+        <p class='calc-note' id='calc-note' data-i18n='od.calc.note'>示意估算。實際以控制台為準。</p>
       </div>
     </div>
   </div>
@@ -1478,7 +1532,7 @@ footer { border-top: 1px solid var(--line); padding: 56px 0 28px; margin-top: 56
       </div>
       <div class='method-step' data-reveal>
         <div class='num'>03</div>
-        <h4><span data-i18n='od.steps.s3.h'>送出 Flash</span> <span class='arrow-r' aria-hidden='true'>→</span></h4>
+        <h4><span data-i18n='od.steps.s3.h'>選擇模型並呼叫</span> <span class='arrow-r' aria-hidden='true'>→</span></h4>
         <p data-i18n='od.steps.s3.p' data-i18n-mode='html'>模型填 <code class='code-inline sm'>deepseek-v4.1-flash</code> 或 <code class='code-inline sm'>kimi-k3.2-flash</code>。</p>
         <div class='img'><img src='/od-landing/assets/method-3.jpg' width='816' height='816' alt='' loading='lazy' /></div>
       </div>
@@ -1497,6 +1551,10 @@ footer { border-top: 1px solid var(--line); padding: 56px 0 28px; margin-top: 56
           <button class='code-tab' role='tab' id='tab-node' aria-controls='panel-node' aria-selected='false' tabindex='-1' type='button'>Node</button>
           <button class='code-tab' role='tab' id='tab-curl' aria-controls='panel-curl' aria-selected='false' tabindex='-1' type='button'>cURL</button>
         </div>
+        <div class='cd-model-switch' role='group' aria-label='範例模型' data-i18n='od.code.modelLabel' data-i18n-mode='attr' data-i18n-attr='aria-label'>
+          <button type='button' data-code-model='deepseek-v4.1-flash' aria-pressed='true' class='is-active'>deepseek-v4.1-flash</button>
+          <button type='button' data-code-model='kimi-k3.2-flash' aria-pressed='false'>kimi-k3.2-flash</button>
+        </div>
         <button class='copy-btn' type='button' id='copy-code' aria-label='複製目前程式碼' data-i18n='od.steps.copyCode'>複製程式碼</button>
       </div>
       <div class='code-body'>
@@ -1510,7 +1568,7 @@ client = OpenAI(
 )
 
 r = client.chat.completions.create(
-    model=<span class='s'>"deepseek-v4.1-flash"</span>,
+    model=<span class='s' data-code-model-val>"deepseek-v4.1-flash"</span>,
     messages=[{<span class='s'>"role"</span>: <span class='s'>"user"</span>, <span class='s'>"content"</span>: <span class='s' data-i18n='od.code.promptQuoted'>"用三句話解釋快取命中"</span>}],
 )
 <span class='k'>print</span>(r.choices[0].message.content)</pre>
@@ -1524,7 +1582,7 @@ r = client.chat.completions.create(
 });
 
 <span class='k'>const</span> res = <span class='k'>await</span> client.chat.completions.create({
-  model: <span class='s'>"deepseek-v4.1-flash"</span>,
+  model: <span class='s' data-code-model-val>"deepseek-v4.1-flash"</span>,
   messages: [{ role: <span class='s'>"user"</span>, content: <span class='s' data-i18n='od.code.promptQuoted'>"用三句話解釋快取命中"</span> }],
 });
 console.log(res.choices[0].message.content);</pre>
@@ -1534,11 +1592,12 @@ console.log(res.choices[0].message.content);</pre>
   -H <span class='s'>"Authorization: Bearer $CACHEDEEP_API_KEY"</span> \
   -H <span class='s'>"Content-Type: application/json"</span> \
   -d <span class='s'>'{
-    "model": "deepseek-v4.1-flash",
+    "model": "<span data-code-model-raw>deepseek-v4.1-flash</span>",
     "messages": [{"role": "user", "content": "<span data-i18n='od.code.prompt'>用三句話解釋快取命中</span>"}]
   }'</span></pre>
         </div>
       </div>
+      <p class='cd-code-kimi-note' id='codeKimiNote' hidden data-i18n='od.code.kimiNote'>kimi-k3.2-flash 僅支援 /v1/chat/completions，上下文預算 232K、單次輸出上限 32K。</p>
     </div>
   </div>
 </section>
@@ -1671,7 +1730,7 @@ console.log(res.choices[0].message.content);</pre>
           <span class='brand-mark' aria-hidden='true'>C</span>
           <span>CacheDeep</span>
         </a>
-        <p style='margin-top:16px;' data-i18n='od.foot.blurb'>主打 Deepseek V4.1 Flash，官方直連，不摻水。官方一半價，快取命中再低。</p>
+        <p style='margin-top:16px;' data-i18n='od.foot.blurb'>提供 deepseek-v4.1-flash 與 kimi-k3.2-flash，官方直連，不摻水。DeepSeek 官方一半價，Kimi 全日固定價。</p>
         <a class='foot-cta' href='/console/?auth=signup'><span data-i18n='od.foot.cta'>開始使用</span><span class='meta'>3 STEPS</span></a>
       </div>
       <div class='foot-col'>
@@ -1688,6 +1747,7 @@ console.log(res.choices[0].message.content);</pre>
         <h5 data-i18n='od.foot.dev'>開發者</h5>
         <ul>
           <li><a href='/docs/' data-i18n='od.foot.quick'>快速開始</a></li>
+          <li><a href='/docs/#models' data-i18n='od.foot.models'>模型列表</a></li>
           <li><a href='#faq' data-i18n='od.foot.faq'>常見問題</a></li>
           <li><a href='/pricing/' data-i18n='od.foot.rates'>價目表</a></li>
           <li><a href='/console/' data-i18n='od.foot.console'>控制台</a></li>
@@ -1840,19 +1900,55 @@ console.log(res.choices[0].message.content);</pre>
     var sumEl = document.getElementById('calc-summary');
     if (!inputEl || !hitEl || !outputEl || !totalEl || !sumEl) return;
     var MISS = 0.075, HIT = 0.0015, OUT = 0.30;
+    var activeCalcModel = 'deepseek-v4.1-flash';
+    var ratesByModel = {
+      'deepseek-v4.1-flash': { miss: 0.075, hit: 0.0015, out: 0.30 },
+      'kimi-k3.2-flash': { miss: 0.15, hit: 0.003, out: 0.60 }
+    };
+    var calcSubEl = document.getElementById('calc-sub');
+    var calcNoteEl = document.getElementById('calc-note');
+    var calcModelBtns = Array.prototype.slice.call(document.querySelectorAll('[data-calc-model]'));
 
     function money(n) {
       return '$' + (n < 1 ? n.toFixed(4) : n.toFixed(2));
     }
+    function syncCalcModel() {
+      var r = ratesByModel[activeCalcModel] || ratesByModel['deepseek-v4.1-flash'];
+      MISS = r.miss; HIT = r.hit; OUT = r.out;
+      var d = window.__odCalcDict || {};
+      var isKimi = activeCalcModel === 'kimi-k3.2-flash';
+      if (calcSubEl) calcSubEl.innerHTML = isKimi ? (d['od.calc.subKimi'] || 'USD<br/>全日固定價') : (d['od.calc.sub'] || 'USD<br/>離峰標準檔');
+      if (calcNoteEl) calcNoteEl.textContent = isKimi ? (d['od.calc.noteKimi'] || 'kimi-k3.2-flash 全日同一價格（無高峰離峰差異）。實際以控制台為準。') : (d['od.calc.note'] || '示意估算。實際以控制台為準。');
+      calcModelBtns.forEach(function (b) {
+        var on = b.getAttribute('data-calc-model') === activeCalcModel;
+        b.classList.toggle('is-active', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    }
     function applyLiveRates(pricing) {
       try {
         var s = pricing && pricing.standard;
-        if (!s) return;
-        if (s.input_miss != null) MISS = Number(s.input_miss);
-        if (s.input_cache_hit != null) HIT = Number(s.input_cache_hit);
-        if (s.output != null) OUT = Number(s.output);
+        if (s) {
+          if (s.input_miss != null) ratesByModel['deepseek-v4.1-flash'].miss = Number(s.input_miss);
+          if (s.input_cache_hit != null) ratesByModel['deepseek-v4.1-flash'].hit = Number(s.input_cache_hit);
+          if (s.output != null) ratesByModel['deepseek-v4.1-flash'].out = Number(s.output);
+        }
+        var km = pricing && Array.isArray(pricing.models) && pricing.models.find(function (m) { return m && m.model === 'kimi-k3.2-flash'; });
+        if (km) {
+          if (km.input_miss != null) ratesByModel['kimi-k3.2-flash'].miss = Number(km.input_miss);
+          if (km.input_cache_hit != null) ratesByModel['kimi-k3.2-flash'].hit = Number(km.input_cache_hit);
+          if (km.output != null) ratesByModel['kimi-k3.2-flash'].out = Number(km.output);
+        }
+        syncCalcModel();
       } catch (e) {}
     }
+    calcModelBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        activeCalcModel = btn.getAttribute('data-calc-model') || 'deepseek-v4.1-flash';
+        syncCalcModel();
+        update();
+      });
+    });
     document.addEventListener('cd:pricing', function (ev) {
       if (ev && ev.detail && ev.detail.pricing) {
         applyLiveRates(ev.detail.pricing);
@@ -1887,7 +1983,8 @@ console.log(res.choices[0].message.content);</pre>
     inputEl.addEventListener('input', update);
     hitEl.addEventListener('input', update);
     outputEl.addEventListener('input', update);
-    document.addEventListener('cd:od-calc-i18n', function (e) { window.__odCalcDict = (e.detail && e.detail.dict) || {}; update(); });
+    document.addEventListener('cd:od-calc-i18n', function (e) { window.__odCalcDict = (e.detail && e.detail.dict) || {}; syncCalcModel(); update(); });
+    syncCalcModel();
     update();
   })();
 
@@ -1965,6 +2062,32 @@ console.log(res.choices[0].message.content);</pre>
   })();
 
   (function () {
+    var modelBtns = Array.prototype.slice.call(document.querySelectorAll('[data-code-model]'));
+    var kimiNote = document.getElementById('codeKimiNote');
+    if (!modelBtns.length) return;
+    function setCodeModel(model) {
+      var isKimi = model === 'kimi-k3.2-flash';
+      document.querySelectorAll('[data-code-model-val]').forEach(function (el) {
+        el.textContent = '"' + model + '"';
+      });
+      document.querySelectorAll('[data-code-model-raw]').forEach(function (el) {
+        el.textContent = model;
+      });
+      modelBtns.forEach(function (b) {
+        var on = b.getAttribute('data-code-model') === model;
+        b.classList.toggle('is-active', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      if (kimiNote) kimiNote.hidden = !isKimi;
+    }
+    modelBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        setCodeModel(btn.getAttribute('data-code-model') || 'deepseek-v4.1-flash');
+      });
+    });
+  })();
+
+  (function () {
     var buttons = Array.prototype.slice.call(document.querySelectorAll('.faq-q'));
     if (!buttons.length) return;
     function close(btn) {
@@ -1997,7 +2120,7 @@ console.log(res.choices[0].message.content);</pre>
 
 <script type="module" src="/volt/site-announce.js?v=passes-01"></script>
 <script type="module" src="/volt/pricing-boot.js?v=passes-01"></script>
-<script type="module" src="/volt/od-landing-i18n.js?v=passes-01"></script>
+<script type="module" src="/volt/od-landing-i18n.js?v=kimi-03"></script>
 <script type="module" src="/volt/free-days-popup.js?v=api158-poster"></script>
 <script src="/volt/cd-network-edge.js?v=api194-network" defer></script>
 <script src="/volt/cd-layer-motion.js?v=api189b-layer-motion" defer></script>

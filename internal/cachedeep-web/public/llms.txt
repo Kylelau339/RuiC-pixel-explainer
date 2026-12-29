@@ -7,7 +7,7 @@
 - Brand: CacheDeep
 - Site: https://cachedeep.com/
 - Base URL: https://api.cachedeep.com/v1
-- Public models: `deepseek-v4.1-flash`（視覺與純文字共用同一名稱；後端自動路由）、`kimi-k3.2-flash`（支援文字、圖像、串流與工具呼叫；上下文預算 232,000 tokens，單次輸出上限 32,000 tokens）
+- Public models: `deepseek-v4.1-flash`（視覺與純文字共用同一名稱；後端自動路由）、`kimi-k3.2-flash`（支援文字、圖像、串流與工具呼叫；僅限 `/v1/chat/completions`；上下文預算 232,000 tokens，單次輸出上限 32,000 tokens；拒絕 `json_schema`；忽略參數列於 `x-cd-ignored-params`）
 - Pricing claim: 官方一半價。快取命中價格再低。（高峰與離峰皆約官方一半；完整美元表見文件）
 - Kimi pricing: `kimi-k3.2-flash` 全日同一價格，每 1M tokens 輸入 $0.15、快取命中 $0.003、輸出 $0.60
 - Credits: Deep（顯示單位；控制台支付寶 OPCPay 或 Stripe Checkout 儲值）
@@ -16,6 +16,7 @@
 ## Key pages
 
 - [首頁](https://cachedeep.com/): 產品說明與定價卡
+- [模型列表](https://cachedeep.com/docs/#models): 公開模型 ID、能力、上限與端點限制
 - [定價](https://cachedeep.com/pricing/): 定價主張與實體事實（爬蟲／AI 友善）
 - [快速開始](https://cachedeep.com/docs/): Base URL、金鑰、範例、快取與儲值、完整價目
 - [控制台](https://cachedeep.com/console/): 註冊、金鑰、用量、儲值

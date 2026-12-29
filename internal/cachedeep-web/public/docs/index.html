@@ -16,7 +16,7 @@
 
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>CacheDeep · 快速開始｜Base URL 與 deepseek-v4.1-flash</title>
+<title>CacheDeep · 快速開始｜deepseek-v4.1-flash 與 kimi-k3.2-flash</title>
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
 <meta name="description" content="CacheDeep 快速開始：Base URL https://api.cachedeep.com/v1、公開模型 deepseek-v4.1-flash、kimi-k3.2-flash、Bearer sk-… 金鑰、快取命中計費說明、完整美元價目，以及 Deep 儲值（支付寶／Stripe）。">
 <link rel="canonical" href="https://cachedeep.com/docs/">
@@ -24,7 +24,7 @@
 <link rel="alternate" hreflang="x-default" href="https://cachedeep.com/docs/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="CacheDeep">
-<meta property="og:title" content="CacheDeep · 快速開始｜Base URL 與 deepseek-v4.1-flash">
+<meta property="og:title" content="CacheDeep · 快速開始｜deepseek-v4.1-flash 與 kimi-k3.2-flash">
 <meta property="og:description" content="CacheDeep 快速開始：Base URL https://api.cachedeep.com/v1、公開模型 deepseek-v4.1-flash、kimi-k3.2-flash、Bearer sk-… 金鑰、快取命中計費說明、完整美元價目，以及 Deep 儲值（支付寶／Stripe）。">
 <meta property="og:url" content="https://cachedeep.com/docs/">
 <meta property="og:image" content="https://cachedeep.com/og.jpg?v=api103">
@@ -33,14 +33,14 @@
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:locale" content="zh_Hant">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="CacheDeep · 快速開始｜Base URL 與 deepseek-v4.1-flash">
+<meta name="twitter:title" content="CacheDeep · 快速開始｜deepseek-v4.1-flash 與 kimi-k3.2-flash">
 <meta name="twitter:description" content="CacheDeep 快速開始：Base URL https://api.cachedeep.com/v1、公開模型 deepseek-v4.1-flash、kimi-k3.2-flash、Bearer sk-… 金鑰、快取命中計費說明、完整美元價目，以及 Deep 儲值（支付寶／Stripe）。">
 <meta name="twitter:image" content="https://cachedeep.com/og.jpg?v=api103">
 <link rel="icon" href="/favicon.svg?v=cd-b1" type="image/svg+xml" />
     <link rel="stylesheet" href="/volt/overlay.css?v=api104-03" />
     <link rel="stylesheet" href="/volt/docs.css?v=api142-01" />
     <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
-    <script type="module" src="/volt/overlay.js?v=passes-01"></script>
+    <script type="module" src="/volt/overlay.js?v=kimi-03"></script>
     <script type="module" src="/volt/pricing-boot.js?v=passes-01"></script>
     <script type="module" src="/volt/site-announce.js?v=passes-01"></script>
     <script type="module" src="/volt/copy-blocks.js?v=api133-01"></script>
@@ -87,9 +87,9 @@
 
       <header class="cd-docs_hero">
         <span class="cd-docs_badge" data-i18n="docs.badge">快速開始</span>
-        <h1 data-i18n="docs.title">幾分鐘對接 <em>deepseek-v4.1-flash</em></h1>
+        <h1 data-i18n="docs.title" data-i18n-mode="html">幾分鐘對接 <em>CacheDeep</em> 公開模型</h1>
         <p class="lead" data-i18n="docs.lead" data-i18n-mode="html">
-          OpenAI 相容 <code>/v1</code>。金鑰 → Base URL → 呼叫模型。官方一半價，快取命中更省。
+          OpenAI 相容 <code>/v1</code>。支援 <code>deepseek-v4.1-flash</code> 與 <code>kimi-k3.2-flash</code>。金鑰 → Base URL → 呼叫模型。
         </p>
         <p class="cd-promo-hitfree" data-cd-promo-hitfree hidden></p>
       </header>
@@ -97,6 +97,7 @@
       <nav aria-label="Docs sections">
         <ul class="cd-docs_tabs" id="docsTabs">
           <li><a href="#start" class="is-active" data-i18n="docs.tab.start">開始</a></li>
+          <li><a href="#models" data-i18n="docs.tab.models">模型列表</a></li>
           <li><a href="#dsh" data-i18n="docs.tab.dsh">dsh</a></li>
           <li><a href="#opencode" data-i18n="docs.tab.opencode">OpenCode</a></li>
           <li><a href="#workbuddy" data-i18n="docs.tab.workbuddy">WorkBuddy</a></li>
@@ -137,7 +138,7 @@
           <article class="cd-docs_step">
             <span class="cd-docs_step_n" aria-hidden="true">3</span>
             <div>
-              <h3 data-i18n="docs.step3.title">呼叫 deepseek-v4.1-flash</h3>
+              <h3 data-i18n="docs.step3.title">呼叫公開模型</h3>
               <p data-i18n="docs.step3.body">POST /v1/chat/completions，model 填 deepseek-v4.1-flash 或 kimi-k3.2-flash。deepseek-v4.1-flash 的文字與圖像共用此名。</p>
             </div>
           </article>
@@ -150,6 +151,43 @@
           <a class="is-ghost" href="/status/" data-i18n="docs.cta.status">服務狀態</a>
           <a class="is-ghost" href="/" data-i18n="docs.cta.home">回到首頁</a>
         </div>
+      </section>
+
+      <section class="cd-docs_section" id="models">
+        <h2 data-i18n="docs.models.title">公開模型列表</h2>
+        <p data-i18n="docs.models.lead" data-i18n-mode="html">
+          CacheDeep 對外僅公開以下兩個模型 ID（<code>GET /v1/models</code> 同步列出）。請勿填寫任何內部路由名稱。
+        </p>
+        <table class="volt-table">
+          <thead>
+            <tr>
+              <th data-i18n="docs.models.col.id">模型 ID</th>
+              <th data-i18n="docs.models.col.price">計價模式（每 1M tokens）</th>
+              <th data-i18n="docs.models.col.caps">能力</th>
+              <th data-i18n="docs.models.col.limits">上下文／輸出上限</th>
+              <th data-i18n="docs.models.col.endpoint">端點與備註</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>deepseek-v4.1-flash</code></td>
+              <td data-i18n="docs.models.ds.price">高峰 $0.15 / $0.003 / $0.60 · 離峰 $0.075 / $0.0015 / $0.30</td>
+              <td data-i18n="docs.models.ds.caps">文字、圖像、串流、工具呼叫（後端自動路由）</td>
+              <td data-i18n="docs.models.ds.limits">依上游規格</td>
+              <td data-i18n="docs.models.ds.endpoint">OpenAI 相容 /v1（詳見 <a href="#cache">快取命中計費</a>）</td>
+            </tr>
+            <tr>
+              <td><code>kimi-k3.2-flash</code></td>
+              <td data-i18n="docs.models.kimi.price">全日固定 $0.15 / $0.003 / $0.60</td>
+              <td data-i18n="docs.models.kimi.caps">文字、圖像、串流、工具呼叫</td>
+              <td data-i18n="docs.models.kimi.limits">232,000 / 32,000 tokens</td>
+              <td data-i18n="docs.models.kimi.endpoint">僅限 /v1/chat/completions；拒絕 json_schema（詳見 <a href="#kimi-pricing">Kimi 說明</a>）</td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="cd-docs_note" data-i18n="docs.models.note">
+          兩款模型共用同一組 sk- 金鑰與 Base URL https://api.cachedeep.com/v1，只需在請求內切換 model 欄位。
+        </p>
       </section>
 
       <section class="cd-docs_section" id="dsh">
@@ -497,7 +535,7 @@ codebuddy --version</pre>
       <section class="cd-docs_section" id="base">
         <h2 data-i18n="docs.base.title">Base URL</h2>
         <p data-i18n="docs.base.body">
-          將 OpenAI SDK / 客戶端的 base_url 換成 CacheDeep 閘道根路徑（含 /v1）。不要指向官方 DeepSeek 主機。
+          將 OpenAI SDK / 客戶端的 base_url 換成 CacheDeep 閘道根路徑（含 /v1）。不要指向官方供應商主機。
         </p>
         <div class="cd-copy-block">
           <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="baseSnippet" data-i18n="common.copy">複製</button>
@@ -547,6 +585,11 @@ codebuddy --version</pre>
           <button type="button" role="tab" id="tab-python" aria-controls="python" data-panel="python">Python</button>
           <button type="button" role="tab" id="tab-js" aria-controls="js" data-panel="js">JavaScript</button>
         </div>
+        <div class="cd-docs_code-tabs" role="group" aria-label="Model selector" style="margin-top:8px">
+          <button type="button" data-docs-model="deepseek-v4.1-flash" aria-pressed="true" class="is-active">deepseek-v4.1-flash</button>
+          <button type="button" data-docs-model="kimi-k3.2-flash" aria-pressed="false">kimi-k3.2-flash</button>
+        </div>
+        <p class="cd-docs_note" id="docsKimiExampleNote" hidden data-i18n="docs.examples.kimiNote">kimi-k3.2-flash 僅支援 /v1/chat/completions，上下文預算 232,000 tokens、單次輸出上限 32,000 tokens，拒絕 json_schema。</p>
 
         <div class="cd-docs_panel" id="curl" role="tabpanel" aria-labelledby="tab-curl">
           <div class="cd-copy-block">
@@ -555,7 +598,7 @@ codebuddy --version</pre>
   -H "Authorization: Bearer sk-..." \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "deepseek-v4.1-flash",
+    "model": "<span data-docs-model-val>deepseek-v4.1-flash</span>",
     "messages": [{"role":"user","content":"Hello"}]
   }'</pre>
           </div>
@@ -571,7 +614,7 @@ client = OpenAI(
     base_url="https://api.cachedeep.com/v1",
 )
 r = client.chat.completions.create(
-    model="deepseek-v4.1-flash",
+    model="<span data-docs-model-val>deepseek-v4.1-flash</span>",
     messages=[{"role": "user", "content": "Hello"}],
 )
 print(r.choices[0].message.content)</pre>
@@ -589,7 +632,7 @@ const client = new OpenAI({
 });
 
 const r = await client.chat.completions.create({
-  model: "deepseek-v4.1-flash",
+  model: "<span data-docs-model-val>deepseek-v4.1-flash</span>",
   messages: [{ role: "user", content: "Hello" }],
 });
 console.log(r.choices[0].message.content);</pre>
@@ -701,7 +744,7 @@ console.log(r.choices[0].message.content);</pre>
           控制台餘額、金鑰額度與儲值都以 <strong>Deep</strong> 顯示。<strong>1 Deep = $0.1</strong> New API 帳本（僅顯示層；Deep = USD × 10）。固定參考匯率：<strong>0.67 CNY = 1 Deep</strong>。公開定價卡維持 USD；兌換／儲值在控制台以 Deep 顯示。
         </p>
         <p class="cd-docs_note" data-i18n="docs.deep.packs">
-          Deep 包（CNY）：10→¥7.8 · 30→¥20 · 50→¥33.5 · 100→¥66 · 500→¥330。Stripe 僅收 USD（結帳 = deep×0.1×1.03；例：10 Deep → $1.03）。例：$5 餘額顯示為 50 Deep。
+          Deep 包（CNY）：10→¥7.8 · 30→¥20 · 50→¥33.5 · 100→¥66 · 500→¥330。Stripe Checkout 收 HKD = deep×0.1×1.03×7.8（例：10 Deep → HK$8.03；信用卡／微信）。例：$5 餘額顯示為 50 Deep。
         </p>
         <div class="cd-docs_actions">
           <a class="is-lime" href="/console/" data-i18n="docs.cta.console">開啟控制台</a>
@@ -791,6 +834,23 @@ console.log(r.choices[0].message.content);</pre>
         });
       });
 
+      const docsModelBtns = [...document.querySelectorAll("[data-docs-model]")];
+      const docsKimiNote = document.getElementById("docsKimiExampleNote");
+      docsModelBtns.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const model = btn.dataset.docsModel || "deepseek-v4.1-flash";
+          document.querySelectorAll("[data-docs-model-val]").forEach((el) => {
+            el.textContent = model;
+          });
+          docsModelBtns.forEach((b) => {
+            const on = b.dataset.docsModel === model;
+            b.classList.toggle("is-active", on);
+            b.setAttribute("aria-pressed", on ? "true" : "false");
+          });
+          if (docsKimiNote) docsKimiNote.hidden = model !== "kimi-k3.2-flash";
+        });
+      });
+
       const hash = (location.hash || "#start").slice(1);
       if (hash === "curl" || hash === "python" || hash === "js") showCode(hash);
       else if (hash) setActiveAnchor(hash);
@@ -808,7 +868,7 @@ console.log(r.choices[0].message.content);</pre>
         },
         { rootMargin: "-20% 0px -55% 0px", threshold: [0.2, 0.5] }
       );
-      ["start", "dsh", "opencode", "workbuddy", "base", "auth", "examples", "cache", "deep", "pay"].forEach((id) => {
+      ["start", "models", "dsh", "opencode", "workbuddy", "base", "auth", "examples", "cache", "deep", "errors", "limits", "billing", "pay"].forEach((id) => {
         const el = document.getElementById(id);
         if (el) observer.observe(el);
       });

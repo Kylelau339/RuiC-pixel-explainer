@@ -22,7 +22,7 @@
 <meta property="og:locale" content="zh_Hant" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="CacheDeep · 定價｜官方一半價，快取命中再低" />
-<meta name="twitter:description" content="官方一半價。快取命中價格再低。官方高峰對 CacheDeep 低峰。" />
+<meta name="twitter:description" content="官方一半價。快取命中價格再低。官方高峰對 CacheDeep 低峰。公開模型 deepseek-v4.1-flash、kimi-k3.2-flash。" />
 <meta name="twitter:image" content="https://cachedeep.com/og.jpg?v=api103" />
 <link rel="icon" href="/favicon.svg?v=cd-b1" type="image/svg+xml" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -491,12 +491,16 @@ footer { border-top: 1px solid var(--line); padding: 48px 0 28px; margin-top: 24
                 </tr>
               </tbody>
             </table>
-            <p class="compare-caption">kimi-k3.2-flash 不區分高峰與離峰。</p>
+            <p class="compare-caption">kimi-k3.2-flash 不區分高峰與離峰。支援文字、圖像、串流與工具呼叫；232K 上下文預算、32K 單次輸出上限；僅提供 <code>/v1/chat/completions</code>。詳見 <a href="/docs/#models">模型列表</a>。</p>
           </div>
           <div class="calc" data-reveal="right">
             <div class="calc-head">
               <h3>估算帳單</h3>
-              <span>USD<br />離峰標準檔</span>
+              <span id="calc-sub">USD<br />離峰標準檔</span>
+            </div>
+            <div class="cd-model-switch" role="group" aria-label="估算模型" style="display:inline-flex;flex-wrap:wrap;gap:6px;padding:4px;border:1px solid var(--line);border-radius:999px;margin-bottom:16px">
+              <button type="button" data-calc-model="deepseek-v4.1-flash" aria-pressed="true" class="is-active" style="border:0;border-radius:999px;padding:6px 12px;font-family:var(--mono);font-size:11px;cursor:pointer;background:var(--ink);color:var(--paper)">deepseek-v4.1-flash</button>
+              <button type="button" data-calc-model="kimi-k3.2-flash" aria-pressed="false" style="border:0;border-radius:999px;padding:6px 12px;font-family:var(--mono);font-size:11px;cursor:pointer;background:transparent;color:var(--ink-mute)">kimi-k3.2-flash</button>
             </div>
             <div class="calc-field">
               <div class="row">
@@ -523,7 +527,7 @@ footer { border-top: 1px solid var(--line); padding: 48px 0 28px; margin-top: 24
               <div class="big" id="calc-total">$0.84<small>/ 估算</small></div>
               <p class="sub" id="calc-summary" aria-live="polite">混合輸入價 <b>$0.0236</b> / 1M · 無快取 <b>$1.35</b> · 快取省下 <b class="save">38%</b></p>
             </div>
-            <p class="calc-note">示意估算。實際以控制台為準。</p>
+            <p class="calc-note" id="calc-note">示意估算。實際以控制台為準。</p>
           </div>
         </div>
       </div>
@@ -548,13 +552,13 @@ footer { border-top: 1px solid var(--line); padding: 48px 0 28px; margin-top: 24
           <p class="lead" data-reveal="right">1 Deep = $0.1 帳本。控制台可支付寶或 Stripe。</p>
         </div>
         <div class="pack-grid" data-reveal>
+          <div class="pack-item"><div class="deep">10<span>Deep</span></div><div class="cny">¥7.8</div></div>
           <div class="pack-item"><div class="deep">30<span>Deep</span></div><div class="cny">¥20</div></div>
           <div class="pack-item"><div class="deep">50<span>Deep</span></div><div class="cny">¥33.5</div></div>
           <div class="pack-item"><div class="deep">100<span>Deep</span></div><div class="cny">¥66</div></div>
           <div class="pack-item"><div class="deep">500<span>Deep</span></div><div class="cny">¥330</div></div>
-          <div class="pack-item"><div class="deep">1000<span>Deep</span></div><div class="cny">¥665</div></div>
         </div>
-        <p class="pack-note">Stripe 結帳含 +3%。新帳號可免費試用 <span data-cd-welcome-deep>1</span> Deep。</p>
+        <p class="pack-note">10 Deep · ¥7.8 僅限支付寶（OPCPay）。Stripe Checkout 以 HKD 結帳（deep × 0.1 × 1.03 × 7.8；信用卡與微信支付）。新帳號可免費試用 <span data-cd-welcome-deep>1</span> Deep。</p>
       </div>
     </section>
 
@@ -648,6 +652,32 @@ footer { border-top: 1px solid var(--line); padding: 48px 0 28px; margin-top: 24
   var sumEl = document.getElementById("calc-summary");
   if (!inputEl || !hitEl || !outputEl || !totalEl || !sumEl) return;
   var MISS = 0.075, HIT = 0.0015, OUT = 0.30;
+  var RATES = {
+    "deepseek-v4.1-flash": { miss: 0.075, hit: 0.0015, out: 0.30, sub: "USD<br />離峰標準檔", note: "示意估算。實際以控制台為準。" },
+    "kimi-k3.2-flash": { miss: 0.15, hit: 0.003, out: 0.60, sub: "USD<br />全日固定價", note: "kimi-k3.2-flash 全日同一價格（無高峰離峰差異）。實際以控制台為準。" }
+  };
+  var modelBtns = Array.prototype.slice.call(document.querySelectorAll("[data-calc-model]"));
+  var calcSub = document.getElementById("calc-sub");
+  var calcNote = document.getElementById("calc-note");
+  function setCalcModel(model) {
+    var r = RATES[model] || RATES["deepseek-v4.1-flash"];
+    MISS = r.miss; HIT = r.hit; OUT = r.out;
+    if (calcSub) calcSub.innerHTML = r.sub;
+    if (calcNote) calcNote.textContent = r.note;
+    modelBtns.forEach(function (b) {
+      var on = b.getAttribute("data-calc-model") === model;
+      b.classList.toggle("is-active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+      b.style.background = on ? "var(--ink)" : "transparent";
+      b.style.color = on ? "var(--paper)" : "var(--ink-mute)";
+    });
+    update();
+  }
+  modelBtns.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      setCalcModel(btn.getAttribute("data-calc-model") || "deepseek-v4.1-flash");
+    });
+  });
   function money(n) { return "$" + (n < 1 ? n.toFixed(4) : n.toFixed(2)); }
   function update() {
     var inputM = Number(inputEl.value);

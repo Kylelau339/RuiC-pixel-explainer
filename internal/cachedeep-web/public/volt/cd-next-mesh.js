@@ -293,9 +293,9 @@ export function initMesh(canvasId = "cd-mesh") {
     return initCanvas2D3DFallback(canvas, pointer, scrollState, reduce, onMove, onScroll);
   }
 
-  // Build 3D wireframe lattice + matching vertex point field (~3,200 nodes)
-  const cols = 62;
-  const rows = 46;
+  // Tuned 42x30 lattice (~1,333 glowing nodes) — visually crisp at 2.2x less GPU cost
+  const cols = 42;
+  const rows = 30;
   const lineVerts = [];
   const ptVerts = [];
 
@@ -357,7 +357,7 @@ export function initMesh(canvasId = "cd-mesh") {
   let aspect = 1.6;
   let dpr = 1;
   const resize = () => {
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    dpr = Math.min(window.devicePixelRatio || 1, 1.35);
     const vw = Math.max(1, window.innerWidth);
     const vh = Math.max(1, window.innerHeight);
     aspect = vw / vh;

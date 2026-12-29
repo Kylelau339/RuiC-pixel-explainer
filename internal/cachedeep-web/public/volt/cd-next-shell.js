@@ -8,8 +8,8 @@
  *  - Live HKT clock + active pricing window indicator
  *  - Language sync (cooperates with overlay.js on /status/)
  */
-import { initMesh } from "./cd-next-mesh.js?v=v4-01";
-import { nextDict, nextLocales, nextDefaultLocale } from "./cd-next-dict.js?v=v4-01";
+import { initMesh } from "./cd-next-mesh.js?v=v4-03";
+import { nextDict, nextLocales, nextDefaultLocale } from "./cd-next-dict.js?v=v4-03";
 
 const THEME_KEY = "cachedeep-next-theme";
 const LANG_KEY = "cachedeep-lang";

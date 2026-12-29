@@ -31,7 +31,8 @@
   --bg: #0b0d0c;
   --bg-elev: #141716;
   --bg-panel: #101312;
-  --bg-glass: rgb(11 13 12 / 0.8);
+  --bg-glass: rgb(11 13 12 / 0.94);
+  --bg-card-tint: rgb(11 13 12 / 0.84);
   --bg-subtle: rgb(242 242 239 / 0.04);
   --ink: #f2f2ef;
   --ink-2: #b4b4ae;
@@ -61,7 +62,8 @@
   --bg: #f3ecdf;
   --bg-elev: #faf6ee;
   --bg-panel: #ede4d3;
-  --bg-glass: rgb(243 236 223 / 0.86);
+  --bg-glass: rgb(243 236 223 / 0.94);
+  --bg-card-tint: rgb(243 236 223 / 0.88);
   --bg-subtle: rgb(14 14 16 / 0.035);
   --ink: #0e0e10;
   --ink-2: #4b4b52;
@@ -104,7 +106,6 @@ html.cd-theme-switching *::after {
 html {
   background: var(--bg);
   color: var(--ink);
-  scroll-behavior: smooth;
   scroll-padding-top: calc(var(--nav-h) + 12px);
   scroll-padding-bottom: 60px;
   -webkit-text-size-adjust: 100%;
@@ -213,6 +214,8 @@ textarea {
   pointer-events: none;
   z-index: 0;
   display: block;
+  transform: translateZ(0);
+  will-change: transform;
 }
 
 .cd-pointer-glow {
@@ -319,8 +322,6 @@ textarea {
 }
 .cd-nav.is-scrolled {
   background: var(--bg-glass);
-  backdrop-filter: blur(14px) saturate(140%);
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
   border-bottom-color: var(--line);
 }
 .cd-nav__inner {
@@ -715,8 +716,6 @@ textarea {
   padding: 10px var(--edge);
   pointer-events: none;
   background: var(--bg-glass);
-  backdrop-filter: blur(12px) saturate(140%);
-  -webkit-backdrop-filter: blur(12px) saturate(140%);
   border-top: 1px solid var(--line);
 }
 .cd-corner-bar > * {
@@ -2526,6 +2525,7 @@ textarea {
     flex-direction: column;
     justify-content: center;
     overflow: hidden;
+    contain: layout style;
   }
   .cd-pin-viewport > .cd-section {
     padding-block: clamp(20px, 3vh, 42px);
@@ -2541,8 +2541,7 @@ textarea {
       perspective(1400px)
       rotateX(var(--stage-rx, 0deg))
       rotateY(var(--stage-ry, 0deg))
-      translate3d(var(--stage-tx, 0px), var(--stage-ty, 0px), 0);
-    transition: transform 90ms linear;
+      translate3d(0, 0, 0);
     will-change: transform;
   }
   .cd-ws-panel-stack {
@@ -2771,7 +2770,6 @@ textarea {
 .cd-lit-word {
   color: var(--ink);
   opacity: var(--lit, 0.22);
-  transition: opacity 90ms linear;
   display: inline;
 }
 
@@ -2791,32 +2789,28 @@ textarea {
   flex-shrink: 0;
   padding-right: clamp(20px, 4vw, 60px);
 }
-/* Frameless schematic beats with soft glass tint so text stays razor-sharp over 3D wave */
+/* Frameless schematic beats — opaque-enough tint, ZERO expensive blur over WebGL */
 .cd-arch-slide .cd-ws-card {
   border: 0;
   border-top: 1px solid var(--line-strong);
-  background: color-mix(in srgb, var(--bg) 68%, transparent);
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
+  background: var(--bg-card-tint);
   padding: 20px 14px 18px 12px;
   min-height: 185px;
 }
 .cd-arch-slide .cd-ws-card--accent {
   border-top: 2px solid var(--accent);
-  background: linear-gradient(180deg, var(--accent-soft) 0%, transparent 60%), color-mix(in srgb, var(--bg) 74%, transparent);
+  background: linear-gradient(180deg, var(--accent-soft) 0%, transparent 60%), var(--bg-card-tint);
   padding-inline: 14px;
 }
 .cd-arch-slide .cd-ws-card::after {
   display: none;
 }
 
-/* Frameless editorial model columns inside #models with subtle readability scrim */
+/* Frameless editorial model columns inside #models — ZERO blur over WebGL */
 .cd-models-grid .cd-model-card {
   border: 0;
   border-top: 1px solid var(--line-strong);
-  background: color-mix(in srgb, var(--bg) 70%, transparent);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background: var(--bg-card-tint);
   padding: 26px 18px 24px 16px;
 }
 .cd-models-grid .cd-model-card::after {
@@ -2853,7 +2847,7 @@ textarea {
     opacity: var(--tr-op, 0);
     transform: translate3d(0, var(--tr-y, 26px), 0);
     pointer-events: none;
-    transition: opacity 220ms var(--ease-out), transform 360ms var(--ease-out);
+    will-change: opacity, transform;
   }
   .cd-track-panel-stack > .cd-track-panel.is-live {
     pointer-events: auto;

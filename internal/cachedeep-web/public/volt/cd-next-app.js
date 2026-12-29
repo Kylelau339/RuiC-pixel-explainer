@@ -9,7 +9,7 @@
  *  - Home live status telemetry (GET /api/status-history?days=90 + manual probe)
  *  - Copy buttons + FAQ accordion
  */
-import { copyToClipboard, dictFor, getLang } from "./cd-next-shell.js?v=v4-01";
+import { copyToClipboard, dictFor, getLang } from "./cd-next-shell.js?v=v4-03";
 
 const FALLBACK_RATES = {
   "deepseek-v4.1-flash": {
@@ -490,104 +490,19 @@ function initFaq() {
 }
 
 /* =========================================================
-   v4 Cinema Inertial Wheel Smoother + Continuous Scroll Scrub
-   - Smooths mouse-wheel steps gently (Lenis-style feel) without locking scrollbar/keys
-   - Drives continuous horizontal glide on #architecture, word-by-word illumination,
-     3D arc on #models, continuous cross-fade on #status, and subtle velocity skew
+   v4-03 Zero-Lag GPU-Composited Scroll Choreography
+   - Native hardware-composited scrolling (no wheel hijack, no scrollTo vs smooth-behavior conflict!)
+   - Cached DOM metrics + dirty-check writes = silky 60-120 FPS
+   - Smoothly damped visual progress drives:
+       #architecture horizontal glide + word-by-word illumination
+       #models 3D sweeping arc
+       #status 3-chapter cross-fade + depth slide
    ========================================================= */
-let smoothCtrl = null;
 function initSmoothScroll() {
-  const fine = window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
-  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (!fine || reduce) return null;
-
-  let targetY = window.scrollY;
-  let currentY = window.scrollY;
-  let velocity = 0;
-  let active = false;
-  let raf = 0;
-
-  const maxY = () => Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-  const clampY = (y) => Math.max(0, Math.min(maxY(), y));
-
-  const step = () => {
-    const prev = currentY;
-    currentY += (targetY - currentY) * 0.088;
-    velocity = currentY - prev;
-    if (Math.abs(targetY - currentY) < 0.35) {
-      currentY = targetY;
-      velocity = 0;
-      active = false;
-      window.scrollTo(0, currentY);
-      document.documentElement.style.setProperty("--scroll-skew", "0deg");
-      return;
-    }
-    window.scrollTo(0, currentY);
-    const skew = Math.max(-1.8, Math.min(1.8, -velocity * 0.032));
-    document.documentElement.style.setProperty("--scroll-skew", `${skew.toFixed(3)}deg`);
-    raf = requestAnimationFrame(step);
-  };
-
-  window.addEventListener(
-    "wheel",
-    (e) => {
-      if (e.ctrlKey || e.metaKey || e.defaultPrevented) return;
-      if (document.querySelector("dialog[open]")) return;
-      // Yield to nested horizontally/vertically scrollable containers
-      let node = e.target;
-      while (node && node !== document.body) {
-        if (node.scrollHeight > node.clientHeight + 2) {
-          const ov = getComputedStyle(node).overflowY;
-          if (ov === "auto" || ov === "scroll") return;
-        }
-        node = node.parentElement;
-      }
-      e.preventDefault();
-      if (!active) {
-        targetY = window.scrollY;
-        currentY = window.scrollY;
-      }
-      targetY = clampY(targetY + e.deltaY * 1.05);
-      if (!active) {
-        active = true;
-        raf = requestAnimationFrame(step);
-      }
-    },
-    { passive: false }
-  );
-
-  // Sync immediately if user drags scrollbar, uses keyboard, or jumps via anchor
-  window.addEventListener(
-    "scroll",
-    () => {
-      if (!active) {
-        targetY = window.scrollY;
-        currentY = window.scrollY;
-      }
-    },
-    { passive: true }
-  );
-
-  window.addEventListener("keydown", (e) => {
-    if (["Space", "PageDown", "PageUp", "ArrowDown", "ArrowUp", "Home", "End"].includes(e.code)) {
-      cancelAnimationFrame(raf);
-      active = false;
-      targetY = window.scrollY;
-      currentY = window.scrollY;
-    }
-  });
-
-  return {
-    jumpTo(y) {
-      cancelAnimationFrame(raf);
-      active = true;
-      targetY = clampY(y);
-      currentY = window.scrollY;
-      raf = requestAnimationFrame(step);
-    },
-  };
+  return null;
 }
 
+let cachedLitWords = [];
 function splitLitWords() {
   document.querySelectorAll("[data-lit-statement]").forEach((el) => {
     if (el.dataset.litSplit === "1") return;
@@ -617,6 +532,7 @@ function splitLitWords() {
     };
     Array.from(el.childNodes).forEach(walk);
   });
+  cachedLitWords = Array.from(document.querySelectorAll(".cd-lit-word"));
 }
 
 function isPinActive() {
@@ -650,16 +566,15 @@ function selectTabIndex(selector, idx) {
 }
 
 function initScrollChoreography() {
-  smoothCtrl = initSmoothScroll();
   splitLitWords();
 
   const archTrack = document.querySelector(".cd-pin-track--arch");
   const archRail = document.getElementById("cdArchRail");
+  const archInner = archTrack?.querySelector(".cd-stage-3d__inner") || null;
   const archBar = document.getElementById("cdArchPinBar");
   const modelsTrack = document.querySelector(".cd-pin-track--models");
   const statusTrack = document.querySelector(".cd-pin-track--status");
   const statusPanels = Array.from(document.querySelectorAll(".cd-track-panel-stack > .cd-track-panel"));
-  const litWords = Array.from(document.querySelectorAll(".cd-lit-word"));
   const railFill = document.getElementById("cdScrollRailFill");
   const railNum = document.getElementById("cdScrollRailNum");
   const railDots = Array.from(document.querySelectorAll(".cd-scroll-rail__dots a"));
@@ -669,18 +584,47 @@ function initScrollChoreography() {
 
   if (!sections.length && !railFill) return;
 
-  // Override tab clicks to glide cleanly to pinned stops on desktop or toggle on mobile
+  // Cache layout metrics — never call getBoundingClientRect() in the animation loop
+  let metrics = {
+    maxScroll: 1,
+    vh: window.innerHeight,
+    sectionTops: [],
+    archTop: 0,
+    archTravel: 1,
+    modelsTop: 0,
+    modelsTravel: 1,
+    statusTop: 0,
+    statusTravel: 1,
+  };
+  const measure = () => {
+    const vh = window.innerHeight;
+    metrics = {
+      maxScroll: Math.max(1, document.documentElement.scrollHeight - vh),
+      vh,
+      sectionTops: sections.map((sec) => (sec.closest(".cd-pin-track") || sec).offsetTop),
+      archTop: archTrack ? archTrack.offsetTop : 0,
+      archTravel: archTrack ? Math.max(1, archTrack.offsetHeight - vh + 68) : 1,
+      modelsTop: modelsTrack ? modelsTrack.offsetTop : 0,
+      modelsTravel: modelsTrack ? Math.max(1, modelsTrack.offsetHeight - vh + 68) : 1,
+      statusTop: statusTrack ? statusTrack.offsetTop : 0,
+      statusTravel: statusTrack ? Math.max(1, statusTrack.offsetHeight - vh + 68) : 1,
+    };
+  };
+  measure();
+  window.addEventListener("resize", measure, { passive: true });
+  window.addEventListener("load", measure, { passive: true });
+
   const bindPinClick = (track, selector) => {
     const tabs = Array.from(document.querySelectorAll(selector));
     tabs.forEach((tab, idx) => {
       tab.addEventListener("click", () => {
         selectTabIndex(selector, idx);
         if (track && isPinActive()) {
+          measure();
           const maxTravel = Math.max(1, track.offsetHeight - window.innerHeight + 68);
           const targetFrac = tabs.length <= 1 ? 0 : idx / (tabs.length - 1);
           const top = track.offsetTop + maxTravel * Math.min(0.98, Math.max(0.02, targetFrac));
-          if (smoothCtrl) smoothCtrl.jumpTo(top);
-          else window.scrollTo({ top, behavior: "smooth" });
+          window.scrollTo({ top, behavior: "smooth" });
         }
       });
     });
@@ -688,114 +632,109 @@ function initScrollChoreography() {
   bindPinClick(archTrack, ".cd-ws-tab");
   bindPinClick(statusTrack, ".cd-track-btn");
 
-  // Re-split words when language changes
   document.addEventListener("cd:next-lang", () => {
     document.querySelectorAll("[data-lit-statement]").forEach((el) => {
       el.dataset.litSplit = "0";
     });
     splitLitWords();
+    measure();
   });
 
-  // Smooth anchor links
   document.querySelectorAll('a[href^="#"]').forEach((a) => {
     a.addEventListener("click", (e) => {
       const id = a.getAttribute("href").slice(1);
       const target = id ? document.getElementById(id) : null;
       if (!target) return;
+      e.preventDefault();
       const anchor = target.closest(".cd-pin-track") || target;
-      if (smoothCtrl) {
-        e.preventDefault();
-        smoothCtrl.jumpTo(anchor.offsetTop - 64);
-      }
+      window.scrollTo({ top: Math.max(0, anchor.offsetTop - 64), behavior: "smooth" });
     });
   });
 
-  const trackProgress = (el) => {
-    if (!el) return 0;
-    const r = el.getBoundingClientRect();
-    const travel = Math.max(1, r.height - window.innerHeight + 68);
-    return Math.min(1, Math.max(0, -r.top / travel));
-  };
+  const prog = (scrollY, top, travel) => Math.min(1, Math.max(0, (scrollY - top) / travel));
 
-  let curArchP = 0;
-  let curModelsP = 0.5;
-  let curStatusP = 0;
+  let curArchP = -1;
+  let curModelsP = -1;
+  let curStatusP = -1;
+  let curGlobalP = -1;
+  let lastLitProg = -1;
+  let lastActiveIdx = -1;
   let lastArchIdx = -1;
   let lastStatusIdx = -1;
+  let rafPending = false;
 
-  // Ensure initial mobile visibility
   selectTabIndex(".cd-ws-tab", 0);
   selectTabIndex(".cd-track-btn", 0);
 
-  const frame = () => {
-    const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-    const globalP = Math.min(1, Math.max(0, window.scrollY / maxScroll));
-    if (railFill) railFill.style.transform = `scaleY(${globalP.toFixed(4)})`;
+  const tick = () => {
+    rafPending = false;
+    const y = window.scrollY;
+    const targetGlobal = Math.min(1, Math.max(0, y / metrics.maxScroll));
+    curGlobalP = curGlobalP < 0 ? targetGlobal : curGlobalP + (targetGlobal - curGlobalP) * 0.25;
+    if (railFill) railFill.style.transform = `scaleY(${curGlobalP.toFixed(4)})`;
 
     let activeIdx = 0;
-    const probeY = window.scrollY + window.innerHeight * 0.35;
-    sections.forEach((sec, i) => {
-      const anchor = sec.closest(".cd-pin-track") || sec;
-      if (anchor.offsetTop <= probeY) activeIdx = i;
-    });
-    if (railNum) railNum.textContent = `0${activeIdx + 1}`;
-    railDots.forEach((a, i) => a.classList.toggle("is-active", i === activeIdx));
+    const probeY = y + metrics.vh * 0.35;
+    for (let i = 0; i < metrics.sectionTops.length; i++) {
+      if (metrics.sectionTops[i] <= probeY) activeIdx = i;
+    }
+    if (activeIdx !== lastActiveIdx) {
+      lastActiveIdx = activeIdx;
+      if (railNum) railNum.textContent = `0${activeIdx + 1}`;
+      railDots.forEach((a, i) => a.classList.toggle("is-active", i === activeIdx));
+    }
+
+    let keepGoing = Math.abs(targetGlobal - curGlobalP) > 0.001;
 
     if (isPinActive()) {
-      // Continuous horizontal glide rail inside pinned #architecture
       if (archTrack) {
-        const targetP = trackProgress(archTrack);
-        curArchP += (targetP - curArchP) * 0.14;
+        const tp = prog(y, metrics.archTop, metrics.archTravel);
+        curArchP = curArchP < 0 ? tp : curArchP + (tp - curArchP) * 0.18;
+        if (Math.abs(tp - curArchP) > 0.0008) keepGoing = true;
         if (archRail) archRail.style.setProperty("--arch-p", curArchP.toFixed(4));
         if (archBar) archBar.style.setProperty("--pin-p", curArchP.toFixed(3));
-
-        // Word-by-word illumination completes smoothly across first 45% of pinned travel
-        const words = document.querySelectorAll(".cd-lit-word");
-        if (words.length) {
-          const litProg = Math.min(1, curArchP * 2.2 + 0.18);
-          words.forEach((w, i) => {
-            const thresh = i / Math.max(1, words.length);
-            const lit = Math.max(0.18, Math.min(1, (litProg - thresh) * 6 + 0.18));
-            w.style.setProperty("--lit", lit.toFixed(2));
-          });
+        if (archInner) {
+          archInner.style.setProperty("--stage-rx", `${((0.5 - curArchP) * 2.4).toFixed(2)}deg`);
+          archInner.style.setProperty("--stage-ry", `${((curArchP - 0.5) * 3.8).toFixed(2)}deg`);
         }
 
+        const litProg = Math.min(1, curArchP * 2.2 + 0.18);
+        if (cachedLitWords.length && Math.abs(litProg - lastLitProg) > 0.005) {
+          lastLitProg = litProg;
+          const n = cachedLitWords.length;
+          for (let i = 0; i < n; i++) {
+            const lit = Math.max(0.18, Math.min(1, (litProg - i / n) * 6 + 0.18));
+            cachedLitWords[i].style.opacity = lit.toFixed(2);
+          }
+        }
         const idx = curArchP < 0.33 ? 0 : curArchP < 0.67 ? 1 : 2;
         if (idx !== lastArchIdx) {
           lastArchIdx = idx;
           selectTabIndex(".cd-ws-tab", idx);
         }
-        const inner = archTrack.querySelector(".cd-stage-3d__inner");
-        if (inner) {
-          const rx = (0.5 - curArchP) * 2.8;
-          const ry = (curArchP - 0.5) * 4.2;
-          inner.style.setProperty("--stage-rx", `${rx.toFixed(2)}deg`);
-          inner.style.setProperty("--stage-ry", `${ry.toFixed(2)}deg`);
-        }
       }
 
-      // Models 3D sweeping arc
       if (modelsTrack) {
-        const targetP = trackProgress(modelsTrack);
-        curModelsP += (targetP - curModelsP) * 0.13;
+        const tp = prog(y, metrics.modelsTop, metrics.modelsTravel);
+        curModelsP = curModelsP < 0 ? tp : curModelsP + (tp - curModelsP) * 0.18;
+        if (Math.abs(tp - curModelsP) > 0.0008) keepGoing = true;
         modelsTrack.style.setProperty("--models-p", curModelsP.toFixed(4));
         modelsTrack.style.setProperty("--models-arc", Math.sin(curModelsP * Math.PI).toFixed(4));
       }
 
-      // Continuous cross-fade + depth slide inside pinned #status
       if (statusTrack && statusPanels.length === 3) {
-        const targetP = trackProgress(statusTrack);
-        curStatusP += (targetP - curStatusP) * 0.14;
-        statusPanels.forEach((panel, i) => {
+        const tp = prog(y, metrics.statusTop, metrics.statusTravel);
+        curStatusP = curStatusP < 0 ? tp : curStatusP + (tp - curStatusP) * 0.18;
+        if (Math.abs(tp - curStatusP) > 0.0008) keepGoing = true;
+        for (let i = 0; i < 3; i++) {
+          const panel = statusPanels[i];
           panel.hidden = false;
-          const center = i / 2;
-          const dist = (curStatusP - center) * 2.4;
+          const dist = (curStatusP - i / 2) * 2.4;
           const op = Math.max(0, 1 - Math.abs(dist) * 1.45);
-          const y = -dist * 34;
-          panel.style.setProperty("--tr-op", op.toFixed(3));
-          panel.style.setProperty("--tr-y", `${y.toFixed(1)}px`);
+          panel.style.opacity = op.toFixed(3);
+          panel.style.transform = `translate3d(0, ${(-dist * 28).toFixed(1)}px, 0)`;
           panel.classList.toggle("is-live", op > 0.45);
-        });
+        }
         const idx = curStatusP < 0.34 ? 0 : curStatusP < 0.68 ? 1 : 2;
         if (idx !== lastStatusIdx) {
           lastStatusIdx = idx;
@@ -804,9 +743,21 @@ function initScrollChoreography() {
       }
     }
 
-    requestAnimationFrame(frame);
+    if (keepGoing) {
+      rafPending = true;
+      requestAnimationFrame(tick);
+    }
   };
-  requestAnimationFrame(frame);
+
+  const schedule = () => {
+    if (!rafPending) {
+      rafPending = true;
+      requestAnimationFrame(tick);
+    }
+  };
+  window.addEventListener("scroll", schedule, { passive: true });
+  window.addEventListener("resize", schedule, { passive: true });
+  schedule();
 }
 
 function initCardSpecularTilt() {

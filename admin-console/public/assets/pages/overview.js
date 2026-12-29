@@ -37,7 +37,7 @@ export default async function (ctx) {
     h("div", { class: "grid g-main" },
       card("近 7 天收支", series(w.daily, "day", [{ k: "revenue", l: "收入", c: "var(--c1)" }, { k: "cost", l: "成本", c: "var(--c3)" }, { k: "profit", l: "淨利", c: "var(--c2)", type: "line" }], { label: "近 7 天收支" }),
         { sub: `收入 ${usd(w.revenueUsd)} · 手續費 ${usd(w.feesUsd)} · 成本 ${usd(w.costUsd)} · 淨利 ${usd(w.profitUsd)}`, actions: h("a", { href: "#/finance?range=7d" }, "查看明細") }),
-      card("上游額度", d.accounts.length ? h("div", { class: "list" }, d.accounts.map((a) => h("div", { style: { display: "grid", gap: "6px" } },
+      card("上游額度", d.accounts.length ? h("div", { class: "list" }, d.accounts.map((a) => h("div", { class: "quota-item" },
         h("div", { class: "row between" }, h("a", { href: `#/upstream?account=${a.id}` }, a.label), h("b", { class: `num ${toneClass(pctTone(a.remainingPct))}` }, pctText(a.remainingPct))),
         meter(a.remainingPct),
         h("div", { class: "row sm-t faint" }, a.state !== "active" ? channelPill(a.state) : null, pill(...SOURCE[a.source === "live" ? "live" : "estimate"]), a.source === "live" ? null : confPill(a.confidence), ["stale", "error"].includes(a.liveState) ? pill(...LIVE_STATE[a.liveState]) : null, a.limiting === "short" ? pill("5 小時額度", "warn") : null, a.resetsAt ? `${until(a.resetsAt)}重置` : "重置時間未知")))) : empty("尚未建立上游帳號"),

@@ -41,8 +41,8 @@ export const STATUS = { ok: ["運作正常", "ok"], degraded: ["部分降級", "
 
 export function statusHero(st, extra) {
   const [label, tone] = STATUS[st.state] || STATUS.unknown;
-  return h("div", { class: "status-hero" }, h("div", { class: `status-orb ${tone}` }),
-    h("div", { class: "grow" }, h("div", { style: { fontSize: "18px", fontWeight: 650 } }, label),
+  return h("div", { class: "status-hero" }, h("div", { class: `status-orb ${tone}`, "aria-hidden": "true" }),
+    h("div", { class: "grow" }, h("div", { class: "status-title" }, label),
       h("div", { class: "muted sm-t" }, st.latest ? `${st.realCompletion ? "最近一次真實請求探測" : "最近一次探測"}：${ago(st.latest.at)}（${time(st.latest.at)} HKT）· ${int(st.latest.ms)} ms` : "尚未收到探測結果")),
     extra);
 }

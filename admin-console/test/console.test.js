@@ -127,6 +127,7 @@ describe("admin email login", () => {
       const saved = await guest("POST", "/login/email/password", { password: "new-owner-password" });
       assert.equal(saved.status, 200);
       assert.equal(saved.json.totpRequired, true);
+      assert.equal(saved.json.totpEnroll, false);
       assert.equal((await guest("POST", "/login", { username: "kyle", password: "correct-horse-battery", totp: totpCode(totp.json.secret, step + 1) })).status, 401);
       assert.equal((await guest("POST", "/login", { username: "kyle", password: "new-owner-password" })).json.error, "totp_required");
       assert.equal((await guest("POST", "/login", { username: "kyle", password: "new-owner-password", totp: totpCode(totp.json.secret, step + 1) })).status, 200);
@@ -144,6 +145,47 @@ describe("admin email login", () => {
       const c = f.client();
       assert.equal((await c("POST", "/login/email/start", { email: allowed })).status, 200);
       assert.equal(f.calls.filter((x) => x.path === "/emails").length, 1);
+    } finally { f.close(); }
+  });
+
+  test("email setup shows authenticator enrollment when the owner has not bound one", async () => {
+    const f = await fixture({ CD_ADMIN_REQUIRE_TOTP: "1" });
+    try {
+      await f.app.auth.createOperator({ username: "kyle", role: "owner", password: "correct-horse-battery" });
+      const signed = f.client();
+      assert.equal((await signed("POST", "/login", { username: "kyle", password: "correct-horse-battery" })).status, 200);
+      const old = await signed("POST", "/me/totp/begin", { password: "correct-horse-battery" });
+      const step = Math.floor(Date.now() / 30000);
+      assert.equal((await signed("POST", "/me/totp/enable", { code: totpCode(old.json.secret, step) })).status, 200);
+      f.app.store.db.prepare("UPDATE operators SET totp_bound = 0 WHERE username = 'kyle'").run();
+
+      const guest = f.client();
+      assert.equal((await guest("POST", "/login/email/start", { email: allowed })).status, 200);
+      const verified = await guest("POST", "/login/email/verify", { email: allowed, code: mailCode(f) });
+      assert.equal(verified.json.totpEnroll, true);
+      assert.equal(verified.json.totpRequired, false);
+      const saved = await guest("POST", "/login/email/password", { password: "new-owner-password" });
+      assert.equal(saved.status, 200);
+      assert.equal(saved.json.totpEnroll, true);
+      assert.equal(saved.json.setup, undefined);
+      assert.equal((await guest("GET", "/session")).status, 401);
+      const begun = await guest("POST", "/login/email/totp/begin", {});
+      assert.equal(begun.status, 200);
+      assert.match(begun.json.secret, /^[A-Z2-7]+$/);
+      assert.match(begun.json.uri, /^otpauth:\/\/totp\//);
+      assert.equal((await guest("POST", "/login/email/totp/enable", { code: "000000" })).json.error, "invalid_totp");
+      const enabled = await guest("POST", "/login/email/totp/enable", { code: totpCode(begun.json.secret, Math.floor(Date.now() / 30000)) });
+      assert.equal(enabled.status, 200);
+      assert.equal((await guest("GET", "/session")).status, 200);
+      assert.equal((await guest("GET", "/session")).json.needsTotp, false);
+      const later = f.client();
+      assert.equal((await later("POST", "/login", { username: "kyle", password: "new-owner-password" })).json.error, "totp_required");
+      assert.equal((await later("POST", "/login", { username: "kyle", password: "new-owner-password", totp: totpCode(old.json.secret, step + 1) })).status, 401);
+      assert.equal((await later("POST", "/login", { username: "kyle", password: "new-owner-password", totp: totpCode(begun.json.secret, Math.floor(Date.now() / 30000) + 1) })).status, 200);
+      const audit = JSON.stringify(f.app.store.listAudit({ q: "auth." }));
+      assert.equal(audit.includes(begun.json.secret), false);
+      assert.equal(audit.includes(old.json.secret), false);
+      assert.equal(audit.includes("new-owner-password"), false);
     } finally { f.close(); }
   });
 

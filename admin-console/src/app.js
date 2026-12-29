@@ -1102,13 +1102,22 @@ export function createApp(cfg) {
       const body = await readBody(req, 8192);
       const r = await auth.verifyEmailLogin(body, { ip });
       res.setHeader("Set-Cookie", auth.emailSetupCookie(r.setup, 600));
-      return send(res, 200, { username: r.username, totpRequired: r.totpRequired });
+      return send(res, 200, { username: r.username, totpRequired: r.totpRequired, totpEnroll: r.totpEnroll });
     }
     if (api === "/login/email/password" && req.method === "POST") {
       const body = await readBody(req, 8192);
       const r = await auth.setPasswordFromEmail(readCookie(req.headers.cookie, EMAIL_SETUP_COOKIE), body.password, { ip });
-      res.setHeader("Set-Cookie", auth.emailSetupCookie("", 0));
-      return send(res, 200, r);
+      res.setHeader("Set-Cookie", r.totpEnroll ? auth.emailSetupCookie(r.setup, 600) : auth.emailSetupCookie("", 0));
+      return send(res, 200, { username: r.username, totpRequired: r.totpRequired, totpEnroll: r.totpEnroll });
+    }
+    if (api === "/login/email/totp/begin" && req.method === "POST") {
+      return send(res, 200, auth.beginEmailTotp(readCookie(req.headers.cookie, EMAIL_SETUP_COOKIE), { ip }));
+    }
+    if (api === "/login/email/totp/enable" && req.method === "POST") {
+      const body = await readBody(req, 8192);
+      const r = auth.enableEmailTotp(readCookie(req.headers.cookie, EMAIL_SETUP_COOKIE), body.code, { ip, userAgent: req.headers["user-agent"] });
+      res.setHeader("Set-Cookie", [auth.cookie(r.token, Math.round(cfg.sessionHours * 3600)), auth.emailSetupCookie("", 0)]);
+      return send(res, 200, { operator: r.operator, csrf: r.csrf });
     }
     if (api === "/bootstrap" && req.method === "GET") return send(res, 200, { ready: auth.hasOperators(), emailLogin: true });
 

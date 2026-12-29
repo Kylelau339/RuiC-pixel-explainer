@@ -99,6 +99,7 @@ export function publicOperator(op) {
     displayName: op.display_name || op.username,
     role: op.role,
     totp: Boolean(op.totp_secret),
+    totpBound: Boolean(op.totp_bound),
     disabled: Boolean(op.disabled),
     createdAt: op.created_at,
     lastLoginAt: op.last_login_at,
@@ -194,6 +195,7 @@ export function createAuth(store, cfg) {
     clear(k);
   }
   const needsTotp = (op) => Boolean(cfg.requireTotp && roleAtLeast(op.role, "operator") && !op.totp_secret);
+  const needsEmailEnroll = (op) => Boolean(cfg.requireTotp && roleAtLeast(op.role, "operator") && !op.totp_bound);
 
   async function finishLogin({ password, totp }, meta, name, ipKey, userKey) {
     const op = byName(name);
@@ -262,7 +264,7 @@ export function createAuth(store, cfg) {
       db.prepare("UPDATE operators SET role = ?, disabled = ?, display_name = ?, password_hash = ? WHERE id = ?").run(
         role, disabled, patch.displayName != null ? str(patch.displayName, 60) || op.username : op.display_name, hash, op.id,
       );
-      if (patch.resetTotp) db.prepare("UPDATE operators SET totp_secret = NULL, totp_pending = NULL WHERE id = ?").run(op.id);
+      if (patch.resetTotp) db.prepare("UPDATE operators SET totp_secret = NULL, totp_pending = NULL, totp_bound = 0 WHERE id = ?").run(op.id);
       if (disabled || patch.password || patch.resetTotp || role !== op.role) auth.revokeAll(op.id);
       return publicOperator(byId(op.id));
     },
@@ -370,7 +372,7 @@ export function createAuth(store, cfg) {
       refund(ipKey, 10);
       clear(emailKey);
       store.audit({ operator: op.username, action: "auth.email_verify", ip: meta.ip });
-      return { setup, username: op.username, totpRequired: Boolean(op.totp_secret) };
+      return { setup, username: op.username, totpRequired: Boolean(op.totp_secret) && !needsEmailEnroll(op), totpEnroll: needsEmailEnroll(op) };
     },
     emailSetup(token) {
       if (!token || token.length > 100) return null;
@@ -378,17 +380,72 @@ export function createAuth(store, cfg) {
       if (!row || row.expires_at < Date.now()) return null;
       const op = byId(row.operator_id);
       if (!op || op.disabled || op.username.toLowerCase() !== LOGIN_OWNER) return null;
-      return { challengeId: row.id, operator: op };
+      return { challengeId: row.id, operator: op, passwordSet: Boolean(row.password_set) };
     },
     async setPasswordFromEmail(token, password, meta) {
       const pending = auth.emailSetup(token);
       if (!pending) throw new HttpError(401, "email_setup_required", "請先完成電郵驗證");
       const next = checkPasswordPolicy(password);
       db.prepare("UPDATE operators SET password_hash = ? WHERE id = ?").run(await hashPassword(next), pending.operator.id);
-      db.prepare("UPDATE email_challenges SET used_at = ? WHERE id = ?").run(Date.now(), pending.challengeId);
       auth.revokeAll(pending.operator.id);
       store.audit({ operator: pending.operator.username, action: "auth.email_password", ip: meta.ip });
-      return { username: pending.operator.username, totpRequired: Boolean(pending.operator.totp_secret) };
+      const op = byId(pending.operator.id);
+      if (needsEmailEnroll(op)) {
+        db.prepare("UPDATE email_challenges SET password_set = 1 WHERE id = ?").run(pending.challengeId);
+        return { username: op.username, totpRequired: false, totpEnroll: true, setup: token };
+      }
+      db.prepare("UPDATE email_challenges SET used_at = ?, password_set = 1 WHERE id = ?").run(Date.now(), pending.challengeId);
+      return { username: op.username, totpRequired: Boolean(op.totp_secret), totpEnroll: false };
+    },
+    beginEmailTotp(token, meta) {
+      const pending = auth.emailSetup(token);
+      if (!pending || !pending.passwordSet) throw new HttpError(401, "email_setup_required", "請先完成電郵驗證");
+      const op = pending.operator;
+      if (!needsEmailEnroll(op)) throw bad("totp_already_bound", "此帳號已綁定驗證器");
+      const ipKey = `ip:${meta.ip}`;
+      throttle(ipKey);
+      fail(ipKey, 10);
+      const secret = b32encode(randomBytes(20));
+      db.prepare("UPDATE operators SET totp_pending = ? WHERE id = ?").run(seal(secret), op.id);
+      refund(ipKey, 10);
+      store.audit({ operator: op.username, action: "auth.email_totp_begin", ip: meta.ip });
+      const label = encodeURIComponent(`CacheDeep Ops:${op.username}`);
+      return { secret, uri: `otpauth://totp/${label}?secret=${secret}&issuer=CacheDeep%20Ops` };
+    },
+    enableEmailTotp(token, code, meta) {
+      const pending = auth.emailSetup(token);
+      if (!pending || !pending.passwordSet) throw new HttpError(401, "email_setup_required", "請先完成電郵驗證");
+      const op = byId(pending.operator.id);
+      if (!needsEmailEnroll(op)) throw bad("totp_already_bound", "此帳號已綁定驗證器");
+      const ipKey = `ip:${meta.ip}`;
+      const userKey = `et:${op.id}|${meta.ip}`;
+      throttle(ipKey);
+      throttle(userKey);
+      fail(ipKey, 10);
+      fail(userKey, 5);
+      const step = op?.totp_pending ? matchTotp(open(op.totp_pending), code) : 0;
+      if (!step) {
+        store.audit({ operator: op.username, action: "auth.email_totp_enable", ok: false, ip: meta.ip });
+        throw bad("invalid_totp", "驗證碼不正確");
+      }
+      db.prepare("UPDATE operators SET totp_secret = totp_pending, totp_pending = NULL, totp_last_step = ?, totp_bound = 1 WHERE id = ?").run(step, op.id);
+      db.prepare("UPDATE email_challenges SET used_at = ? WHERE id = ?").run(Date.now(), pending.challengeId);
+      refund(ipKey, 10);
+      clear(userKey);
+      store.audit({ operator: op.username, action: "auth.totp_enable", ip: meta.ip });
+      return auth.openSession(op.id, meta);
+    },
+    openSession(opId, meta) {
+      const token = randomBytes(32).toString("base64url");
+      const csrf = randomBytes(24).toString("base64url");
+      const now = Date.now();
+      db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(now);
+      db.prepare("INSERT INTO sessions(id, operator_id, csrf, ip, user_agent, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(
+        sha(token), opId, csrf, meta.ip, str(meta.userAgent, 200), now, now, now + cfg.sessionHours * 3600000,
+      );
+      db.prepare("UPDATE operators SET last_login_at = ? WHERE id = ?").run(now, opId);
+      store.audit({ operator: byId(opId).username, action: "auth.login", ip: meta.ip });
+      return { token, csrf, operator: publicOperator(byId(opId)) };
     },
     session(token, { background = false } = {}) {
       if (!token || token.length > 100) return null;
@@ -459,13 +516,13 @@ export function createAuth(store, cfg) {
       const op = byId(opId);
       const step = op?.totp_pending ? matchTotp(open(op.totp_pending), code) : 0;
       if (!step) throw bad("invalid_totp", "驗證碼不正確");
-      db.prepare("UPDATE operators SET totp_secret = totp_pending, totp_pending = NULL, totp_last_step = ? WHERE id = ?").run(step, opId);
+      db.prepare("UPDATE operators SET totp_secret = totp_pending, totp_pending = NULL, totp_last_step = ?, totp_bound = 1 WHERE id = ?").run(step, opId);
     },
     async disableTotp(opId, password, currentCode) {
       const op = await auth.confirmPassword(opId, password);
       if (cfg.requireTotp && roleAtLeast(op.role, "operator")) throw bad("totp_mandatory", "此權限必須保留兩步驗證");
       if (op.totp_secret) useTotp(op, currentCode);
-      db.prepare("UPDATE operators SET totp_secret = NULL, totp_pending = NULL WHERE id = ?").run(opId);
+      db.prepare("UPDATE operators SET totp_secret = NULL, totp_pending = NULL, totp_bound = 0 WHERE id = ?").run(opId);
     },
     cookie(token, maxAgeSec) {
       return [

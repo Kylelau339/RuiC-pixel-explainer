@@ -73,11 +73,14 @@ function loginView(message, ready = true) {
   const newPass = h("input", { name: "new-password", type: "password", autocomplete: "new-password" });
   const newPass2 = h("input", { name: "confirm-password", type: "password", autocomplete: "new-password" });
   const emailTotp = h("input", { name: "email-totp", inputmode: "numeric", autocomplete: "one-time-code", maxlength: 6, placeholder: "6 位數字" });
+  const enrollCode = h("input", { name: "enroll-totp", inputmode: "numeric", autocomplete: "one-time-code", maxlength: 6, placeholder: "6 位數字" });
   let emailStep = "email";
   let savedPassword = "";
   let passwordSaved = false;
   let saveAttempted = false;
   let totpRequired = true;
+  let totpEnroll = false;
+  let enrollSetup = null;
   let ownerName = "kyle";
   const emailSubmit = h("button", { type: "submit", class: "btn primary block" }, "寄送驗證碼");
   const emailHint = h("p", { class: "muted" }, "輸入獲授權的電郵，我們會寄送一次性驗證碼。信件不會包含密碼。");
@@ -88,6 +91,7 @@ function loginView(message, ready = true) {
     newPass.required = emailStep === "password" && !passwordSaved;
     newPass2.required = emailStep === "password" && !passwordSaved;
     emailTotp.required = emailStep === "totp";
+    enrollCode.required = emailStep === "enroll";
     if (emailStep === "email") {
       emailSubmit.textContent = "寄送驗證碼";
       emailHint.textContent = "輸入獲授權的電郵，我們會寄送一次性驗證碼。信件不會包含密碼。";
@@ -105,6 +109,15 @@ function loginView(message, ready = true) {
         h("label", { class: "field" }, h("span", {}, "新密碼"), newPass),
         h("label", { class: "field" }, h("span", {}, "確認新密碼"), newPass2),
       ]);
+    } else if (emailStep === "enroll") {
+      emailSubmit.textContent = "啟用兩步驗證";
+      emailHint.textContent = "請用驗證器掃描 QR 碼，或手動輸入金鑰，再填入顯示的 6 位驗證碼。之後登入仍需要此驗證碼。";
+      mount(emailFields,
+        h("p", { class: "muted" }, "此帳號還沒有你可使用的驗證器。設定完成前無法進入營運台。"),
+        enrollSetup ? qrSvg(enrollSetup.uri) : null,
+        enrollSetup ? h("div", { class: "secret mono" }, enrollSetup.secret) : null,
+        enrollSetup ? h("div", { class: "row" }, btn("複製金鑰", () => copy(enrollSetup.secret), { sm: true }), h("a", { class: "btn sm", href: enrollSetup.uri }, "在驗證器開啟")) : null,
+        h("label", { class: "field" }, h("span", {}, "驗證碼"), enrollCode));
     } else {
       emailSubmit.textContent = "登入營運台";
       emailHint.textContent = "密碼已更新。請輸入驗證器上的兩步驗證碼。之後登入仍需要此驗證碼。";
@@ -127,6 +140,7 @@ function loginView(message, ready = true) {
           const r = await api("/login/email/verify", { method: "POST", body: { email: email.value.trim(), code: emailCode.value.trim() } });
           ownerName = r.username || ownerName;
           totpRequired = Boolean(r.totpRequired);
+          totpEnroll = Boolean(r.totpEnroll);
           emailStep = "password";
           renderEmailFields();
           newPass.focus();
@@ -140,17 +154,30 @@ function loginView(message, ready = true) {
               const r = await api("/login/email/password", { method: "POST", body: { password: savedPassword } });
               ownerName = r.username || ownerName;
               totpRequired = Boolean(r.totpRequired);
+              totpEnroll = Boolean(r.totpEnroll);
               passwordSaved = true;
             } catch (ex) {
               // A lost success response clears the setup cookie. Do not probe /login:
               // a password that was never saved would count as a failed owner login.
               if (!(retryAfterSave && ex.code === "email_setup_required")) throw ex;
+              try {
+                enrollSetup = await api("/login/email/totp/begin", { method: "POST", body: {} });
+                totpEnroll = true;
+                totpRequired = false;
+              } catch (beginEx) {
+                if (beginEx.code !== "totp_already_bound" && beginEx.code !== "email_setup_required") throw ex;
+              }
               passwordSaved = true;
             }
             newPass.value = "";
             newPass2.value = "";
           }
-          if (totpRequired) {
+          if (totpEnroll) {
+            enrollSetup = await api("/login/email/totp/begin", { method: "POST", body: {} });
+            emailStep = "enroll";
+            renderEmailFields();
+            enrollCode.focus();
+          } else if (totpRequired) {
             emailStep = "totp";
             renderEmailFields();
             emailTotp.focus();
@@ -164,6 +191,11 @@ function loginView(message, ready = true) {
             savedPassword = "";
             await boot();
           }
+        } else if (emailStep === "enroll") {
+          await api("/login/email/totp/enable", { method: "POST", body: { code: enrollCode.value.trim() } });
+          savedPassword = "";
+          enrollSetup = null;
+          await boot();
         } else {
           await api("/login", { method: "POST", body: { username: ownerName, password: savedPassword, totp: emailTotp.value.trim() } });
           savedPassword = "";

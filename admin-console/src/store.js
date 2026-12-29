@@ -108,6 +108,7 @@ export function openStore(dataDir) {
   db.exec(`UPDATE idempotency SET result = '{"codes":[],"replayed":true}' WHERE key LIKE '%:/redemptions:%' AND result LIKE '%"codes":["%'`);
   if (!db.prepare("PRAGMA table_info(notifications)").all().some((c) => c.name === "link")) db.exec("ALTER TABLE notifications ADD COLUMN link TEXT NOT NULL DEFAULT ''");
   if (!db.prepare("PRAGMA table_info(operators)").all().some((c) => c.name === "email")) db.exec("ALTER TABLE operators ADD COLUMN email TEXT NOT NULL DEFAULT ''");
+  if (!db.prepare("PRAGMA table_info(operators)").all().some((c) => c.name === "totp_bound")) db.exec("ALTER TABLE operators ADD COLUMN totp_bound INTEGER NOT NULL DEFAULT 0");
   db.exec(`
     CREATE TABLE IF NOT EXISTS email_challenges (
       id TEXT PRIMARY KEY,
@@ -119,10 +120,12 @@ export function openStore(dataDir) {
       created_at INTEGER NOT NULL,
       expires_at INTEGER NOT NULL,
       verified_at INTEGER,
-      used_at INTEGER
+      used_at INTEGER,
+      password_set INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS email_challenges_email ON email_challenges(email, created_at);
   `);
+  if (!db.prepare("PRAGMA table_info(email_challenges)").all().some((c) => c.name === "password_set")) db.exec("ALTER TABLE email_challenges ADD COLUMN password_set INTEGER NOT NULL DEFAULT 0");
 
   const getDocStmt = db.prepare("SELECT value FROM docs WHERE name = ?");
   const putDocStmt = db.prepare(

@@ -1,19 +1,15 @@
 <!DOCTYPE html>
-<!-- cachedeep-web next-export 2026-11-23T09:10:20.066Z api144-od-subpage -->
-
-<!-- cachedeep api144-od-subpage -->
-<html lang="zh-Hant" data-theme="paper" data-brand="CacheDeep" data-stamp="api144-status-od">
+<html lang="zh-Hant" data-brand="CacheDeep" data-stamp="v2-status-02" data-cd-theme="dark" data-cd-page="status" data-cd-lang-owner="next">
   <head>
-    <!-- Google Tag Manager -->
     <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-M3LJ8TJK"></script>
     <script>
       window.dataLayer = window.dataLayer || [];
       function gtag(){dataLayer.push(arguments);}
-      gtag('js', new Date());
+      gtag("js", new Date());
     </script>
-    <!-- End Google Tag Manager -->
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0b0d0c" />
     <title>CacheDeep · 服務狀態｜deepseek-v4.1-flash、kimi-k3.2-flash</title>
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <meta name="description" content="CacheDeep 服務狀態：deepseek-v4.1-flash 與 kimi-k3.2-flash 即時健康檢查與近 90 日可用性。開啟本頁本身不算通過。" />
@@ -34,158 +30,223 @@
     <link rel="icon" href="/favicon.svg?v=cd-b1" type="image/svg+xml" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800;900&family=Inter:wght@300;400;500;600&family=Noto+Serif+TC:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;1,400;1,500;1,600;1,700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/volt/od-chrome.css?v=api144" />
-    <link rel="stylesheet" href="/volt/od-subpage.css?v=api144-02" />
-    <style>
-      .od-sub .cd-status_bar[hidden] { display: none; }
-      .od-sub .cd-status_bar li { display: flex; flex: 1 1 0; min-width: 0; }
-    </style>
+    <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+TC:wght@300;400;500;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
-    <script type="module" src="/volt/overlay.js?v=od-status-02"></script>
+    <link rel="stylesheet" href="/volt/cd-next.css?v=v2-01" />
+    <script>
+      try {
+        var t = localStorage.getItem("cachedeep-next-theme");
+        if (t === "light" || t === "dark") document.documentElement.setAttribute("data-cd-theme", t);
+      } catch (e) {}
+    </script>
     <script type="module" src="/volt/site-announce.js?v=passes-01"></script>
     <script type="module" src="/volt/status-page.js?v=od-status-02"></script>
+    <script type="module" src="/volt/cd-next-shell.js?v=v2-01"></script>
   </head>
-  <body class="od-chrome od-sub cd-status">
-    <!-- Google Tag Manager (noscript) -->
-    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-M3LJ8TJK" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
-    <!-- End Google Tag Manager (noscript) -->
+  <body class="cd-next cd-status">
+    <a class="cd-skip" href="#main" data-next-i18n="nav.skip">跳至主要內容</a>
+    <canvas id="cd-mesh" aria-hidden="true"></canvas>
+    <div class="cd-pointer-glow" aria-hidden="true"></div>
 
-    <header class="od-topnav" data-api144-chrome>
-      <div class="od-topnav-inner">
-        <a class="od-brand" href="/"><span class="od-brand-mark">C</span><span>CacheDeep</span></a>
-        <nav aria-label="主要">
-          <a href="/">首頁</a>
-          <a href="/docs/">文件</a>
-          <a href="/pricing/">定價</a>
-          <a href="/status/" aria-current="page">狀態</a>
-          <a href="/deepselect/">DeepSelect</a>
-        </nav>
-        <a class="od-cta" href="/console/">控制台</a>
+    <header class="cd-nav">
+      <div class="cd-nav__inner">
+        <a class="cd-brand" href="/" aria-label="CacheDeep">
+          <svg viewBox="0 0 40 20" fill="none" aria-hidden="true">
+            <path d="M4 16L10 4H19L17 8H12.5L10.5 12H15L13 16H4Z" fill="currentColor" />
+            <path d="M22 4H33L36 10L30 16H19L22 4ZM25.2 8L24.2 12H28.3L31 10L29.5 8H25.2Z" fill="var(--accent)" />
+          </svg>
+          <span>CacheDeep</span>
+        </a>
+        <div class="cd-nav__right">
+          <ul class="cd-nav__links">
+            <li><a class="cd-nav__link" href="/" data-next-i18n="nav.home">總覽</a></li>
+            <li><a class="cd-nav__link" href="/docs/#models" data-next-i18n="nav.models">模型</a></li>
+            <li><a class="cd-nav__link" href="/pricing/" data-next-i18n="nav.pricing">定價</a></li>
+            <li><a class="cd-nav__link" href="/status/" aria-current="page" data-next-i18n="nav.status">狀態</a></li>
+            <li><a class="cd-nav__link" href="/docs/" data-next-i18n="nav.docs">文件</a></li>
+          </ul>
+          <span class="cd-nav__promo" data-cd-promo-hitfree hidden></span>
+          <span class="cd-nav__divider" aria-hidden="true"></span>
+          <button class="cd-rocker" type="button" role="switch" aria-checked="false" data-cd-theme-toggle aria-label="Switch theme">
+            <span class="cd-rocker__thumb"></span>
+          </button>
+          <div class="cd-lang-switch" role="group" aria-label="Language">
+            <button type="button" data-cd-lang="zh-Hant" aria-pressed="true">繁</button>
+            <button type="button" data-cd-lang="zh-Hans" aria-pressed="false">简</button>
+            <button type="button" data-cd-lang="en" aria-pressed="false">EN</button>
+          </div>
+          <a class="cd-btn cd-btn--primary cd-nav__cta" href="/console/?auth=signup">
+            <span data-next-i18n="nav.console">免費開始</span>
+            <span class="cd-btn__arrow" aria-hidden="true">→</span>
+          </a>
+          <button class="cd-menu-btn" type="button" data-cd-menu-open aria-expanded="false" aria-controls="cdMenuOverlay">
+            <span data-next-i18n="nav.menu">選單</span>
+            <span class="cd-menu-btn__bars" aria-hidden="true"><i></i><i></i></span>
+          </button>
+        </div>
       </div>
     </header>
 
-    <main class="od-shell">
-      <p class="od-kicker">Status</p>
-      <p class="od-meta">
-        deepseek-v4.1-flash · kimi-k3.2-flash · 近 90 日
-        <span class="od-lang" role="group" aria-label="Language">
-          <button type="button" data-cd-lang="zh-Hant">繁</button>
-          <button type="button" data-cd-lang="zh-Hans">简</button>
-          <button type="button" data-cd-lang="en">EN</button>
-        </span>
-      </p>
-
-      <div
-        class="cd-status_banner"
-        id="overallBanner"
-        data-overall="none"
-        role="status"
-        aria-live="polite"
-      >
-        <h1 id="overallTitle" data-i18n="status.loading.title">載入中…</h1>
-        <p id="overallLead" data-i18n="status.loading.lead">正在讀取服務狀態與近 90 日紀錄。</p>
+    <div class="cd-menu-overlay" id="cdMenuOverlay" aria-hidden="true">
+      <div class="cd-menu-overlay__top">
+        <a class="cd-brand" href="/">CacheDeep</a>
+        <button class="cd-menu-overlay__close" type="button" data-cd-menu-close data-next-i18n="nav.close">關閉</button>
       </div>
-
-      <section class="cd-status_section" aria-labelledby="svcHeading">
-        <div class="cd-status_section-head">
-          <h2 id="svcHeading" data-i18n="status.heading">服務狀態</h2>
-          <p class="cd-status_range" id="rangeLabel" data-i18n="status.range.default">近 90 日</p>
-        </div>
-
-        <div class="cd-status_service">
-          <div class="cd-status_service-top">
-            <div class="cd-status_service-id">
-              <span class="cd-status_check" id="modelCheck" data-state="none" aria-hidden="true">
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M3.5 8.2 6.6 11.2 12.5 4.8" />
-                </svg>
-              </span>
-              <div>
-                <h3>deepseek-v4.1-flash</h3>
-                <p class="cd-status_meta" data-i18n="status.meta.model">模型服務</p>
-              </div>
-            </div>
-            <p class="cd-status_uptime" id="uptimeLabel">
-              <span data-i18n="status.uptime">可用性</span> <strong id="uptimePct">—</strong>
-            </p>
+      <ul class="cd-menu-overlay__links">
+        <li><a href="/" data-next-i18n="nav.home">總覽</a></li>
+        <li><a href="/docs/#models" data-next-i18n="nav.models">模型</a></li>
+        <li><a href="/pricing/" data-next-i18n="nav.pricing">定價</a></li>
+        <li><a href="/status/" aria-current="page" data-next-i18n="nav.status">狀態</a></li>
+        <li><a href="/docs/" data-next-i18n="nav.docs">文件</a></li>
+        <li><a href="/console/?auth=signup" data-next-i18n="foot.console">控制台</a></li>
+      </ul>
+      <div class="cd-menu-overlay__foot">
+        <div class="cd-menu-overlay__controls">
+          <button class="cd-rocker" type="button" role="switch" aria-checked="false" data-cd-theme-toggle aria-label="Switch theme">
+            <span class="cd-rocker__thumb"></span>
+          </button>
+          <div class="cd-lang-switch" role="group" aria-label="Language">
+            <button type="button" data-cd-lang="zh-Hant" aria-pressed="true">繁</button>
+            <button type="button" data-cd-lang="zh-Hans" aria-pressed="false">简</button>
+            <button type="button" data-cd-lang="en" aria-pressed="false">EN</button>
           </div>
-
-          <ul class="cd-status_bar" id="uptimeBar" aria-label="近 90 日每日狀態"></ul>
-          <ul class="cd-status_bar-legend" aria-hidden="true">
-            <li><span class="cd-status_swatch" data-state="ok"></span>正常</li>
-            <li><span class="cd-status_swatch" data-state="degraded"></span>降級</li>
-            <li><span class="cd-status_swatch" data-state="down"></span>中斷</li>
-            <li><span class="cd-status_swatch" data-state="none"></span>無資料</li>
-          </ul>
-          <p class="cd-status_empty" id="emptyNote" hidden data-i18n="status.empty">
-            暫無歷史；檢查後開始記錄。
-          </p>
         </div>
-        <div class="cd-status_service" id="kimiService" style="margin-top:32px">
-          <div class="cd-status_service-top">
-            <div class="cd-status_service-id">
-              <span class="cd-status_check" id="kimiCheck" data-state="none" aria-hidden="true">
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M3.5 8.2 6.6 11.2 12.5 4.8" />
-                </svg>
-              </span>
-              <div>
-                <h3>kimi-k3.2-flash</h3>
-                <p class="cd-status_meta" id="kimiMeta">模型服務</p>
-              </div>
-            </div>
-            <p class="cd-status_uptime" id="kimiUptimeLabel">
-              <span data-i18n="status.uptime">可用性</span> <strong id="kimiUptimePct">—</strong>
-            </p>
-          </div>
+        <a class="cd-mono" href="mailto:CacheDeep@outlook.com" style="font-size:12px;color:var(--ink-3)">CacheDeep@outlook.com</a>
+      </div>
+    </div>
 
-          <ul class="cd-status_bar" id="kimiUptimeBar" aria-label="近 90 日每日狀態"></ul>
-          <ul class="cd-status_bar-legend" aria-hidden="true">
-            <li><span class="cd-status_swatch" data-state="ok"></span>正常</li>
-            <li><span class="cd-status_swatch" data-state="degraded"></span>降級</li>
-            <li><span class="cd-status_swatch" data-state="down"></span>中斷</li>
-            <li><span class="cd-status_swatch" data-state="none"></span>無資料</li>
-          </ul>
-          <p class="cd-status_empty" id="kimiEmptyNote" hidden data-i18n="status.empty">
-            暫無歷史；檢查後開始記錄。
-          </p>
+    <main id="main">
+      <section class="cd-section cd-section--subhero">
+        <div class="cd-wrap">
+          <p class="cd-kicker">LIVE STATUS &amp; PROBES</p>
+          <div class="cd-status_banner" id="overallBanner" data-overall="none" role="status" aria-live="polite" style="margin-top:20px;margin-bottom:0">
+            <h1 id="overallTitle" data-i18n="status.loading.title">載入中…</h1>
+            <p id="overallLead" data-i18n="status.loading.lead">正在讀取服務狀態與近 90 日紀錄。</p>
+          </div>
         </div>
       </section>
 
-      <div class="cd-status_live">
-        <button type="button" class="od-btn od-btn-primary" id="checkBtn" data-i18n="status.check">
-          立即檢查
-        </button>
-        <div class="cd-status_interval" role="group" aria-label="自動檢查間隔" data-i18n-aria="status.interval.group">
-          <button type="button" class="od-btn" id="interval10" data-interval="10" data-i18n="status.interval.10">每 10 分鐘</button>
-          <button type="button" class="od-btn" id="interval60" data-interval="60" data-i18n="status.interval.60">每小時</button>
-        </div>
-        <p class="cd-status_live-ms" id="liveMs" data-i18n="status.live.idle">即時延遲：尚未檢查</p>
-      </div>
-      <p class="cd-status_note" id="checkNote" data-i18n="status.note">
-        開啟本頁本身不算通過。頁面顯示最近一次真實探測；可選每 10 分鐘或每小時重新讀取。
-      </p>
+      <section class="cd-section" aria-labelledby="svcHeading">
+        <div class="cd-wrap">
+          <div class="cd-status_section-head">
+            <h2 id="svcHeading" data-i18n="status.heading">服務狀態</h2>
+            <p class="cd-status_range" id="rangeLabel" data-i18n="status.range.default">近 90 日</p>
+          </div>
 
-      <section id="cd-status-entity" class="od-sec" aria-label="CacheDeep 實體資訊">
-        <h2 data-i18n="status.entity.title">關於本服務</h2>
-        <p data-i18n="status.entity.body">
-          CacheDeep 提供 OpenAI 相容閘道。公開模型 deepseek-v4.1-flash 與 kimi-k3.2-flash；Base URL
-          <span class="od-code">https://api.cachedeep.com/v1</span>。官方一半價，快取命中另列。本頁僅供健康檢查與近 90 日可用性摘要。
-        </p>
+          <div class="cd-status-card">
+            <div class="cd-status-card__top">
+              <div class="cd-status-card__id">
+                <span class="cd-status_check" id="modelCheck" data-state="none" aria-hidden="true">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.2 6.6 11.2 12.5 4.8" /></svg>
+                </span>
+                <div>
+                  <h3>deepseek-v4.1-flash</h3>
+                  <p class="cd-status-card__meta" data-i18n="status.meta.model">模型服務</p>
+                </div>
+              </div>
+              <p class="cd-status-card__uptime" id="uptimeLabel">
+                <span data-i18n="status.uptime">可用性</span> <strong id="uptimePct">—</strong>
+              </p>
+            </div>
+            <ul class="cd-uptime-bar" id="uptimeBar" aria-label="近 90 日每日狀態"></ul>
+            <ul class="cd-status-legend cd-status_bar-legend" aria-hidden="true">
+              <li><span class="cd-status_swatch" data-state="ok"></span>正常</li>
+              <li><span class="cd-status_swatch" data-state="degraded"></span>降級</li>
+              <li><span class="cd-status_swatch" data-state="down"></span>中斷</li>
+              <li><span class="cd-status_swatch" data-state="none"></span>無資料</li>
+            </ul>
+            <p class="cd-status_empty" id="emptyNote" hidden data-i18n="status.empty">暫無歷史；檢查後開始記錄。</p>
+          </div>
+
+          <div class="cd-status-card" id="kimiService">
+            <div class="cd-status-card__top">
+              <div class="cd-status-card__id">
+                <span class="cd-status_check" id="kimiCheck" data-state="none" aria-hidden="true">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.2 6.6 11.2 12.5 4.8" /></svg>
+                </span>
+                <div>
+                  <h3>kimi-k3.2-flash</h3>
+                  <p class="cd-status-card__meta" id="kimiMeta">模型服務</p>
+                </div>
+              </div>
+              <p class="cd-status-card__uptime" id="kimiUptimeLabel">
+                <span data-i18n="status.uptime">可用性</span> <strong id="kimiUptimePct">—</strong>
+              </p>
+            </div>
+            <ul class="cd-uptime-bar" id="kimiUptimeBar" aria-label="近 90 日每日狀態"></ul>
+            <ul class="cd-status-legend cd-status_bar-legend" aria-hidden="true">
+              <li><span class="cd-status_swatch" data-state="ok"></span>正常</li>
+              <li><span class="cd-status_swatch" data-state="degraded"></span>降級</li>
+              <li><span class="cd-status_swatch" data-state="down"></span>中斷</li>
+              <li><span class="cd-status_swatch" data-state="none"></span>無資料</li>
+            </ul>
+            <p class="cd-status_empty" id="kimiEmptyNote" hidden data-i18n="status.empty">暫無歷史；檢查後開始記錄。</p>
+          </div>
+
+          <div class="cd-status_live">
+            <button type="button" class="cd-btn cd-btn--primary cd-btn--sm" id="checkBtn" data-i18n="status.check">立即檢查</button>
+            <div class="cd-status_interval" role="group" aria-label="自動檢查間隔" data-i18n-aria="status.interval.group">
+              <button type="button" id="interval10" data-interval="10" data-i18n="status.interval.10">每 10 分鐘</button>
+              <button type="button" id="interval60" data-interval="60" data-i18n="status.interval.60">每小時</button>
+            </div>
+            <p class="cd-status_live-ms" id="liveMs" data-i18n="status.live.idle">即時延遲：尚未檢查</p>
+          </div>
+          <p class="cd-status_note" id="checkNote" data-i18n="status.note">開啟本頁本身不算通過。頁面顯示最近一次真實探測；可選每 10 分鐘或每小時重新讀取。</p>
+        </div>
+      </section>
+
+      <section class="cd-section" id="cd-status-entity" aria-label="CacheDeep 實體資訊">
+        <div class="cd-wrap">
+          <h2 class="cd-h2" style="font-size:1.75rem;margin-bottom:14px" data-i18n="status.entity.title">關於本服務</h2>
+          <p class="cd-lead" data-i18n="status.entity.body">CacheDeep 提供 OpenAI 相容閘道。公開模型 deepseek-v4.1-flash 與 kimi-k3.2-flash；Base URL https://api.cachedeep.com/v1。官方一半價，快取命中另列。本頁僅供健康檢查與近 90 日可用性摘要。</p>
+        </div>
       </section>
     </main>
 
-    <footer class="od-foot" data-api144-chrome>
-      <div class="od-foot-inner">
-        <div>© CacheDeep · <a href="mailto:CacheDeep@outlook.com">CacheDeep@outlook.com</a></div>
-        <div>
-          <a href="/docs/">文件</a> ·
-          <a href="/privacy/">隱私</a> ·
-          <a href="/terms/">條款</a> ·
-          <a href="/console/">控制台</a>
+    <footer class="cd-outro">
+      <div class="cd-outro__core" aria-hidden="true"></div>
+      <div class="cd-wrap cd-outro__inner">
+        <div class="cd-foot-meta" style="margin-top:0;border-top:0;padding-top:0">
+          <div>© 2026 CacheDeep · <a href="mailto:CacheDeep@outlook.com">CacheDeep@outlook.com</a></div>
+          <div class="cd-foot-links">
+            <a href="/" data-next-i18n="nav.home">總覽</a>
+            <a href="/docs/#models" data-next-i18n="foot.models">模型列表</a>
+            <a href="/pricing/" data-next-i18n="foot.pricing">定價表</a>
+            <a href="/docs/" data-next-i18n="foot.docs">快速開始</a>
+            <a href="/privacy/" data-next-i18n="foot.privacy">隱私權</a>
+            <a href="/terms/" data-next-i18n="foot.terms">條款</a>
+          </div>
         </div>
       </div>
     </footer>
+
+    <div class="cd-corner-bar">
+      <button class="cd-cmd-trigger" type="button" id="cdCmdTrigger" aria-haspopup="dialog" aria-controls="cdCmdDialog">
+        <span class="cd-cmd-trigger__plus" aria-hidden="true">+</span>
+        <span data-next-i18n="cmd.trigger">快速指令</span>
+        <kbd>CTRL K</kbd>
+      </button>
+      <div class="cd-clock" aria-live="polite">
+        <span class="cd-clock__dot is-offpeak" id="cdClockDot" aria-hidden="true"></span>
+        <span id="cdClockTime">HKT --:--</span>
+        <span class="cd-clock__mode" id="cdClockMode">離峰 · 0.5× 官方</span>
+      </div>
+    </div>
+
+    <dialog class="cd-cmd-dialog" id="cdCmdDialog" aria-labelledby="cdCmdTitle">
+      <div class="cd-cmd-head">
+        <span id="cdCmdTitle" data-next-i18n="cmd.title">開發者快速指令</span>
+        <button class="cd-cmd-close" type="button" id="cdCmdClose">ESC</button>
+      </div>
+      <div class="cd-cmd-search">
+        <span class="cd-mono" style="color:var(--accent)">&gt;</span>
+        <input type="search" id="cdCmdInput" autocomplete="off" placeholder="搜尋指令、模型或頁面…" data-next-i18n="cmd.placeholder" data-next-mode="placeholder" />
+      </div>
+      <ul class="cd-cmd-list" id="cdCmdList"></ul>
+      <div class="cd-cmd-foot">
+        <span data-next-i18n="cmd.footLeft">ESC 關閉 · ↑↓ 切換</span>
+        <span data-next-i18n="cmd.footRight">api.cachedeep.com/v1</span>
+      </div>
+    </dialog>
   </body>
 </html>

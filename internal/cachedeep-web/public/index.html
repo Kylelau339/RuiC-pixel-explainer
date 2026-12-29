@@ -1,2129 +1,887 @@
 <!DOCTYPE html>
-<html lang='zh-Hant' data-brand='CacheDeep' data-stamp='api239d' data-theme='paper'>
+<html lang="zh-Hant" data-brand="CacheDeep" data-stamp="v2-arch-01" data-cd-theme="dark" data-cd-page="home" data-cd-lang-owner="next">
 <head>
-<!-- cachedeep api140-opendesign-landing · api189b · api194 · api239d price+logos+platforms -->
-<meta name="robots" content="index, follow" />
-<link rel="canonical" href="https://cachedeep.com/" />
-<link rel="icon" href="/favicon.svg?v=cd-b1" type="image/svg+xml" />
-<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-M3LJ8TJK"></script>
-<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());</script>
-<link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
-<link rel="stylesheet" href="/volt/free-days-popup.css?v=api158-poster" />
-<link rel="stylesheet" href="/volt/cd-network-edge.css?v=api194-network" />
-<link rel="stylesheet" href="/volt/cd-layer-motion.css?v=api189b-layer-motion" />
-<link rel="stylesheet" href="/volt/cd-trust-price.css?v=kimi-03" />
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#0b0d0c" />
+  <link rel="canonical" href="https://cachedeep.com/" />
+  <link rel="icon" href="/favicon.svg?v=cd-b1" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 
-<meta charset='utf-8' />
-<meta name='viewport' content='width=device-width, initial-scale=1' />
-<title>CacheDeep — deepseek-v4.1-flash 與 kimi-k3.2-flash API 閘道</title>
-<meta name='description' content='CacheDeep 是 OpenAI 相容閘道。公開模型 deepseek-v4.1-flash 與 kimi-k3.2-flash。deepseek-v4.1-flash 輸入未命中 $0.075、快取命中 $0.0015、輸出 $0.30（每 1M tokens）；kimi-k3.2-flash 全日 $0.15 / $0.003 / $0.60。' />
-<meta property='og:type' content='website' />
-<meta property='og:site_name' content='CacheDeep' />
-<meta property='og:title' content='CacheDeep — deepseek-v4.1-flash 與 kimi-k3.2-flash API 閘道' />
-<meta property='og:description' content='CacheDeep 是 OpenAI 相容閘道。公開模型 deepseek-v4.1-flash（官方一半價）與 kimi-k3.2-flash（全日 $0.15/$0.003/$0.60，232K 上下文）。' />
-<meta property='og:url' content='https://cachedeep.com/' />
-<meta property='og:image' content='https://cachedeep.com/og.jpg?v=api103' />
-<meta property='og:locale' content='zh_Hant' />
-<meta name='twitter:card' content='summary_large_image' />
-<meta name='twitter:title' content='CacheDeep — deepseek-v4.1-flash 與 kimi-k3.2-flash API 閘道' />
-<meta name='twitter:description' content='OpenAI 相容閘道。公開模型 deepseek-v4.1-flash 與 kimi-k3.2-flash。控制台管理金鑰與用量。' />
-<meta name='twitter:image' content='https://cachedeep.com/og.jpg?v=api103' />
-<script type='application/ld+json'>
-{
-  "@context": "https://schema.org",
-  "@graph": [
-    {
-      "@type": "WebSite",
-      "name": "CacheDeep",
-      "url": "https://cachedeep.com/",
-      "description": "OpenAI 相容 API 閘道，公開模型 deepseek-v4.1-flash 與 kimi-k3.2-flash。"
-    },
-    {
-      "@type": "Service",
-      "name": "CacheDeep API Gateway",
-      "url": "https://api.cachedeep.com/v1",
-      "provider": { "@type": "Organization", "name": "CacheDeep", "url": "https://cachedeep.com/" },
-      "hasOfferCatalog": {
-        "@type": "OfferCatalog",
-        "name": "Public models",
-        "itemListElement": [
-          {
-            "@type": "Offer",
-            "name": "deepseek-v4.1-flash",
-            "url": "https://cachedeep.com/docs/#models",
-            "priceCurrency": "USD"
-          },
-          {
-            "@type": "Offer",
-            "name": "kimi-k3.2-flash",
-            "url": "https://cachedeep.com/docs/#kimi-pricing",
-            "price": "0.15",
-            "priceCurrency": "USD"
-          }
-        ]
+  <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-M3LJ8TJK"></script>
+  <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());</script>
+
+  <title>CacheDeep — 半價直連 DeepSeek，內建 Kimi 雙模型容災 API 閘道</title>
+  <meta name="description" content="CacheDeep 是 OpenAI 相容 API 閘道：deepseek-v4.1-flash 雙時段皆為官方一半價（離峰 $0.075/$0.0015/$0.30），kimi-k3.2-flash 全日 $0.15/$0.003/$0.60（232K 上下文），支援快取獨立計費與跨模型最後容災。" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="CacheDeep" />
+  <meta property="og:title" content="CacheDeep — 半價直連 DeepSeek，內建 Kimi 雙模型容災 API 閘道" />
+  <meta property="og:description" content="單一 OpenAI 相容端點 https://api.cachedeep.com/v1，同時接通 deepseek-v4.1-flash 與 kimi-k3.2-flash。" />
+  <meta property="og:url" content="https://cachedeep.com/" />
+  <meta property="og:image" content="https://cachedeep.com/og.jpg?v=api103" />
+  <meta property="og:locale" content="zh_Hant" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="CacheDeep — deepseek-v4.1-flash 與 kimi-k3.2-flash API 閘道" />
+  <meta name="twitter:description" content="OpenAI 相容 API 閘道，雙時段半價、快取獨立計費、跨模型最後容災。" />
+  <meta name="twitter:image" content="https://cachedeep.com/og.jpg?v=api103" />
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "name": "CacheDeep",
+        "url": "https://cachedeep.com/",
+        "description": "OpenAI 相容 API 閘道，公開模型 deepseek-v4.1-flash 與 kimi-k3.2-flash。"
+      },
+      {
+        "@type": "Service",
+        "name": "CacheDeep API Gateway",
+        "url": "https://api.cachedeep.com/v1",
+        "provider": { "@type": "Organization", "name": "CacheDeep", "url": "https://cachedeep.com/" },
+        "hasOfferCatalog": {
+          "@type": "OfferCatalog",
+          "name": "Public models",
+          "itemListElement": [
+            {
+              "@type": "Offer",
+              "name": "deepseek-v4.1-flash",
+              "url": "https://cachedeep.com/docs/#models",
+              "priceCurrency": "USD"
+            },
+            {
+              "@type": "Offer",
+              "name": "kimi-k3.2-flash",
+              "url": "https://cachedeep.com/docs/#kimi-pricing",
+              "price": "0.15",
+              "priceCurrency": "USD"
+            }
+          ]
+        }
       }
-    }
-  ]
-}
-</script>
-<link rel='preconnect' href='https://fonts.googleapis.com' />
-<link rel='preconnect' href='https://fonts.gstatic.com' crossorigin />
-<link href='https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800;900&family=Inter:wght@300;400;500;600&family=Noto+Serif+TC:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;1,400;1,500;1,600;1,700&family=JetBrains+Mono:wght@400;500&display=swap' rel='stylesheet' />
-<style>
-:root {
-  --paper: #efe7d2;
-  --paper-warm: #ece4cf;
-  --paper-dark: #ddd2b6;
-  --ink: #15140f;
-  --ink-soft: #2a2620;
-  --ink-mute: #5a5448;
-  --ink-faint: #6a6555;
-  --coral: #ed6f5c;
-  --coral-soft: #f08e7c;
-  --coral-ink: oklch(0.47 0.135 30);
-  --mustard: #e9b94a;
-  --olive: #6e7448;
-  --bone: #f7f1de;
-  --line: rgba(21, 20, 15, 0.16);
-  --line-soft: rgba(21, 20, 15, 0.08);
-  --line-faint: rgba(21, 20, 15, 0.05);
-  --shadow: 0 30px 60px -30px rgba(21, 20, 15, 0.18);
-  --serif: 'Playfair Display', 'Noto Serif TC', 'Songti TC', 'PMingLiU', serif;
-  --sans: 'Inter Tight', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif;
-  --body: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif;
-  --mono: 'JetBrains Mono', 'SF Mono', Menlo, 'Microsoft JhengHei', monospace;
-}
-* { box-sizing: border-box; margin: 0; padding: 0; }
-html { scroll-behavior: smooth; }
-html, body { background: var(--paper); color: var(--ink); }
-body {
-  font-family: var(--body);
-  font-size: 16px;
-  line-height: 1.7;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  overflow-x: hidden;
-  position: relative;
-}
-body::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 1;
-  background-image:
-    radial-gradient(circle at 12% 18%, rgba(106, 92, 56, 0.07) 0, transparent 28%),
-    radial-gradient(circle at 88% 72%, rgba(106, 92, 56, 0.06) 0, transparent 32%),
-    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.18  0 0 0 0 0.16  0 0 0 0 0.12  0 0 0 0.06 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
-  background-size: auto, auto, 240px 240px;
-  mix-blend-mode: multiply;
-  opacity: 0.92;
-}
-.shell { position: relative; z-index: 2; }
-.container { max-width: 1360px; padding: 0 64px; margin: 0 auto; position: relative; }
-a { color: inherit; }
-:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 4px; }
-.work :focus-visible { outline-color: var(--paper); }
-.code-slab :focus-visible { outline-color: var(--paper); }
-.sr-only {
-  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
-  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
-}
-::selection { background: var(--coral); color: var(--ink); }
+    ]
+  }
+  </script>
 
-.side-rail {
-  position: fixed; top: 0; bottom: 0; width: 36px; z-index: 3;
-  pointer-events: none; display: flex; align-items: center; justify-content: center;
-}
-.side-rail.right { right: 0; border-left: 1px solid var(--line-faint); }
-.side-rail.left { left: 0; border-right: 1px solid var(--line-faint); }
-.side-rail .rail-text {
-  font-family: var(--sans); font-size: 10px; font-weight: 600;
-  letter-spacing: 0.42em; text-transform: uppercase; color: var(--ink-faint);
-  writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap;
-}
-.side-rail.left .rail-text { writing-mode: vertical-rl; transform: none; }
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+TC:wght@300;400;500;700&display=swap" rel="stylesheet" />
 
-.topbar { border-bottom: 1px solid var(--line); padding: 10px 0; background: var(--paper); position: relative; z-index: 4; }
-.topbar-inner {
-  display: flex; justify-content: space-between; align-items: center; gap: 24px;
-  font-family: var(--sans); font-size: 10.5px; letter-spacing: 0.18em;
-  text-transform: uppercase; color: var(--ink-faint);
-}
-.topbar-inner b { color: var(--ink); font-weight: 600; }
-.topbar-inner .coral { color: var(--coral-ink); }
-.topbar-inner > span, .topbar-inner .mid > span, .topbar-inner .right > span,
-.topbar-inner .right > a { white-space: nowrap; }
-.topbar-inner .mid, .topbar-inner .right { display: inline-flex; gap: 22px; align-items: center; }
-.topbar-link { color: inherit; text-decoration: none; border-bottom: 1px solid transparent; transition: color 160ms ease, border-color 160ms ease; }
-.topbar-link:hover { color: var(--coral-ink); border-bottom-color: var(--coral-ink); }
-.topbar .pulse, .foot-bottom .pulse, .status-dot::after, .wire-pulse {
-  width: 6px; height: 6px; border-radius: 50%; background: var(--coral); display: inline-block;
-  animation: pulse 2.4s ease-in-out infinite;
-}
-.topbar .pulse { margin-right: 6px; }
-@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
-
-.nav {
-  padding: 20px 0; position: sticky; top: 0; z-index: 50; background: var(--paper);
-  transform: translateY(0);
-  transition: transform 360ms cubic-bezier(0.22, 0.61, 0.36, 1), box-shadow 220ms ease, border-color 220ms ease;
-  border-bottom: 1px solid transparent; will-change: transform;
-}
-.nav.is-hidden { transform: translateY(-100%); pointer-events: none; box-shadow: none; }
-.nav-inner { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
-.brand {
-  display: inline-flex; align-items: center; gap: 14px; font-family: var(--sans);
-  font-weight: 700; letter-spacing: -0.01em; color: var(--ink); text-decoration: none; font-size: 18px;
-}
-.brand-mark {
-  width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center;
-  border: 1.5px solid var(--ink); border-radius: 50%; font-family: var(--serif);
-  font-style: italic; font-size: 17px; color: var(--ink); background: transparent;
-}
-.brand-meta {
-  font-family: var(--sans); font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase;
-  color: var(--ink-faint); line-height: 1.3; margin-left: 4px;
-  border-left: 1px solid var(--line); padding-left: 14px;
-}
-.brand-meta b { display: block; color: var(--ink); font-weight: 600; }
-.nav-links { display: flex; gap: 34px; list-style: none; }
-.nav-links a { color: var(--ink); text-decoration: none; font-family: var(--sans); font-size: 14px; font-weight: 500; transition: color 0.18s ease; }
-.nav-links a:hover { color: var(--coral-ink); }
-
-.nav-side { display: inline-flex; align-items: center; gap: 16px; flex-shrink: 0; }
-.nav-docs {
-  color: var(--ink-soft); text-decoration: none; font-family: var(--sans);
-  font-size: 13px; font-weight: 600; letter-spacing: 0.08em;
-  border-bottom: 1px solid transparent; padding-bottom: 1px;
-  transition: color 0.18s ease, border-color 0.18s ease;
-}
-.nav-docs:hover { color: var(--coral-ink); border-bottom-color: var(--coral-ink); }
-.nav-cta {
-  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
-  padding: 0 18px 0 20px; min-height: 42px; border-radius: 999px;
-  background: var(--coral); color: #17130f; border: 1px solid color-mix(in srgb, var(--coral) 70%, #8a3a2e);
-  font-family: var(--sans); font-size: 13px; font-weight: 700; letter-spacing: 0.01em;
-  text-decoration: none; white-space: nowrap; flex-shrink: 0;
-  box-shadow: 0 10px 22px -16px rgba(237, 111, 92, 0.95);
-  transition: transform 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
-}
-.nav-cta:hover { transform: translateY(-1px); background: #e25e4a; box-shadow: 0 14px 26px -16px rgba(237, 111, 92, 1); }
-.nav-cta-arrow { width: 14px; height: 14px; display: inline-flex; }
-.nav-cta-arrow svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.7; }
-
-.nav-free {
-  display: none;
-  align-items: center; gap: 8px;
-  max-width: 260px;
-  padding: 5px 12px;
-  border: 1px solid color-mix(in srgb, var(--coral) 45%, var(--line));
-  background: color-mix(in srgb, var(--coral) 12%, var(--paper));
-  border-radius: 999px;
-  text-decoration: none; color: var(--ink);
-  flex-shrink: 1; min-width: 0;
-}
-.nav-free.is-on { display: inline-flex; }
-.nav-free-label {
-  font-family: var(--sans); font-size: 11px; font-weight: 800;
-  letter-spacing: 0.04em; color: var(--coral-ink); white-space: nowrap;
-}
-@media (max-width: 1180px) {
-  .nav-free-label { font-size: 10px; }
-}
-@media (max-width: 720px) {
-  .nav-side { gap: 6px; min-width: 0; }
-  .nav-free { max-width: none; padding: 4px 7px; }
-  .nav-free-label { font-size: 9px; letter-spacing: 0.01em; }
-  .nav-cta { padding: 0 10px; font-size: 12px; }
-  .nav-cta-arrow { display: none; }
-}
-@media (max-width: 420px) {
-  .nav-side .nav-docs { display: none; }
-}
-
-.status-dot { display: none !important; }
-
-.label {
-  font-family: var(--sans); font-size: 11px; font-weight: 600; letter-spacing: 0.22em;
-  text-transform: uppercase; color: var(--coral-ink); display: inline-flex; align-items: center; gap: 12px;
-}
-.label::before { content: ''; width: 18px; height: 1px; background: var(--coral-ink); display: inline-block; }
-.label .ix { color: var(--ink-faint); font-weight: 500; margin-left: 4px; }
-.display {
-  font-family: var(--sans); font-weight: 800; letter-spacing: -0.022em;
-  color: var(--ink); line-height: 1.08; text-wrap: balance;
-}
-.display em { font-family: var(--serif); font-style: italic; font-weight: 500; letter-spacing: -0.01em; white-space: nowrap; }
-.nw { white-space: nowrap; }
-.display .dot { color: var(--coral); }
-.lead { font-family: var(--body); font-size: 16px; line-height: 1.8; color: var(--ink-soft); max-width: 38ch; }
-.meta { font-family: var(--sans); font-size: 10.5px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--ink-faint); }
-.coord { font-family: var(--mono); font-size: 10px; letter-spacing: 0.04em; color: var(--ink-faint); }
-.roman { font-family: var(--serif); font-style: italic; font-weight: 500; color: var(--coral-ink); }
-
-.btn {
-  display: inline-flex; align-items: center; gap: 12px; padding: 0 24px; min-height: 48px;
-  border-radius: 999px; font-family: var(--sans); font-size: 14px; font-weight: 500;
-  letter-spacing: -0.005em; text-decoration: none; border: 1px solid transparent;
-  transition: transform 0.18s ease, background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
-  cursor: pointer; white-space: nowrap;
-}
-.btn-primary { background: var(--coral); color: #17130f; box-shadow: 0 14px 26px -16px rgba(237, 111, 92, 1); }
-.btn-primary:hover { transform: translateY(-1px); background: #e25e4a; }
-.btn-ghost { background: transparent; color: var(--ink); border-color: rgba(21, 20, 15, 0.36); }
-.btn-ghost:hover { background: rgba(21, 20, 15, 0.06); border-color: var(--ink); }
-.btn .arrow { width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; }
-.btn .arrow svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.6; }
-
-.code-inline {
-  font-family: var(--mono); font-size: 13px; background: var(--bone);
-  padding: 1px 6px; border-radius: 4px; overflow-wrap: anywhere;
-}
-.code-inline.sm { font-size: 12px; padding: 0 4px; }
-
-/* HERO */
-.hero {
-  position: relative; padding: 0; min-height: calc(100svh - 132px);
-  display: flex; flex-direction: column; align-items: stretch; border-bottom: 1px solid var(--line);
-}
-.hero > .container { flex: 0 0 auto; }
-.hero > .container.hero-grid { flex: 1 1 auto; }
-.hero-grid {
-  display: grid; grid-template-columns: minmax(0, 0.86fr) minmax(0, 1.14fr);
-  gap: 36px; align-items: stretch; width: 100%; position: relative;
-}
-.hero-copy { padding: 4vh 0 3.4vh; display: flex; flex-direction: column; position: relative; }
-.hero-copy .label { margin-bottom: 26px; }
-.hero h1 { font-size: clamp(36px, 3.7vw, 56px); line-height: 1.14; margin-bottom: 24px; max-width: 100%; }
-.hero .lead { margin-bottom: 28px; max-width: 40ch; font-size: 15.5px; }
-.hero-actions { display: inline-flex; align-items: center; gap: 14px; margin-bottom: 34px; flex-wrap: wrap; }
-.hero-stats { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; margin-bottom: 26px; }
-.hero-stats .stat { display: inline-flex; align-items: center; gap: 9px; }
-.hero-stats .stat .ring {
-  width: 40px; height: 40px; border-radius: 50%; border: 1px dashed var(--ink);
-  display: inline-flex; align-items: center; justify-content: center;
-  font-family: var(--sans); font-size: 10.5px; font-weight: 700; flex-shrink: 0;
-}
-.hero-stats .stat .ring.solid { border-style: solid; }
-.hero-stats .stat .ring.coral { border-color: var(--coral-ink); color: var(--coral-ink); }
-.hero-stats .stat-label {
-  font-family: var(--sans); font-size: 10.5px; line-height: 1.35; color: var(--ink-mute);
-  letter-spacing: 0.06em; text-transform: uppercase;
-}
-.hero-stats .stat-label b { display: block; font-weight: 700; color: var(--ink); font-size: 11.5px; letter-spacing: 0.02em; }
-.hero-foot {
-  margin-top: auto; padding-top: 20px; border-top: 1px solid var(--line);
-  display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap;
-}
-.hero-foot .meta { line-height: 1.6; }
-.hero-foot .meta b { color: var(--ink); font-family: var(--mono); font-size: 10.5px; letter-spacing: 0; }
-.hero-art {
-  position: relative; height: calc(100svh - 150px); max-height: 760px;
-  margin-left: auto; margin-right: -10px; width: 100%; overflow: visible;
-}
-.hero-art img { width: 100%; height: 100%; object-fit: contain; object-position: right center; display: block; }
-.annot {
-  position: absolute; font-family: var(--sans); font-size: 10.5px; letter-spacing: 0.18em;
-  text-transform: uppercase; color: var(--ink-faint); line-height: 1.4; white-space: nowrap;
-}
-.annot-tl { top: 14px; left: 14px; }
-.annot-tr { top: 14px; right: 14px; text-align: right; }
-.annot-bl { bottom: 14px; left: 14px; }
-.annot-br { bottom: 14px; right: 14px; text-align: right; }
-.annot.coord { font-family: var(--mono); font-size: 10px; letter-spacing: 0.04em; text-transform: none; }
-.hero-art .index {
-  position: absolute; right: 8px; top: 34%; font-family: var(--sans); font-size: 10.5px;
-  font-weight: 600; letter-spacing: 0.16em; color: var(--ink-faint); text-transform: uppercase;
-  background: rgba(239, 231, 210, 0.82); padding: 10px 12px;
-  border: 1px solid var(--line-soft); border-radius: 6px; backdrop-filter: blur(2px);
-}
-.hero-art .index span { display: block; line-height: 1.8; }
-.hero-art .index span .n { color: var(--coral-ink); margin-right: 6px; font-weight: 700; }
-.hero-art .index span.on { color: var(--ink); font-weight: 700; }
-.hero-art .index span.on .n { color: var(--coral-ink); }
-.hero-art .corner, .capabilities-art .corner {
-  position: absolute; width: 22px; height: 22px; border-color: var(--ink-faint);
-  border-style: solid; border-width: 0;
-}
-.hero-art .corner.tl, .capabilities-art .corner.tl { top: 0; left: 0; border-top-width: 1px; border-left-width: 1px; }
-.hero-art .corner.tr { top: 0; right: 0; border-top-width: 1px; border-right-width: 1px; }
-.hero-art .corner.bl { bottom: 0; left: 0; border-bottom-width: 1px; border-left-width: 1px; }
-.hero-art .corner.br, .capabilities-art .corner.br { bottom: 0; right: 0; border-bottom-width: 1px; border-right-width: 1px; }
-
-section { position: relative; padding: 126px 0; scroll-margin-top: 96px; }
-section.tight { padding: 88px 0; }
-.sec-rule {
-  border-top: 1px solid var(--line); padding-top: 18px; margin-bottom: 46px;
-  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 20px;
-  font-family: var(--sans); font-size: 10.5px; letter-spacing: 0.18em;
-  text-transform: uppercase; color: var(--ink-faint);
-}
-.sec-rule .roman { font-size: 14px; letter-spacing: 0.05em; text-transform: none; }
-.sec-rule .meta-grp { display: inline-flex; gap: 20px; flex-wrap: wrap; }
-.sec-rule .dot-mark { color: var(--coral); }
-.section-header { margin-bottom: 64px; }
-.section-header .label { margin-bottom: 30px; }
-.section-header h2 { font-size: clamp(38px, 4.2vw, 60px); max-width: 20ch; }
-.section-header .lead { margin-top: 20px; }
-
-/* WIRE */
-.wire { border-bottom: 1px solid var(--line); padding: 24px 0 26px; background: var(--paper); position: relative; overflow: hidden; }
-.wire-inner { display: grid; grid-template-columns: minmax(180px, 220px) minmax(0, 1fr); gap: 32px; align-items: center; }
-.wire-left { display: inline-flex; align-items: center; gap: 14px; border-right: 1px solid var(--line); padding-right: 24px; min-height: 56px; }
-.wire-mark { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.wire-title { font-family: var(--sans); font-size: 11px; line-height: 1.5; display: flex; flex-direction: column; gap: 3px; }
-.wire-title b { color: var(--ink); font-weight: 700; letter-spacing: 0.18em; text-transform: uppercase; }
-.wire-title span { color: var(--ink-faint); font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; }
-.wire-rows { display: grid; gap: 6px; min-width: 0; }
-.wire-row {
-  overflow: hidden;
-  mask-image: linear-gradient(90deg, transparent, black 5%, black 95%, transparent);
-  -webkit-mask-image: linear-gradient(90deg, transparent, black 5%, black 95%, transparent);
-}
-.marquee-track {
-  display: inline-flex; align-items: center; gap: 40px; width: max-content;
-  white-space: nowrap; animation: marquee-x 58s linear infinite; will-change: transform;
-}
-.wire-row.reverse .marquee-track { animation-direction: reverse; animation-duration: 68s; }
-.wire-row:hover .marquee-track { animation-play-state: paused; }
-@keyframes marquee-x { from { transform: translateX(0); } to { transform: translateX(-50%); } }
-.wire-item { display: inline-flex; align-items: baseline; gap: 9px; font-family: var(--sans); font-size: 12px; color: var(--ink-mute); text-decoration: none; flex-shrink: 0; }
-.wire-item .wire-dot { color: var(--coral); font-size: 16px; line-height: 0; position: relative; top: -1px; }
-.wire-item .wire-coord { font-family: var(--mono); font-size: 10px; color: var(--ink-faint); letter-spacing: 0; text-transform: uppercase; }
-.wire-item .wire-name { text-transform: uppercase; letter-spacing: 0.16em; color: var(--ink); font-weight: 500; }
-.wire-item .wire-price { font-family: var(--mono); font-size: 13px; font-weight: 500; color: var(--ink); }
-.wire-item .wire-role { text-transform: uppercase; letter-spacing: 0.14em; color: var(--coral-ink); font-size: 10px; }
-
-/* ABOUT */
-.about-grid { display: grid; grid-template-columns: 1.05fr 1fr; gap: 76px; align-items: center; }
-.about h2 { font-size: clamp(40px, 4.8vw, 68px); margin: 26px 0 32px; }
-.about .label { margin-bottom: 26px; }
-.about .lead { margin-bottom: 32px; max-width: 42ch; font-size: 16px; }
-.about .footer-row {
-  display: flex; align-items: center; gap: 18px; margin-top: 50px;
-  color: var(--ink-faint); font-family: var(--sans); font-size: 11px;
-  letter-spacing: 0.16em; text-transform: uppercase; flex-wrap: wrap;
-}
-.about .footer-row .mark {
-  width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--ink);
-  display: inline-flex; align-items: center; justify-content: center;
-  font-family: var(--serif); font-style: italic; font-size: 14px; color: var(--ink);
-}
-.about .stamp { margin-left: auto; display: inline-flex; flex-direction: column; align-items: flex-end; line-height: 1.5; text-align: right; }
-.about .stamp span:first-child { color: var(--coral-ink); }
-.about-art { position: relative; aspect-ratio: 1 / 1; max-width: 600px; margin-left: auto; width: 100%; }
-.about-art img { width: 100%; height: 100%; object-fit: contain; }
-.about-side-note {
-  position: absolute; right: 6px; top: 22px; text-align: right;
-  font-family: var(--sans); font-size: 10.5px; line-height: 1.7;
-  color: var(--ink-mute); letter-spacing: 0.04em; max-width: 18ch;
-  background: rgba(239, 231, 210, 0.9); padding: 8px 10px; border-radius: 4px;
-}
-.about-side-note b { display: block; color: var(--coral-ink); width: 36px; height: 1px; background: var(--coral-ink); margin: 0 0 10px auto; }
-.about-caption {
-  position: absolute; right: 14px; bottom: 6px; font-family: var(--sans); font-size: 9.5px;
-  color: var(--ink-mute); text-align: right; letter-spacing: 0.06em; line-height: 1.55;
-  background: rgba(239, 231, 210, 0.88); padding: 5px 8px; border-radius: 4px;
-}
-.about-caption b { color: var(--ink); display: block; font-weight: 600; }
-
-/* CAPABILITIES */
-.capabilities-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 68px; align-items: center; }
-.capabilities-art { position: relative; aspect-ratio: 1 / 1; max-width: 580px; width: 100%; }
-.capabilities-art img { width: 100%; height: 100%; object-fit: contain; }
-.capabilities-art .ribbon {
-  position: absolute; right: -34px; top: 50%; font-family: var(--sans); font-size: 10.5px;
-  letter-spacing: 0.42em; text-transform: uppercase; color: var(--ink-faint);
-  writing-mode: vertical-rl; transform: rotate(180deg);
-}
-.capabilities-art .ribbon b { color: var(--coral-ink); }
-.capabilities-copy h2 { font-size: clamp(36px, 4.3vw, 58px); margin: 22px 0 28px; }
-.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 22px; }
-.card {
-  padding: 26px 24px 30px; background: var(--bone); border-radius: 18px;
-  box-shadow: var(--shadow), inset 0 0 0 1px rgba(21, 20, 15, 0.06);
-  position: relative; overflow: hidden; transition: transform 0.2s ease;
-}
-.card:hover { transform: translateY(-3px); }
-.card .num {
-  font-family: var(--serif); font-style: italic; font-size: 22px; font-weight: 500;
-  color: var(--coral-ink); letter-spacing: 0.04em; margin-bottom: 14px;
-  display: flex; justify-content: space-between; align-items: baseline;
-}
-.card .num .tag { font-family: var(--sans); font-size: 9.5px; color: var(--ink-faint); letter-spacing: 0.18em; text-transform: uppercase; font-style: normal; font-weight: 500; }
-.card .icon { width: 26px; height: 26px; margin-bottom: 14px; color: var(--ink); }
-.card h3 { font-family: var(--sans); font-size: 21px; font-weight: 700; line-height: 1.18; letter-spacing: -0.014em; margin-bottom: 12px; }
-.card p { font-family: var(--body); font-size: 13.5px; color: var(--ink-mute); line-height: 1.7; }
-.card p code { font-family: var(--mono); font-size: 11.5px; background: var(--paper-warm); padding: 1px 5px; border-radius: 4px; }
-.card .arrow-mark {
-  position: absolute; right: 20px; bottom: 20px; width: 30px; height: 30px;
-  border: 1px solid var(--line); border-radius: 50%; display: inline-flex;
-  align-items: center; justify-content: center; color: var(--ink); transition: all 0.18s ease;
-}
-.card:hover .arrow-mark { background: var(--ink); border-color: var(--ink); color: var(--paper); }
-.card .arrow-mark svg { width: 11px; height: 11px; stroke: currentColor; fill: none; stroke-width: 1.6; }
-
-/* PLATES */
-.plates-head { display: grid; grid-template-columns: 1.25fr 1fr; gap: 60px; align-items: end; margin-bottom: 52px; }
-.plates-head h2 { font-size: clamp(34px, 4vw, 54px); margin-top: 24px; }
-.plates-head p { font-family: var(--body); font-size: 14px; color: var(--ink-mute); line-height: 1.8; max-width: 34ch; }
-.plates-head p b { color: var(--ink); }
-.plates { display: grid; grid-template-columns: repeat(5, 1fr); gap: 24px; align-items: start; }
-.plate { display: flex; flex-direction: column; gap: 10px; }
-.plate:nth-child(odd) { transform: rotate(-1.4deg); }
-.plate:nth-child(even) { transform: rotate(1.2deg) translateY(16px); }
-.plate .img { aspect-ratio: 3 / 4; border-radius: 10px; overflow: hidden; background: var(--bone); box-shadow: var(--shadow); }
-.plate .img img { width: 100%; height: 100%; object-fit: cover; }
-.plate .cap {
-  display: flex; justify-content: space-between; gap: 8px; font-family: var(--sans);
-  font-size: 10px; color: var(--ink-faint); letter-spacing: 0.12em; text-transform: uppercase;
-  border-top: 1px solid var(--line); padding-top: 8px;
-}
-.plate .cap b { color: var(--ink); font-weight: 600; }
-
-/* PRICING */
-.price-head { display: grid; grid-template-columns: 1.3fr 1fr; gap: 56px; align-items: end; margin-bottom: 52px; }
-.price-head h2 { font-size: clamp(38px, 4.6vw, 64px); margin-top: 24px; }
-.price-head .lead { font-size: 15px; }
-.price-grid { display: grid; grid-template-columns: 1.02fr 1fr; gap: 56px; align-items: start; }
-.rate-list { border-top: 1px solid var(--line); }
-.rate-row {
-  padding: 24px 0 20px; border-bottom: 1px solid var(--line);
-  display: grid; grid-template-columns: 1fr auto; gap: 8px 20px; align-items: baseline;
-}
-.rate-row .rate-name { font-family: var(--sans); font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-faint); }
-.rate-row .rate-price { font-family: var(--sans); font-weight: 800; font-size: clamp(32px, 3vw, 46px); letter-spacing: -0.025em; line-height: 1; font-variant-numeric: tabular-nums; }
-.rate-row .rate-price .unit { font-family: var(--mono); font-size: 10.5px; font-weight: 400; color: var(--ink-faint); margin-left: 8px; letter-spacing: 0; }
-.rate-row .rate-note { grid-column: 1 / -1; font-size: 12.5px; color: var(--ink-mute); line-height: 1.6; }
-.rate-row .rate-note b { color: var(--coral-ink); font-weight: 600; }
-.rate-bar { grid-column: 1 / -1; height: 8px; background: rgba(21, 20, 15, 0.09); border-radius: 4px; overflow: hidden; margin-top: 4px; }
-.rate-bar span { display: block; height: 100%; border-radius: 4px; background: var(--ink); min-width: 2px; }
-.rate-row.hit .rate-bar span { background: var(--coral); }
-.rate-row.out .rate-bar span { background: var(--olive); }
-.rate-caption { margin-top: 14px; font-family: var(--sans); font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-faint); line-height: 1.7; }
-
-.calc {
-  background: var(--bone); border-radius: 18px; padding: 28px 28px 24px;
-  box-shadow: var(--shadow), inset 0 0 0 1px rgba(21, 20, 15, 0.06);
-}
-.calc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; border-bottom: 1px dashed var(--line); padding-bottom: 14px; margin-bottom: 20px; }
-.calc-head h3 { font-family: var(--sans); font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
-.calc-head span { font-family: var(--mono); font-size: 9.5px; color: var(--ink-faint); text-align: right; }
-.calc-field { margin-bottom: 14px; }
-.calc-field .row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 2px; }
-.calc-field label { font-family: var(--sans); font-size: 12px; color: var(--ink-soft); letter-spacing: 0.04em; }
-.calc-field output { font-family: var(--mono); font-size: 11.5px; color: var(--ink); background: var(--paper); padding: 2px 7px; border-radius: 4px; border: 1px solid var(--line-soft); }
-input[type='range'] { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; background: transparent; cursor: pointer; }
-input[type='range']::-webkit-slider-runnable-track { height: 3px; background: var(--paper-dark); border-radius: 2px; }
-input[type='range']::-webkit-slider-thumb {
-  -webkit-appearance: none; width: 20px; height: 20px; margin-top: -8.5px; border-radius: 50%;
-  background: var(--coral); border: 2px solid var(--bone); box-shadow: 0 2px 6px rgba(21, 20, 15, 0.28);
-}
-input[type='range']::-moz-range-track { height: 3px; background: var(--paper-dark); border-radius: 2px; }
-input[type='range']::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: var(--coral); border: 2px solid var(--bone); }
-input[type='range']:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; border-radius: 6px; }
-.calc-result { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
-.calc-result .big { font-family: var(--sans); font-weight: 800; font-size: clamp(36px, 3.6vw, 50px); letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
-.calc-result .big small { font-family: var(--sans); font-size: 12px; font-weight: 500; color: var(--ink-faint); letter-spacing: 0.02em; margin-left: 6px; }
-.calc-result .sub { margin-top: 10px; font-size: 11.5px; color: var(--ink-mute); line-height: 1.7; }
-.calc-result .sub b { color: var(--ink); font-weight: 600; }
-.calc-result .sub b.save { color: var(--coral-ink); }
-.calc-note { margin-top: 12px; font-size: 10px; color: var(--ink-faint); line-height: 1.6; }
-
-/* METHOD */
-.method-head { display: grid; grid-template-columns: 1.35fr 1fr; gap: 56px; align-items: start; margin-bottom: 70px; }
-.method-head h2 { font-size: clamp(38px, 4.4vw, 62px); margin-top: 24px; }
-.method-head .right { display: flex; align-items: flex-start; gap: 14px; padding-top: 16px; }
-.method-head .plus { color: var(--coral-ink); font-size: 24px; line-height: 1; font-family: var(--sans); }
-.method-head .right p { font-family: var(--sans); font-size: 13px; color: var(--ink-soft); max-width: 24ch; line-height: 1.8; }
-.method-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 44px; position: relative; }
-.method-grid::before { content: ''; position: absolute; top: 58px; left: 44px; right: 44px; height: 1px; background: var(--line-soft); }
-.method-step { position: relative; display: flex; flex-direction: column; align-items: flex-start; }
-.method-step .num {
-  font-family: var(--serif); font-style: italic; font-weight: 500; font-size: 70px;
-  color: var(--coral-ink); line-height: 0.85; margin-bottom: 22px; letter-spacing: -0.02em;
-  background: var(--paper); display: inline-block; padding-right: 12px; position: relative; z-index: 1;
-}
-.method-step h4 { font-family: var(--sans); font-size: 26px; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 14px; display: flex; align-items: center; justify-content: space-between; padding-right: 14px; }
-.method-step h4 .arrow-r { color: var(--ink-faint); font-size: 20px; line-height: 1; }
-.method-step:last-child h4 .arrow-r { display: none; }
-.method-step p { font-family: var(--body); font-size: 13px; color: var(--ink-mute); line-height: 1.75; margin-bottom: 18px; }
-.method-step .img { width: 100%; margin-top: auto; aspect-ratio: 1 / 1; background: var(--bone); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); }
-.method-step .img img { width: 100%; height: 100%; object-fit: cover; }
-
-.url-chip {
-  display: inline-flex; align-items: center; gap: 10px; margin: 2px 0 18px;
-  background: var(--bone); border: 1px solid var(--line-soft); border-radius: 999px;
-  padding: 5px 5px 5px 14px; font-family: var(--mono); font-size: 10.5px; color: var(--ink);
-  max-width: 100%;
-}
-.url-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.copy-btn {
-  border: none; background: var(--ink); color: var(--paper); border-radius: 999px;
-  padding: 0 15px; min-height: 44px; font-family: var(--sans); font-size: 10px;
-  letter-spacing: 0.12em; text-transform: uppercase; cursor: pointer; flex-shrink: 0;
-  transition: background 160ms ease;
-}
-.copy-btn:hover { background: var(--ink-soft); }
-.copy-btn.is-done { background: var(--coral-ink); color: #fff; }
-
-.code-slab { margin-top: 52px; border-radius: 18px; background: var(--ink); color: var(--paper); overflow: hidden; box-shadow: var(--shadow); }
-.code-head { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 10px 12px 10px 18px; border-bottom: 1px solid rgba(247, 241, 222, 0.14); flex-wrap: wrap; }
-.code-tabs { display: flex; gap: 4px; }
-.code-tab {
-  background: transparent; border: none; color: rgba(247, 241, 222, 0.62); font-family: var(--mono);
-  font-size: 12px; padding: 0 14px; min-height: 44px; border-radius: 8px; cursor: pointer;
-  transition: color 160ms ease, background 160ms ease;
-}
-.code-tab:hover { color: var(--paper); background: rgba(247, 241, 222, 0.07); }
-.code-tab[aria-selected='true'] { color: var(--ink); background: var(--paper); }
-.code-head .copy-btn { background: rgba(247, 241, 222, 0.12); color: var(--paper); }
-.code-head .copy-btn:hover { background: rgba(247, 241, 222, 0.2); }
-.code-body { padding: 22px 26px 26px; overflow-x: auto; }
-.code-panel { display: none; }
-.code-panel.is-active { display: block; }
-.code-panel pre { font-family: var(--mono); font-size: 12.5px; line-height: 1.85; color: #ece5d2; }
-.code-panel .c { color: rgba(247, 241, 222, 0.42); }
-.code-panel .s { color: var(--mustard); }
-.code-panel .k { color: var(--coral-soft); }
-
-/* WORK / DEEPSELECT */
-.work { background: #15140f; color: var(--paper); border-radius: 32px; margin: 0 64px; overflow: hidden; position: relative; padding: 100px 60px; }
-.work::before {
-  content: ''; position: absolute; inset: 0; pointer-events: none;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n2'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 0.95  0 0 0 0 0.85  0 0 0 0.05 0'/></filter><rect width='100%' height='100%' filter='url(%23n2)'/></svg>");
-  background-size: 240px 240px; opacity: 0.6; mix-blend-mode: screen;
-}
-.work-rule {
-  position: relative; display: flex; justify-content: space-between; align-items: center; gap: 20px;
-  border-top: 1px solid rgba(247, 241, 222, 0.16); padding-top: 16px; margin-bottom: 56px;
-  font-family: var(--sans); font-size: 10.5px; letter-spacing: 0.18em;
-  text-transform: uppercase; color: rgba(247, 241, 222, 0.55); flex-wrap: wrap;
-}
-.work-rule .roman { color: var(--coral); font-size: 14px; letter-spacing: 0.04em; text-transform: none; }
-.work-rule .mid { display: inline-flex; gap: 22px; }
-.work-rule .mid .dot { color: var(--coral); }
-.work-grid { display: grid; grid-template-columns: 1fr 0.92fr 0.82fr; gap: 44px; align-items: center; position: relative; }
-.work .label { color: var(--coral); }
-.work .label::before { background: var(--coral); }
-.work-copy h2 { font-family: var(--sans); font-weight: 800; font-size: clamp(38px, 4.4vw, 58px); line-height: 1.1; letter-spacing: -0.024em; margin: 24px 0 26px; color: var(--paper); text-wrap: balance; }
-.work-copy h2 em { font-family: var(--serif); font-style: italic; font-weight: 500; }
-.work-copy h2 .dot { color: var(--coral); }
-.work-lead { color: rgba(247, 241, 222, 0.74); font-size: 14.5px; line-height: 1.85; max-width: 34ch; margin-bottom: 30px; }
-.work-link {
-  display: inline-flex; align-items: center; gap: 16px; color: var(--paper);
-  font-family: var(--sans); font-size: 14px; text-decoration: none;
-  border-bottom: 2px solid var(--coral); padding-bottom: 10px; width: fit-content;
-}
-.work-link:hover { color: var(--coral-soft); }
-.work-link::after { content: '↗'; color: var(--coral); }
-.work-card {
-  background: var(--paper); color: var(--ink); border-radius: 18px; padding: 28px 26px;
-  position: relative; transform: rotate(-1.2deg); text-decoration: none; display: block;
-  transition: transform 280ms ease, box-shadow 280ms ease;
-}
-a.work-card:hover { transform: rotate(-1.2deg) translateY(-4px); box-shadow: var(--shadow); }
-.work-card.alt { transform: rotate(2.2deg) translateY(18px); padding: 24px 24px 22px; }
-a.work-card.alt:hover { transform: rotate(2.2deg) translateY(14px); box-shadow: var(--shadow); }
-.work-card .label-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; }
-.work-card .small-label { font-family: var(--sans); font-size: 10px; color: var(--coral-ink); letter-spacing: 0.18em; text-transform: uppercase; font-weight: 600; }
-.work-card .index { font-family: var(--mono); font-size: 10.5px; color: var(--ink-faint); letter-spacing: 0.04em; }
-.work-card h3 { font-family: var(--sans); font-size: clamp(26px, 2.2vw, 34px); font-weight: 800; letter-spacing: -0.022em; line-height: 1.06; margin-bottom: 10px; }
-.work-card p { font-family: var(--body); font-size: 13px; color: var(--ink-mute); line-height: 1.7; margin-bottom: 18px; }
-.work-card .img { aspect-ratio: 4 / 3; background: var(--bone); border-radius: 12px; overflow: hidden; margin-bottom: 16px; }
-.work-card .img img { width: 100%; height: 100%; object-fit: cover; }
-.work-card .meta-row {
-  display: flex; justify-content: space-between; gap: 10px; color: var(--ink-faint);
-  font-family: var(--sans); font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase;
-  border-top: 1px solid var(--line); padding-top: 12px;
-}
-.work-card .meta-row .year { color: var(--coral-ink); font-weight: 600; }
-.get-steps { list-style: none; border-top: 1px solid var(--line); margin-bottom: 18px; }
-.get-steps li { display: flex; gap: 10px; padding: 9px 0; border-bottom: 1px dashed var(--line-soft); font-family: var(--sans); font-size: 11.5px; color: var(--ink-soft); line-height: 1.5; }
-.get-steps li b { color: var(--coral-ink); font-family: var(--mono); font-size: 10px; font-weight: 500; padding-top: 2px; }
-.get-note { font-family: var(--mono); font-size: 10px; color: var(--ink-faint); letter-spacing: 0.02em; }
-
-/* FAQ */
-.faq-grid { display: grid; grid-template-columns: 1.12fr 0.88fr; gap: 64px; align-items: start; }
-.faq-list { border-top: 1px solid var(--line); margin-top: 4px; }
-.faq-item { border-bottom: 1px solid var(--line); }
-.faq-q {
-  width: 100%; display: flex; align-items: flex-start; justify-content: space-between; gap: 20px;
-  padding: 20px 0; background: none; border: none; text-align: left; cursor: pointer;
-  font-family: var(--sans); font-size: 16.5px; font-weight: 600; color: var(--ink);
-  letter-spacing: -0.01em; line-height: 1.5; min-height: 44px;
-}
-.faq-q:hover { color: var(--coral-ink); }
-.faq-q .glyph {
-  flex-shrink: 0; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line);
-  display: inline-flex; align-items: center; justify-content: center; font-size: 15px;
-  font-weight: 400; line-height: 1; transition: transform 0.25s ease, background 0.25s ease, color 0.25s ease;
-}
-.faq-q[aria-expanded='true'] .glyph { background: var(--ink); color: var(--paper); border-color: var(--ink); transform: rotate(45deg); }
-.faq-a { overflow: hidden; max-height: 0; visibility: hidden; transition: max-height 0.35s ease, visibility 0.35s; }
-.faq-q[aria-expanded='true'] + .faq-a { visibility: visible; }
-.faq-a-inner { padding: 0 44px 20px 0; font-size: 13.5px; line-height: 1.85; color: var(--ink-mute); }
-.faq-a-inner code { font-family: var(--mono); font-size: 12px; background: var(--bone); border: 1px solid var(--line-soft); border-radius: 4px; padding: 1px 5px; overflow-wrap: anywhere; }
-.faq-a-inner b { color: var(--ink); font-weight: 600; }
-.faq-note { margin-top: 18px; font-family: var(--sans); font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-faint); }
-.faq-art { position: relative; aspect-ratio: 1 / 1; max-width: 460px; margin-left: auto; width: 100%; }
-.faq-art img { width: 100%; height: 100%; object-fit: contain; }
-.faq-art figcaption { position: absolute; right: 8px; bottom: 6px; text-align: right; font-family: var(--sans); font-size: 9.5px; line-height: 1.6; color: var(--ink-mute); letter-spacing: 0.04em; background: rgba(239, 231, 210, 0.88); padding: 5px 8px; border-radius: 4px; }
-.faq-art figcaption b { display: block; color: var(--ink); font-weight: 600; }
-
-/* CTA */
-.cta-grid { display: grid; grid-template-columns: 1.05fr 1fr; gap: 48px; align-items: center; }
-.cta h2 { font-size: clamp(44px, 5.4vw, 84px); margin: 28px 0 28px; }
-.cta .lead { margin-bottom: 32px; max-width: 36ch; font-size: 15.5px; }
-.cta-actions { display: inline-flex; align-items: center; gap: 14px; margin-bottom: 30px; flex-wrap: wrap; }
-.email-pill {
-  display: inline-flex; align-items: center; gap: 12px; padding: 0 16px 0 22px; min-height: 48px;
-  border-radius: 999px; border: 1px solid var(--line); font-family: var(--sans);
-  font-size: 13.5px; color: var(--ink); text-decoration: none; transition: background 160ms ease;
-}
-.email-pill:hover { background: rgba(21, 20, 15, 0.05); }
-.email-pill .arrow-circle { width: 24px; height: 24px; border-radius: 50%; background: var(--ink); color: var(--paper); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; }
-.cta-foot {
-  display: flex; gap: 22px; align-items: center; flex-wrap: wrap; margin-top: 28px; padding-top: 20px;
-  border-top: 1px solid var(--line); font-family: var(--sans); font-size: 10.5px;
-  letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-faint);
-}
-.cta-foot .stamp { color: var(--coral-ink); font-weight: 600; }
-.cta-art { position: relative; aspect-ratio: 1 / 1; max-width: 600px; margin-left: auto; width: 100%; }
-.cta-art img { width: 100%; height: 100%; object-fit: contain; }
-.cta-art .index { position: absolute; right: 10px; top: 20px; font-family: var(--serif); font-style: italic; font-size: 26px; color: var(--ink-mute); background: rgba(239, 231, 210, 0.82); padding: 0 8px; border-radius: 4px; }
-.cta-art .ribbon { position: absolute; left: -26px; top: 50%; font-family: var(--sans); font-size: 10.5px; letter-spacing: 0.42em; text-transform: uppercase; color: var(--ink-faint); writing-mode: vertical-rl; transform: rotate(180deg); }
-
-/* FOOTER */
-footer { border-top: 1px solid var(--line); padding: 56px 0 28px; margin-top: 56px; }
-.foot-grid { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr; gap: 36px; margin-bottom: 52px; }
-.foot-brand .brand { margin-bottom: 16px; }
-.foot-brand p { font-family: var(--body); font-size: 13px; color: var(--ink-mute); line-height: 1.8; max-width: 40ch; }
-.inline-link { color: var(--ink); text-decoration: none; border-bottom: 1px solid var(--line); transition: color 160ms ease, border-color 160ms ease; }
-.inline-link:hover { color: var(--coral-ink); border-bottom-color: var(--coral-ink); }
-.foot-cta {
-  display: inline-flex; align-items: center; gap: 10px; margin-top: 18px; min-height: 44px;
-  font-family: var(--sans); font-size: 12.5px; font-weight: 600; color: var(--ink);
-  text-decoration: none; border-bottom: 1px solid var(--coral-ink); width: fit-content;
-  transition: color 160ms ease;
-}
-.foot-cta:hover { color: var(--coral-ink); }
-.foot-cta .meta { font-size: 9.5px; letter-spacing: 0.12em; }
-.foot-col h5 { font-family: var(--sans); font-size: 11px; color: var(--ink); letter-spacing: 0.18em; text-transform: uppercase; margin-bottom: 16px; font-weight: 700; }
-.foot-col ul { list-style: none; }
-.foot-col li { margin-bottom: 9px; }
-.foot-col a { font-family: var(--body); font-size: 13px; color: var(--ink-soft); text-decoration: none; transition: color 160ms ease; }
-.foot-col a:hover { color: var(--coral-ink); }
-.foot-bottom {
-  border-top: 1px solid var(--line); padding-top: 20px; display: flex;
-  justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;
-  font-family: var(--sans); font-size: 10.5px; letter-spacing: 0.14em;
-  text-transform: uppercase; color: var(--ink-faint);
-}
-.foot-bottom .right { display: inline-flex; gap: 20px; align-items: center; flex-wrap: wrap; }
-.foot-mega { margin-top: 52px; border-top: 1px solid var(--line); overflow: hidden; }
-.foot-mega .word {
-  font-family: var(--sans); font-weight: 900; font-size: clamp(64px, 12.5vw, 190px);
-  letter-spacing: -0.045em; line-height: 1.05; color: var(--ink); white-space: nowrap;
-  margin-top: 26px; padding-bottom: 0.16em;
-}
-.foot-mega .word em { font-family: var(--serif); font-style: italic; font-weight: 500; color: var(--coral-ink); }
-
-/* MOTION */
-[data-reveal] {
-  opacity: 0; translate: 0 28px;
-  transition: opacity 900ms cubic-bezier(0.22, 1, 0.36, 1) var(--reveal-delay, 0ms),
-    translate 900ms cubic-bezier(0.22, 1, 0.36, 1) var(--reveal-delay, 0ms),
-    scale 900ms cubic-bezier(0.22, 1, 0.36, 1) var(--reveal-delay, 0ms);
-  will-change: opacity, translate, scale;
-}
-[data-reveal='left'] { translate: -36px 0; }
-[data-reveal='right'] { translate: 36px 0; }
-[data-reveal='scale'] { translate: 0 0; scale: 0.96; }
-[data-reveal='rise-lg'] { translate: 0 64px; scale: 0.985; }
-[data-reveal][data-revealed='true'] { opacity: 1; translate: 0 0; scale: 1; }
-.cards > .card[data-reveal]:nth-child(2) { --reveal-delay: 90ms; }
-.cards > .card[data-reveal]:nth-child(3) { --reveal-delay: 180ms; }
-.cards > .card[data-reveal]:nth-child(4) { --reveal-delay: 270ms; }
-.method-grid > .method-step[data-reveal]:nth-child(2) { --reveal-delay: 110ms; }
-.method-grid > .method-step[data-reveal]:nth-child(3) { --reveal-delay: 220ms; }
-.method-grid > .method-step[data-reveal]:nth-child(4) { --reveal-delay: 330ms; }
-.plates > .plate[data-reveal]:nth-child(2) { --reveal-delay: 80ms; }
-.plates > .plate[data-reveal]:nth-child(3) { --reveal-delay: 160ms; }
-.plates > .plate[data-reveal]:nth-child(4) { --reveal-delay: 240ms; }
-.plates > .plate[data-reveal]:nth-child(5) { --reveal-delay: 320ms; }
-.hero-copy > [data-reveal]:nth-of-type(2) { --reveal-delay: 80ms; }
-.hero-copy > [data-reveal]:nth-of-type(3) { --reveal-delay: 160ms; }
-.hero-copy > [data-reveal]:nth-of-type(4) { --reveal-delay: 240ms; }
-.hero-copy > [data-reveal]:nth-of-type(5) { --reveal-delay: 320ms; }
-.hero-copy > [data-reveal]:nth-of-type(6) { --reveal-delay: 400ms; }
-@media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
-  [data-reveal] { opacity: 1 !important; translate: 0 0 !important; scale: 1 !important; transition: none !important; }
-  .nav { transition: none !important; }
-  .marquee-track { animation: none; }
-  .topbar .pulse, .foot-bottom .pulse, .status-dot::after, .wire-pulse { animation: none; }
-}
-
-/* RESPONSIVE */
-@media (max-width: 1280px) {
-  .container { padding: 0 44px; }
-  .work { margin: 0 44px; padding: 88px 44px; }
-  .side-rail { display: none; }
-}
-@media (max-width: 1200px) {
-  .topbar-inner .mid { display: none; }
-}
-@media (max-width: 1180px) {
-  .nav-inner { gap: 18px; }
-  .brand-meta { display: none; }
-  .nav-links { gap: 24px; }
-}
-@media (max-width: 1080px) {
-  .container { padding: 0 32px; }
-  .hero h1 { font-size: clamp(34px, 4.4vw, 50px); }
-  .nav-links { gap: 18px; }
-  .nav-links a { font-size: 13px; }
-  .work-grid { grid-template-columns: 1fr 0.95fr; }
-  .work-card.alt { display: none; }
-  .plates { grid-template-columns: repeat(3, 1fr); }
-  .plates > .plate:nth-child(4), .plates > .plate:nth-child(5) { margin-top: 22px; }
-  .foot-grid { grid-template-columns: 1.6fr 1fr 1fr 1fr; }
-  .foot-grid .foot-col:nth-child(5) { display: none; }
-  .capabilities-art .ribbon { right: -20px; }
-}
-@media (min-width: 961px) {
-  .nav-side .nav-docs { display: none; }
-}
-@media (max-width: 960px) {
-  .nav-links { display: none; }
-  .hero-grid, .about-grid, .capabilities-grid, .faq-grid, .cta-grid, .price-grid { grid-template-columns: 1fr; gap: 48px; }
-  .price-head, .plates-head, .method-head { grid-template-columns: 1fr; gap: 24px; align-items: start; }
-  .method-grid { grid-template-columns: repeat(2, 1fr); gap: 34px; }
-  .method-grid::before { display: none; }
-  .hero-art { height: auto; aspect-ratio: 1 / 1; max-width: 620px; margin: 0 auto; }
-  .hero-art .index { display: none; }
-  .about-art, .capabilities-art, .faq-art, .cta-art { margin: 0 auto; }
-  .work { margin: 0 20px; padding: 64px 28px; border-radius: 24px; }
-  .work-grid { grid-template-columns: 1fr; gap: 36px; }
-  .work-card { max-width: 460px; }
-  .work-card.alt { display: block; }
-  .wire-inner { grid-template-columns: 1fr; gap: 12px; }
-  .wire-left { border-right: none; border-bottom: 1px solid var(--line); padding-right: 0; padding-bottom: 10px; min-height: 0; }
-  .topbar-inner { font-size: 9.5px; gap: 12px; }
-  .topbar-inner .right { gap: 12px; }
-  .side-rail { display: none; }
-}
-@media (max-width: 720px) {
-  .container { padding: 0 22px; }
-  section { padding: 84px 0; }
-  section.tight { padding: 64px 0; }
-  .hero { min-height: 0; }
-  .hero-copy { padding: 36px 0 28px; }
-  .hero h1 { font-size: clamp(34px, 8.4vw, 44px); max-width: 100%; }
-  .hero .lead { font-size: 15px; }
-  .hero-art .index { display: none; }
-  .hero-art .annot-tr, .hero-art .annot-br { display: none; }
-  .hero-stats { gap: 18px; }
-  .cards { grid-template-columns: 1fr; }
-  .plates { grid-template-columns: repeat(2, 1fr); gap: 18px; }
-  .plates > .plate:nth-child(3), .plates > .plate:nth-child(4) { margin-top: 18px; }
-  .plates > .plate:nth-child(5) { grid-column: 1 / -1; margin-top: 18px; max-width: calc(50% - 9px); justify-self: center; }
-  .method-step .num { font-size: 54px; margin-bottom: 16px; }
-  .method-step h4 { font-size: 22px; }
-  .foot-grid { grid-template-columns: 1fr 1fr; gap: 28px; }
-  .foot-grid .foot-brand { grid-column: 1 / -1; }
-  .foot-grid .foot-col:nth-child(5) { display: block; }
-  .foot-bottom { align-items: flex-start; }
-  .foot-mega .word { font-size: clamp(56px, 18vw, 110px); }
-  .work { margin: 0 12px; padding: 48px 22px; }
-  .work-card { padding: 24px 22px; }
-  .code-body { padding: 18px 16px 20px; }
-  .code-panel pre { font-size: 11.5px; }
-  .rate-row .rate-price { font-size: 34px; }
-  .calc { padding: 22px 20px 20px; }
-  .cta-art .ribbon, .capabilities-art .ribbon { display: none; }
-  .about-side-note { display: none; }
-}
-@media (max-width: 600px) {
-  .method-grid { grid-template-columns: 1fr; gap: 40px; }
-  .method-step .img { max-width: 360px; }
-}
-@media (max-width: 480px) {
-  .container { padding: 0 16px; }
-  .topbar-inner .right span:last-child { display: none; }
-  .nav-inner { gap: 10px; }
-  .nav-cta { padding: 0 12px; }
-  .brand { font-size: 17px; gap: 10px; }
-  .brand-mark { width: 32px; height: 32px; font-size: 15px; }
-  .status-dot { display: none; }
-  .hero-stats .stat .ring { width: 36px; height: 36px; }
-  .hero-actions .btn { flex: 1 1 auto; justify-content: center; }
-  .faq-q { font-size: 15px; }
-  .faq-a-inner { padding-right: 20px; }
-  .rate-row .rate-price { font-size: 28px; }
-  .sec-rule .meta-grp { gap: 12px; }
-}
-
-.compare-table { width: 100%; border-collapse: collapse; border-top: 1px solid var(--line); }
-.compare-table th, .compare-table td {
-  padding: 16px 12px; text-align: left; vertical-align: baseline;
-  border-bottom: 1px solid var(--line-soft); font-variant-numeric: tabular-nums;
-}
-.compare-table thead th {
-  font-family: var(--sans); font-size: 11px; font-weight: 600;
-  letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-faint);
-}
-.compare-table thead th.ours { color: var(--coral-ink); }
-.compare-table tbody th {
-  font-family: var(--sans); font-size: 13px; font-weight: 600; color: var(--ink-soft);
-  letter-spacing: 0.02em;
-}
-.compare-table td { font-family: var(--sans); font-size: clamp(22px, 2.2vw, 30px); font-weight: 800; letter-spacing: -0.02em; }
-.compare-table td .unit { font-family: var(--mono); font-size: 10px; font-weight: 400; color: var(--ink-faint); margin-left: 6px; }
-.compare-table td.official { color: var(--ink-mute); font-weight: 700; font-size: clamp(18px, 1.8vw, 24px); }
-.compare-table td.ours { color: var(--ink); }
-.compare-table td.ours .amt { color: var(--coral-ink); }
-.compare-caption { margin-top: 14px; font-size: 12px; color: var(--ink-mute); line-height: 1.6; }
-.compare-caption b { color: var(--coral-ink); font-weight: 600; }
-
-.od-lang { display: inline-flex; align-items: center; gap: 6px; }
-.od-lang button {
-  appearance: none; background: transparent; border: 0; padding: 0;
-  font-family: var(--sans); font-size: inherit; color: var(--ink-faint);
-  cursor: pointer; letter-spacing: 0.04em;
-}
-.od-lang button.is-active { color: var(--ink); font-weight: 700; }
-.od-lang .sep { color: var(--ink-faint); opacity: 0.55; user-select: none; }
-
-
-.compare-table td.ours { position: relative; }
-.compare-table .save-pct {
-  display: inline-block; margin-left: 10px; vertical-align: middle;
-  font-family: var(--sans); font-size: 11px; font-weight: 700;
-  letter-spacing: 0.06em; color: var(--coral-ink);
-  border: 1px solid color-mix(in srgb, var(--coral) 55%, transparent);
-  background: color-mix(in srgb, var(--coral) 14%, transparent);
-  padding: 3px 7px; border-radius: 4px; line-height: 1.2;
-}
-.compare-table thead th.ours .save-hint {
-  display: block; margin-top: 4px; font-size: 10px; font-weight: 700;
-  letter-spacing: 0.08em; color: var(--coral-ink); text-transform: none;
-}
-
-
-
-/* OD paper loader — brand-first, short */
-.od-loader {
-  position: fixed; inset: 0; z-index: 12000;
-  display: flex; align-items: center; justify-content: center;
-  background:
-    radial-gradient(120% 80% at 50% 0%, rgba(237,111,92,0.10), transparent 55%),
-    linear-gradient(180deg, #f4ecda 0%, var(--paper) 55%, #e8dfc8 100%);
-  color: var(--ink);
-  transition: opacity 420ms ease, visibility 420ms ease;
-}
-.od-loader.is-done { opacity: 0; visibility: hidden; pointer-events: none; }
-.od-loader-inner {
-  display: flex; flex-direction: column; align-items: center; gap: 18px;
-  text-align: center; padding: 24px;
-}
-.od-loader-mark {
-  width: 64px; height: 64px; border-radius: 50%;
-  border: 1.5px solid var(--ink); display: inline-flex; align-items: center; justify-content: center;
-  font-family: var(--serif); font-style: italic; font-size: 30px; background: rgba(255,255,255,0.35);
-  animation: odLoaderMark 900ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
-}
-.od-loader-brand {
-  font-family: var(--sans); font-weight: 800; font-size: clamp(28px, 4vw, 40px);
-  letter-spacing: -0.03em; line-height: 1;
-  animation: odLoaderRise 700ms 80ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
-}
-.od-loader-brand em { font-family: var(--serif); font-style: italic; font-weight: 500; color: var(--coral-ink); }
-.od-loader-meta {
-  font-family: var(--mono); font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase;
-  color: var(--ink-faint);
-  animation: odLoaderRise 700ms 160ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
-}
-.od-loader-rule {
-  width: 72px; height: 2px; background: var(--coral); border-radius: 2px; transform-origin: left center;
-  animation: odLoaderRule 780ms 120ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
-}
-@keyframes odLoaderMark {
-  from { opacity: 0; transform: scale(0.86) rotate(-8deg); }
-  to { opacity: 1; transform: scale(1) rotate(0deg); }
-}
-@keyframes odLoaderRise {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-@keyframes odLoaderRule {
-  from { transform: scaleX(0); opacity: 0.2; }
-  to { transform: scaleX(1); opacity: 1; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .od-loader-mark, .od-loader-brand, .od-loader-meta, .od-loader-rule { animation: none; }
-}
-
-</style>
+  <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
+  <link rel="stylesheet" href="/volt/cd-next.css?v=v2-01" />
+  <script>
+    try {
+      var t = localStorage.getItem("cachedeep-next-theme");
+      if (t === "light" || t === "dark") document.documentElement.setAttribute("data-cd-theme", t);
+    } catch (e) {}
+  </script>
 </head>
-<body class='od-landing'>
+<body class="cd-next">
+  <a class="cd-skip" href="#main" data-next-i18n="nav.skip">跳至主要內容</a>
 
-<div class='od-loader' id='odLoader' role='status' aria-live='polite' aria-label='CacheDeep'>
-  <div class='od-loader-inner'>
-    <span class='od-loader-mark' aria-hidden='true'>C</span>
-    <div class='od-loader-brand'>Cache<em>Deep</em></div>
-    <div class='od-loader-rule' aria-hidden='true'></div>
-    <div class='od-loader-meta'>Vol. 01 · Gateway</div>
-  </div>
-</div>
-
-<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-M3LJ8TJK" height="0" width="0" style="display:none;visibility:hidden" title="Google Tag Manager"></iframe></noscript>
-
-<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-M3LJ8TJK" height="0" width="0" style="display:none;visibility:hidden" title="Google Tag Manager"></iframe></noscript>
-<div id="cd-announce-host"></div>
-
-
-<div class='side-rail right' data-od-id='rail-right' aria-hidden='true'>
-  <span class='rail-text'>CacheDeep — Vol. 01 · Issue Nº 04 · OpenAI 相容閘道</span>
-</div>
-<div class='side-rail left' data-od-id='rail-left' aria-hidden='true'>
-  <span class='rail-text'>deepseek-v4.1-flash · 命中 $0.0015 · 每 1M tokens</span>
-</div>
-
-<div class='shell'>
-
-<div class='topbar' data-od-id='topbar'>
-  <div class='container topbar-inner'>
-    <span><b>CD / 2026</b> &nbsp;·&nbsp; <span data-i18n='od.top.issue'>第一卷 / 第 04 期</span></span>
-    <span class='mid'>
-      <span><span data-i18n='od.top.archive'>歸檔於</span> <b class='coral' data-i18n='od.top.topic'>基礎設施 · API</b></span>
-      <span data-i18n='od.top.usd'>美元計價 · 每 1M tokens</span>
-    </span>
-    <span class='right'>
-      <span><span class='pulse'></span><span data-i18n='od.top.live'>閘道運作中</span></span>
-      <span class='od-lang' role='group' aria-label='Language'>
-        <button type='button' data-cd-lang='zh-Hant'>繁</button><span class='sep'>·</span>
-        <button type='button' data-cd-lang='zh-Hans'>简</button><span class='sep'>·</span>
-        <button type='button' data-cd-lang='en'>EN</button>
-      </span>
-    </span>
-  </div>
-</div>
-
-<header class='nav' data-od-id='nav'>
-  <div class='container nav-inner'>
-    <a href='#top' class='brand' aria-label='CacheDeep 首頁'>
-      <span class='brand-mark' aria-hidden='true'>C</span>
+  <!-- Short session-once preloader (<= 550ms; skipped on reduced motion) -->
+  <div class="cd-preloader" id="cdPreloader" aria-hidden="true">
+    <div class="cd-preloader__mark">
+      <svg viewBox="0 0 40 20" fill="none" aria-hidden="true">
+        <path d="M4 16L10 4H19L17 8H12.5L10.5 12H15L13 16H4Z" fill="currentColor" />
+        <path d="M22 4H33L36 10L30 16H19L22 4ZM25.2 8L24.2 12H28.3L31 10L29.5 8H25.2Z" fill="#ed6f5c" />
+      </svg>
       <span>CacheDeep</span>
-      <span class='brand-meta'><b>Gateway</b><span data-i18n='od.brand.meta'>OpenAI 相容</span></span>
-    </a>
-    <nav aria-label='主要導覽' data-i18n='od.nav.aria' data-i18n-mode='attr' data-i18n-attr='aria-label'>
-      <ul class='nav-links'>
-        <li><a href='#capabilities' data-i18n='od.nav.capabilities'>能力</a></li>
-        <li><a href='#pricing' data-i18n='od.nav.pricing'>定價</a></li>
-        <li><a href='/docs/#models' data-i18n='od.nav.models'>模型</a></li>
-        <li><a href='/docs/' data-i18n='od.nav.docs'>文件</a></li>
-        <li><a href='#steps' data-i18n='od.nav.steps'>接通</a></li>
-        <li><a href='#deepselect'>DeepSelect</a></li>
-        <li><a href='#faq' data-i18n='od.nav.faq'>常見問題</a></li>
-      </ul>
-    </nav>
-    <div class='nav-side'>
-      <a class='nav-docs' href='/docs/' data-i18n='od.nav.docs'>文件</a>
-      <a class='nav-free' id='navFreeBadge' href='/docs/#cache' hidden aria-hidden='true'>
-        <span class='nav-free-label' data-i18n='od.nav.cacheHitFree'>限時緩存命中全免費</span>
+    </div>
+    <div class="cd-preloader__foot">
+      <div class="cd-preloader__bar"><span></span></div>
+      <div class="cd-preloader__code">200</div>
+    </div>
+  </div>
+
+  <!-- Single lightweight WebGL undulating wireframe mesh -->
+  <canvas id="cd-mesh" aria-hidden="true"></canvas>
+  <div class="cd-pointer-glow" aria-hidden="true"></div>
+
+  <!-- Persistent Architectural Header -->
+  <header class="cd-nav">
+    <div class="cd-nav__inner">
+      <a class="cd-brand" href="/" aria-label="CacheDeep">
+        <svg viewBox="0 0 40 20" fill="none" aria-hidden="true">
+          <path d="M4 16L10 4H19L17 8H12.5L10.5 12H15L13 16H4Z" fill="currentColor" />
+          <path d="M22 4H33L36 10L30 16H19L22 4ZM25.2 8L24.2 12H28.3L31 10L29.5 8H25.2Z" fill="var(--accent)" />
+        </svg>
+        <span>CacheDeep</span>
       </a>
-      <a class='nav-cta' href='/console/?auth=signup'>
-        <span data-i18n='od.nav.cta'>取得金鑰</span>
-        <span class='nav-cta-arrow' aria-hidden='true'><svg viewBox='0 0 24 24'><path d='M5 19L19 5M19 5H8M19 5v11'/></svg></span>
-      </a>
-    </div>
-  </div>
-</header>
 
-<section class='hero' id='top' data-od-id='hero'>
-  <div class='container'>
-    <div class='sec-rule'>
-      <span class='roman'>I.</span>
-      <span class='meta-grp'>
-        <span data-i18n='od.hero.rule'>封面 / Cover Plate</span>
-        <span class='dot-mark'>•</span>
-        <span data-i18n='od.hero.rule2'>CacheDeep / 第一卷</span>
-      </span>
-      <span>001 / 009</span>
-    </div>
-  </div>
-  <div class='container hero-grid'>
-    <div class='hero-copy'>
-      <span class='label' data-reveal><span data-i18n='od.hero.label'>OpenAI 相容閘道</span> <span class='ix'>· Nº 01</span></span>
-      <h1 class='display' data-od-id='hero-headline' data-reveal data-i18n='od.hero.h1' data-i18n-mode='html'>專打 Deepseek v4.1-flash；約官方價的<em>一半</em>，<span class='nw'>快取命中</span><em>打骨折</em>。長時間任務更省錢<span class='dot'>。</span></h1>
-      <div class='hero-actions' data-reveal>
-        <a class='btn btn-primary' data-od-id='hero-primary' href='/console/?auth=signup'>
-          <span data-i18n='od.hero.cta1'>開始使用</span>
-          <span class='arrow' aria-hidden='true'><svg viewBox='0 0 24 24'><path d='M5 19L19 5M19 5H8M19 5v11'/></svg></span>
+      <div class="cd-nav__right">
+        <ul class="cd-nav__links">
+          <li><a class="cd-nav__link" href="/" aria-current="page" data-next-i18n="nav.home">總覽</a></li>
+          <li><a class="cd-nav__link" href="/docs/#models" data-next-i18n="nav.models">模型</a></li>
+          <li><a class="cd-nav__link" href="/pricing/" data-next-i18n="nav.pricing">定價</a></li>
+          <li><a class="cd-nav__link" href="/status/" data-next-i18n="nav.status">狀態</a></li>
+          <li><a class="cd-nav__link" href="/docs/" data-next-i18n="nav.docs">文件</a></li>
+        </ul>
+
+        <span class="cd-nav__promo" data-cd-promo-hitfree hidden></span>
+        <span class="cd-nav__divider" aria-hidden="true"></span>
+
+        <button class="cd-rocker" type="button" role="switch" aria-checked="false" data-cd-theme-toggle aria-label="Switch theme">
+          <span class="cd-rocker__thumb"></span>
+        </button>
+
+        <div class="cd-lang-switch" role="group" aria-label="Language">
+          <button type="button" data-cd-lang="zh-Hant" aria-pressed="true">繁</button>
+          <button type="button" data-cd-lang="zh-Hans" aria-pressed="false">简</button>
+          <button type="button" data-cd-lang="en" aria-pressed="false">EN</button>
+        </div>
+
+        <a class="cd-btn cd-btn--primary cd-nav__cta" href="/console/?auth=signup">
+          <span data-next-i18n="nav.console">免費開始</span>
+          <span class="cd-btn__arrow" aria-hidden="true">→</span>
         </a>
-        <a class='btn btn-ghost' data-od-id='hero-secondary' href='#pricing'>
-          <span data-i18n='od.hero.cta2'>查看定價</span>
-          <span class='arrow' aria-hidden='true'><svg viewBox='0 0 24 24'><path d='M5 12h14M13 6l6 6-6 6'/></svg></span>
-        </a>
-      </div>
-      <div class='hero-stats' data-od-id='hero-stats' data-reveal>
-        <div class='stat'>
-          <span class='ring solid' aria-hidden='true'>½</span>
-          <span class='stat-label'><b data-i18n='od.hero.stat1b'>官方牌價</b><span data-i18n='od.hero.stat1'>約一半</span></span>
-        </div>
-        <div class='stat'>
-          <span class='ring' aria-hidden='true'>50×</span>
-          <span class='stat-label'><b data-i18n='od.hero.stat2b'>命中價差</b><span data-i18n='od.hero.stat2'>輸入 1/50</span></span>
-        </div>
-        <div class='stat'>
-          <span class='ring coral' aria-hidden='true'>$</span>
-          <span class='stat-label'><b>$0.0015</b><span data-i18n='od.hero.stat3'>命中 · 每 1M</span></span>
-        </div>
-      </div>
-      <a class='cd-pc-chip cd-kimi-hero' href='#kimi' data-reveal><span data-i18n='od.kimi.hero'>新模型</span><b>kimi-k3.2-flash</b><span aria-hidden='true'>→</span></a>
-      <div class='hero-foot' data-reveal>
-        <span class='meta'>↳ Base URL &nbsp;<b>api.cachedeep.com/v1</b></span>
-        <span class='coord' data-i18n='od.hero.coord'>USD · 離峰標準檔</span>
+
+        <button class="cd-menu-btn" type="button" data-cd-menu-open aria-expanded="false" aria-controls="cdMenuOverlay">
+          <span data-next-i18n="nav.menu">選單</span>
+          <span class="cd-menu-btn__bars" aria-hidden="true"><i></i><i></i></span>
+        </button>
       </div>
     </div>
-    <div class='hero-art' data-reveal='scale'>
-      <span class='corner tl' aria-hidden='true'></span>
-      <span class='corner tr' aria-hidden='true'></span>
-      <span class='corner bl' aria-hidden='true'></span>
-      <span class='corner br' aria-hidden='true'></span>
-      <span class='annot annot-tl coord'>FIG. 01 / CD-04</span>
-      <span class='annot annot-tr'>Plate Nº 01</span>
-      <span class='annot annot-bl coord'>MODELS · deepseek-v4.1-flash · kimi-k3.2-flash</span>
-      <span class='annot annot-br' data-i18n='od.hero.atelier'>紙張拼貼 / Atelier Zero</span>
-      <img src='/od-landing/assets/hero.jpg' width='1024' height='1024' alt='' fetchpriority='high' />
-      <div class='index' aria-hidden='true'>
-        <span><span class='n'>01</span><span data-i18n='od.hero.idx1'>開金鑰</span></span>
-        <span class='on'><span class='n'>02</span><span data-i18n='od.hero.idx2'>指閘道</span></span>
-        <span><span class='n'>03</span><span data-i18n='od.hero.idx3'>選模型</span></span>
-        <span><span class='n'>04</span><span data-i18n='od.hero.idx4'>看用量</span></span>
+  </header>
+
+  <!-- Fullscreen Mobile Menu -->
+  <div class="cd-menu-overlay" id="cdMenuOverlay" aria-hidden="true">
+    <div class="cd-menu-overlay__top">
+      <a class="cd-brand" href="/">CacheDeep</a>
+      <button class="cd-menu-overlay__close" type="button" data-cd-menu-close data-next-i18n="nav.close">關閉</button>
+    </div>
+    <ul class="cd-menu-overlay__links">
+      <li><a href="/" aria-current="page" data-next-i18n="nav.home">總覽</a></li>
+      <li><a href="/docs/#models" data-next-i18n="nav.models">模型</a></li>
+      <li><a href="/pricing/" data-next-i18n="nav.pricing">定價</a></li>
+      <li><a href="/status/" data-next-i18n="nav.status">狀態</a></li>
+      <li><a href="/docs/" data-next-i18n="nav.docs">文件</a></li>
+      <li><a href="/console/?auth=signup" data-next-i18n="foot.console">控制台</a></li>
+    </ul>
+    <div class="cd-menu-overlay__foot">
+      <div class="cd-menu-overlay__controls">
+        <button class="cd-rocker" type="button" role="switch" aria-checked="false" data-cd-theme-toggle aria-label="Switch theme">
+          <span class="cd-rocker__thumb"></span>
+        </button>
+        <div class="cd-lang-switch" role="group" aria-label="Language">
+          <button type="button" data-cd-lang="zh-Hant" aria-pressed="true">繁</button>
+          <button type="button" data-cd-lang="zh-Hans" aria-pressed="false">简</button>
+          <button type="button" data-cd-lang="en" aria-pressed="false">EN</button>
+        </div>
       </div>
+      <a class="cd-mono" href="mailto:CacheDeep@outlook.com" style="font-size:12px;color:var(--ink-3)">CacheDeep@outlook.com</a>
     </div>
   </div>
-</section>
 
-<section class='wire' data-od-id='wire' aria-label='即時價目跑馬燈'>
-  <div class='container wire-inner'>
-    <div class='wire-left'>
-      <span class='wire-mark' aria-hidden='true'><span class='wire-pulse'></span></span>
-      <span class='wire-title'>
-        <b data-i18n='od.wire.rates'>價目</b>
-        <span data-i18n='od.wire.ratesSub'>每 1M tokens</span>
-      </span>
-    </div>
-    <div class='wire-rows'>
-      <div class='wire-row'>
-        <div class='marquee-track' aria-hidden='true'>
-          <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name' data-i18n='od.wire.inMiss'>輸入（未命中）</span><span class='wire-price'>$0.075</span><span class='wire-role' data-i18n='od.wire.peak15'>高峰 $0.15</span></span>
-          <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name' data-i18n='od.wire.inHit'>輸入（快取命中）</span><span class='wire-price'>$0.0015</span><span class='wire-role' data-i18n='od.wire.prefix'>長前綴更省</span></span>
-          <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name' data-i18n='od.wire.out'>輸出</span><span class='wire-price'>$0.30</span><span class='wire-role' data-i18n='od.wire.peak60'>高峰 $0.60</span></span>
-          <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name' data-i18n='od.wire.inMiss'>輸入（未命中）</span><span class='wire-price'>$0.075</span><span class='wire-role' data-i18n='od.wire.peak15'>高峰 $0.15</span></span>
-          <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name' data-i18n='od.wire.inHit'>輸入（快取命中）</span><span class='wire-price'>$0.0015</span><span class='wire-role' data-i18n='od.wire.prefix'>長前綴更省</span></span>
-          <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name' data-i18n='od.wire.out'>輸出</span><span class='wire-price'>$0.30</span><span class='wire-role' data-i18n='od.wire.peak60'>高峰 $0.60</span></span>
-          <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name' data-i18n='od.wire.inMiss'>輸入（未命中）</span><span class='wire-price'>$0.075</span><span class='wire-role' data-i18n='od.wire.peak15'>高峰 $0.15</span></span>
-          <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name' data-i18n='od.wire.inHit'>輸入（快取命中）</span><span class='wire-price'>$0.0015</span><span class='wire-role' data-i18n='od.wire.prefix'>長前綴更省</span></span>
-          <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name' data-i18n='od.wire.out'>輸出</span><span class='wire-price'>$0.30</span><span class='wire-role' data-i18n='od.wire.peak60'>高峰 $0.60</span></span>
-          <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name' data-i18n='od.wire.inMiss'>輸入（未命中）</span><span class='wire-price'>$0.075</span><span class='wire-role' data-i18n='od.wire.peak15'>高峰 $0.15</span></span>
-          <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name' data-i18n='od.wire.inHit'>輸入（快取命中）</span><span class='wire-price'>$0.0015</span><span class='wire-role' data-i18n='od.wire.prefix'>長前綴更省</span></span>
-          <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name' data-i18n='od.wire.out'>輸出</span><span class='wire-price'>$0.30</span><span class='wire-role' data-i18n='od.wire.peak60'>高峰 $0.60</span></span>
-        </div>
-      </div>
-      <div class='wire-row reverse'>
-        <div class='marquee-track' aria-hidden='true'>
-          <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name'>deepseek-v4.1-flash</span><span class='wire-role' data-i18n='od.wire.txtimg'>文字與圖像</span></span>
-          <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name'>kimi-k3.2-flash</span><span class='wire-role' data-i18n='od.wire.kimi'>新上線</span></span>
-          <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name' data-i18n='od.wire.route'>自動路由</span><span class='wire-role' data-i18n='od.wire.backend'>後端完成</span></span>
-          <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name'>OpenAI 相容</span><span class='wire-role' data-i18n='od.wire.compat'>改 Base URL 即可</span></span>
-          <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name'>Bearer sk-…</span><span class='wire-role' data-i18n='od.wire.key'>控制台核發</span></span>
-          <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name'>api.cachedeep.com/v1</span><span class='wire-role' data-i18n='od.wire.entry'>單一入口</span></span>
-          <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name'>deepseek-v4.1-flash</span><span class='wire-role' data-i18n='od.wire.txtimg'>文字與圖像</span></span>
-          <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name'>kimi-k3.2-flash</span><span class='wire-role' data-i18n='od.wire.kimi'>新上線</span></span>
-          <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name' data-i18n='od.wire.route'>自動路由</span><span class='wire-role' data-i18n='od.wire.backend'>後端完成</span></span>
-          <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name'>OpenAI 相容</span><span class='wire-role' data-i18n='od.wire.compat'>改 Base URL 即可</span></span>
-          <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name'>Bearer sk-…</span><span class='wire-role' data-i18n='od.wire.key'>控制台核發</span></span>
-          <span class='wire-item'><span class='wire-dot'>·</span><span class='wire-name'>api.cachedeep.com/v1</span><span class='wire-role' data-i18n='od.wire.entry'>單一入口</span></span>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
+  <main id="main">
+    <!-- Section 1: Hero -->
+    <section class="cd-section cd-section--hero" id="top">
+      <div class="cd-wrap">
+        <div class="cd-hero-grid">
+          <div class="cd-hero-copy">
+            <p class="cd-kicker cd-enter">
+              <span id="cdKickerText">OPENAI-COMPATIBLE GATEWAY</span>
+              <span class="cd-caret" aria-hidden="true"></span>
+            </p>
+            <h1 class="cd-h1 cd-enter cd-enter-d1" data-next-i18n="hero.h1" data-next-mode="html">
+              把 DeepSeek 費用減半，<strong>為每次呼叫加上雙模型容災防線。</strong>
+            </h1>
+            <p class="cd-lead cd-enter cd-enter-d2" data-next-i18n="hero.lead">
+              單一 OpenAI 相容端點 https://api.cachedeep.com/v1，同時接通 deepseek-v4.1-flash（雙時段皆為官方一半價）與 kimi-k3.2-flash（232K 上下文、全日平價）。快取命中獨立計費，無需改寫業務程式。
+            </p>
+            <div class="cd-hero-facts cd-enter cd-enter-d2">
+              <span><i></i><span data-next-i18n="hero.fact1">離峰 $0.075 / $0.0015 / $0.30（每 1M）</span></span>
+              <span><i></i><span data-next-i18n="hero.fact2">快取命中 1/50 單價</span></span>
+              <span><i></i><span data-next-i18n="hero.fact3">註冊即送 1 Deep</span></span>
+            </div>
+            <div class="cd-hero-actions cd-enter cd-enter-d3">
+              <a class="cd-btn cd-btn--primary cd-btn--tilt" href="/console/?auth=signup">
+                <span data-next-i18n="hero.ctaPrimary">免費試用 1 Deep</span>
+                <span class="cd-btn__arrow" aria-hidden="true">→</span>
+              </a>
+              <a class="cd-btn cd-btn--ghost" href="#models">
+                <span data-next-i18n="hero.ctaSecondary">查看模型與定價</span>
+                <span class="cd-btn__arrow" aria-hidden="true">↓</span>
+              </a>
+            </div>
+          </div>
 
-<section class='about' id='about' data-od-id='about'>
-  <div class='container'>
-    <div class='sec-rule'>
-      <span class='roman'>II.</span>
-      <span class='meta-grp'>
-        <span data-i18n='od.about.rule'>宣言 / Manifesto</span>
-        <span class='dot-mark'>•</span>
-        <span data-i18n='od.about.rule2'>官方直連 · 不摻水</span>
-      </span>
-      <span>002 / 009</span>
-    </div>
-    <div class='about-grid'>
-      <div class='about-copy' data-reveal>
-        <span class='label'><span data-i18n='od.about.label'>關於閘道</span> <span class='ix'>· Nº 02</span></span>
-        <h2 class='display' data-i18n='od.about.h2' data-i18n-mode='html'>Deepseek V4.1 Flash 與 Kimi K3.2 Flash，官方直連，<em>不摻水</em><span class='dot'>。</span></h2>
-        <a class='btn btn-ghost' href='/docs/'>
-          <span data-i18n='od.about.cta'>閱讀計價方式</span>
-          <span class='arrow' aria-hidden='true'><svg viewBox='0 0 24 24'><path d='M5 19L19 5M19 5H8M19 5v11'/></svg></span>
-        </a>
-        <div class='footer-row'>
-          <span class='mark' aria-hidden='true'>C</span>
-          <span data-i18n='od.about.marks'>快取 · 路由 · 計價 · 觀測</span>
-          <span class='stamp'>
-            <span data-i18n='od.about.stamp'>閘道實務</span>
-            <span style='color: var(--ink);'>Est. MMXXVI</span>
-          </span>
+          <!-- Live Gateway Telemetry Card -->
+          <aside class="cd-hero-telemetry cd-enter cd-enter-d3" aria-label="Live gateway status">
+            <div class="cd-hero-telemetry__head">
+              <span data-next-i18n="hero.telTitle">即時閘道狀態</span>
+              <span class="cd-mono" style="color:var(--accent)" data-next-i18n="hero.telLive">REAL PROBE</span>
+            </div>
+            <div class="cd-hero-telemetry__row">
+              <span class="cd-hero-telemetry__model">
+                <span class="cd-status-dot" id="heroDsDot" data-state="none" aria-hidden="true"></span>
+                deepseek-v4.1-flash
+              </span>
+              <span class="cd-hero-telemetry__val" id="heroDsVal" data-next-i18n="hero.telLoading">讀取中…</span>
+            </div>
+            <div class="cd-hero-telemetry__row">
+              <span class="cd-hero-telemetry__model">
+                <span class="cd-status-dot" id="heroKmDot" data-state="none" aria-hidden="true"></span>
+                kimi-k3.2-flash
+              </span>
+              <span class="cd-hero-telemetry__val" id="heroKmVal" data-next-i18n="hero.telLoading">讀取中…</span>
+            </div>
+            <a class="cd-hero-telemetry__link" href="/status/">
+              <span data-next-i18n="hero.telLink">查看近 90 日可用性與測試</span>
+              <span aria-hidden="true">→</span>
+            </a>
+          </aside>
         </div>
       </div>
-      <div class='about-art' data-od-id='about-art' data-reveal='right'>
-        <img src='/od-landing/assets/about.jpg' width='1024' height='1024' alt='' loading='lazy' />
-        <div class='about-side-note' data-i18n='od.about.side' data-i18n-mode='html'>
-          <b></b>
-          前綴固定，<br/>命中就便宜。
-        </div>
-        <div class='about-caption'>
-          <b data-i18n='od.about.cap'>長任務更省。</b>
-          (CacheDeep, MMXXVI)
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
+    </section>
 
-<section class='capabilities' id='capabilities' data-od-id='capabilities'>
-  <div class='container'>
-    <div class='sec-rule'>
-      <span class='roman'>III.</span>
-      <span class='meta-grp'>
-        <span data-i18n='od.cap.rule'>能力 / Capabilities</span>
-        <span class='dot-mark'>•</span>
-        <span data-i18n='od.cap.rule2'>4 個表面 / 1 條閘道</span>
-      </span>
-      <span>003 / 009</span>
-    </div>
-    <div class='capabilities-grid'>
-      <div class='capabilities-art' data-reveal='left'>
-        <span class='corner tl' aria-hidden='true'></span>
-        <span class='corner br' aria-hidden='true'></span>
-        <img src='/od-landing/assets/capabilities.jpg' width='1024' height='1024' alt='' loading='lazy' />
-        <div class='ribbon'><b>CACHEDEEP</b> &nbsp;·&nbsp; CAPABILITY MATRIX &nbsp;·&nbsp; CD/26</div>
-      </div>
-      <div class='capabilities-copy' data-reveal>
-        <span class='label'><span data-i18n='od.cap.label'>能力</span> <span class='ix'>· Nº 03</span></span>
-        <h2 class='display' data-i18n='od.cap.h2' data-i18n-mode='html'>閘道透明，帳單清楚<span class='dot'>。</span></h2>
-        <p class='lead' data-i18n='od.cap.lead'>工作流不用動。只改 Base URL 與金鑰。</p>
-        <div class='cards'>
-          <div class='card' data-od-id='capability-card-model' data-reveal>
-            <div class='num'>01<span class='tag'>Model</span></div>
-            <svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' aria-hidden='true'>
-              <circle cx='12' cy='12' r='8'/><circle cx='12' cy='12' r='2.5'/><path d='M12 4v5.5M12 14.5V20M4 12h5.5M14.5 12H20'/>
-            </svg>
-            <h3 data-i18n='od.cap.c1.h'>兩款模型</h3>
-            <p data-i18n='od.cap.c1.p' data-i18n-mode='html'><code>deepseek-v4.1-flash</code> 與 <code>kimi-k3.2-flash</code>，皆支援文字與圖像。</p>
-          </div>
-          <div class='card' data-od-id='capability-card-compat' data-reveal>
-            <div class='num'>02<span class='tag'>Compat</span></div>
-            <svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' aria-hidden='true'>
-              <path d='M9 7H6a5 5 0 0 0 0 10h3M15 7h3a5 5 0 0 1 0 10h-3'/><path d='M8 12h8'/>
-            </svg>
-            <h3 data-i18n='od.cap.c2.h'>OpenAI 相容</h3>
-            <p data-i18n='od.cap.c2.p'>OpenAI SDK 照用，改 Base URL 與金鑰即可。</p>
-          </div>
-          <div class='card' data-od-id='capability-card-cache' data-reveal>
-            <div class='num'>03<span class='tag'>Cache</span></div>
-            <svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' aria-hidden='true'>
-              <ellipse cx='12' cy='6' rx='7' ry='3'/><path d='M5 6v6c0 1.66 3.13 3 7 3s7-1.34 7-3V6'/><path d='M5 12v6c0 1.66 3.13 3 7 3s7-1.34 7-3v-6'/>
-            </svg>
-            <h3 data-i18n='od.cap.c3.h'>透明快取</h3>
-            <p data-i18n='od.cap.c3.p' data-i18n-mode='html'>未命中 / 命中分開計價。命中 <code>$0.0015</code> / 1M。</p>
-          </div>
-          <div class='card' data-od-id='capability-card-console' data-reveal>
-            <div class='num'>04<span class='tag'>Console</span></div>
-            <svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' aria-hidden='true'>
-              <circle cx='8.5' cy='12' r='3.5'/><path d='M12 12h8M17 12v3M20 12v2'/>
-            </svg>
-            <h3 data-i18n='od.cap.c4.h'>控制台</h3>
-            <p data-i18n='od.cap.c4.p'>金鑰、用量、餘額，一個控制台搞定。</p>
+    <!-- Section 2: Architecture Workbench -->
+    <section class="cd-section" id="architecture">
+      <div class="cd-wrap">
+        <div class="cd-sec-meta">
+          <span data-next-i18n="ws.metaLeft">閘道架構 / Architecture</span>
+          <span class="cd-sec-meta__idx" data-next-i18n="ws.metaRight">02 / 06</span>
+        </div>
+
+        <h2 class="cd-h2" data-next-i18n="ws.h2" data-next-mode="html">
+          換一行 Base URL，<strong>同時接通半價路由、容災切換與透明帳單。</strong>
+        </h2>
+
+        <div class="cd-ws-tabs" role="tablist" aria-label="Gateway architecture">
+          <button class="cd-ws-tab" role="tab" type="button" id="ws-tab-1" aria-controls="ws-panel-1" aria-selected="true">
+            <span class="cd-ws-tab__num">01</span>
+            <span data-next-i18n="ws.t1">智慧分流</span>
+          </button>
+          <button class="cd-ws-tab" role="tab" type="button" id="ws-tab-2" aria-controls="ws-panel-2" aria-selected="false" tabindex="-1">
+            <span class="cd-ws-tab__num">02</span>
+            <span data-next-i18n="ws.t2">雙模型容災</span>
+          </button>
+          <button class="cd-ws-tab" role="tab" type="button" id="ws-tab-3" aria-controls="ws-panel-3" aria-selected="false" tabindex="-1">
+            <span class="cd-ws-tab__num">03</span>
+            <span data-next-i18n="ws.t3">快取獨立計費</span>
+          </button>
+        </div>
+
+        <div class="cd-ws-strip">
+          <span data-next-i18n="ws.stripLeft">單一公開模型名稱 · 後端自動排程</span>
+          <span data-next-i18n="ws.stripRight">OPENAI /v1 相容 · 24H 長串流保活</span>
+        </div>
+
+        <!-- Panel 01: Smart Routing -->
+        <div class="cd-ws-panel" id="ws-panel-1" role="tabpanel" aria-labelledby="ws-tab-1">
+          <div class="cd-ws-stage">
+            <article class="cd-ws-card">
+              <div class="cd-ws-card__top"><span data-next-i18n="ws.p1.c1.top">STEP 01</span><span class="cd-ws-card__tag" data-next-i18n="ws.p1.c1.tag">CLIENT</span></div>
+              <h3 data-next-i18n="ws.p1.c1.h">原封不動呼叫 /v1</h3>
+              <p data-next-i18n="ws.p1.c1.p">沿用 OpenAI SDK，只需更換 Base URL 與 Bearer 金鑰，模型欄位填入公開名稱即可。</p>
+              <div class="cd-ws-diagram" data-next-i18n="ws.p1.c1.foot">POST /v1/chat/completions</div>
+            </article>
+            <article class="cd-ws-card">
+              <div class="cd-ws-card__top"><span data-next-i18n="ws.p1.c2.top">STEP 02</span><span class="cd-ws-card__tag" data-next-i18n="ws.p1.c2.tag">CLASSIFY</span></div>
+              <h3 data-next-i18n="ws.p1.c2.h">即時判斷最後一輪任務</h3>
+              <p data-next-i18n="ws.p1.c2.p">依複雜度與視覺請求自動判定分流方向，不改寫使用者提示詞內容。</p>
+              <div class="cd-ws-diagram" data-next-i18n="ws.p1.c2.foot">輕量 / 圖像 · 複雜 / 長文</div>
+            </article>
+            <article class="cd-ws-card cd-ws-card--accent">
+              <div class="cd-ws-card__top"><span data-next-i18n="ws.p1.c3.top">STEP 03</span><span class="cd-ws-card__tag" data-next-i18n="ws.p1.c3.tag">ROUTE</span></div>
+              <h3 data-next-i18n="ws.p1.c3.h">節能與高階雙通道調度</h3>
+              <p data-next-i18n="ws.p1.c3.p">一般對話優先降低延遲與成本；複雜推理與長文本交由高階通道，失敗自動重試一次。</p>
+              <div class="cd-ws-bars" aria-hidden="true">
+                <span style="height:40%"></span>
+                <span style="height:62%"></span>
+                <span class="is-hot" style="height:95%"></span>
+                <span style="height:74%"></span>
+              </div>
+            </article>
+            <article class="cd-ws-card">
+              <div class="cd-ws-card__top"><span data-next-i18n="ws.p1.c4.top">STEP 04</span><span class="cd-ws-card__tag" data-next-i18n="ws.p1.c4.tag">VERIFIED</span></div>
+              <h3 data-next-i18n="ws.p1.c4.h">一致格式穩定回傳</h3>
+              <p data-next-i18n="ws.p1.c4.p">輸出結構與計費單位完全統一，無需在客戶端維護多組供應商適配邏輯。</p>
+              <div class="cd-ws-diagram" data-next-i18n="ws.p1.c4.foot">200 OK · 統一帳本記錄</div>
+            </article>
           </div>
         </div>
-      </div>
-    </div>
-  </div>
-</section>
 
+        <!-- Panel 02: Cross-Model Failover -->
+        <div class="cd-ws-panel" id="ws-panel-2" role="tabpanel" aria-labelledby="ws-tab-2" hidden>
+          <div class="cd-ws-stage">
+            <article class="cd-ws-card">
+              <div class="cd-ws-card__top"><span data-next-i18n="ws.p2.c1.top">PRIMARY</span><span class="cd-ws-card__tag" data-next-i18n="ws.p2.c1.tag">ACTIVE</span></div>
+              <h3 data-next-i18n="ws.p2.c1.h">主模型上游正常處理</h3>
+              <p data-next-i18n="ws.p2.c1.p">平日優先由您指定的模型家族服務，維持一致語氣與預期的輸出特徵。</p>
+              <div class="cd-ws-diagram" data-next-i18n="ws.p2.c1.foot">DeepSeek / Kimi 獨立健康追蹤</div>
+            </article>
+            <article class="cd-ws-card">
+              <div class="cd-ws-card__top"><span data-next-i18n="ws.p2.c2.top">DETECT</span><span class="cd-ws-card__tag" data-next-i18n="ws.p2.c2.tag">5XX / 429</span></div>
+              <h3 data-next-i18n="ws.p2.c2.h">偵測逾時與上游故障</h3>
+              <p data-next-i18n="ws.p2.c2.p">當主模型家族發生連線逾時、上游 5xx 或 429 額度擁塞時立即觸發異常統計。</p>
+              <div class="cd-ws-diagram" data-next-i18n="ws.p2.c2.foot">連續失敗即啟動防護</div>
+            </article>
+            <article class="cd-ws-card">
+              <div class="cd-ws-card__top"><span data-next-i18n="ws.p2.c3.top">BREAKER</span><span class="cd-ws-card__tag" data-next-i18n="ws.p2.c3.tag">ISOLATE</span></div>
+              <h3 data-next-i18n="ws.p2.c3.h">熔斷器隔離受損線路</h3>
+              <p data-next-i18n="ws.p2.c3.p">暫時旁路不穩定通道並定期探測恢復狀態，避免重試風暴拖慢其他請求。</p>
+              <div class="cd-ws-diagram" data-next-i18n="ws.p2.c3.foot">分家族獨立熔斷保護</div>
+            </article>
+            <article class="cd-ws-card cd-ws-card--accent">
+              <div class="cd-ws-card__top"><span data-next-i18n="ws.p2.c4.top">LAST RESORT</span><span class="cd-ws-card__tag" data-next-i18n="ws.p2.c4.tag">FALLBACK</span></div>
+              <h3 data-next-i18n="ws.p2.c4.h">DeepSeek ↔ Kimi 自動接手</h3>
+              <p data-next-i18n="ws.p2.c4.p">作為最後一道防線，自動切換至另一健康模型家族完成回覆，盡可能避免服務中斷。</p>
+              <div class="cd-ws-diagram" data-next-i18n="ws.p2.c4.foot">最後一道可用性防線</div>
+            </article>
+          </div>
+        </div>
 
-
-<section class='cd-edge' id='network' data-od-id='network' aria-labelledby='cd-edge-h'>
-  <div class='container'>
-    <div class='sec-rule'>
-      <span class='roman'>IV.</span>
-      <span class='meta-grp'>
-        <span data-i18n='od.edge.rule'>連線 / Continuity</span>
-        <span class='dot-mark'>•</span>
-        <span data-i18n='od.edge.rule2'>網絡已再優化</span>
-      </span>
-      <span>004 / 009</span>
-    </div>
-    <div class='cd-edge-compose' data-reveal>
-      <span class='label'><span data-i18n='od.edge.label'>網路優勢</span> <span class='ix'>· Nº 04</span></span>
-      <div class='cd-edge-brand' aria-hidden='false'>
-        <span class='mark'>C</span>
-        <span class='word' data-i18n='od.edge.brand' data-i18n-mode='html'>Cache<em>Deep</em></span>
-      </div>
-      <h2 class='display' id='cd-edge-h' data-i18n='od.edge.h2' data-i18n-mode='html'>二十四小時，把任務跑完<span class='dot'>。</span></h2>
-      <p class='lead' data-i18n='od.edge.lead'>我們已針對網絡再優化：軟重連、SSE 保活與軟恢復持續運作；上游忙碌改為可重試的柔和錯誤，長會話更不易因中轉斷線而按 Continue。</p>
-      <div class='cd-edge-viz' role='img' aria-label='' data-i18n='od.edge.aria' data-i18n-mode='attr' data-i18n-attr='aria-label'>
-        <div class='cd-edge-viz-meta'>
-          <span><b>CACHEDEEP</b> · STREAM</span>
-          <span data-i18n='od.edge.vizTag'>24h · NONSTOP</span>
-        </div>
-        <div class='cd-edge-stream-wrap'>
-          <svg class='cd-edge-stream' viewBox='0 0 760 72' preserveAspectRatio='none' aria-hidden='true'>
-            <path class='rail' d='M24 36 C 140 12, 240 60, 380 36 S 620 12, 736 36'/>
-            <path class='ghost' d='M24 36 C 140 12, 240 60, 380 36 S 620 12, 736 36'/>
-            <path class='flow' d='M24 36 C 140 12, 240 60, 380 36 S 620 12, 736 36'/>
-          </svg>
-          <span class='cd-edge-pulse' aria-hidden='true'></span>
-        </div>
-        <div class='cd-edge-caption-row'>
-          <span><i class='dot' aria-hidden='true'></i><span data-i18n='od.edge.stream'>不斷線串流</span></span>
-          <span><i class='dot' aria-hidden='true'></i><span data-i18n='od.edge.pulse'>軟重連</span></span>
-          <span><i class='dot' aria-hidden='true'></i><span data-i18n='od.edge.timeline'>長任務時間軸</span></span>
-        </div>
-        <div class='cd-edge-timeline' aria-hidden='true'>
-          <div class='cd-edge-track'><div class='cd-edge-fill'></div></div>
-          <div class='cd-edge-ticks'>
-            <span data-i18n='od.edge.h0'>0h</span>
-            <span class='live' data-i18n='od.edge.h12'>12h</span>
-            <span data-i18n='od.edge.h24'>24h</span>
+        <!-- Panel 03: Split Cache Billing -->
+        <div class="cd-ws-panel" id="ws-panel-3" role="tabpanel" aria-labelledby="ws-tab-3" hidden>
+          <div class="cd-ws-stage">
+            <article class="cd-ws-card">
+              <div class="cd-ws-card__top"><span data-next-i18n="ws.p3.c1.top">PREFIX</span><span class="cd-ws-card__tag" data-next-i18n="ws.p3.c1.tag">CACHE</span></div>
+              <h3 data-next-i18n="ws.p3.c1.h">固定前綴觸發快取</h3>
+              <p data-next-i18n="ws.p3.c1.p">重複的 System Prompt、知識庫段落或長程式碼脈絡可重複命中前綴快取。</p>
+              <div class="cd-ws-diagram" data-next-i18n="ws.p3.c1.foot">支援長對話與 Agent 工作流</div>
+            </article>
+            <article class="cd-ws-card cd-ws-card--accent">
+              <div class="cd-ws-card__top"><span data-next-i18n="ws.p3.c2.top">HIT RATE</span><span class="cd-ws-card__tag" data-next-i18n="ws.p3.c2.tag">1 / 50</span></div>
+              <h3 data-next-i18n="ws.p3.c2.h">命中輸入僅收 1/50 單價</h3>
+              <p data-next-i18n="ws.p3.c2.p">以 deepseek-v4.1-flash 離峰為例：未命中 $0.075，快取命中僅 $0.0015（每 1M）。</p>
+              <div class="cd-ws-diagram" data-next-i18n="ws.p3.c2.foot">命中越多，均價越低</div>
+            </article>
+            <article class="cd-ws-card">
+              <div class="cd-ws-card__top"><span data-next-i18n="ws.p3.c3.top">LEDGER</span><span class="cd-ws-card__tag" data-next-i18n="ws.p3.c3.tag">SPLIT</span></div>
+              <h3 data-next-i18n="ws.p3.c3.h">未命中與輸出分項列帳</h3>
+              <p data-next-i18n="ws.p3.c3.p">不混包估算、不隱藏倍率；每筆呼叫清楚列出輸入未命中、快取命中與輸出用量。</p>
+              <div class="cd-ws-diagram" data-next-i18n="ws.p3.c3.foot">透明 USD / Deep 對照</div>
+            </article>
+            <article class="cd-ws-card">
+              <div class="cd-ws-card__top"><span data-next-i18n="ws.p3.c4.top">AUDIT</span><span class="cd-ws-card__tag" data-next-i18n="ws.p3.c4.tag">CONSOLE</span></div>
+              <h3 data-next-i18n="ws.p3.c4.h">控制台逐筆核對消費</h3>
+              <p data-next-i18n="ws.p3.c4.p">即時查看歷史紀錄與儲值餘額，隨時估算成本並規劃團隊用量。</p>
+              <div class="cd-ws-diagram" data-next-i18n="ws.p3.c4.foot">支援匯出與即時查核</div>
+            </article>
           </div>
         </div>
       </div>
-      <p class='cd-edge-note' data-i18n='od.edge.note'>已優化：邊緣 24h 讀寫 · SSE 保活 10s · 軟重連／軟恢復 · 上游逾時→可重試 503 · 公開 TTFB 約 1.4s。</p>
-      <a class='btn btn-ghost cd-edge-cta' href='/console/?auth=signup'>
-        <span data-i18n='od.edge.cta'>開始長任務</span>
-        <span class='arrow' aria-hidden='true'><svg viewBox='0 0 24 24'><path d='M5 19L19 5M19 5H8M19 5v11'/></svg></span>
-      </a>
-    </div>
-  </div>
-</section>
+    </section>
 
-<section class='pricing' id='pricing' data-od-id='pricing'>
-  <div class='container'>
-    <div class='sec-rule'>
-      <span class='roman'>V.</span>
-      <span class='meta-grp'>
-        <span data-i18n='od.price.rule'>價目表 / Price list</span>
-        <span class='dot-mark'>•</span>
-        <span data-i18n='od.price.rule2'>官方高峰 vs CacheDeep 實時價</span>
-      </span>
-      <span>005 / 009</span>
-    </div>
-    <div class='price-head'>
-      <div data-reveal>
-        <span class='label'><span data-i18n='od.price.label'>定價</span> <span class='ix'>· Nº 04</span></span>
-        <h2 class='display' data-i18n='od.price.h2' data-i18n-mode='html'>官方一半價。<em>快取命中</em>價格再低<span class='dot'>。</span></h2>
-      </div>
-      <p class='lead' data-reveal='right' data-i18n='od.price.lead'>實時價對官方高峰。倍率一眼可見。完整價目見文件。</p>
-    </div>
-    <div class='price-grid'>
-      <div data-reveal>
-        <div class='cd-price-contrast rate-list' data-od-id='rate-compare' data-cd-pricing-card>
-          <div class='cd-pc-mults' aria-label='price multipliers'>
-            <span class='cd-pc-chip'><span data-i18n='od.price.multPeakLbl'>高峰</span> <b data-cd-mult='peak'>0.5×</b></span>
-            <span class='cd-pc-chip'><span data-i18n='od.price.multOffLbl'>離峰</span> <b data-cd-mult='offpeak'>0.25×</b></span>
+    <!-- Section 3: Public Models Showcase -->
+    <section class="cd-section" id="models">
+      <div class="cd-wrap">
+        <div class="cd-sec-meta">
+          <span data-next-i18n="models.metaLeft">公開模型 / Models</span>
+          <span class="cd-sec-meta__idx" data-next-i18n="models.metaRight">03 / 06</span>
+        </div>
+
+        <div class="cd-models-head">
+          <div>
+            <h2 class="cd-h2" data-next-i18n="models.h2" data-next-mode="html">兩款主力模型，<strong>一個端點自由切換。</strong></h2>
+            <p class="cd-lead" style="margin-top:14px" data-next-i18n="models.lead">所有公開端點與控制台僅呈現以下兩個模型名稱；不暴露內部調度細節。</p>
           </div>
-          <div class='cd-pc-grid'>
-            <div class='cd-pc-ours'>
-              <p class='cd-pc-kicker' data-i18n='od.price.colOurs'>CacheDeep</p>
-              <p class='cd-pc-window'><span data-i18n='od.price.live'>實時價</span> · <span data-cd-window-label data-i18n='od.price.windowOff'>離峰時段</span></p>
-              <p class='cd-pc-hero'><span data-cd-price='standard.miss'>$0.075</span><span class='unit' data-i18n='od.price.perIn'>/ 1M 輸入</span></p>
-              <p class='cd-pc-sub' data-i18n='od.price.oursSub' data-i18n-mode='html'>命中 <b data-cd-price='standard.hit'>$0.0015</b> · 輸出 <b data-cd-price='standard.out'>$0.30</b></p>
-              <div class='cd-pc-dual'>
-                <div class='cd-pc-dual-item'>
-                  <span class='lbl' data-i18n='od.price.dualPeak'>高峰 · 0.5×</span>
-                  <span class='val'><span data-cd-price='ours.peak.miss'>$0.15</span><small>/ 1M</small></span>
+          <a class="cd-btn cd-btn--ghost" href="/docs/#models">
+            <span data-next-i18n="models.viewAll">完整模型規格</span>
+            <span class="cd-btn__arrow" aria-hidden="true">→</span>
+          </a>
+        </div>
+
+        <div class="cd-models-grid">
+          <article class="cd-model-card">
+            <div class="cd-model-card__kicker">
+              <span data-next-i18n="models.m1.kicker">主力低成本</span>
+              <span class="cd-model-card__badge" data-next-i18n="models.m1.badge">官方一半價</span>
+            </div>
+            <h3>deepseek-v4.1-flash</h3>
+            <p class="cd-model-card__desc" data-next-i18n="models.m1.desc">雙時段（高峰與離峰）均約官方一半價，支援純文字與圖像請求，快取命中輸入獨立計費。</p>
+            <ul class="cd-spec-list">
+              <li>
+                <span data-next-i18n="models.m1.s1k">離峰每 1M</span>
+                <strong><span data-cd-price="ours.offpeak.miss">$0.075</span> / <span data-cd-price="ours.offpeak.hit">$0.0015</span> / <span data-cd-price="ours.offpeak.out">$0.30</span></strong>
+              </li>
+              <li>
+                <span data-next-i18n="models.m1.s2k">高峰每 1M</span>
+                <strong><span data-cd-price="ours.peak.miss">$0.15</span> / <span data-cd-price="ours.peak.hit">$0.003</span> / <span data-cd-price="ours.peak.out">$0.60</span></strong>
+              </li>
+              <li><span data-next-i18n="models.m1.s3k">支援能力</span><strong data-next-i18n="models.m1.s3v">文字 / 圖像 / 串流 / 工具</strong></li>
+              <li><span data-next-i18n="models.m1.s4k">容災防線</span><strong data-next-i18n="models.m1.s4v">異常時可自動切換 Kimi</strong></li>
+            </ul>
+            <div class="cd-model-card__links">
+              <a class="cd-text-link" href="/docs/#models" data-next-i18n="models.m1.l1">查看模型規格</a>
+              <a class="cd-text-link" href="/status/" data-next-i18n="models.m1.l2">即時狀態</a>
+            </div>
+          </article>
+
+          <article class="cd-model-card">
+            <div class="cd-model-card__kicker">
+              <span data-next-i18n="models.m2.kicker">長上下文平價</span>
+              <span class="cd-model-card__badge" data-next-i18n="models.m2.badge">已上線</span>
+            </div>
+            <h3>kimi-k3.2-flash</h3>
+            <p class="cd-model-card__desc" data-next-i18n="models.m2.desc">全日單一固定價格，不區分高峰與離峰。適合長文件分析、代理工作流與跨模型備援。</p>
+            <ul class="cd-spec-list">
+              <li>
+                <span data-next-i18n="models.m2.s1k">全日每 1M</span>
+                <strong><span data-cd-price="kimi.miss">$0.15</span> / <span data-cd-price="kimi.hit">$0.003</span> / <span data-cd-price="kimi.out">$0.60</span></strong>
+              </li>
+              <li><span data-next-i18n="models.m2.s2k">上下文 / 輸出上限</span><strong data-next-i18n="models.m2.s2v">232K / 32K tokens</strong></li>
+              <li><span data-next-i18n="models.m2.s3k">端點限制</span><strong data-next-i18n="models.m2.s3v">僅 /v1/chat/completions</strong></li>
+              <li><span data-next-i18n="models.m2.s4k">參數說明</span><strong data-next-i18n="models.m2.s4v">拒絕 json_schema</strong></li>
+            </ul>
+            <div class="cd-model-card__links">
+              <a class="cd-text-link" href="/docs/#kimi-pricing" data-next-i18n="models.m2.l1">Kimi 價格與限制</a>
+              <a class="cd-text-link" href="/status/" data-next-i18n="models.m2.l2">即時狀態</a>
+            </div>
+          </article>
+
+          <article class="cd-model-card">
+            <div class="cd-model-card__kicker">
+              <span data-next-i18n="models.ep.kicker">統一閘道</span>
+              <span class="cd-model-card__badge" data-next-i18n="models.ep.badge">OPENAI 相容</span>
+            </div>
+            <h3 data-next-i18n="models.ep.h">單一 Base URL 接入</h3>
+            <p class="cd-model-card__desc" data-next-i18n="models.ep.desc">更換 Base URL 與金鑰即可連通兩款模型。忽略的選用參數會清楚列於 x-cd-ignored-params 回應標頭。</p>
+            <div class="cd-endpoint-box">
+              <code>https://api.cachedeep.com/v1</code>
+              <button class="cd-copy-mini" type="button" data-copy="https://api.cachedeep.com/v1" data-next-i18n="common.copy">複製</button>
+            </div>
+            <div class="cd-endpoint-box">
+              <code>POST /v1/chat/completions</code>
+              <button class="cd-copy-mini" type="button" data-copy="https://api.cachedeep.com/v1/chat/completions" data-next-i18n="common.copy">複製</button>
+            </div>
+            <div class="cd-model-card__links">
+              <a class="cd-text-link" href="/docs/#examples" data-next-i18n="models.ep.l1">快速測試範例</a>
+              <a class="cd-text-link" href="/console/?auth=signup" data-next-i18n="models.ep.l2">前往控制台開金鑰</a>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 4: Pricing Comparison & Interactive Calculator -->
+    <section class="cd-section" id="pricing">
+      <div class="cd-wrap">
+        <div class="cd-sec-meta">
+          <span data-next-i18n="price.metaLeft">定價與試算 / Pricing</span>
+          <span class="cd-sec-meta__idx" data-next-i18n="price.metaRight">04 / 06</span>
+        </div>
+
+        <h2 class="cd-h2" data-next-i18n="price.h2" data-next-mode="html">價格攤開對照，<strong>帳單自己算得清。</strong></h2>
+        <p class="cd-lead" style="margin:14px 0 28px" data-next-i18n="price.lead">美元每 1M tokens 計價；快取命中單獨列帳。目前生效時段與任何限時活動皆由公開價格接口即時同步。</p>
+
+        <div class="cd-joined-tabs" role="tablist" aria-label="Pricing tables">
+          <button class="cd-joined-tab cd-price-tab is-active" role="tab" type="button" id="pr-tab-ds" aria-controls="pr-panel-ds" aria-selected="true" data-next-i18n="price.tabDs">deepseek-v4.1-flash</button>
+          <button class="cd-joined-tab cd-price-tab" role="tab" type="button" id="pr-tab-kimi" aria-controls="pr-panel-kimi" aria-selected="false" tabindex="-1" data-next-i18n="price.tabKimi">kimi-k3.2-flash</button>
+          <button class="cd-joined-tab cd-price-tab" role="tab" type="button" id="pr-tab-packs" aria-controls="pr-panel-packs" aria-selected="false" tabindex="-1" data-next-i18n="price.tabPacks">Deep 儲值包</button>
+        </div>
+
+        <div class="cd-pricing-layout">
+          <div>
+            <!-- DeepSeek Panel -->
+            <div id="pr-panel-ds" role="tabpanel" aria-labelledby="pr-tab-ds">
+              <div class="cd-table-wrap">
+                <table class="cd-table">
+                  <thead>
+                    <tr>
+                      <th scope="col" data-next-i18n="price.colItem">計費項目（每 1M tokens）</th>
+                      <th scope="col" data-next-i18n="price.colOffOfficial">官方離峰</th>
+                      <th scope="col" data-win-col="off_peak"><span data-next-i18n="price.colOffOurs">CacheDeep 離峰</span> <span class="cd-save-tag" data-next-i18n="price.save50">官方半價</span></th>
+                      <th scope="col" data-next-i18n="price.colPeakOfficial">官方高峰</th>
+                      <th scope="col" data-win-col="peak"><span data-next-i18n="price.colPeakOurs">CacheDeep 高峰</span> <span class="cd-save-tag" data-next-i18n="price.save50">官方半價</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <th scope="row" data-next-i18n="price.rowMiss">輸入 · 未命中</th>
+                      <td class="is-muted" data-cd-price="official.offpeak.miss">$0.15</td>
+                      <td class="is-ours" data-cd-price="ours.offpeak.miss">$0.075</td>
+                      <td class="is-muted" data-cd-price="peak.miss">$0.30</td>
+                      <td class="is-ours" data-cd-price="ours.peak.miss">$0.15</td>
+                    </tr>
+                    <tr>
+                      <th scope="row" data-next-i18n="price.rowHit">輸入 · 快取命中</th>
+                      <td class="is-muted" data-cd-price="official.offpeak.hit">$0.003</td>
+                      <td class="is-ours" data-cd-price="ours.offpeak.hit">$0.0015</td>
+                      <td class="is-muted" data-cd-price="peak.hit">$0.006</td>
+                      <td class="is-ours" data-cd-price="ours.peak.hit">$0.003</td>
+                    </tr>
+                    <tr>
+                      <th scope="row" data-next-i18n="price.rowOut">輸出</th>
+                      <td class="is-muted" data-cd-price="official.offpeak.out">$0.60</td>
+                      <td class="is-ours" data-cd-price="ours.offpeak.out">$0.30</td>
+                      <td class="is-muted" data-cd-price="peak.out">$1.20</td>
+                      <td class="is-ours" data-cd-price="ours.peak.out">$0.60</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <p class="cd-table-note" data-next-i18n="price.dsNote" data-next-mode="html">高峰時段（UTC）：週一至週五 01:00–04:00、06:00–10:00（香港時間 09:00–12:00、14:00–18:00）；週末與中國內地法定假日全日離峰。詳見 <a href="/docs/#cache">快取與價目說明</a>。</p>
+            </div>
+
+            <!-- Kimi Panel -->
+            <div id="pr-panel-kimi" role="tabpanel" aria-labelledby="pr-tab-kimi" hidden>
+              <div class="cd-table-wrap">
+                <table class="cd-table">
+                  <thead>
+                    <tr>
+                      <th scope="col" data-next-i18n="price.colItem">計費項目（每 1M tokens）</th>
+                      <th scope="col" data-next-i18n="price.colKimi">全日固定價格</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <th scope="row" data-next-i18n="price.rowMiss">輸入 · 未命中</th>
+                      <td class="is-ours" data-cd-price="kimi.miss">$0.15</td>
+                    </tr>
+                    <tr>
+                      <th scope="row" data-next-i18n="price.rowHit">輸入 · 快取命中</th>
+                      <td class="is-ours" data-cd-price="kimi.hit">$0.003</td>
+                    </tr>
+                    <tr>
+                      <th scope="row" data-next-i18n="price.rowOut">輸出</th>
+                      <td class="is-ours" data-cd-price="kimi.out">$0.60</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <p class="cd-table-note" data-next-i18n="price.kimiNote" data-next-mode="html">kimi-k3.2-flash 全日同一價格，不區分高峰與離峰。232K 上下文預算、32K 單次輸出上限，僅支援 /v1/chat/completions，拒絕 json_schema。詳見 <a href="/docs/#kimi-pricing">Kimi 價格說明</a>。</p>
+            </div>
+
+            <!-- Deep Packs Panel -->
+            <div id="pr-panel-packs" role="tabpanel" aria-labelledby="pr-tab-packs" hidden>
+              <div class="cd-pack-grid">
+                <div class="cd-pack-item"><div class="cd-pack-item__deep">10<span>Deep</span></div><div class="cd-pack-item__cny">¥7.8</div><div class="cd-pack-item__sub" data-next-i18n="price.packOnlyAlipay">僅支付寶</div></div>
+                <div class="cd-pack-item"><div class="cd-pack-item__deep">30<span>Deep</span></div><div class="cd-pack-item__cny">¥20</div><div class="cd-pack-item__sub" data-next-i18n="price.packStd">支付寶 / Stripe</div></div>
+                <div class="cd-pack-item"><div class="cd-pack-item__deep">50<span>Deep</span></div><div class="cd-pack-item__cny">¥33.5</div><div class="cd-pack-item__sub" data-next-i18n="price.packStd">支付寶 / Stripe</div></div>
+                <div class="cd-pack-item"><div class="cd-pack-item__deep">100<span>Deep</span></div><div class="cd-pack-item__cny">¥66</div><div class="cd-pack-item__sub" data-next-i18n="price.packStd">支付寶 / Stripe</div></div>
+                <div class="cd-pack-item"><div class="cd-pack-item__deep">500<span>Deep</span></div><div class="cd-pack-item__cny">¥330</div><div class="cd-pack-item__sub" data-next-i18n="price.packStd">支付寶 / Stripe</div></div>
+              </div>
+              <p class="cd-table-note" data-next-i18n="price.packsNote" data-next-mode="html">1 Deep = $0.1 帳本（固定顯示 0.67 CNY = 1 Deep）。10 Deep（¥7.8）僅限支付寶（OPCPay）；Stripe Checkout 以 HKD 結帳（deep × 0.1 × 1.03 × 7.8；支援信用卡與微信支付）。新帳號免費試用 <span data-cd-welcome-deep>1</span> Deep。</p>
+            </div>
+
+            <div class="cd-status-actions">
+              <a class="cd-btn cd-btn--ghost cd-btn--sm" href="/pricing/">
+                <span data-next-i18n="price.linkFull">前往完整定價頁</span>
+                <span class="cd-btn__arrow" aria-hidden="true">→</span>
+              </a>
+              <a class="cd-text-link cd-mono" style="font-size:12px" href="/docs/#cache" data-next-i18n="price.linkCache">閱讀快取計費規則</a>
+            </div>
+          </div>
+
+          <!-- Interactive Cost Calculator -->
+          <div class="cd-calc">
+            <div class="cd-calc__head">
+              <h3 data-next-i18n="calc.title">互動帳單試算</h3>
+              <span id="calc-sub">USD<br />離峰標準檔</span>
+            </div>
+            <div class="cd-joined-tabs" role="group" aria-label="Estimator model" style="margin-bottom:0;width:100%">
+              <button type="button" class="cd-joined-tab is-active" style="flex:1;padding-inline:10px" data-calc-model="deepseek-v4.1-flash" aria-pressed="true">deepseek-v4.1-flash</button>
+              <button type="button" class="cd-joined-tab" style="flex:1;padding-inline:10px" data-calc-model="kimi-k3.2-flash" aria-pressed="false">kimi-k3.2-flash</button>
+            </div>
+            <div class="cd-calc__field">
+              <div class="cd-calc__row">
+                <label for="calc-input" data-next-i18n="calc.inLabel">輸入量（百萬 tokens）</label>
+                <output id="calc-input-out" for="calc-input">10 M</output>
+              </div>
+              <input type="range" id="calc-input" min="1" max="100" step="1" value="10" />
+            </div>
+            <div class="cd-calc__field">
+              <div class="cd-calc__row">
+                <label for="calc-hit" data-next-i18n="calc.hitLabel">快取命中率</label>
+                <output id="calc-hit-out" for="calc-hit">70%</output>
+              </div>
+              <input type="range" id="calc-hit" min="0" max="100" step="1" value="70" />
+            </div>
+            <div class="cd-calc__field">
+              <div class="cd-calc__row">
+                <label for="calc-output" data-next-i18n="calc.outLabel">輸出量（百萬 tokens）</label>
+                <output id="calc-output-out" for="calc-output">2 M</output>
+              </div>
+              <input type="range" id="calc-output" min="1" max="20" step="1" value="2" />
+            </div>
+            <div class="cd-calc__result">
+              <div class="cd-calc__big" id="calc-total">$0.84<small>/ 估算</small></div>
+              <p class="cd-calc__summary" id="calc-summary" aria-live="polite"></p>
+            </div>
+            <p class="cd-table-note" id="calc-note" style="margin-top:0">示意估算（預設離峰價）。實際結帳以控制台即時記錄為準。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 5: Status Telemetry, Ecosystem & Guarantees -->
+    <section class="cd-section" id="status">
+      <div class="cd-wrap">
+        <div class="cd-sec-meta">
+          <span data-next-i18n="status.metaLeft">狀態與生態 / Telemetry</span>
+          <span class="cd-sec-meta__idx" data-next-i18n="status.metaRight">05 / 06</span>
+        </div>
+
+        <h2 class="cd-h2" style="margin-bottom:clamp(32px,4vw,52px)" data-next-i18n="status.h2" data-next-mode="html">真實可用性，<strong>不靠口號靠探測數據。</strong></h2>
+
+        <div class="cd-track-layout">
+          <div>
+            <div class="cd-track-nav" role="tablist" aria-label="Telemetry and ecosystem">
+              <button class="cd-track-btn" role="tab" type="button" id="tr-tab-1" aria-controls="tr-panel-1" aria-selected="true">
+                <span>01</span>
+                <span data-next-i18n="status.tab1">模型狀態與測試</span>
+              </button>
+              <button class="cd-track-btn" role="tab" type="button" id="tr-tab-2" aria-controls="tr-panel-2" aria-selected="false" tabindex="-1">
+                <span>02</span>
+                <span data-next-i18n="status.tab2">支援工具與客戶端</span>
+              </button>
+              <button class="cd-track-btn" role="tab" type="button" id="tr-tab-3" aria-controls="tr-panel-3" aria-selected="false" tabindex="-1">
+                <span>03</span>
+                <span data-next-i18n="status.tab3">儲值與工程保障</span>
+              </button>
+            </div>
+            <div class="cd-track-progress" aria-hidden="true"><span id="cdTrackProgress"></span></div>
+          </div>
+
+          <div>
+            <!-- Track 01: Live 90-day Status Bars + Real Probe -->
+            <div class="cd-track-panel" id="tr-panel-1" role="tabpanel" aria-labelledby="tr-tab-1">
+              <div class="cd-status-card">
+                <div class="cd-status-card__top">
+                  <div class="cd-status-card__id">
+                    <span class="cd-status_check" id="homeDsCheck" data-state="none" aria-hidden="true">
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.2 6.6 11.2 12.5 4.8" /></svg>
+                    </span>
+                    <div>
+                      <h3>deepseek-v4.1-flash</h3>
+                      <p class="cd-status-card__meta" id="homeDsMeta">—</p>
+                    </div>
+                  </div>
+                  <p class="cd-status-card__uptime"><span data-next-i18n="status.uptime">可用性</span><strong id="homeDsPct">—</strong></p>
                 </div>
-                <div class='cd-pc-dual-item'>
-                  <span class='lbl' data-i18n='od.price.dualOff'>離峰 · 0.25×</span>
-                  <span class='val'><span data-cd-price='ours.offpeak.miss'>$0.075</span><small>/ 1M</small></span>
+                <ul class="cd-uptime-bar" id="homeDsBar" hidden></ul>
+                <p class="cd-status_empty" id="homeDsEmpty" data-next-i18n="status.empty">暫無歷史紀錄；執行檢查後開始累積。</p>
+                <ul class="cd-status-legend" aria-hidden="true">
+                  <li><span class="cd-status_swatch" data-state="ok"></span><span data-next-i18n="status.legendOk">正常</span></li>
+                  <li><span class="cd-status_swatch" data-state="degraded"></span><span data-next-i18n="status.legendDeg">降級</span></li>
+                  <li><span class="cd-status_swatch" data-state="down"></span><span data-next-i18n="status.legendDown">中斷</span></li>
+                  <li><span class="cd-status_swatch" data-state="none"></span><span data-next-i18n="status.legendNone">無資料</span></li>
+                </ul>
+              </div>
+
+              <div class="cd-status-card">
+                <div class="cd-status-card__top">
+                  <div class="cd-status-card__id">
+                    <span class="cd-status_check" id="homeKmCheck" data-state="none" aria-hidden="true">
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.2 6.6 11.2 12.5 4.8" /></svg>
+                    </span>
+                    <div>
+                      <h3>kimi-k3.2-flash</h3>
+                      <p class="cd-status-card__meta" id="homeKmMeta">—</p>
+                    </div>
+                  </div>
+                  <p class="cd-status-card__uptime"><span data-next-i18n="status.uptime">可用性</span><strong id="homeKmPct">—</strong></p>
                 </div>
+                <ul class="cd-uptime-bar" id="homeKmBar" hidden></ul>
+                <p class="cd-status_empty" id="homeKmEmpty" data-next-i18n="status.empty">暫無歷史紀錄；執行檢查後開始累積。</p>
+              </div>
+
+              <div class="cd-status-actions">
+                <button class="cd-btn cd-btn--primary cd-btn--sm" type="button" id="homeProbeBtn" data-next-i18n="status.runProbe">立即執行真實檢測</button>
+                <a class="cd-btn cd-btn--ghost cd-btn--sm" href="/status/">
+                  <span data-next-i18n="status.openFull">前往完整狀態頁</span>
+                  <span class="cd-btn__arrow" aria-hidden="true">→</span>
+                </a>
+              </div>
+              <p class="cd-table-note" id="homeProbeNote" data-next-i18n="status.probeHint">開啟頁面不算通過；按下檢測會向閘道發送真實上游請求。</p>
+            </div>
+
+            <!-- Track 02: Real Compatible Tools -->
+            <div class="cd-track-panel" id="tr-panel-2" role="tabpanel" aria-labelledby="tr-tab-2" hidden>
+              <div class="cd-logo-grid">
+                <a class="cd-logo-cell" href="/docs/#opencode"><img src="/media/frontend/logo-opencode.svg" alt="" width="28" height="28" loading="lazy" /><div><strong>OpenCode</strong><span>/docs/#opencode</span></div></a>
+                <a class="cd-logo-cell" href="/docs/#workbuddy"><img src="/media/frontend/logo-workbuddy.svg" alt="" width="28" height="28" loading="lazy" /><div><strong>WorkBuddy</strong><span>/docs/#workbuddy</span></div></a>
+                <a class="cd-logo-cell" href="/docs/#dsh"><img src="/media/frontend/logo-dsh.svg" alt="" width="28" height="28" loading="lazy" /><div><strong>DSH</strong><span>/docs/#dsh</span></div></a>
+                <a class="cd-logo-cell" href="/docs/#examples"><img src="/media/frontend/logo-cursor.png" alt="" width="28" height="28" loading="lazy" /><div><strong>Cursor</strong><span>OpenAI /v1</span></div></a>
+                <a class="cd-logo-cell" href="/docs/#examples"><img src="/media/frontend/logo-cline.png" alt="" width="28" height="28" loading="lazy" /><div><strong>Cline</strong><span>OpenAI /v1</span></div></a>
+                <a class="cd-logo-cell" href="/docs/#examples"><img src="/media/frontend/logo-continue.png" alt="" width="28" height="28" loading="lazy" /><div><strong>Continue</strong><span>OpenAI /v1</span></div></a>
+                <a class="cd-logo-cell" href="/docs/#examples"><img src="/media/frontend/logo-openai.svg" alt="" width="28" height="28" loading="lazy" /><div><strong>OpenAI SDK</strong><span>Python / Node</span></div></a>
+                <a class="cd-logo-cell" href="/docs/#examples"><img src="/media/frontend/logo-claude.svg" alt="" width="28" height="28" loading="lazy" /><div><strong>Claude / Agents</strong><span>OpenAI-compat</span></div></a>
+                <a class="cd-logo-cell" href="/docs/#examples"><img src="/media/frontend/logo-hermes.png" alt="" width="28" height="28" loading="lazy" /><div><strong>Hermes</strong><span>OpenAI /v1</span></div></a>
               </div>
             </div>
-            <div class='cd-pc-official'>
-              <p class='cd-pc-kicker' data-i18n='od.price.colOff'>DeepSeek 官方高峰</p>
-              <p class='cd-pc-window' data-i18n='od.price.officialLock'>對照鎖定</p>
-              <p class='cd-pc-hero'><span data-cd-price='peak.miss'>$0.30</span><span class='unit' data-i18n='od.price.perIn'>/ 1M 輸入</span></p>
-              <p class='cd-pc-sub' data-i18n='od.price.offSub' data-i18n-mode='html'>命中 <b data-cd-price='peak.hit'>$0.006</b> · 輸出 <b data-cd-price='peak.out'>$1.20</b></p>
+
+            <!-- Track 03: Payments & Engineering Guarantees -->
+            <div class="cd-track-panel" id="tr-panel-3" role="tabpanel" aria-labelledby="tr-tab-3" hidden>
+              <div class="cd-logo-grid" style="margin-bottom:16px">
+                <div class="cd-logo-cell"><img src="/media/frontend/logo-alipay.svg" alt="" width="28" height="28" loading="lazy" /><div><strong>Alipay · OPCPay</strong><span>10–500 Deep (CNY)</span></div></div>
+                <div class="cd-logo-cell"><img src="/media/frontend/logo-stripe.svg" alt="" width="28" height="28" loading="lazy" /><div><strong>Stripe Checkout</strong><span>HKD · Card</span></div></div>
+                <div class="cd-logo-cell"><img src="/media/frontend/logo-wechat.svg" alt="" width="28" height="28" loading="lazy" /><div><strong>WeChat Pay</strong><span>Via Stripe HKD</span></div></div>
+              </div>
+              <div class="cd-guarantee-grid">
+                <div class="cd-guarantee-cell"><h3 data-next-i18n="status.g1h">OpenAI /v1 相容</h3><p data-next-i18n="status.g1p">只需替換 Base URL 與 Bearer 金鑰，即可接入現有 SDK 與主流開發工具。</p></div>
+                <div class="cd-guarantee-cell"><h3 data-next-i18n="status.g2h">雙模型最後容災</h3><p data-next-i18n="status.g2p">單一模型上游出現異常時，透過熔斷器自動切換另一健康模型家族維持回覆。</p></div>
+                <div class="cd-guarantee-cell"><h3 data-next-i18n="status.g3h">24 小時長串流保活</h3><p data-next-i18n="status.g3p">針對長時間 Agent 與編碼任務優化連線保活，降低長串流中途斷線風險。</p></div>
+                <div class="cd-guarantee-cell"><h3 data-next-i18n="status.g4h">快取命中獨立計費</h3><p data-next-i18n="status.g4p">前綴快取命中單價低至未命中的 1/50，逐筆區分顯示、不混包隱藏成本。</p></div>
+                <div class="cd-guarantee-cell"><h3 data-next-i18n="status.g5h">彈性 Deep 儲值</h3><p data-next-i18n="status.g5p">支援支付寶（OPCPay）與 Stripe HKD（信用卡／微信支付），註冊即送 1 Deep 體驗。</p></div>
+                <div class="cd-guarantee-cell"><h3 data-next-i18n="status.g6h">公開 90 日狀態頁</h3><p data-next-i18n="status.g6p">長期記錄真實探測結果與延遲，狀態公開透明、隨時自行核驗。</p></div>
+              </div>
             </div>
           </div>
-          <p class='cd-pc-caption' data-i18n='od.price.caption' data-i18n-mode='html'>高峰約官方 <b>0.5×</b>，離峰約官方 <b>0.25×</b>。數字接實時定價；完整價目見 <a href='/docs/'>文件</a>。</p>
         </div>
-        <div class='cd-pc-ours cd-kimi-card' id='kimi'>
-          <p class='cd-pc-kicker' data-i18n='od.kimi.kicker'>Kimi K3.2 Flash · 已上線</p>
-          <p class='cd-pc-window' data-i18n='od.kimi.window'>kimi-k3.2-flash · 全日同一價格</p>
-          <p class='cd-pc-hero'><span data-cd-price='kimi.miss'>$0.15</span><span class='unit' data-i18n='od.price.perIn'>/ 1M 輸入</span></p>
-          <p class='cd-pc-sub' data-i18n='od.kimi.sub' data-i18n-mode='html'>命中 <b data-cd-price='kimi.hit'>$0.003</b> · 輸出 <b data-cd-price='kimi.out'>$0.60</b></p>
-          <div class='cd-pc-dual'>
-            <div class='cd-pc-dual-item'>
-              <span class='lbl' data-i18n='od.kimi.ctx'>上下文預算</span>
-              <span class='val'>232K<small>tokens</small></span>
+      </div>
+    </section>
+
+    <!-- Section 6: Quickstart Code Slab & FAQ -->
+    <section class="cd-section" id="quickstart">
+      <div class="cd-wrap">
+        <div class="cd-sec-meta">
+          <span data-next-i18n="qs.metaLeft">接入與問答 / Quickstart</span>
+          <span class="cd-sec-meta__idx" data-next-i18n="qs.metaRight">06 / 06</span>
+        </div>
+
+        <h2 class="cd-h2" style="margin-bottom:28px" data-next-i18n="qs.h2" data-next-mode="html">三分鐘完成接入，<strong>立即發送第一筆請求。</strong></h2>
+
+        <div class="cd-code-slab">
+          <div class="cd-code-head">
+            <div class="cd-code-tabs" role="tablist" aria-label="Code language">
+              <button class="cd-code-tab" role="tab" type="button" id="code-tab-py" aria-controls="code-panel-py" aria-selected="true">Python</button>
+              <button class="cd-code-tab" role="tab" type="button" id="code-tab-node" aria-controls="code-panel-node" aria-selected="false" tabindex="-1">Node.js</button>
+              <button class="cd-code-tab" role="tab" type="button" id="code-tab-curl" aria-controls="code-panel-curl" aria-selected="false" tabindex="-1">cURL</button>
             </div>
-            <div class='cd-pc-dual-item'>
-              <span class='lbl' data-i18n='od.kimi.maxout'>單次輸出上限</span>
-              <span class='val'>32K<small>tokens</small></span>
+            <div class="cd-code-models" role="group" aria-label="Model sample">
+              <button type="button" data-code-model="deepseek-v4.1-flash" class="is-active" aria-pressed="true">deepseek-v4.1-flash</button>
+              <button type="button" data-code-model="kimi-k3.2-flash" aria-pressed="false">kimi-k3.2-flash</button>
             </div>
+            <button class="cd-copy-mini" type="button" id="copy-code" style="border-color:rgb(242 242 239 / .22);background:#1b1f1e;color:#f2f2ef" data-next-i18n="common.copyCode">複製程式碼</button>
           </div>
-          <p class='cd-pc-caption' data-i18n='od.kimi.caption' data-i18n-mode='html'>同一組金鑰與 Base URL，模型改填 <code>kimi-k3.2-flash</code> 即可。支援文字、圖像、串流與工具呼叫。詳見 <a href='/docs/#kimi-pricing'>文件</a>。</p>
-        </div>
-      </div>
-      <div class='calc' data-od-id='calculator' data-reveal='right'>
-        <div class='calc-head'>
-          <h3 data-i18n='od.calc.h'>估算帳單</h3>
-          <span id='calc-sub' data-i18n='od.calc.sub' data-i18n-mode='html'>USD<br/>離峰標準檔</span>
-        </div>
-        <div class='cd-model-switch' role='group' aria-label='估算模型' data-i18n='od.calc.modelLabel' data-i18n-mode='attr' data-i18n-attr='aria-label'>
-          <button type='button' data-calc-model='deepseek-v4.1-flash' aria-pressed='true' class='is-active'>deepseek-v4.1-flash</button>
-          <button type='button' data-calc-model='kimi-k3.2-flash' aria-pressed='false'>kimi-k3.2-flash</button>
-        </div>
-        <div class='calc-field'>
-          <div class='row'>
-            <label for='calc-input' data-i18n='od.calc.in'>輸入量（百萬 tokens）</label>
-            <output id='calc-input-out' for='calc-input'>10 M</output>
-          </div>
-          <input type='range' id='calc-input' min='1' max='100' step='1' value='10' />
-        </div>
-        <div class='calc-field'>
-          <div class='row'>
-            <label for='calc-hit' data-i18n='od.calc.hit'>快取命中率</label>
-            <output id='calc-hit-out' for='calc-hit'>70%</output>
-          </div>
-          <input type='range' id='calc-hit' min='0' max='100' step='1' value='70' />
-        </div>
-        <div class='calc-field'>
-          <div class='row'>
-            <label for='calc-output' data-i18n='od.calc.out'>輸出量（百萬 tokens）</label>
-            <output id='calc-output-out' for='calc-output'>2 M</output>
-          </div>
-          <input type='range' id='calc-output' min='1' max='20' step='1' value='2' />
-        </div>
-        <div class='calc-result'>
-          <div class='big' id='calc-total'>$0.84<small>/ 估算</small></div>
-          <p class='sub' id='calc-summary' aria-live='polite'>混合輸入價 <b>$0.0236</b> / 1M · 無快取 <b>$1.35</b> · 快取省下 <b class='save'>38%</b></p>
-        </div>
-        <p class='calc-note' id='calc-note' data-i18n='od.calc.note'>示意估算。實際以控制台為準。</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-
-<section class='cd-trust' id='trust' data-od-id='trust' aria-label='Trust'>
-  <div class='container'>
-    <div class='cd-trust-block' data-od-id='trust-pay'>
-      <p class='cd-trust-label' data-i18n='od.trust.payLabel'>付款方式</p>
-      <p class='cd-trust-line' data-i18n='od.trust.payLine'>支援 Stripe、微信支付與支付寶儲值 Deep。</p>
-      <ul class='cd-trust-logos' aria-label='Accepted payments'>
-        <li>
-          <img class='mark-pay stripe' src='/media/frontend/logo-stripe.svg?v=api239d' alt='Stripe' width='72' height='22' loading='lazy' />
-          <span class='name'>Stripe</span>
-        </li>
-        <li>
-          <img class='mark-pay' src='/media/frontend/logo-wechat.svg?v=api239d' alt='WeChat Pay' width='26' height='26' loading='lazy' />
-          <span class='name' data-i18n='od.trust.wechat'>微信支付</span>
-        </li>
-        <li>
-          <img class='mark-pay' src='/media/frontend/logo-alipay.svg?v=api239d' alt='Alipay' width='26' height='26' loading='lazy' />
-          <span class='name' data-i18n='od.trust.alipay'>支付寶</span>
-        </li>
-      </ul>
-    </div>
-    <div class='cd-trust-block' data-od-id='trust-agents'>
-            <p class='cd-trust-label' data-i18n='od.trust.agentLabel'>適用平台</p>
-      <p class='cd-trust-line' data-i18n='od.trust.agentLine'>OpenAI 相容客戶端均可接入；以下為常用平台。</p>
-      <ul class='cd-trust-logos cd-trust-logos--agents' aria-label='Compatible agents'>
-        <li>
-          <img class='mark-agent' src='/media/frontend/logo-cursor.png?v=api239d' alt='Cursor' width='30' height='30' loading='lazy' />
-          <span class='name'>Cursor</span>
-        </li>
-        <li>
-          <img class='mark-agent' src='/media/frontend/logo-claude.svg?v=api239d' alt='Claude Code' width='30' height='30' loading='lazy' />
-          <span class='name'>Claude Code</span>
-        </li>
-        <li>
-          <img class='mark-agent' src='/media/frontend/logo-continue.png?v=api239d' alt='Continue' width='30' height='30' loading='lazy' />
-          <span class='name'>Continue</span>
-        </li>
-        <li>
-          <img class='mark-agent' src='/media/frontend/logo-cline.png?v=api239d' alt='Cline' width='30' height='30' loading='lazy' />
-          <span class='name'>Cline</span>
-        </li>
-        <li>
-          <img class='mark-agent' src='/media/frontend/logo-openai.svg?v=api239d' alt='OpenAI SDK' width='30' height='30' loading='lazy' />
-          <span class='name'>OpenAI SDK</span>
-        </li>
-        <li>
-          <img class='mark-agent' src='/media/frontend/logo-hermes.png?v=api239d' alt='Hermes' width='30' height='30' loading='lazy' />
-          <span class='name'>Hermes</span>
-        </li>
-        <li>
-          <img class='mark-agent' src='/media/frontend/logo-workbuddy.svg?v=api239d' alt='WorkBuddy' width='30' height='30' loading='lazy' />
-          <span class='name'>WorkBuddy</span>
-        </li>
-        <li>
-          <img class='mark-agent' src='/media/frontend/logo-dsh.svg?v=api239d' alt='dsh' width='30' height='30' loading='lazy' />
-          <span class='name'>dsh</span>
-        </li>
-        <li>
-          <img class='mark-agent' src='/media/frontend/logo-opencode.svg?v=api239d' alt='OpenCode' width='30' height='30' loading='lazy' />
-          <span class='name'>OpenCode</span>
-        </li>
-      </ul>
-    </div>
-  </div>
-</section>
-
-<section class='method' id='steps' data-od-id='steps'>
-  <div class='container'>
-    <div class='sec-rule'>
-      <span class='roman'>VI.</span>
-      <span class='meta-grp'>
-        <span data-i18n='od.steps.rule'>接通 / Integration</span>
-        <span class='dot-mark'>•</span>
-        <span data-i18n='od.steps.rule2'>3 步</span>
-      </span>
-      <span>006 / 009</span>
-    </div>
-    <div class='method-head'>
-      <div data-reveal>
-        <span class='label'><span data-i18n='od.steps.label'>三步接通</span> <span class='ix'>· Nº 05</span></span>
-        <h2 class='display' data-i18n='od.steps.h2' data-i18n-mode='html'>三步接通<span class='dot'>。</span></h2>
-      </div>
-      <div class='right' data-reveal='right'>
-        <span class='plus' aria-hidden='true'>+</span>
-        <p data-i18n='od.steps.lead'>跟 OpenAI SDK 一樣用。只改 Base URL 與金鑰。</p>
-      </div>
-    </div>
-    <div class='method-grid'>
-      <div class='method-step' data-reveal>
-        <div class='num'>01</div>
-        <h4><span data-i18n='od.steps.s1.h'>註冊並開金鑰</span> <span class='arrow-r' aria-hidden='true'>→</span></h4>
-        <p data-i18n='od.steps.s1.p' data-i18n-mode='html'>到控制台註冊，拿 Bearer <code class='code-inline sm'>sk-…</code>。</p>
-        <div class='img'><img src='/od-landing/assets/method-4.jpg' width='816' height='816' alt='' loading='lazy' /></div>
-      </div>
-      <div class='method-step' data-reveal>
-        <div class='num'>02</div>
-        <h4><span data-i18n='od.steps.s2.h'>指向閘道</span> <span class='arrow-r' aria-hidden='true'>→</span></h4>
-        <p data-i18n='od.steps.s2.p'>Base URL 設成下面這個。</p>
-        <div class='url-chip'>
-          <span>api.cachedeep.com/v1</span>
-          <button class='copy-btn' type='button' data-copy='https://api.cachedeep.com/v1' aria-label='複製 Base URL' data-i18n='od.steps.copy'>複製</button>
-        </div>
-        <div class='img'><img src='/od-landing/assets/method-2.jpg' width='816' height='816' alt='' loading='lazy' /></div>
-      </div>
-      <div class='method-step' data-reveal>
-        <div class='num'>03</div>
-        <h4><span data-i18n='od.steps.s3.h'>選擇模型並呼叫</span> <span class='arrow-r' aria-hidden='true'>→</span></h4>
-        <p data-i18n='od.steps.s3.p' data-i18n-mode='html'>模型填 <code class='code-inline sm'>deepseek-v4.1-flash</code> 或 <code class='code-inline sm'>kimi-k3.2-flash</code>。</p>
-        <div class='img'><img src='/od-landing/assets/method-3.jpg' width='816' height='816' alt='' loading='lazy' /></div>
-      </div>
-      <div class='method-step' data-reveal>
-        <div class='num'>04</div>
-        <h4><span data-i18n='od.steps.s4.h'>觀察用量</span></h4>
-        <p data-i18n='od.steps.s4.p'>控制台看用量。長任務固定前綴更省。</p>
-        <div class='img'><img src='/od-landing/assets/method-1.jpg' width='816' height='816' alt='' loading='lazy' /></div>
-      </div>
-    </div>
-
-    <div class='code-slab' data-od-id='code-samples'>
-      <div class='code-head'>
-        <div class='code-tabs' role='tablist' aria-label='程式語言範例'>
-          <button class='code-tab' role='tab' id='tab-python' aria-controls='panel-python' aria-selected='true' type='button'>Python</button>
-          <button class='code-tab' role='tab' id='tab-node' aria-controls='panel-node' aria-selected='false' tabindex='-1' type='button'>Node</button>
-          <button class='code-tab' role='tab' id='tab-curl' aria-controls='panel-curl' aria-selected='false' tabindex='-1' type='button'>cURL</button>
-        </div>
-        <div class='cd-model-switch' role='group' aria-label='範例模型' data-i18n='od.code.modelLabel' data-i18n-mode='attr' data-i18n-attr='aria-label'>
-          <button type='button' data-code-model='deepseek-v4.1-flash' aria-pressed='true' class='is-active'>deepseek-v4.1-flash</button>
-          <button type='button' data-code-model='kimi-k3.2-flash' aria-pressed='false'>kimi-k3.2-flash</button>
-        </div>
-        <button class='copy-btn' type='button' id='copy-code' aria-label='複製目前程式碼' data-i18n='od.steps.copyCode'>複製程式碼</button>
-      </div>
-      <div class='code-body'>
-        <div class='code-panel is-active' id='panel-python' role='tabpanel' aria-labelledby='tab-python'>
-<pre><span class='c' data-i18n='od.code.comment'># 只換 base_url 與 api_key，其餘照舊</span>
-<span class='k'>from</span> openai <span class='k'>import</span> OpenAI
+          <div class="cd-code-body">
+            <div class="cd-code-panel" id="code-panel-py" role="tabpanel" aria-labelledby="code-tab-py">
+<pre><span class="c"># Only replace base_url and api_key</span>
+<span class="k">from</span> openai <span class="k">import</span> OpenAI
 
 client = OpenAI(
-    base_url=<span class='s'>"https://api.cachedeep.com/v1"</span>,
-    api_key=<span class='s'>"sk-cachedeep-..."</span>,
+    base_url=<span class="s">"https://api.cachedeep.com/v1"</span>,
+    api_key=<span class="s">"sk-cachedeep-..."</span>,
 )
 
-r = client.chat.completions.create(
-    model=<span class='s' data-code-model-val>"deepseek-v4.1-flash"</span>,
-    messages=[{<span class='s'>"role"</span>: <span class='s'>"user"</span>, <span class='s'>"content"</span>: <span class='s' data-i18n='od.code.promptQuoted'>"用三句話解釋快取命中"</span>}],
+res = client.chat.completions.create(
+    model=<span class="s" data-code-model-val>"deepseek-v4.1-flash"</span>,
+    messages=[{<span class="s">"role"</span>: <span class="s">"user"</span>, <span class="s">"content"</span>: <span class="s">"Explain prefix cache billing in 3 lines."</span>}],
 )
-<span class='k'>print</span>(r.choices[0].message.content)</pre>
-        </div>
-        <div class='code-panel' id='panel-node' role='tabpanel' aria-labelledby='tab-node' hidden>
-<pre><span class='k'>import</span> OpenAI <span class='k'>from</span> <span class='s'>"openai"</span>;
+<span class="k">print</span>(res.choices[0].message.content)</pre>
+            </div>
+            <div class="cd-code-panel" id="code-panel-node" role="tabpanel" aria-labelledby="code-tab-node" hidden>
+<pre><span class="k">import</span> OpenAI <span class="k">from</span> <span class="s">"openai"</span>;
 
-<span class='k'>const</span> client = <span class='k'>new</span> OpenAI({
-  baseURL: <span class='s'>"https://api.cachedeep.com/v1"</span>,
+<span class="k">const</span> client = <span class="k">new</span> OpenAI({
+  baseURL: <span class="s">"https://api.cachedeep.com/v1"</span>,
   apiKey: process.env.CACHEDEEP_API_KEY,
 });
 
-<span class='k'>const</span> res = <span class='k'>await</span> client.chat.completions.create({
-  model: <span class='s' data-code-model-val>"deepseek-v4.1-flash"</span>,
-  messages: [{ role: <span class='s'>"user"</span>, content: <span class='s' data-i18n='od.code.promptQuoted'>"用三句話解釋快取命中"</span> }],
+<span class="k">const</span> res = <span class="k">await</span> client.chat.completions.create({
+  model: <span class="s" data-code-model-val>"deepseek-v4.1-flash"</span>,
+  messages: [{ role: <span class="s">"user"</span>, content: <span class="s">"Explain prefix cache billing in 3 lines."</span> }],
 });
 console.log(res.choices[0].message.content);</pre>
-        </div>
-        <div class='code-panel' id='panel-curl' role='tabpanel' aria-labelledby='tab-curl' hidden>
+            </div>
+            <div class="cd-code-panel" id="code-panel-curl" role="tabpanel" aria-labelledby="code-tab-curl" hidden>
 <pre>curl https://api.cachedeep.com/v1/chat/completions \
-  -H <span class='s'>"Authorization: Bearer $CACHEDEEP_API_KEY"</span> \
-  -H <span class='s'>"Content-Type: application/json"</span> \
-  -d <span class='s'>'{
+  -H <span class="s">"Authorization: Bearer $CACHEDEEP_API_KEY"</span> \
+  -H <span class="s">"Content-Type: application/json"</span> \
+  -d <span class="s">'{
     "model": "<span data-code-model-raw>deepseek-v4.1-flash</span>",
-    "messages": [{"role": "user", "content": "<span data-i18n='od.code.prompt'>用三句話解釋快取命中</span>"}]
+    "messages": [{"role": "user", "content": "ping"}]
   }'</span></pre>
+            </div>
+          </div>
+          <p class="cd-code-kimi-note" id="codeKimiNote" hidden data-next-i18n="qs.kimiNote">kimi-k3.2-flash 僅支援 /v1/chat/completions，上下文預算 232K、單次輸出上限 32K；拒絕 json_schema。</p>
+        </div>
+
+        <div class="cd-status-actions">
+          <a class="cd-text-link cd-mono" style="font-size:12px" href="/docs/#dsh" data-next-i18n="qs.moreGuides">更多工具教學：DSH / OpenCode / WorkBuddy</a>
+        </div>
+
+        <!-- FAQ Accordion -->
+        <div class="cd-faq">
+          <div class="cd-faq-item">
+            <button class="cd-faq-q" type="button" aria-expanded="false" aria-controls="faq-a1"><span data-next-i18n="faq.q1">deepseek-v4.1-flash 真的是官方一半價嗎？</span><span class="cd-faq-icon" aria-hidden="true">+</span></button>
+            <div class="cd-faq-a" id="faq-a1"><p data-next-i18n="faq.a1">是的。無論離峰（$0.075 / $0.0015 / $0.30 對官方 $0.15 / $0.003 / $0.60）或高峰（$0.15 / $0.003 / $0.60 對官方 $0.30 / $0.006 / $1.20），均為官方定價約一半，每 1M tokens 獨立計價。</p></div>
+          </div>
+          <div class="cd-faq-item">
+            <button class="cd-faq-q" type="button" aria-expanded="false" aria-controls="faq-a2"><span data-next-i18n="faq.q2">快取命中如何計費？如何提高命中率？</span><span class="cd-faq-icon" aria-hidden="true">+</span></button>
+            <div class="cd-faq-a" id="faq-a2"><p data-next-i18n="faq.a2">重複的 System Prompt 與長上下文前綴命中後，輸入單價僅為未命中的 1/50。建議把不變的指令與參考資料固定放在訊息陣列前方。</p></div>
+          </div>
+          <div class="cd-faq-item">
+            <button class="cd-faq-q" type="button" aria-expanded="false" aria-controls="faq-a3"><span data-next-i18n="faq.q3">雙模型容災（DeepSeek ↔ Kimi）何時觸發？</span><span class="cd-faq-icon" aria-hidden="true">+</span></button>
+            <div class="cd-faq-a" id="faq-a3"><p data-next-i18n="faq.a3">僅作為最後一道防線：當您指定的主模型家族發生上游連線逾時、5xx 或 429 嚴重錯誤並觸發熔斷器時，閘道會自動嘗試由另一健康模型家族接手回覆，降低服務完全中斷風險。</p></div>
+          </div>
+          <div class="cd-faq-item">
+            <button class="cd-faq-q" type="button" aria-expanded="false" aria-controls="faq-a4"><span data-next-i18n="faq.q4">kimi-k3.2-flash 與 deepseek-v4.1-flash 有什麼差異與限制？</span><span class="cd-faq-icon" aria-hidden="true">+</span></button>
+            <div class="cd-faq-a" id="faq-a4"><p data-next-i18n="faq.a4">kimi-k3.2-flash 全日固定 $0.15 / $0.003 / $0.60（每 1M），擁有 232K 上下文與 32K 單次輸出上限；目前僅支援 /v1/chat/completions，不接受 json_schema，且不區分高峰離峰。</p></div>
+          </div>
+          <div class="cd-faq-item">
+            <button class="cd-faq-q" type="button" aria-expanded="false" aria-controls="faq-a5"><span data-next-i18n="faq.q5">如何儲值 Deep？有哪些付款方式？</span><span class="cd-faq-icon" aria-hidden="true">+</span></button>
+            <div class="cd-faq-a" id="faq-a5"><p data-next-i18n="faq.a5">1 Deep = $0.1 帳本（固定顯示 0.67 CNY = 1 Deep）。控制台支援支付寶（OPCPay，含入門 10 Deep → ¥7.8）以及 Stripe Checkout（HKD 結帳，支援信用卡與微信支付）。新帳號註冊即送 1 Deep。</p></div>
+          </div>
         </div>
       </div>
-      <p class='cd-code-kimi-note' id='codeKimiNote' hidden data-i18n='od.code.kimiNote'>kimi-k3.2-flash 僅支援 /v1/chat/completions，上下文預算 232K、單次輸出上限 32K。</p>
+    </section>
+  </main>
+
+  <!-- Outro & Footer -->
+  <footer class="cd-outro">
+    <div class="cd-outro__core" aria-hidden="true"></div>
+    <div class="cd-wrap cd-outro__inner">
+      <p class="cd-outro__lead" data-next-i18n="outro.lead" data-next-mode="html">把 API 成本減半，<strong>把連線中斷風險降到最低。</strong></p>
+      <a class="cd-outro__cta" href="/console/?auth=signup">
+        <span data-next-i18n="outro.cta">註冊領取 1 Deep</span>
+        <span aria-hidden="true">→</span>
+      </a>
+      <div class="cd-foot-meta">
+        <div>© 2026 CacheDeep · <a href="mailto:CacheDeep@outlook.com">CacheDeep@outlook.com</a></div>
+        <div class="cd-foot-links">
+          <a href="/docs/#models" data-next-i18n="foot.models">模型列表</a>
+          <a href="/pricing/" data-next-i18n="foot.pricing">定價表</a>
+          <a href="/status/" data-next-i18n="foot.status">即時狀態</a>
+          <a href="/docs/" data-next-i18n="foot.docs">快速開始</a>
+          <a href="/docs/#examples" data-next-i18n="foot.tests">接入測試</a>
+          <a href="/deepselect/" data-next-i18n="foot.deepselect">DeepSelect</a>
+          <a href="/privacy/" data-next-i18n="foot.privacy">隱私權</a>
+          <a href="/terms/" data-next-i18n="foot.terms">條款</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Persistent Corner Telemetry Bar -->
+  <div class="cd-corner-bar">
+    <button class="cd-cmd-trigger" type="button" id="cdCmdTrigger" aria-haspopup="dialog" aria-controls="cdCmdDialog">
+      <span class="cd-cmd-trigger__plus" aria-hidden="true">+</span>
+      <span data-next-i18n="cmd.trigger">快速指令</span>
+      <kbd>CTRL K</kbd>
+    </button>
+    <div class="cd-clock" aria-live="polite">
+      <span class="cd-clock__dot is-offpeak" id="cdClockDot" aria-hidden="true"></span>
+      <span id="cdClockTime">HKT --:--</span>
+      <span class="cd-clock__mode" id="cdClockMode">離峰 · 0.5× 官方</span>
     </div>
   </div>
-</section>
 
-<section class='tight' id='deepselect' data-od-id='deepselect'>
-  <div class='work'>
-    <div class='work-rule'>
-      <span class='roman'>VII.</span>
-      <span class='mid'>
-        <span data-i18n='od.ds.rule'>副產品 / Side product</span>
-        <span class='dot'>•</span>
-        <span data-i18n='od.ds.rule2'>由 CacheDeep 驅動</span>
-      </span>
-      <span>007 / 009</span>
+  <!-- Quick Command Palette Dialog -->
+  <dialog class="cd-cmd-dialog" id="cdCmdDialog" aria-labelledby="cdCmdTitle">
+    <div class="cd-cmd-head">
+      <span id="cdCmdTitle" data-next-i18n="cmd.title">開發者快速指令</span>
+      <button class="cd-cmd-close" type="button" id="cdCmdClose">ESC</button>
     </div>
-    <div class='work-grid'>
-      <div class='work-copy' data-reveal>
-        <span class='label'>DeepSelect</span>
-        <h2 data-i18n='od.ds.h2' data-i18n-mode='html'>劃詞就問 Flash<span class='dot'>。</span></h2>
-        <p class='work-lead' data-i18n='od.ds.lead'>Chrome 劃詞助手。選字就問，答案留在原頁。</p>
-        <a class='work-link' href='/deepselect/'><span data-i18n='od.ds.cta'>取得 DeepSelect</span></a>
-      </div>
-      <div class='work-card' data-od-id='deepselect-card' data-reveal>
-        <div class='label-row'>
-          <span class='small-label'>Chrome extension</span>
-          <span class='index'>Nº 01</span>
-        </div>
-        <h3>DeepSelect</h3>
-        <p data-i18n='od.ds.body'>選字、送出、看答案。同一個模型與價目。</p>
-        <div class='img'><img src='/od-landing/assets/work-1.jpg' width='768' height='1024' alt='' loading='lazy' /></div>
-        <div class='meta-row'>
-          <span class='year'>2026 · CHROME</span>
-          <span>DRIVEN BY CACHEDEEP</span>
-        </div>
-      </div>
-      <div class='work-card alt' data-od-id='deepselect-how' data-reveal>
-        <div class='label-row'>
-          <span class='small-label' data-i18n='od.ds.how'>如何取得</span>
-          <span class='index' data-i18n='od.ds.steps'>3 步</span>
-        </div>
-        <ol class='get-steps'>
-          <li><b>01</b><span data-i18n='od.ds.s1'>安裝 Chrome 擴充。</span></li>
-          <li><b>02</b><span data-i18n='od.ds.s2'>貼上控制台核發的 Bearer。</span></li>
-          <li><b>03</b><span data-i18n='od.ds.s3'>選字，送出，答案回到原頁。</span></li>
-        </ol>
-        <p class='get-note' data-i18n='od.ds.note' data-i18n-mode='html'>模型：deepseek-v4.1-flash<br/>用量計入 CacheDeep 帳戶</p>
-      </div>
+    <div class="cd-cmd-search">
+      <span class="cd-mono" style="color:var(--accent)">&gt;</span>
+      <input type="search" id="cdCmdInput" autocomplete="off" placeholder="搜尋指令、模型或頁面…" data-next-i18n="cmd.placeholder" data-next-mode="placeholder" />
     </div>
-  </div>
-</section>
-
-<section class='faq' id='faq' data-od-id='faq'>
-  <div class='container'>
-    <div class='sec-rule'>
-      <span class='roman'>VIII.</span>
-      <span class='meta-grp'>
-        <span data-i18n='od.faq.rule'>問答 / FAQ</span>
-        <span class='dot-mark'>•</span>
-        <span data-i18n='od.faq.rule2'>簡答如下</span>
-      </span>
-      <span>008 / 009</span>
+    <ul class="cd-cmd-list" id="cdCmdList"></ul>
+    <div class="cd-cmd-foot">
+      <span data-next-i18n="cmd.footLeft">ESC 關閉 · ↑↓ 切換</span>
+      <span data-next-i18n="cmd.footRight">api.cachedeep.com/v1</span>
     </div>
-    <div class='faq-grid'>
-      <div data-reveal>
-        <span class='label'><span data-i18n='od.faq.label'>常見問題</span> <span class='ix'>· Nº 06</span></span>
-        <h2 class='display' style='margin:22px 0 34px; font-size:clamp(34px,4vw,54px);' data-i18n='od.faq.h2' data-i18n-mode='html'>常見問題<span class='dot'>。</span></h2>
-        <div class='faq-list' data-od-id='faq-list'>
-          <div class='faq-item' data-od-id='faq-item-model'>
-            <button class='faq-q' type='button' aria-expanded='false' aria-controls='faq-a-model' id='faq-q-model'>
-              <span data-i18n='od.faq.q1'>公開模型名稱是什麼？</span>
-              <span class='glyph' aria-hidden='true'>+</span>
-            </button>
-            <div class='faq-a' id='faq-a-model' role='region' aria-labelledby='faq-q-model'>
-              <div class='faq-a-inner' data-i18n='od.faq.a1' data-i18n-mode='html'><code>deepseek-v4.1-flash</code> 與 <code>kimi-k3.2-flash</code>。兩者皆支援文字與圖像。</div>
-            </div>
-          </div>
-          <div class='faq-item' data-od-id='faq-item-baseurl'>
-            <button class='faq-q' type='button' aria-expanded='false' aria-controls='faq-a-baseurl' id='faq-q-baseurl'>
-              <span data-i18n='od.faq.q2'>Base URL 是什麼？</span>
-              <span class='glyph' aria-hidden='true'>+</span>
-            </button>
-            <div class='faq-a' id='faq-a-baseurl' role='region' aria-labelledby='faq-q-baseurl'>
-              <div class='faq-a-inner' data-i18n='od.faq.a2' data-i18n-mode='html'><code>https://api.cachedeep.com/v1</code></div>
-            </div>
-          </div>
-          <div class='faq-item' data-od-id='faq-item-pricing'>
-            <button class='faq-q' type='button' aria-expanded='false' aria-controls='faq-a-pricing' id='faq-q-pricing'>
-              <span data-i18n='od.faq.q3'>定價如何理解？</span>
-              <span class='glyph' aria-hidden='true'>+</span>
-            </button>
-            <div class='faq-a' id='faq-a-pricing' role='region' aria-labelledby='faq-q-pricing'>
-              <div class='faq-a-inner' data-i18n='od.faq.a3' data-i18n-mode='html'>官方一半價。快取命中價格再低。離峰輸入未命中 <b>$0.075</b>、命中 <b>$0.0015</b>、輸出 <b>$0.30</b>（每 1M）。詳見文件。</div>
-            </div>
-          </div>
-          <div class='faq-item' data-od-id='faq-item-sdk'>
-            <button class='faq-q' type='button' aria-expanded='false' aria-controls='faq-a-sdk' id='faq-q-sdk'>
-              <span data-i18n='od.faq.q4'>能否使用 OpenAI SDK？</span>
-              <span class='glyph' aria-hidden='true'>+</span>
-            </button>
-            <div class='faq-a' id='faq-a-sdk' role='region' aria-labelledby='faq-q-sdk'>
-              <div class='faq-a-inner' data-i18n='od.faq.a4' data-i18n-mode='html'>可以。OpenAI SDK 照用，改 Base URL 與金鑰；模型填 <code>deepseek-v4.1-flash</code> 或 <code>kimi-k3.2-flash</code>。</div>
-            </div>
-          </div>
-          <div class='faq-item' data-od-id='faq-item-topup'>
-            <button class='faq-q' type='button' aria-expanded='false' aria-controls='faq-a-topup' id='faq-q-topup'>
-              <span data-i18n='od.faq.q5'>如何儲值？</span>
-              <span class='glyph' aria-hidden='true'>+</span>
-            </button>
-            <div class='faq-a' id='faq-a-topup' role='region' aria-labelledby='faq-q-topup'>
-              <div class='faq-a-inner' data-i18n='od.faq.a5' data-i18n-mode='html'>到控制台儲值即可。問題可寄 <a class='inline-link' href='mailto:CacheDeep@outlook.com'>CacheDeep@outlook.com</a>。</div>
-            </div>
-          </div>
-        </div>
-        <p class='faq-note'><span data-i18n='od.faq.foot'>細節以文件為準 · 價目以控制台為準</span></p>
-      </div>
-      <figure class='faq-art' data-reveal='right'>
-        <img src='/od-landing/assets/testimonial.jpg' width='1024' height='1024' alt='' loading='lazy' />
-        <figcaption><b>Two public models.</b>deepseek-v4.1-flash · kimi-k3.2-flash<br/>(CacheDeep, MMXXVI)</figcaption>
-      </figure>
-    </div>
-  </div>
-</section>
+  </dialog>
 
-
-<footer data-od-id='footer'>
-  <div class='container'>
-    <div class='foot-grid'>
-      <div class='foot-brand'>
-        <a href='#top' class='brand' aria-label='CacheDeep 首頁'>
-          <span class='brand-mark' aria-hidden='true'>C</span>
-          <span>CacheDeep</span>
-        </a>
-        <p style='margin-top:16px;' data-i18n='od.foot.blurb'>提供 deepseek-v4.1-flash 與 kimi-k3.2-flash，官方直連，不摻水。DeepSeek 官方一半價，Kimi 全日固定價。</p>
-        <a class='foot-cta' href='/console/?auth=signup'><span data-i18n='od.foot.cta'>開始使用</span><span class='meta'>3 STEPS</span></a>
-      </div>
-      <div class='foot-col'>
-        <h5 data-i18n='od.foot.product'>產品</h5>
-        <ul>
-          <li><a href='#pricing' data-i18n='od.foot.pricing'>定價</a></li>
-          <li><a href='#capabilities' data-i18n='od.foot.capabilities'>能力</a></li>
-          <li><a href='#network' data-i18n='od.foot.network'>連線優勢</a></li>
-          <li><a href='#steps' data-i18n='od.foot.steps'>接通方式</a></li>
-          <li><a href='#deepselect'>DeepSelect</a></li>
-        </ul>
-      </div>
-      <div class='foot-col'>
-        <h5 data-i18n='od.foot.dev'>開發者</h5>
-        <ul>
-          <li><a href='/docs/' data-i18n='od.foot.quick'>快速開始</a></li>
-          <li><a href='/docs/#models' data-i18n='od.foot.models'>模型列表</a></li>
-          <li><a href='#faq' data-i18n='od.foot.faq'>常見問題</a></li>
-          <li><a href='/pricing/' data-i18n='od.foot.rates'>價目表</a></li>
-          <li><a href='/console/' data-i18n='od.foot.console'>控制台</a></li>
-        </ul>
-      </div>
-      <div class='foot-col'>
-        <h5 data-i18n='od.foot.company'>公司</h5>
-        <ul>
-          <li><a href='#about' data-i18n='od.foot.about'>關於</a></li>
-          <li><a href='mailto:CacheDeep@outlook.com' data-i18n='od.foot.contact'>聯絡</a></li>
-          <li><a href='/status/' data-i18n='od.foot.status'>狀態</a></li>
-        </ul>
-      </div>
-      <div class='foot-col'>
-        <h5 data-i18n='od.foot.legal'>法務</h5>
-        <ul>
-          <li><a href='/privacy/' data-i18n='od.foot.privacy'>隱私</a></li>
-          <li><a href='/terms/' data-i18n='od.foot.terms'>條款</a></li>
-        </ul>
-      </div>
-    </div>
-    <div class='foot-bottom'>
-      <span><span class='pulse' aria-hidden='true'></span><span data-i18n='od.foot.bottom' data-i18n-mode='html'>© <b style='color:var(--ink);'>CacheDeep</b> · 2026 / 第一卷 / 第 04 期</span></span>
-      <span class='right'>
-        <span>api.cachedeep.com</span>
-        <span data-i18n='od.foot.usd'>USD · 每 1M tokens</span>
-        <span style='color:var(--coral-ink);'>♥ MMXXVI</span>
-      </span>
-    </div>
-    <div class='foot-mega'>
-      <div class='word' data-reveal='rise-lg'>Cache <em>Deep</em>.</div>
-    </div>
-  </div>
-</footer>
-
-</div>
-
-<script>
-
-  (function () {
-    // API-154:「限時緩存命中全免費」badge — gated on promo.cacheHitFree (not free-API countdown).
-    var el = document.getElementById('navFreeBadge');
-    if (!el) return;
-
-    function hide() {
-      el.hidden = true;
-      el.setAttribute('aria-hidden', 'true');
-      el.classList.remove('is-on');
-    }
-
-    function show() {
-      el.hidden = false;
-      el.setAttribute('aria-hidden', 'false');
-      el.classList.add('is-on');
-    }
-
-    function fromCfg(cfg) {
-      var on = !!(cfg && cfg.promo && cfg.promo.cacheHitFree);
-      if (on) show();
-      else hide();
-    }
-
-    fetch('/api/site-config', { headers: { Accept: 'application/json' }, cache: 'no-cache', credentials: 'same-origin' })
-      .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
-      .then(fromCfg)
-      .catch(function () { hide(); });
-
-    document.addEventListener('cd:site-config', function (ev) {
-      if (ev && ev.detail) fromCfg(ev.detail);
-    });
-
-    // API-158: badge click opens cache-hit poster (fallback: /docs/#cache)
-    el.addEventListener('click', function (ev) {
-      var ctl = window.__cdFreeDaysPopup || window.__cdCacheHitPopup;
-      if (ctl && typeof ctl.show === 'function') {
-        ev.preventDefault();
-        ctl.show();
-        return;
-      }
-      try {
-        window.__cdFreeDaysPopupPending = true;
-        window.dispatchEvent(new CustomEvent('cd:open-cache-hit-poster'));
-        window.dispatchEvent(new CustomEvent('cd:open-free-days-poster'));
-        ev.preventDefault();
-      } catch (e) { /* keep href */ }
-    });
-  })();
-
-  (function () {
-    var loader = document.getElementById('odLoader');
-    if (!loader) return;
-    var hold = false;
-    try { hold = /(?:^|[?&])odloader=1(?:&|$)/.test(location.search || ''); } catch (e) {}
-    if (hold) { loader.dataset.hold = '1'; return; }
-    var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    var minMs = reduce ? 80 : 720;
-    var start = performance.now();
-    var finished = false;
-    function done() {
-      if (finished || loader.dataset.hold === '1') return;
-      finished = true;
-      var wait = Math.max(0, minMs - (performance.now() - start));
-      window.setTimeout(function () {
-        loader.classList.add('is-done');
-        window.setTimeout(function () {
-          if (loader && loader.parentNode) loader.parentNode.removeChild(loader);
-        }, 460);
-      }, wait);
-    }
-    if (document.readyState === 'complete') done();
-    else window.addEventListener('load', done, { once: true });
-    window.setTimeout(done, reduce ? 200 : 1600);
-  })();
-
-  (function () {
-    var elements = document.querySelectorAll('[data-reveal]:not([data-revealed])');
-    if (!elements.length) return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      for (var i = 0; i < elements.length; i++) elements[i].dataset.revealed = 'true';
-      return;
-    }
-    var observer = new IntersectionObserver(function (entries) {
-      for (var i = 0; i < entries.length; i++) {
-        if (!entries[i].isIntersecting) continue;
-        entries[i].target.dataset.revealed = 'true';
-        observer.unobserve(entries[i].target);
-      }
-    }, { threshold: 0.1, rootMargin: '0px 0px -6% 0px' });
-    for (var j = 0; j < elements.length; j++) observer.observe(elements[j]);
-  })();
-
-  (function () {
-    var nav = document.querySelector('header.nav');
-    if (!nav) return;
-    var SHOW_TOP = 100, DELTA = 6, lastY = window.scrollY || 0;
-    window.addEventListener('scroll', function () {
-      var y = window.scrollY || 0, d = y - lastY;
-      if (y <= SHOW_TOP) nav.classList.remove('is-hidden');
-      else if (d > DELTA) nav.classList.add('is-hidden');
-      else if (d < -DELTA) nav.classList.remove('is-hidden');
-      lastY = y;
-    }, { passive: true });
-  })();
-
-  (function () {
-    var inputEl = document.getElementById('calc-input');
-    var hitEl = document.getElementById('calc-hit');
-    var outputEl = document.getElementById('calc-output');
-    var totalEl = document.getElementById('calc-total');
-    var sumEl = document.getElementById('calc-summary');
-    if (!inputEl || !hitEl || !outputEl || !totalEl || !sumEl) return;
-    var MISS = 0.075, HIT = 0.0015, OUT = 0.30;
-    var activeCalcModel = 'deepseek-v4.1-flash';
-    var ratesByModel = {
-      'deepseek-v4.1-flash': { miss: 0.075, hit: 0.0015, out: 0.30 },
-      'kimi-k3.2-flash': { miss: 0.15, hit: 0.003, out: 0.60 }
-    };
-    var calcSubEl = document.getElementById('calc-sub');
-    var calcNoteEl = document.getElementById('calc-note');
-    var calcModelBtns = Array.prototype.slice.call(document.querySelectorAll('[data-calc-model]'));
-
-    function money(n) {
-      return '$' + (n < 1 ? n.toFixed(4) : n.toFixed(2));
-    }
-    function syncCalcModel() {
-      var r = ratesByModel[activeCalcModel] || ratesByModel['deepseek-v4.1-flash'];
-      MISS = r.miss; HIT = r.hit; OUT = r.out;
-      var d = window.__odCalcDict || {};
-      var isKimi = activeCalcModel === 'kimi-k3.2-flash';
-      if (calcSubEl) calcSubEl.innerHTML = isKimi ? (d['od.calc.subKimi'] || 'USD<br/>全日固定價') : (d['od.calc.sub'] || 'USD<br/>離峰標準檔');
-      if (calcNoteEl) calcNoteEl.textContent = isKimi ? (d['od.calc.noteKimi'] || 'kimi-k3.2-flash 全日同一價格（無高峰離峰差異）。實際以控制台為準。') : (d['od.calc.note'] || '示意估算。實際以控制台為準。');
-      calcModelBtns.forEach(function (b) {
-        var on = b.getAttribute('data-calc-model') === activeCalcModel;
-        b.classList.toggle('is-active', on);
-        b.setAttribute('aria-pressed', on ? 'true' : 'false');
-      });
-    }
-    function applyLiveRates(pricing) {
-      try {
-        var s = pricing && pricing.standard;
-        if (s) {
-          if (s.input_miss != null) ratesByModel['deepseek-v4.1-flash'].miss = Number(s.input_miss);
-          if (s.input_cache_hit != null) ratesByModel['deepseek-v4.1-flash'].hit = Number(s.input_cache_hit);
-          if (s.output != null) ratesByModel['deepseek-v4.1-flash'].out = Number(s.output);
-        }
-        var km = pricing && Array.isArray(pricing.models) && pricing.models.find(function (m) { return m && m.model === 'kimi-k3.2-flash'; });
-        if (km) {
-          if (km.input_miss != null) ratesByModel['kimi-k3.2-flash'].miss = Number(km.input_miss);
-          if (km.input_cache_hit != null) ratesByModel['kimi-k3.2-flash'].hit = Number(km.input_cache_hit);
-          if (km.output != null) ratesByModel['kimi-k3.2-flash'].out = Number(km.output);
-        }
-        syncCalcModel();
-      } catch (e) {}
-    }
-    calcModelBtns.forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        activeCalcModel = btn.getAttribute('data-calc-model') || 'deepseek-v4.1-flash';
-        syncCalcModel();
-        update();
-      });
-    });
-    document.addEventListener('cd:pricing', function (ev) {
-      if (ev && ev.detail && ev.detail.pricing) {
-        applyLiveRates(ev.detail.pricing);
-        update();
-      }
-    });
-    function update() {
-      var inputM = Number(inputEl.value);
-      var hit = Number(hitEl.value) / 100;
-      var outputM = Number(outputEl.value);
-      var blended = (1 - hit) * MISS + hit * HIT;
-      var cost = inputM * blended + outputM * OUT;
-      var baseline = inputM * MISS + outputM * OUT;
-      var saved = baseline > 0 ? Math.max(0, (baseline - cost) / baseline) : 0;
-
-      document.getElementById('calc-input-out').textContent = inputM + ' M';
-      document.getElementById('calc-hit-out').textContent = Math.round(hit * 100) + '%';
-      document.getElementById('calc-output-out').textContent = outputM + ' M';
-      var d = window.__odCalcDict || {};
-      var est = d['od.calc.estimate'] || '/ 估算';
-      var blend = d['od.calc.blend'] || '混合輸入價';
-      var nocache = d['od.calc.nocache'] || '無快取';
-      var savedL = d['od.calc.saved'] || '快取省下';
-      var nosave = d['od.calc.nosave'] || '尚未用到快取';
-      totalEl.innerHTML = '$' + cost.toFixed(2) + '<small>' + est + '</small>';
-
-      var saveText = saved > 0.001
-        ? savedL + ' <b class="save">' + Math.round(saved * 100) + '%</b>'
-        : nosave;
-      sumEl.innerHTML = blend + ' <b>' + money(blended) + '</b> / 1M · ' + nocache + ' <b>' + money(baseline) + '</b> · ' + saveText;
-    }
-    inputEl.addEventListener('input', update);
-    hitEl.addEventListener('input', update);
-    outputEl.addEventListener('input', update);
-    document.addEventListener('cd:od-calc-i18n', function (e) { window.__odCalcDict = (e.detail && e.detail.dict) || {}; syncCalcModel(); update(); });
-    syncCalcModel();
-    update();
-  })();
-
-  (function () {
-    function fallbackCopy(text) {
-      var ta = document.createElement('textarea');
-      ta.value = text;
-      ta.setAttribute('readonly', '');
-      ta.style.position = 'fixed';
-      ta.style.top = '-1000px';
-      document.body.appendChild(ta);
-      ta.select();
-      try { document.execCommand('copy'); } catch (e) {}
-      document.body.removeChild(ta);
-    }
-    function copyText(text, btn) {
-      var done = function () {
-        if (!btn) return;
-        var old = btn.textContent;
-        btn.textContent = (window.__odCalcDict && window.__odCalcDict['od.steps.copied']) || '已複製';
-        btn.classList.add('is-done');
-        window.setTimeout(function () {
-          btn.textContent = old;
-          btn.classList.remove('is-done');
-        }, 1600);
-      };
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text); done(); });
-      } else {
-        fallbackCopy(text);
-        done();
-      }
-    }
-    document.querySelectorAll('[data-copy]').forEach(function (btn) {
-      btn.addEventListener('click', function () { copyText(btn.getAttribute('data-copy'), btn); });
-    });
-    var codeBtn = document.getElementById('copy-code');
-    if (codeBtn) {
-      codeBtn.addEventListener('click', function () {
-        var panel = document.querySelector('.code-panel.is-active pre');
-        if (panel) copyText(panel.textContent, codeBtn);
-      });
-    }
-  })();
-
-  (function () {
-    var tabs = Array.prototype.slice.call(document.querySelectorAll('.code-tab'));
-    if (!tabs.length) return;
-    function select(tab) {
-      tabs.forEach(function (t) {
-        var selected = t === tab;
-        t.setAttribute('aria-selected', selected ? 'true' : 'false');
-        t.tabIndex = selected ? 0 : -1;
-        var panel = document.getElementById(t.getAttribute('aria-controls'));
-        if (!panel) return;
-        panel.classList.toggle('is-active', selected);
-        if (selected) panel.removeAttribute('hidden');
-        else panel.setAttribute('hidden', '');
-      });
-    }
-    tabs.forEach(function (tab, index) {
-      tab.addEventListener('click', function () { select(tab); });
-      tab.addEventListener('keydown', function (event) {
-        var next = null;
-        if (event.key === 'ArrowRight') next = tabs[(index + 1) % tabs.length];
-        if (event.key === 'ArrowLeft') next = tabs[(index - 1 + tabs.length) % tabs.length];
-        if (event.key === 'Home') next = tabs[0];
-        if (event.key === 'End') next = tabs[tabs.length - 1];
-        if (!next) return;
-        event.preventDefault();
-        select(next);
-        next.focus();
-      });
-    });
-  })();
-
-  (function () {
-    var modelBtns = Array.prototype.slice.call(document.querySelectorAll('[data-code-model]'));
-    var kimiNote = document.getElementById('codeKimiNote');
-    if (!modelBtns.length) return;
-    function setCodeModel(model) {
-      var isKimi = model === 'kimi-k3.2-flash';
-      document.querySelectorAll('[data-code-model-val]').forEach(function (el) {
-        el.textContent = '"' + model + '"';
-      });
-      document.querySelectorAll('[data-code-model-raw]').forEach(function (el) {
-        el.textContent = model;
-      });
-      modelBtns.forEach(function (b) {
-        var on = b.getAttribute('data-code-model') === model;
-        b.classList.toggle('is-active', on);
-        b.setAttribute('aria-pressed', on ? 'true' : 'false');
-      });
-      if (kimiNote) kimiNote.hidden = !isKimi;
-    }
-    modelBtns.forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        setCodeModel(btn.getAttribute('data-code-model') || 'deepseek-v4.1-flash');
-      });
-    });
-  })();
-
-  (function () {
-    var buttons = Array.prototype.slice.call(document.querySelectorAll('.faq-q'));
-    if (!buttons.length) return;
-    function close(btn) {
-      var panel = document.getElementById(btn.getAttribute('aria-controls'));
-      btn.setAttribute('aria-expanded', 'false');
-      if (panel) panel.style.maxHeight = '0px';
-    }
-    function open(btn) {
-      var panel = document.getElementById(btn.getAttribute('aria-controls'));
-      btn.setAttribute('aria-expanded', 'true');
-      if (panel) panel.style.maxHeight = panel.scrollHeight + 'px';
-    }
-    buttons.forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var isOpen = btn.getAttribute('aria-expanded') === 'true';
-        buttons.forEach(close);
-        if (!isOpen) open(btn);
-      });
-    });
-    window.addEventListener('resize', function () {
-      buttons.forEach(function (btn) {
-        if (btn.getAttribute('aria-expanded') === 'true') {
-          var panel = document.getElementById(btn.getAttribute('aria-controls'));
-          if (panel) panel.style.maxHeight = panel.scrollHeight + 'px';
-        }
-      });
-    });
-  })();
-</script>
-
-<script type="module" src="/volt/site-announce.js?v=passes-01"></script>
-<script type="module" src="/volt/pricing-boot.js?v=passes-01"></script>
-<script type="module" src="/volt/od-landing-i18n.js?v=kimi-03"></script>
-<script type="module" src="/volt/free-days-popup.js?v=api158-poster"></script>
-<script src="/volt/cd-network-edge.js?v=api194-network" defer></script>
-<script src="/volt/cd-layer-motion.js?v=api189b-layer-motion" defer></script>
-
+  <script type="module" src="/volt/site-announce.js?v=passes-01"></script>
+  <script type="module" src="/volt/pricing-boot.js?v=passes-01"></script>
+  <script type="module" src="/volt/cd-next-shell.js?v=v2-01"></script>
+  <script type="module" src="/volt/cd-next-app.js?v=v2-01"></script>
 </body>
 </html>

@@ -2551,12 +2551,12 @@ textarea {
 /* Stage 1 — Focused Single-Chapter Architecture (1 chapter visible at a time) */
 .cd-arch-focus-stack {
   position: relative;
-  min-height: 290px;
+  min-height: 410px;
 }
 .cd-arch-focus {
   border-top: 1px solid var(--line-strong);
   background: var(--bg-card-tint);
-  padding: clamp(24px, 3vw, 40px);
+  padding: clamp(22px, 2.6vw, 34px);
 }
 .cd-arch-focus__head {
   display: flex;
@@ -2564,7 +2564,7 @@ textarea {
   justify-content: space-between;
   align-items: baseline;
   gap: 12px;
-  margin-bottom: 24px;
+  margin-bottom: 18px;
 }
 .cd-arch-focus__head h3 {
   font-family: var(--font-display);
@@ -2581,17 +2581,52 @@ textarea {
 .cd-arch-steps {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: clamp(18px, 2.6vw, 36px);
+  gap: clamp(18px, 2.6vw, 32px);
 }
 .cd-arch-step {
   border-top: 1px solid var(--line);
-  padding-top: 16px;
+  padding-top: 14px;
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 .cd-arch-step--accent {
   border-top: 2px solid var(--accent);
+}
+.cd-arch-visual {
+  position: relative;
+  height: 118px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  background: var(--bg-panel);
+  color: var(--ink);
+  overflow: hidden;
+}
+.cd-arch-step--accent .cd-arch-visual {
+  border-color: var(--accent-border);
+  background: linear-gradient(180deg, var(--accent-soft) 0%, transparent 100%), var(--bg-panel);
+}
+.cd-arch-visual svg {
+  width: 100%;
+  height: 100%;
+  max-width: 300px;
+  display: block;
+}
+.cd-arch-visual text {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+}
+.cd-arch-pulse {
+  animation: cdArchPulse 2.4s ease-in-out infinite;
+  transform-origin: center;
+}
+@keyframes cdArchPulse {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 1; }
 }
 .cd-arch-step__kicker {
   font-family: var(--font-mono);
@@ -2603,17 +2638,17 @@ textarea {
 .cd-arch-step h4 {
   font-family: var(--font-display);
   font-weight: 500;
-  font-size: clamp(1.05rem, 1.35vw, 1.3rem);
+  font-size: clamp(1.05rem, 1.3vw, 1.25rem);
   color: var(--ink);
 }
 .cd-arch-step p {
-  font-size: clamp(14px, 1vw, 15.5px);
+  font-size: clamp(13.5px, 0.95vw, 15px);
   color: var(--ink-2);
-  line-height: 1.6;
+  line-height: 1.55;
 }
 .cd-arch-step code {
   margin-top: auto;
-  padding-top: 8px;
+  padding-top: 6px;
   font-family: var(--font-mono);
   font-size: 11.5px;
   color: var(--ink-3);

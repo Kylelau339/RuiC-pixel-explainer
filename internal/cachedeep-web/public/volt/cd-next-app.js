@@ -6,7 +6,7 @@
  *   - Stage 2 (#cdStageModelsStatus): pinned 100svh, Models 3D horizontal glide -> Status Track Record (continuous)
  *   - Below Stage 2: Pricing + Quickstart/FAQ + Outro in smooth Lenis vertical flow
  */
-import { copyToClipboard, dictFor, getLang } from "./cd-next-shell.js?v=v6-02";
+import { copyToClipboard, dictFor, getLang } from "./cd-next-shell.js?v=v6-03";
 
 const FALLBACK_RATES = {
   "deepseek-v4.1-flash": {
@@ -75,7 +75,7 @@ function initTypewriter() {
     "OPENAI-COMPATIBLE GATEWAY",
     "DEEPSEEK-V4.1-FLASH · 50% OFF",
     "KIMI-K3.2-FLASH · 232K CTX",
-    "CROSS-MODEL FAILOVER READY",
+    "24H LONG-STREAM KEEPALIVE",
   ];
   const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (reduce) {

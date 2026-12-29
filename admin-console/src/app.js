@@ -1107,7 +1107,7 @@ export function createApp(cfg) {
     if (api === "/login/email/password" && req.method === "POST") {
       const body = await readBody(req, 8192);
       const r = await auth.setPasswordFromEmail(readCookie(req.headers.cookie, EMAIL_SETUP_COOKIE), body.password, { ip });
-      res.setHeader("Set-Cookie", r.totpEnroll ? auth.emailSetupCookie(r.setup, 600) : auth.emailSetupCookie("", 0));
+      res.setHeader("Set-Cookie", r.totpEnroll ? auth.emailSetupCookie(r.setup, r.cookieMaxAge) : auth.emailSetupCookie("", 0));
       return send(res, 200, { username: r.username, totpRequired: r.totpRequired, totpEnroll: r.totpEnroll });
     }
     if (api === "/login/email/totp/begin" && req.method === "POST") {

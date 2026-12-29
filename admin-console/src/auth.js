@@ -380,11 +380,19 @@ export function createAuth(store, cfg) {
       if (!row || row.expires_at < Date.now()) return null;
       const op = byId(row.operator_id);
       if (!op || op.disabled || op.username.toLowerCase() !== LOGIN_OWNER) return null;
-      return { challengeId: row.id, operator: op, passwordSet: Boolean(row.password_set) };
+      return { challengeId: row.id, operator: op, passwordSet: Boolean(row.password_set), expiresAt: row.expires_at };
     },
     async setPasswordFromEmail(token, password, meta) {
       const pending = auth.emailSetup(token);
       if (!pending) throw new HttpError(401, "email_setup_required", "請先完成電郵驗證");
+      const current = byId(pending.operator.id);
+      if (pending.passwordSet) {
+        if (!needsEmailEnroll(current)) throw new HttpError(401, "email_setup_required", "請先完成電郵驗證");
+        return {
+          username: current.username, totpRequired: false, totpEnroll: true, setup: token,
+          cookieMaxAge: Math.max(1, Math.ceil((pending.expiresAt - Date.now()) / 1000)),
+        };
+      }
       const next = checkPasswordPolicy(password);
       db.prepare("UPDATE operators SET password_hash = ? WHERE id = ?").run(await hashPassword(next), pending.operator.id);
       auth.revokeAll(pending.operator.id);
@@ -392,7 +400,7 @@ export function createAuth(store, cfg) {
       const op = byId(pending.operator.id);
       if (needsEmailEnroll(op)) {
         db.prepare("UPDATE email_challenges SET password_set = 1, expires_at = ? WHERE id = ?").run(Date.now() + EMAIL_SETUP_TTL_MS, pending.challengeId);
-        return { username: op.username, totpRequired: false, totpEnroll: true, setup: token };
+        return { username: op.username, totpRequired: false, totpEnroll: true, setup: token, cookieMaxAge: Math.round(EMAIL_SETUP_TTL_MS / 1000) };
       }
       db.prepare("UPDATE email_challenges SET used_at = ?, password_set = 1 WHERE id = ?").run(Date.now(), pending.challengeId);
       return { username: op.username, totpRequired: Boolean(op.totp_secret), totpEnroll: false };

@@ -170,6 +170,11 @@ describe("admin email login", () => {
       assert.equal(saved.json.totpEnroll, true);
       const left = f.app.store.db.prepare("SELECT expires_at FROM email_challenges WHERE email = ? AND used_at IS NULL").get(allowed);
       assert.ok(left.expires_at > Date.now() + 9 * 60 * 1000);
+      const again = await guest("POST", "/login/email/password", { password: "another-owner-password" });
+      assert.equal(again.status, 200);
+      assert.equal(again.json.totpEnroll, true);
+      const still = f.app.store.db.prepare("SELECT expires_at FROM email_challenges WHERE email = ? AND used_at IS NULL").get(allowed);
+      assert.equal(still.expires_at, left.expires_at);
       assert.equal(saved.json.setup, undefined);
       assert.equal((await guest("GET", "/session")).status, 401);
       const begun = await guest("POST", "/login/email/totp/begin", {});
@@ -182,6 +187,7 @@ describe("admin email login", () => {
       assert.equal((await guest("GET", "/session")).status, 200);
       assert.equal((await guest("GET", "/session")).json.needsTotp, false);
       const later = f.client();
+      assert.equal((await later("POST", "/login", { username: "kyle", password: "another-owner-password" })).json.error, "invalid_credentials");
       assert.equal((await later("POST", "/login", { username: "kyle", password: "new-owner-password" })).json.error, "totp_required");
       assert.equal((await later("POST", "/login", { username: "kyle", password: "new-owner-password", totp: totpCode(old.json.secret, step + 1) })).status, 401);
       assert.equal((await later("POST", "/login", { username: "kyle", password: "new-owner-password", totp: totpCode(begun.json.secret, Math.floor(Date.now() / 30000) + 1) })).status, 200);

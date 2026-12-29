@@ -75,6 +75,8 @@ function loginView(message, ready = true) {
   const emailTotp = h("input", { name: "email-totp", inputmode: "numeric", autocomplete: "one-time-code", maxlength: 6, placeholder: "6 位數字" });
   let emailStep = "email";
   let savedPassword = "";
+  let passwordSaved = false;
+  let totpRequired = true;
   let ownerName = "kyle";
   const emailSubmit = h("button", { type: "submit", class: "btn primary block" }, "寄送驗證碼");
   const emailHint = h("p", { class: "muted" }, "輸入獲授權的電郵，我們會寄送一次性驗證碼。信件不會包含密碼。");
@@ -124,18 +126,32 @@ function loginView(message, ready = true) {
           renderEmailFields();
           newPass.focus();
         } else if (emailStep === "password") {
-          if (newPass.value !== newPass2.value) throw Object.assign(new Error("兩次輸入的新密碼不一致"), { code: "mismatch" });
-          savedPassword = newPass.value;
-          let totpRequired = true;
-          try {
-            const r = await api("/login/email/password", { method: "POST", body: { password: savedPassword } });
-            ownerName = r.username || ownerName;
-            totpRequired = Boolean(r.totpRequired);
-          } catch (ex) {
-            if (ex.code !== "email_setup_required") throw ex;
+          if (!passwordSaved) {
+            if (newPass.value !== newPass2.value) throw Object.assign(new Error("兩次輸入的新密碼不一致"), { code: "mismatch" });
+            savedPassword = newPass.value;
+            try {
+              const r = await api("/login/email/password", { method: "POST", body: { password: savedPassword } });
+              ownerName = r.username || ownerName;
+              totpRequired = Boolean(r.totpRequired);
+              passwordSaved = true;
+            } catch (ex) {
+              if (ex.code !== "email_setup_required" && ex.code !== "network") throw ex;
+              try {
+                await api("/login", { method: "POST", body: { username: ownerName, password: savedPassword } });
+                passwordSaved = true;
+                totpRequired = false;
+              } catch (loginEx) {
+                if (loginEx.code !== "totp_required") {
+                  savedPassword = "";
+                  throw ex;
+                }
+                passwordSaved = true;
+                totpRequired = true;
+              }
+            }
+            newPass.value = "";
+            newPass2.value = "";
           }
-          newPass.value = "";
-          newPass2.value = "";
           if (totpRequired) {
             emailStep = "totp";
             renderEmailFields();

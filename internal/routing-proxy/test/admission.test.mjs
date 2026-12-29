@@ -161,7 +161,7 @@ test("only supported relay endpoints are served and all are gated", async () => 
   const res = await post("/v1/messages", { data: JSON.stringify({ Model: "deepseek-v4.1-flash", max_tokens: 10 }) });
   assert.equal(res.status, 200);
   assert.equal(res.headers.get("x-cd-route-pool"), null);
-  assert.deepEqual(JSON.parse(seen.at(-1)), { max_tokens: 10, model: "deepseek-v4.1-flash" });
+  assert.deepEqual(JSON.parse(seen.at(-1)), { max_tokens: 1024, model: "deepseek-v4.1-flash-eco" });
   assert.equal((await post("/v1beta/models/deepseek-v4.1-flash:generateContent", { data: "{}" })).status, 200);
 });
 

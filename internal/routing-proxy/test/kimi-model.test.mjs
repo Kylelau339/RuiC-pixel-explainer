@@ -163,7 +163,7 @@ test("completions and responses pass unknown ids through and block internal ids"
     for (const id of ["some-other-model", FLASH]) {
       const { res } = await call(id, {}, p);
       assert.equal(res.status, 200);
-      assert.equal(seen[0].model, id);
+      assert.equal(seen[0].model, id === FLASH ? "deepseek-v4.1-flash-eco" : id);
     }
     for (const id of [KIMI_UP, `${KIMI_UP}-preview`, "deepseek-v4.1-flash-eco", "deepseek-v4.1-flash-1214"]) {
       const { res, text } = await call(id, {}, p);
@@ -278,7 +278,7 @@ test("DeepSeek requests keep their routing and public id", async () => {
   const vision = await call(FLASH, {
     messages: [{ role: "user", content: [{ type: "image_url", image_url: { url: "data:image/png;base64,xx" } }] }],
   });
-  assert.equal(seen[0].model, FLASH);
+  assert.equal(seen[0].model, "deepseek-v4.1-flash-eco");
   assert.equal(JSON.parse(vision.text).model, FLASH);
 
   const stream = await call(FLASH, { stream: true });
@@ -300,8 +300,9 @@ test("Kimi output defaults to its limit and folds case-variant keys", async () =
   await call(KIMI, { Max_Output_Tokens: 90000 });
   assert.equal(seen[0].max_tokens, 32000);
   assert.equal(seen[0].Max_Output_Tokens, undefined);
-  await call(FLASH, { max_completion_tokens: 40, max_output_tokens: 900 });
+  await call(FLASH, { max_completion_tokens: 40, max_output_tokens: 900, messages: [{ role: "user", content: `Analyze, compare, and refactor this service. Write a detailed report and implement a complete solution.\n\`\`\`js\nexport function route(req) { return {"ok": true, "path": req}; }\n\`\`\`\nTraceback (most recent call last):\n  File "app.py", line 9, in <module>\n    raise RuntimeError("boom")\n${" context".repeat(700)}` }] });
   assert.equal(seen[0].max_completion_tokens, 40);
+  assert.equal(seen[0].model, FLASH);
   assert.equal(seen[0].max_tokens, undefined);
   assert.equal(seen[0].max_output_tokens, undefined);
   await call(KIMI, { max_completion_tokens: 100, max_output_tokens: 90000 });

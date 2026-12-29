@@ -51,20 +51,20 @@ const ecoLog = {
 const flash = codingCreditsFromLog(flashLog);
 const eco = codingCreditsFromLog(ecoLog);
 assert.equal(flash.multiplier, 0.42);
-assert.equal(eco.multiplier, 0.42, "eco is charged at 1214 while 1214 serves it");
+assert.equal(eco.multiplier, 0.27, "eco is charged at the Eco rate once Eco traffic reaches Eco");
 const ownEco = codingCreditsFromLog(ecoLog, {
   ...readPassEngineConfig(),
   multipliers: { ...readPassEngineConfig().multipliers, eco_served_by_1214: false },
 });
 assert.equal(ownEco.multiplier, 0.27);
 assert.ok(Math.abs(flash.credits - 0.3 * 0.42) < 1e-9);
-assert.ok(Math.abs(eco.credits - 0.3 * 0.42) < 1e-9);
+assert.ok(Math.abs(eco.credits - 0.3 * 0.27) < 1e-9);
 
 const agg = aggregateConsumeLogs([flashLog, ecoLog]);
-const expected = 0.3 * 0.42 + 0.3 * 0.42;
+const expected = 0.3 * 0.42 + 0.3 * 0.27;
 assert.ok(Math.abs(agg.totals.est_burn_usd - expected) < 1e-6);
 assert.ok(Math.abs(agg.totals.shared_remaining_credits_usd - (85 - expected)) < 1e-3);
-assert.equal(agg.models[0].pack_credit_usd, agg.models[1].pack_credit_usd);
+assert.ok(agg.models[0].pack_credit_usd !== agg.models[1].pack_credit_usd);
 
 const seeded = readPassEngineConfig();
 assert.deepEqual(seeded.plans.filter((p) => p.published).map((p) => p.id), ["day_std", "day_fast"]);

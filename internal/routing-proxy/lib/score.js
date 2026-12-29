@@ -26,6 +26,14 @@ const VISION_ASK_RE =
   /能看圖|能看图|可以看到圖|可以看到图|看圖片|看图片|see (this |the )?image|\bvision\b|看得到圖|看得到图|上傳圖|上传图|upload (an? )?image|can you (see|view|read) (images?|pictures?|photos?)/i;
 
 /**
+ * Long task: last user turn only, same chars/4 estimate as ComplexityScore.
+ * The input signal saturates at 4000 tokens but contributes at most 33 points,
+ * so a long plain last turn stays under T_simple 75. 2000 estimated tokens
+ * (about 8000 characters) is the long-task cutoff.
+ */
+export const LONG_TASK_LAST_USER_TOKENS = 2000;
+
+/**
  * @param {unknown} content
  * @returns {string}
  */
@@ -35,7 +43,7 @@ export function flattenContent(content) {
   return content
     .map((p) => {
       if (typeof p === "string") return p;
-      if (p?.type === "text") return p.text || "";
+      if (p?.type === "text" || p?.type === "input_text") return p.text || "";
       return "";
     })
     .join("\n");
@@ -53,12 +61,77 @@ export function flattenContentForScore(content) {
 /**
  * @param {Array<{ role?: string, content?: unknown }>|undefined} messages
  */
+function partIsImage(part) {
+  if (!part || typeof part !== "object") return false;
+  const type = part.type;
+  return type === "image_url" || type === "image" || type === "input_image" || Boolean(part.image_url);
+}
+
 export function hasImageParts(messages) {
   const list = Array.isArray(messages) ? messages : [];
   return list.some((m) => {
     if (!Array.isArray(m?.content)) return false;
-    return m.content.some((p) => p?.type === "image_url" || p?.image_url);
+    return m.content.some(partIsImage);
   });
+}
+
+/**
+ * Chat `messages`, completions `prompt`, and Responses `input` all score
+ * as messages. A Responses body has no `messages`, so scoring it as empty
+ * would send every complex or long request to Eco.
+ */
+export function messagesForScore(payload = {}) {
+  if (Array.isArray(payload.messages) && payload.messages.length) return payload.messages;
+  if (payload.prompt != null) {
+    const prompt = Array.isArray(payload.prompt) ? payload.prompt.map((part) => String(part ?? "")).join("\n") : String(payload.prompt);
+    return [{ role: "user", content: prompt }];
+  }
+  return messagesFromResponsesInput(payload.input);
+}
+
+export function payloadForScore(payload = {}) {
+  const messages = messagesForScore(payload);
+  // Responses puts the system ask in `instructions`. Vision scans every message,
+  // and last-user scoring ignores a system turn, matching a chat system message.
+  const scored = payload.instructions == null || payload.instructions === ""
+    ? messages
+    : [{ role: "system", content: payload.instructions }, ...messages];
+  const limit = Math.max(
+    Number(payload.max_tokens) || 0,
+    Number(payload.max_completion_tokens) || 0,
+    Number(payload.max_output_tokens) || 0,
+  );
+  return { ...payload, messages: scored, max_tokens: limit || payload.max_tokens };
+}
+
+function messagesFromResponsesInput(input) {
+  if (typeof input === "string") return [{ role: "user", content: input }];
+  if (!Array.isArray(input)) return [];
+  const messages = [];
+  let loose = [];
+  const flush = () => {
+    if (!loose.length) return;
+    messages.push({ role: "user", content: loose });
+    loose = [];
+  };
+  for (const item of input) {
+    if (typeof item === "string") {
+      flush();
+      messages.push({ role: "user", content: item });
+      continue;
+    }
+    if (!item || typeof item !== "object") continue;
+    if (item.role || item.type === "message") {
+      flush();
+      messages.push({ role: item.role || "user", content: item.content ?? item.text ?? "" });
+      continue;
+    }
+    if (item.type === "input_text" || item.type === "text" || item.type === "input_image" || item.type === "image" || item.type === "image_url") {
+      loose.push(item);
+    }
+  }
+  flush();
+  return messages;
 }
 
 /**
@@ -78,8 +151,14 @@ export function detectVisionIntent(payload = {}) {
   return { vision: false, reason: null };
 }
 
-function estimateTokens(text) {
+export function estimateTokens(text) {
   return Math.ceil(String(text || "").length / 4);
+}
+
+/** Last-user estimated tokens. History and system text are not counted. */
+export function lastUserTokenEstimate(payload = {}) {
+  const last = lastUserMessage(payload.messages);
+  return estimateTokens(flattenContentForScore(last?.content).trim());
 }
 
 function clamp01(x) {
@@ -261,6 +340,18 @@ export function decidePool(payload = {}, opts = {}) {
         vision.reason === "vision_capability_ask"
           ? "yes_plus_upload_invite"
           : null,
+    };
+  }
+  const longTokens = lastUserTokenEstimate(payload);
+  if (longTokens >= LONG_TASK_LAST_USER_TOKENS) {
+    return {
+      pool: "text_full",
+      score: null,
+      parts: {},
+      reason: `long_last_user ${longTokens} >= ${LONG_TASK_LAST_USER_TOKENS}`,
+      vision: false,
+      vision_reply_hint: null,
+      meta: { input_tokens_est: longTokens, score_scope: "last_user" },
     };
   }
   const text = chooseTextPool(payload, opts);

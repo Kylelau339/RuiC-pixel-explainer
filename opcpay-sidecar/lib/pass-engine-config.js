@@ -69,7 +69,7 @@ export function defaultPassEngineConfig() {
     multipliers: {
       flash_1214: 0.42,
       eco: 0.27,
-      eco_served_by_1214: true,
+      eco_served_by_1214: false,
     },
     official_usd_per_1m: {
       miss: 0.3,
@@ -208,7 +208,7 @@ export function validatePassEngineConfig(input) {
   const multipliers = {
     flash_1214: positive(src.multipliers?.flash_1214, base.multipliers.flash_1214),
     eco: positive(src.multipliers?.eco, base.multipliers.eco),
-    eco_served_by_1214: src.multipliers?.eco_served_by_1214 !== false,
+    eco_served_by_1214: src.multipliers?.eco_served_by_1214 === true,
   };
   if (!(multipliers.flash_1214 > 0) || !(multipliers.eco > 0)) {
     errors.push("multipliers");

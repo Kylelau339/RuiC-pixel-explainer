@@ -26,6 +26,14 @@ const VISION_ASK_RE =
   /能看圖|能看图|可以看到圖|可以看到图|看圖片|看图片|see (this |the )?image|\bvision\b|看得到圖|看得到图|上傳圖|上传图|upload (an? )?image|can you (see|view|read) (images?|pictures?|photos?)/i;
 
 /**
+ * Long task: last user turn only, same chars/4 estimate as ComplexityScore.
+ * The input signal saturates at 4000 tokens but contributes at most 33 points,
+ * so a long plain last turn stays under T_simple 75. 2000 estimated tokens
+ * (about 8000 characters) is the long-task cutoff.
+ */
+export const LONG_TASK_LAST_USER_TOKENS = 2000;
+
+/**
  * @param {unknown} content
  * @returns {string}
  */
@@ -78,8 +86,14 @@ export function detectVisionIntent(payload = {}) {
   return { vision: false, reason: null };
 }
 
-function estimateTokens(text) {
+export function estimateTokens(text) {
   return Math.ceil(String(text || "").length / 4);
+}
+
+/** Last-user estimated tokens. History and system text are not counted. */
+export function lastUserTokenEstimate(payload = {}) {
+  const last = lastUserMessage(payload.messages);
+  return estimateTokens(flattenContentForScore(last?.content).trim());
 }
 
 function clamp01(x) {
@@ -261,6 +275,18 @@ export function decidePool(payload = {}, opts = {}) {
         vision.reason === "vision_capability_ask"
           ? "yes_plus_upload_invite"
           : null,
+    };
+  }
+  const longTokens = lastUserTokenEstimate(payload);
+  if (longTokens >= LONG_TASK_LAST_USER_TOKENS) {
+    return {
+      pool: "text_full",
+      score: null,
+      parts: {},
+      reason: `long_last_user ${longTokens} >= ${LONG_TASK_LAST_USER_TOKENS}`,
+      vision: false,
+      vision_reply_hint: null,
+      meta: { input_tokens_est: longTokens, score_scope: "last_user" },
     };
   }
   const text = chooseTextPool(payload, opts);

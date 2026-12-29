@@ -148,7 +148,7 @@ function defaultProfile(channel) {
     baseUrl: channel?.baseUrl || "https://amr-link.open-design.ai",
     groups: channel?.groups?.length ? [...channel.groups] : ["default", "pentest", "vip", "svip"],
     models: channel?.models?.length ? channel.models.filter((m) => INTERNAL_MODELS.includes(m)) : [PUBLIC_MODEL, ECO_MODEL],
-    mapping: channel ? Object.fromEntries(Object.entries(channel.mapping || {}).filter(([k]) => INTERNAL_MODELS.includes(k))) : od ? { [PUBLIC_MODEL]: UPSTREAM_1214, [ECO_MODEL]: UPSTREAM_1214 } : {},
+    mapping: channel ? Object.fromEntries(Object.entries(channel.mapping || {}).filter(([k]) => INTERNAL_MODELS.includes(k))) : od ? { [PUBLIC_MODEL]: UPSTREAM_1214 } : {},
     setting: channel?.setting || "",
     settings: channel?.settings || "",
     testModel: channel?.testModel || PUBLIC_MODEL,

@@ -4,9 +4,11 @@ Sits in front of New API `/v1` on `api.cachedeep.com`.
 
 | Client model | Pool | Upstream model id |
 |--------------|------|-------------------|
-| `deepseek-v4.1-flash` (first public) | `text_simple` | `deepseek-v4.1-flash-eco` |
-| same | `text_full` / `vision` | `deepseek-v4.1-flash` |
+| `deepseek-v4.1-flash` (first public) | `text_simple` / `vision` | `deepseek-v4.1-flash-eco` |
+| same | `text_full`, or last user turn ≥ 2000 estimated tokens | `deepseek-v4.1-flash` (New API maps to `deepseek-v4.1-flash-1214`) |
 | `kimi-k3.2-flash` (second public) | `kimi` | `kimi-k3.2-flash` (New API maps to `kimi-k3.2-flash-eco`) |
+
+Eco channel maps must leave `deepseek-v4.1-flash-eco` unmapped. If the Eco call fails, the proxy retries once as `deepseek-v4.1-flash`. A positive Eco `max_tokens` below 1024 is raised to 1024 on the upstream call only.
 
 - Direct `*-eco` calls → 400
 - `GET /v1/models` strips eco and `-1214` ids and lists DeepSeek before Kimi

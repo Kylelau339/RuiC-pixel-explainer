@@ -76,6 +76,7 @@ function loginView(message, ready = true) {
   let emailStep = "email";
   let savedPassword = "";
   let passwordSaved = false;
+  let saveAttempted = false;
   let totpRequired = true;
   let ownerName = "kyle";
   const emailSubmit = h("button", { type: "submit", class: "btn primary block" }, "寄送驗證碼");
@@ -84,8 +85,8 @@ function loginView(message, ready = true) {
   const renderEmailFields = () => {
     email.required = emailStep === "email";
     emailCode.required = emailStep === "code";
-    newPass.required = emailStep === "password";
-    newPass2.required = emailStep === "password";
+    newPass.required = emailStep === "password" && !passwordSaved;
+    newPass2.required = emailStep === "password" && !passwordSaved;
     emailTotp.required = emailStep === "totp";
     if (emailStep === "email") {
       emailSubmit.textContent = "寄送驗證碼";
@@ -96,11 +97,14 @@ function loginView(message, ready = true) {
       emailHint.textContent = "請輸入信箱中的 6 位驗證碼。";
       mount(emailFields, h("label", { class: "field" }, h("span", {}, "電郵驗證碼"), emailCode));
     } else if (emailStep === "password") {
-      emailSubmit.textContent = "儲存新密碼";
-      emailHint.textContent = `請為帳號 ${ownerName} 設定新密碼，至少 12 個字元。`;
-      mount(emailFields,
+      emailSubmit.textContent = passwordSaved ? "登入營運台" : "儲存新密碼";
+      emailHint.textContent = passwordSaved
+        ? "密碼已更新。請再按一次以登入營運台。"
+        : `請為帳號 ${ownerName} 設定新密碼，至少 12 個字元。`;
+      mount(emailFields, passwordSaved ? null : [
         h("label", { class: "field" }, h("span", {}, "新密碼"), newPass),
-        h("label", { class: "field" }, h("span", {}, "確認新密碼"), newPass2));
+        h("label", { class: "field" }, h("span", {}, "確認新密碼"), newPass2),
+      ]);
     } else {
       emailSubmit.textContent = "登入營運台";
       emailHint.textContent = "密碼已更新。請輸入驗證器上的兩步驗證碼。之後登入仍需要此驗證碼。";
@@ -122,6 +126,7 @@ function loginView(message, ready = true) {
         } else if (emailStep === "code") {
           const r = await api("/login/email/verify", { method: "POST", body: { email: email.value.trim(), code: emailCode.value.trim() } });
           ownerName = r.username || ownerName;
+          totpRequired = Boolean(r.totpRequired);
           emailStep = "password";
           renderEmailFields();
           newPass.focus();
@@ -129,25 +134,18 @@ function loginView(message, ready = true) {
           if (!passwordSaved) {
             if (newPass.value !== newPass2.value) throw Object.assign(new Error("兩次輸入的新密碼不一致"), { code: "mismatch" });
             savedPassword = newPass.value;
+            const retryAfterSave = saveAttempted;
+            saveAttempted = true;
             try {
               const r = await api("/login/email/password", { method: "POST", body: { password: savedPassword } });
               ownerName = r.username || ownerName;
               totpRequired = Boolean(r.totpRequired);
               passwordSaved = true;
             } catch (ex) {
-              if (ex.code !== "email_setup_required" && ex.code !== "network") throw ex;
-              try {
-                await api("/login", { method: "POST", body: { username: ownerName, password: savedPassword } });
-                passwordSaved = true;
-                totpRequired = false;
-              } catch (loginEx) {
-                if (loginEx.code !== "totp_required") {
-                  savedPassword = "";
-                  throw ex;
-                }
-                passwordSaved = true;
-                totpRequired = true;
-              }
+              // A lost success response clears the setup cookie. Do not probe /login:
+              // a password that was never saved would count as a failed owner login.
+              if (!(retryAfterSave && ex.code === "email_setup_required")) throw ex;
+              passwordSaved = true;
             }
             newPass.value = "";
             newPass2.value = "";
@@ -157,7 +155,12 @@ function loginView(message, ready = true) {
             renderEmailFields();
             emailTotp.focus();
           } else {
-            await api("/login", { method: "POST", body: { username: ownerName, password: savedPassword } });
+            try {
+              await api("/login", { method: "POST", body: { username: ownerName, password: savedPassword } });
+            } catch (ex) {
+              renderEmailFields();
+              throw ex;
+            }
             savedPassword = "";
             await boot();
           }

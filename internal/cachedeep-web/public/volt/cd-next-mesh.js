@@ -49,9 +49,9 @@ function getTheme() {
 // Shared GLSL geometry morph so wireframe lines and glowing nodes stay perfectly locked
 const MORPH_GLSL = `
   vec3 evalSurface(vec2 uv, float t, float scroll, vec2 ptr, float narrow) {
-    // uv in [-1, 1] x [-1, 1]
-    float x = uv.x * mix(3.4, 2.35, narrow);
-    float z = uv.y * mix(2.7, 2.85, narrow);
+    // uv in [-1, 1] x [-1, 1] — wide cinematic span on ultrawide displays
+    float x = uv.x * mix(4.35, 2.55, narrow);
+    float z = uv.y * mix(3.15, 3.0, narrow);
     float r = length(uv);
 
     // Chapter morph weights smoothly blended across scroll [0..1]
@@ -103,7 +103,7 @@ const MORPH_GLSL = `
     // Smooth cinematic 3D camera orbit driven by scroll + pointer
     float yaw = mix(-0.34, 0.52, scroll) + (ptr.x - 0.5) * 0.36 + sin(t * 0.17) * 0.08;
     float pitch = mix(0.56, 0.84, scroll * 0.7) + (ptr.y - 0.5) * 0.24 + cos(t * 0.13) * 0.05;
-    float dist = mix(4.65, 3.85, sin(scroll * 3.14159) * 0.65) + narrow * 1.15;
+    float dist = mix(4.15, 3.65, sin(scroll * 3.14159) * 0.5) + narrow * 1.1;
 
     // Shift hero sculpture lower-right; center for outro crater
     float shiftX = mix(0.45, 0.0, smoothstep(0.55, 1.0, scroll)) * (1.0 - narrow * 0.8);

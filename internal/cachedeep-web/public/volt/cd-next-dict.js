@@ -14,6 +14,8 @@ const zhHant = {
   "pricing.meta.desc": "deepseek-v4.1-flash 雙時段皆為官方一半價，快取命中單價低至 1/50。kimi-k3.2-flash 全日 $0.15/$0.003/$0.60（每 1M tokens）。Deep 儲值支援支付寶與 Stripe HKD。",
   "status.meta.title": "CacheDeep · 服務狀態｜deepseek-v4.1-flash、kimi-k3.2-flash",
   "status.meta.desc": "CacheDeep 服務狀態：deepseek-v4.1-flash 與 kimi-k3.2-flash 即時健康檢查與近 90 日可用性。開啟本頁本身不算通過。",
+  "docs.meta.title": "CacheDeep · 文件｜deepseek-v4.1-flash 與 kimi-k3.2-flash 快速開始",
+  "docs.meta.desc": "Base URL https://api.cachedeep.com/v1、Bearer 金鑰、SDK 範例、快取命中計費、Deep 儲值與工具接入指南。",
 
   // Shell Nav & Footer
   "nav.home": "總覽",
@@ -54,7 +56,7 @@ const zhHant = {
   "foot.console": "控制台",
 
   // Hero
-  "hero.h1": "<strong>DeepSeek 半價直連，</strong>內建 Kimi 雙模型容災與快取獨立計費。",
+  "hero.h1": "<strong><span class=\"cd-nw\">DeepSeek 半價直連，</span></strong><span class=\"cd-nw\">內建 Kimi 雙模型容災與快取獨立計費。</span>",
   "hero.lead": "單一 OpenAI 相容端點 https://api.cachedeep.com/v1 · 離峰 $0.075 / $0.0015 / $0.30（每 1M） · 註冊即送 1 Deep",
   "hero.fact1": "離峰 $0.075 / $0.0015 / $0.30（每 1M）",
   "hero.fact2": "快取命中 1/50 單價",
@@ -272,6 +274,19 @@ const zhHant = {
   "outro.lead": "<span class=\"cd-nw\">把 API 成本減半，</span><strong><span class=\"cd-nw\">把連線中斷風險降到最低。</span></strong>",
   "outro.cta": "註冊領取 1 Deep",
 
+  // DeepSelect Browser Extension
+  "ext.metaLeft": "瀏覽器插件 / Extension",
+  "ext.metaRight": "CHROME · DEEPSELECT",
+  "ext.h2": "劃詞就問 Flash，<strong>答案直接留在原頁。</strong>",
+  "ext.lead": "由 CacheDeep 驅動的 Chrome 瀏覽器擴充插件。閱讀網頁、技術文件或論文時選字即問，無需切換分頁，直接共用同一帳戶餘額與模型。",
+  "ext.s1": "安裝 DeepSelect Chrome 擴充插件。",
+  "ext.s2": "貼上 CacheDeep 控制台核發的 Bearer sk- 金鑰。",
+  "ext.s3": "選取文字、送出問題，解答直接浮現於當前頁面。",
+  "ext.cta": "取得 DeepSelect",
+  "ext.mockTag": "Chrome Extension · 2026",
+  "ext.mockSel": "「prefix cache hit rate 如何影響長對話 API 成本？」",
+  "ext.mockAns": "重複的前綴輸入命中快取後僅收未命中的 1/50 單價；以 deepseek-v4.1-flash 離峰為例，由 $0.075 降至 $0.0015 / 1M tokens。",
+
   // Pricing Subpage
   "pricing.hero.kicker": "PRICING & DEEP PACKS",
   "pricing.hero.h1": "官方一半價，<strong>快取命中價格再低。</strong>",
@@ -280,6 +295,19 @@ const zhHant = {
   "pricing.packs.h2": "用 Deep 儲值，<strong>隨用隨扣不過期。</strong>",
   "pricing.connect.meta": "立即接入 / Connect",
   "pricing.connect.h2": "更換 Base URL，<strong>幾行程式立即省費。</strong>",
+
+  // Status Page v6 Details
+  "status.spec.offpeak": "離峰 / 1M：",
+  "status.spec.peak": "高峰 / 1M：",
+  "status.spec.dsExtra": "雙時段官方半價 · DeepSeek ↔ Kimi 容災備援",
+  "status.spec.dsLink": "模型規格 →",
+  "status.spec.kimiFlat": "全日固定 / 1M：",
+  "status.spec.kimiExtra": "232K 上下文 · 32K 輸出 · 僅 /v1/chat/completions",
+  "status.spec.kimiLink": "Kimi 限制與價目 →",
+  "status.ep.note": "OpenAI 相容 <code>/v1</code> 端點。支援 <code>POST /v1/chat/completions</code>。",
+  "status.fo.body": "主模型家族出現嚴重逾時、5xx 或 429 故障並觸發熔斷器時，作為最後一道防線自動嘗試切換另一健康模型家族（DeepSeek ↔ Kimi）維持服務。",
+  "status.fo.pricing": "查看完整定價 →",
+  "status.fo.docs": "快速開始文件 →",
 };
 
 const zhHans = {
@@ -289,6 +317,8 @@ const zhHans = {
   "pricing.meta.desc": "deepseek-v4.1-flash 双时段均为官方一半价，缓存命中单价低至 1/50。kimi-k3.2-flash 全日 $0.15/$0.003/$0.60（每 1M tokens）。Deep 充值支持支付宝与 Stripe HKD。",
   "status.meta.title": "CacheDeep · 服务状态｜deepseek-v4.1-flash、kimi-k3.2-flash",
   "status.meta.desc": "CacheDeep 服务状态：deepseek-v4.1-flash 与 kimi-k3.2-flash 实时健康检查与近 90 日可用性。打开本页本身不算通过。",
+  "docs.meta.title": "CacheDeep · 文档｜deepseek-v4.1-flash 与 kimi-k3.2-flash 快速开始",
+  "docs.meta.desc": "Base URL https://api.cachedeep.com/v1、Bearer 密钥、SDK 范例、缓存命中计费、Deep 充值与工具接入指南。",
 
   "nav.home": "总览",
   "nav.models": "模型",
@@ -327,7 +357,7 @@ const zhHans = {
   "foot.terms": "条款",
   "foot.console": "控制台",
 
-  "hero.h1": "<strong>DeepSeek 半价直连，</strong>内置 Kimi 双模型容灾与缓存独立计费。",
+  "hero.h1": "<strong><span class=\"cd-nw\">DeepSeek 半价直连，</span></strong><span class=\"cd-nw\">内置 Kimi 双模型容灾与缓存独立计费。</span>",
   "hero.lead": "单一 OpenAI 兼容端点 https://api.cachedeep.com/v1 · 离峰 $0.075 / $0.0015 / $0.30（每 1M） · 注册即送 1 Deep",
   "hero.fact1": "离峰 $0.075 / $0.0015 / $0.30（每 1M）",
   "hero.fact2": "缓存命中 1/50 单价",
@@ -539,6 +569,18 @@ const zhHans = {
   "outro.lead": "<span class=\"cd-nw\">把 API 成本减半，</span><strong><span class=\"cd-nw\">把连接中断风险降到最低。</span></strong>",
   "outro.cta": "注册领取 1 Deep",
 
+  "ext.metaLeft": "浏览器插件 / Extension",
+  "ext.metaRight": "CHROME · DEEPSELECT",
+  "ext.h2": "划词就问 Flash，<strong>答案直接留在原页。</strong>",
+  "ext.lead": "由 CacheDeep 驱动的 Chrome 浏览器扩展插件。阅读网页、技术文档或论文时选字即问，无需切换标签页，直接共用同一账户余额与模型。",
+  "ext.s1": "安装 DeepSelect Chrome 扩展插件。",
+  "ext.s2": "粘贴 CacheDeep 控制台核发的 Bearer sk- 密钥。",
+  "ext.s3": "选取文字、发送问题，解答直接浮现于当前页面。",
+  "ext.cta": "获取 DeepSelect",
+  "ext.mockTag": "Chrome Extension · 2026",
+  "ext.mockSel": "“prefix cache hit rate 如何影响长对话 API 成本？”",
+  "ext.mockAns": "重复的前缀输入命中缓存后仅收未命中的 1/50 单价；以 deepseek-v4.1-flash 离峰为例，由 $0.075 降至 $0.0015 / 1M tokens。",
+
   "pricing.hero.kicker": "PRICING & DEEP PACKS",
   "pricing.hero.h1": "官方一半价，<strong>缓存命中价格再低。</strong>",
   "pricing.hero.lead": "两款公开模型价格透明对照。高峰与离峰均清楚列出；无隐藏汇率附注，实际结账以控制台记录为准。",
@@ -546,6 +588,18 @@ const zhHans = {
   "pricing.packs.h2": "用 Deep 充值，<strong>随用随扣不过期。</strong>",
   "pricing.connect.meta": "立即接入 / Connect",
   "pricing.connect.h2": "更换 Base URL，<strong>几行代码立即省费。</strong>",
+
+  "status.spec.offpeak": "离峰 / 1M：",
+  "status.spec.peak": "高峰 / 1M：",
+  "status.spec.dsExtra": "双时段官方半价 · DeepSeek ↔ Kimi 容灾备援",
+  "status.spec.dsLink": "模型规格 →",
+  "status.spec.kimiFlat": "全日固定 / 1M：",
+  "status.spec.kimiExtra": "232K 上下文 · 32K 输出 · 仅 /v1/chat/completions",
+  "status.spec.kimiLink": "Kimi 限制与价目 →",
+  "status.ep.note": "OpenAI 兼容 <code>/v1</code> 端点。支持 <code>POST /v1/chat/completions</code>。",
+  "status.fo.body": "主模型家族出现严重超时、5xx 或 429 故障并触发熔断器时，作为最后一道防线自动尝试切换另一健康模型家族（DeepSeek ↔ Kimi）维持服务。",
+  "status.fo.pricing": "查看完整定价 →",
+  "status.fo.docs": "快速开始文档 →",
 };
 
 const en = {
@@ -555,6 +609,8 @@ const en = {
   "pricing.meta.desc": "Transparent per-1M pricing for deepseek-v4.1-flash and kimi-k3.2-flash, live cache-hit estimator, and Deep wallet top-up tiers.",
   "status.meta.title": "CacheDeep · Service Status | deepseek-v4.1-flash, kimi-k3.2-flash",
   "status.meta.desc": "Real-time upstream probes and 90-day uptime history for deepseek-v4.1-flash and kimi-k3.2-flash. Loading this page does not count as a pass.",
+  "docs.meta.title": "CacheDeep · Docs | Quickstart for deepseek-v4.1-flash & kimi-k3.2-flash",
+  "docs.meta.desc": "Base URL https://api.cachedeep.com/v1, Bearer keys, OpenAI SDK examples, cache-hit billing, Deep packs, and tool setup guides.",
 
   "nav.home": "Index",
   "nav.models": "Models",
@@ -805,6 +861,18 @@ const en = {
   "outro.lead": "Cut API spend in half, <strong>keep your requests answering.</strong>",
   "outro.cta": "Claim 1 Free Deep",
 
+  "ext.metaLeft": "Browser Extension / Plugin",
+  "ext.metaRight": "CHROME · DEEPSELECT",
+  "ext.h2": "Highlight and ask Flash, <strong>answers stay on the page.</strong>",
+  "ext.lead": "Chrome extension powered by CacheDeep. Select text while reading docs, articles, or code and get answers in place using your existing CacheDeep key and wallet.",
+  "ext.s1": "Install the DeepSelect Chrome extension.",
+  "ext.s2": "Paste the Bearer sk- key issued in your CacheDeep console.",
+  "ext.s3": "Highlight text, send, and read the answer directly on the page.",
+  "ext.cta": "Get DeepSelect",
+  "ext.mockTag": "Chrome Extension · 2026",
+  "ext.mockSel": "\"How does prefix cache hit rate reduce long-thread API cost?\"",
+  "ext.mockAns": "Matched prefix tokens bill at 1/50 of miss input — on deepseek-v4.1-flash off-peak, dropping from $0.075 to $0.0015 per 1M tokens.",
+
   "pricing.hero.kicker": "PRICING & DEEP PACKS",
   "pricing.hero.h1": "Half official price, <strong>even lower on cache hits.</strong>",
   "pricing.hero.lead": "Every rate for both public models shown side by side. Actual billing is recorded live in your console ledger.",
@@ -812,6 +880,18 @@ const en = {
   "pricing.packs.h2": "Top up in Deep, <strong>pay only for what you use.</strong>",
   "pricing.connect.meta": "Connect / Quickstart",
   "pricing.connect.h2": "Change Base URL, <strong>save from the very first call.</strong>",
+
+  "status.spec.offpeak": "Off-peak / 1M: ",
+  "status.spec.peak": "Peak / 1M: ",
+  "status.spec.dsExtra": "Half official both windows · DeepSeek ↔ Kimi failover",
+  "status.spec.dsLink": "Model specs →",
+  "status.spec.kimiFlat": "Flat all-day / 1M: ",
+  "status.spec.kimiExtra": "232K context · 32K output · /v1/chat/completions only",
+  "status.spec.kimiLink": "Kimi limits & pricing →",
+  "status.ep.note": "OpenAI-compatible <code>/v1</code> endpoint. Supports <code>POST /v1/chat/completions</code>.",
+  "status.fo.body": "When the primary model family hits repeated timeouts, 5xx, or 429 failures and trips its circuit breaker, CacheDeep automatically fails over to the healthy peer family (DeepSeek ↔ Kimi) as a last resort.",
+  "status.fo.pricing": "Full pricing →",
+  "status.fo.docs": "Quickstart docs →",
 };
 
 export const nextDict = {

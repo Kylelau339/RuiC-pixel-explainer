@@ -1,101 +1,140 @@
 <!DOCTYPE html>
-<!-- cachedeep-web next-export 2026-11-28T05:43:27.728Z api133-ship -->
-
-<!-- cachedeep api132-i18n -->
-<!-- cachedeep api133-ship -->
-<!-- cachedeep api142-docs-od -->
-<html lang="zh-Hant" data-theme="light" class="theme-light" data-brand="CacheDeep">
-  <head><!-- Google Tag Manager -->
-<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-M3LJ8TJK"></script>
-<script>
-  window.dataLayer = window.dataLayer || [];
-  function gtag(){dataLayer.push(arguments);}
-  gtag('js', new Date());
-</script>
-<!-- End Google Tag Manager -->
-
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>CacheDeep · 快速開始｜deepseek-v4.1-flash 與 kimi-k3.2-flash</title>
-<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
-<meta name="description" content="CacheDeep 快速開始：Base URL https://api.cachedeep.com/v1、公開模型 deepseek-v4.1-flash、kimi-k3.2-flash、Bearer sk-… 金鑰、快取命中計費說明、完整美元價目，以及 Deep 儲值（支付寶／Stripe）。">
-<link rel="canonical" href="https://cachedeep.com/docs/">
-<link rel="alternate" hreflang="zh-Hant" href="https://cachedeep.com/docs/">
-<link rel="alternate" hreflang="x-default" href="https://cachedeep.com/docs/">
-<meta property="og:type" content="website">
-<meta property="og:site_name" content="CacheDeep">
-<meta property="og:title" content="CacheDeep · 快速開始｜deepseek-v4.1-flash 與 kimi-k3.2-flash">
-<meta property="og:description" content="CacheDeep 快速開始：Base URL https://api.cachedeep.com/v1、公開模型 deepseek-v4.1-flash、kimi-k3.2-flash、Bearer sk-… 金鑰、快取命中計費說明、完整美元價目，以及 Deep 儲值（支付寶／Stripe）。">
-<meta property="og:url" content="https://cachedeep.com/docs/">
-<meta property="og:image" content="https://cachedeep.com/og.jpg?v=api103">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta property="og:image:type" content="image/jpeg">
-<meta property="og:locale" content="zh_Hant">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="CacheDeep · 快速開始｜deepseek-v4.1-flash 與 kimi-k3.2-flash">
-<meta name="twitter:description" content="CacheDeep 快速開始：Base URL https://api.cachedeep.com/v1、公開模型 deepseek-v4.1-flash、kimi-k3.2-flash、Bearer sk-… 金鑰、快取命中計費說明、完整美元價目，以及 Deep 儲值（支付寶／Stripe）。">
-<meta name="twitter:image" content="https://cachedeep.com/og.jpg?v=api103">
-<link rel="icon" href="/favicon.svg?v=cd-b1" type="image/svg+xml" />
-    <link rel="stylesheet" href="/volt/overlay.css?v=api104-03" />
-    <link rel="stylesheet" href="/volt/docs.css?v=api142-01" />
-    <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
-    <script type="module" src="/volt/overlay.js?v=kimi-03"></script>
-    <script type="module" src="/volt/pricing-boot.js?v=passes-01"></script>
-    <script type="module" src="/volt/site-announce.js?v=passes-01"></script>
-    <script type="module" src="/volt/copy-blocks.js?v=api133-01"></script>
-  
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800;900&family=Inter:wght@300;400;500;600&family=Noto+Serif+TC:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;1,400;1,500;1,600;1,700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="/volt/od-chrome.css?v=api142" />
-<!-- cachedeep api142-docs-od -->
+<html lang="zh-Hant" data-brand="CacheDeep" data-stamp="v6-docs-01" data-cd-theme="dark" data-cd-page="docs" data-cd-lang-owner="next">
+<head>
+  <!-- Google Tag Manager -->
+  <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-M3LJ8TJK"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag("js", new Date());
+  </script>
+  <!-- End Google Tag Manager -->
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0b0d0c" />
+  <title>CacheDeep · 快速開始｜deepseek-v4.1-flash 與 kimi-k3.2-flash</title>
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="description" content="CacheDeep 快速開始：Base URL https://api.cachedeep.com/v1、公開模型 deepseek-v4.1-flash、kimi-k3.2-flash、Bearer sk-… 金鑰、快取命中計費說明、完整美元價目，以及 Deep 儲值（支付寶／Stripe）。" />
+  <link rel="canonical" href="https://cachedeep.com/docs/" />
+  <link rel="alternate" hreflang="zh-Hant" href="https://cachedeep.com/docs/" />
+  <link rel="alternate" hreflang="x-default" href="https://cachedeep.com/docs/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="CacheDeep" />
+  <meta property="og:title" content="CacheDeep · 快速開始｜deepseek-v4.1-flash 與 kimi-k3.2-flash" />
+  <meta property="og:description" content="CacheDeep 快速開始：Base URL https://api.cachedeep.com/v1、公開模型 deepseek-v4.1-flash、kimi-k3.2-flash、Bearer sk-… 金鑰、快取命中計費說明、完整美元價目，以及 Deep 儲值（支付寶／Stripe）。" />
+  <meta property="og:url" content="https://cachedeep.com/docs/" />
+  <meta property="og:image" content="https://cachedeep.com/og.jpg?v=api103" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:type" content="image/jpeg" />
+  <meta property="og:locale" content="zh_Hant" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="CacheDeep · 快速開始｜deepseek-v4.1-flash 與 kimi-k3.2-flash" />
+  <meta name="twitter:description" content="CacheDeep 快速開始：Base URL https://api.cachedeep.com/v1、公開模型 deepseek-v4.1-flash、kimi-k3.2-flash、Bearer sk-… 金鑰、快取命中計費說明、完整美元價目，以及 Deep 儲值（支付寶／Stripe）。" />
+  <meta name="twitter:image" content="https://cachedeep.com/og.jpg?v=api103" />
+  <link rel="icon" href="/favicon.svg?v=cd-b1" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+TC:wght@300;400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
+  <link rel="stylesheet" href="/volt/cd-next.css?v=v6-02" />
+  <script>
+    try {
+      var t = localStorage.getItem("cachedeep-next-theme");
+      if (t === "light" || t === "dark") document.documentElement.setAttribute("data-cd-theme", t);
+    } catch (e) {}
+  </script>
 </head>
-  <body class="volt-page cd-docs od-chrome"><!-- Google Tag Manager (noscript) -->
-<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-M3LJ8TJK" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
-<!-- End Google Tag Manager (noscript) -->
+<body class="cd-next cd-docs">
+  <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-M3LJ8TJK" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
-    <div class="volt-page_shell">
-      <header class="volt-topbar">
-        <a class="volt-topbar_brand" href="/">
-          <span class="cd-brand" aria-label="CacheDeep">
-            <svg class="cd-stack cd-stack--nav cd-stack--loop" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-hidden="true" focusable="false">
-              <g class="cd-stack_plates">
-                <rect class="cd-stack_plate cd-stack_plate--top" x="88" y="78" width="336" height="108" rx="40"/>
-                <rect class="cd-stack_plate cd-stack_plate--mid" x="88" y="202" width="336" height="108" rx="40"/>
-                <rect class="cd-stack_plate cd-stack_plate--lime" x="88" y="326" width="336" height="108" rx="40"/>
-              </g>
-              <g class="cd-stack_dots">
-                <circle class="cd-stack_dot cd-stack_dot--a" cx="164" cy="380" r="20"/>
-                <circle class="cd-stack_dot cd-stack_dot--b" cx="224" cy="380" r="20"/>
-              </g>
-            </svg>
-            <span class="cd-brand_text" aria-hidden="true">Cache<span class="cd-brand_accent">Deep</span></span>
-          </span>
+  <a class="cd-skip" href="#main" data-next-i18n="nav.skip">跳至主要內容</a>
+  <canvas id="cd-mesh" aria-hidden="true"></canvas>
+  <div class="cd-pointer-glow" aria-hidden="true"></div>
+
+  <header class="cd-nav">
+    <div class="cd-nav__inner">
+      <a class="cd-brand" href="/" aria-label="CacheDeep">
+        <svg viewBox="0 0 40 20" fill="none" aria-hidden="true">
+          <path d="M4 16L10 4H19L17 8H12.5L10.5 12H15L13 16H4Z" fill="currentColor" />
+          <path d="M22 4H33L36 10L30 16H19L22 4ZM25.2 8L24.2 12H28.3L31 10L29.5 8H25.2Z" fill="var(--accent)" />
+        </svg>
+        <span>CacheDeep</span>
+      </a>
+      <div class="cd-nav__right">
+        <ul class="cd-nav__links">
+          <li><a class="cd-nav__link" href="/" data-next-i18n="nav.home">總覽</a></li>
+          <li><a class="cd-nav__link" href="/docs/#models" data-next-i18n="nav.models">模型</a></li>
+          <li><a class="cd-nav__link" href="/pricing/" data-next-i18n="nav.pricing">定價</a></li>
+          <li><a class="cd-nav__link" href="/status/" data-next-i18n="nav.status">狀態</a></li>
+          <li><a class="cd-nav__link" href="/docs/" aria-current="page" data-next-i18n="nav.docs">文件</a></li>
+        </ul>
+        <span class="cd-nav__promo" data-cd-promo-hitfree hidden></span>
+        <span class="cd-nav__divider" aria-hidden="true"></span>
+        <button class="cd-rocker" type="button" role="switch" aria-checked="false" data-cd-theme-toggle aria-label="Switch theme">
+          <span class="cd-rocker__thumb"></span>
+        </button>
+        <div class="cd-lang-switch" role="group" aria-label="Language">
+          <button type="button" data-cd-lang="zh-Hant" aria-pressed="true">繁</button>
+          <button type="button" data-cd-lang="zh-Hans" aria-pressed="false">简</button>
+          <button type="button" data-cd-lang="en" aria-pressed="false">EN</button>
+        </div>
+        <a class="cd-btn cd-btn--primary cd-nav__cta" href="/console/?auth=signup">
+          <span data-next-i18n="nav.console">免費開始</span>
+          <span class="cd-btn__arrow" aria-hidden="true">→</span>
         </a>
-        <nav class="volt-topbar_nav" aria-label="Docs">
-          <a href="/" data-i18n="docs.link.home">首頁</a>
-          <a href="/console/" data-i18n="docs.link.console">控制台</a>
-          <a href="/status/" data-i18n="docs.link.status">Status</a>
-          <div class="volt-lang" role="group" aria-label="Language">
-            <button type="button" class="volt-lang_opt" data-cd-lang="zh-Hant">繁</button>
-            <button type="button" class="volt-lang_opt" data-cd-lang="zh-Hans">简</button>
-            <button type="button" class="volt-lang_opt" data-cd-lang="en">EN</button>
-          </div>
-        </nav>
-      </header>
+        <button class="cd-menu-btn" type="button" data-cd-menu-open aria-expanded="false" aria-controls="cdMenuOverlay">
+          <span data-next-i18n="nav.menu">選單</span>
+          <span class="cd-menu-btn__bars" aria-hidden="true"><i></i><i></i></span>
+        </button>
+      </div>
+    </div>
+  </header>
 
-      <header class="cd-docs_hero">
-        <span class="cd-docs_badge" data-i18n="docs.badge">快速開始</span>
-        <h1 data-i18n="docs.title" data-i18n-mode="html">幾分鐘對接 <em>CacheDeep</em> 公開模型</h1>
-        <p class="lead" data-i18n="docs.lead" data-i18n-mode="html">
+  <div class="cd-menu-overlay" id="cdMenuOverlay" aria-hidden="true">
+    <div class="cd-menu-overlay__top">
+      <a class="cd-brand" href="/">CacheDeep</a>
+      <button class="cd-menu-overlay__close" type="button" data-cd-menu-close data-next-i18n="nav.close">關閉</button>
+    </div>
+    <ul class="cd-menu-overlay__links">
+      <li><a href="/" data-next-i18n="nav.home">總覽</a></li>
+      <li><a href="/docs/#models" data-next-i18n="nav.models">模型</a></li>
+      <li><a href="/pricing/" data-next-i18n="nav.pricing">定價</a></li>
+      <li><a href="/status/" data-next-i18n="nav.status">狀態</a></li>
+      <li><a href="/docs/" aria-current="page" data-next-i18n="nav.docs">文件</a></li>
+      <li><a href="/deepselect/" data-next-i18n="foot.deepselect">DeepSelect</a></li>
+      <li><a href="/console/?auth=signup" data-next-i18n="foot.console">控制台</a></li>
+    </ul>
+    <div class="cd-menu-overlay__foot">
+      <div class="cd-menu-overlay__controls">
+        <button class="cd-rocker" type="button" role="switch" aria-checked="false" data-cd-theme-toggle aria-label="Switch theme">
+          <span class="cd-rocker__thumb"></span>
+        </button>
+        <div class="cd-lang-switch" role="group" aria-label="Language">
+          <button type="button" data-cd-lang="zh-Hant" aria-pressed="true">繁</button>
+          <button type="button" data-cd-lang="zh-Hans" aria-pressed="false">简</button>
+          <button type="button" data-cd-lang="en" aria-pressed="false">EN</button>
+        </div>
+      </div>
+      <a class="cd-mono" href="mailto:CacheDeep@outlook.com" style="font-size:12px;color:var(--ink-3)">CacheDeep@outlook.com</a>
+    </div>
+  </div>
+
+  <main id="main">
+    <section class="cd-section cd-section--subhero cd-docs-hero">
+      <div class="cd-wrap">
+        <p class="cd-kicker" data-i18n="docs.badge">快速開始</p>
+        <h1 class="cd-h1" style="margin-top:18px" data-i18n="docs.title" data-i18n-mode="html">幾分鐘對接 <em>CacheDeep</em> 公開模型</h1>
+        <p class="cd-lead" style="margin-top:18px" data-i18n="docs.lead" data-i18n-mode="html">
           OpenAI 相容 <code>/v1</code>。支援 <code>deepseek-v4.1-flash</code> 與 <code>kimi-k3.2-flash</code>。金鑰 → Base URL → 呼叫模型。
         </p>
-        <p class="cd-promo-hitfree" data-cd-promo-hitfree hidden></p>
-      </header>
+        <p class="cd-docs-note" data-cd-promo-hitfree hidden></p>
+      </div>
+    </section>
 
-      <nav aria-label="Docs sections">
-        <ul class="cd-docs_tabs" id="docsTabs">
+    <div class="cd-wrap cd-docs-layout">
+      <nav class="cd-docs-toc" aria-label="Docs sections">
+        <ul id="docsTabs">
           <li><a href="#start" class="is-active" data-i18n="docs.tab.start">開始</a></li>
           <li><a href="#models" data-i18n="docs.tab.models">模型列表</a></li>
           <li><a href="#dsh" data-i18n="docs.tab.dsh">dsh</a></li>
@@ -115,156 +154,145 @@
         </ul>
       </nav>
 
-      <section class="cd-docs_section" id="start">
-        <h2 data-i18n="docs.steps.title">三步上手</h2>
-        <p data-i18n="docs.steps.intro">
-          換成我們的 Base URL，用控制台 Bearer token，模型選 deepseek-v4.1-flash 或 kimi-k3.2-flash。
-        </p>
-        <div class="cd-docs_steps">
-          <article class="cd-docs_step">
-            <span class="cd-docs_step_n" aria-hidden="true">1</span>
-            <div>
+      <div class="cd-docs-main">
+        <section class="cd-docs-section" id="start">
+          <h2 data-i18n="docs.steps.title">三步上手</h2>
+          <p data-i18n="docs.steps.intro">
+            換成我們的 Base URL，用控制台 Bearer token，模型選 deepseek-v4.1-flash 或 kimi-k3.2-flash。
+          </p>
+          <div class="cd-docs-steps-grid">
+            <article class="cd-docs-step-card">
+              <span>01</span>
               <h3 data-i18n="docs.step1.title">建立 API 金鑰</h3>
               <p data-i18n="docs.step1.body">開啟控制台，建立令牌。請求頭使用 Authorization: Bearer sk-…</p>
-            </div>
-          </article>
-          <article class="cd-docs_step">
-            <span class="cd-docs_step_n" aria-hidden="true">2</span>
-            <div>
+            </article>
+            <article class="cd-docs-step-card">
+              <span>02</span>
               <h3 data-i18n="docs.step2.title">把客戶端指向我們的 Base URL</h3>
               <p data-i18n="docs.step2.body" data-i18n-mode="html">正式環境：<code>https://api.cachedeep.com/v1</code>。</p>
-            </div>
-          </article>
-          <article class="cd-docs_step">
-            <span class="cd-docs_step_n" aria-hidden="true">3</span>
-            <div>
+            </article>
+            <article class="cd-docs-step-card">
+              <span>03</span>
               <h3 data-i18n="docs.step3.title">呼叫公開模型</h3>
               <p data-i18n="docs.step3.body">POST /v1/chat/completions，model 填 deepseek-v4.1-flash 或 kimi-k3.2-flash。deepseek-v4.1-flash 的文字與圖像共用此名。</p>
+            </article>
+          </div>
+          <div class="cd-docs-actions">
+            <a class="cd-btn cd-btn--primary" href="/console/" data-i18n="docs.cta.console">開啟控制台</a>
+            <a class="cd-btn cd-btn--ghost" href="#dsh">DeepSeek Harness</a>
+            <a class="cd-btn cd-btn--ghost" href="#opencode">OpenCode</a>
+            <a class="cd-btn cd-btn--ghost" href="#workbuddy">WorkBuddy</a>
+            <a class="cd-btn cd-btn--ghost" href="/status/" data-i18n="docs.cta.status">服務狀態</a>
+            <a class="cd-btn cd-btn--ghost" href="/" data-i18n="docs.cta.home">回到首頁</a>
+          </div>
+        </section>
+
+        <section class="cd-docs-section" id="models">
+          <h2 data-i18n="docs.models.title">公開模型列表</h2>
+          <p data-i18n="docs.models.lead" data-i18n-mode="html">
+            CacheDeep 對外僅公開以下兩個模型 ID（<code>GET /v1/models</code> 同步列出）。請勿填寫任何內部路由名稱。
+          </p>
+          <div class="cd-table-wrap">
+            <table class="cd-table">
+              <thead>
+                <tr>
+                  <th scope="col" data-i18n="docs.models.col.id">模型 ID</th>
+                  <th scope="col" data-i18n="docs.models.col.price">計價模式（每 1M tokens）</th>
+                  <th scope="col" data-i18n="docs.models.col.caps">能力</th>
+                  <th scope="col" data-i18n="docs.models.col.limits">上下文／輸出上限</th>
+                  <th scope="col" data-i18n="docs.models.col.endpoint">端點與備註</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>
+                    <span class="cd-docs-model-cell">
+                      <span class="cd-model-emblem cd-model-emblem--sm"><img src="/media/frontend/logo-deepseek.svg" alt="DeepSeek" width="20" height="20" /></span>
+                      <code>deepseek-v4.1-flash</code>
+                    </span>
+                  </td>
+                  <td data-i18n="docs.models.ds.price">高峰 $0.15 / $0.003 / $0.60 · 離峰 $0.075 / $0.0015 / $0.30</td>
+                  <td data-i18n="docs.models.ds.caps">文字、圖像、串流、工具呼叫（後端自動路由）</td>
+                  <td data-i18n="docs.models.ds.limits">依上游規格</td>
+                  <td data-i18n="docs.models.ds.endpoint">OpenAI 相容 /v1（詳見 <a href="#cache">快取命中計費</a>）</td>
+                </tr>
+                <tr>
+                  <td>
+                    <span class="cd-docs-model-cell">
+                      <span class="cd-model-emblem cd-model-emblem--sm"><img src="/media/frontend/logo-kimi.svg" alt="Kimi" width="20" height="20" /></span>
+                      <code>kimi-k3.2-flash</code>
+                    </span>
+                  </td>
+                  <td data-i18n="docs.models.kimi.price">全日固定 $0.15 / $0.003 / $0.60</td>
+                  <td data-i18n="docs.models.kimi.caps">文字、圖像、串流、工具呼叫</td>
+                  <td data-i18n="docs.models.kimi.limits">232,000 / 32,000 tokens</td>
+                  <td data-i18n="docs.models.kimi.endpoint">僅限 /v1/chat/completions；拒絕 json_schema（詳見 <a href="#kimi-pricing">Kimi 說明</a>）</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="cd-docs-note" data-i18n="docs.models.note">
+            兩款模型共用同一組 sk- 金鑰與 Base URL https://api.cachedeep.com/v1，只需在請求內切換 model 欄位。
+          </p>
+        </section>
+
+        <section class="cd-docs-section" id="dsh">
+          <h2 data-i18n="docs.dsh.title">DeepSeek Harness（dsh）</h2>
+          <p data-i18n="docs.dsh.lead" data-i18n-mode="html">
+            以 OpenAI 相容 Chat Completions，將 DeepSeek Harness 對接 CacheDeep。Base URL
+            <code>https://api.cachedeep.com/v1</code>，模型 <code>deepseek-v4.1-flash</code> 與 <code>kimi-k3.2-flash</code>，Bearer 使用控制台核發的
+            <code>sk-…</code>。
+          </p>
+
+          <article class="cd-docs-guide">
+            <h3 data-i18n="docs.dsh.s1.title">1. 建立 CacheDeep API 金鑰</h3>
+            <p data-i18n="docs.dsh.s1.body" data-i18n-mode="html">
+              開啟控制台 → API 金鑰。填寫名稱與 Deep 額度後按「建立令牌」。請立即複製 <code>sk-…</code> Bearer——明文僅顯示一次。
+            </p>
+            <figure class="cd-docs-shot">
+              <img src="/media/docs/dsh-quickstart-console-create-key.png?v=api91fix-02" alt="CacheDeep console create API key with red rectangle callouts" width="1280" height="900" loading="lazy" />
+              <figcaption data-i18n="docs.dsh.s1.cap">控制台 · 建立金鑰並複製 sk-…（紅框標示）</figcaption>
+            </figure>
+          </article>
+
+          <article class="cd-docs-guide">
+            <h3 data-i18n="docs.dsh.s2.title">2. 安裝並啟動 dsh</h3>
+            <p data-i18n="docs.dsh.s2.body" data-i18n-mode="html">
+              執行 <code>npm install -g @deepseek-ai/dsh</code>，再以
+              <code>npx @deepseek-ai/dsh web --port 3080</code> 啟動，瀏覽 <code>http://127.0.0.1:3080</code>。
+            </p>
+            <div class="cd-docs-code-box">
+              <button type="button" class="cd-copy-mini" data-copy-btn data-i18n="common.copy">複製</button>
+              <pre>npm install -g @deepseek-ai/dsh
+npx @deepseek-ai/dsh web --port 3080</pre>
             </div>
           </article>
-        </div>
-        <div class="cd-docs_actions">
-          <a class="is-lime" href="/console/" data-i18n="docs.cta.console">開啟控制台</a>
-          <a class="is-ghost" href="#dsh">DeepSeek Harness</a>
-          <a class="is-ghost" href="#opencode">OpenCode</a>
-          <a class="is-ghost" href="#workbuddy">WorkBuddy</a>
-          <a class="is-ghost" href="/status/" data-i18n="docs.cta.status">服務狀態</a>
-          <a class="is-ghost" href="/" data-i18n="docs.cta.home">回到首頁</a>
-        </div>
-      </section>
 
-      <section class="cd-docs_section" id="models">
-        <h2 data-i18n="docs.models.title">公開模型列表</h2>
-        <p data-i18n="docs.models.lead" data-i18n-mode="html">
-          CacheDeep 對外僅公開以下兩個模型 ID（<code>GET /v1/models</code> 同步列出）。請勿填寫任何內部路由名稱。
-        </p>
-        <table class="volt-table">
-          <thead>
-            <tr>
-              <th data-i18n="docs.models.col.id">模型 ID</th>
-              <th data-i18n="docs.models.col.price">計價模式（每 1M tokens）</th>
-              <th data-i18n="docs.models.col.caps">能力</th>
-              <th data-i18n="docs.models.col.limits">上下文／輸出上限</th>
-              <th data-i18n="docs.models.col.endpoint">端點與備註</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><code>deepseek-v4.1-flash</code></td>
-              <td data-i18n="docs.models.ds.price">高峰 $0.15 / $0.003 / $0.60 · 離峰 $0.075 / $0.0015 / $0.30</td>
-              <td data-i18n="docs.models.ds.caps">文字、圖像、串流、工具呼叫（後端自動路由）</td>
-              <td data-i18n="docs.models.ds.limits">依上游規格</td>
-              <td data-i18n="docs.models.ds.endpoint">OpenAI 相容 /v1（詳見 <a href="#cache">快取命中計費</a>）</td>
-            </tr>
-            <tr>
-              <td><code>kimi-k3.2-flash</code></td>
-              <td data-i18n="docs.models.kimi.price">全日固定 $0.15 / $0.003 / $0.60</td>
-              <td data-i18n="docs.models.kimi.caps">文字、圖像、串流、工具呼叫</td>
-              <td data-i18n="docs.models.kimi.limits">232,000 / 32,000 tokens</td>
-              <td data-i18n="docs.models.kimi.endpoint">僅限 /v1/chat/completions；拒絕 json_schema（詳見 <a href="#kimi-pricing">Kimi 說明</a>）</td>
-            </tr>
-          </tbody>
-        </table>
-        <p class="cd-docs_note" data-i18n="docs.models.note">
-          兩款模型共用同一組 sk- 金鑰與 Base URL https://api.cachedeep.com/v1，只需在請求內切換 model 欄位。
-        </p>
-      </section>
+          <article class="cd-docs-guide">
+            <h3 data-i18n="docs.dsh.s3.title">3. 新增 Custom model API 供應商</h3>
+            <p data-i18n="docs.dsh.s3.body" data-i18n-mode="html">
+              Settings → Models → Add model provider → <strong>Custom model API</strong>。Base URL 填
+              <code>https://api.cachedeep.com/v1</code>，協定選 <code>openai-completions</code>，貼上控制台
+              <code>sk-…</code>，模型加入 <code>deepseek-v4.1-flash</code> 與 <code>kimi-k3.2-flash</code>，然後儲存。
+            </p>
+            <p class="cd-docs-note" data-i18n="docs.dsh.warn" data-i18n-mode="html">
+              Base URL <strong>不要</strong>加上 <code>/chat/completions</code>——dsh 會自動補上該路徑。
+            </p>
+            <figure class="cd-docs-shot">
+              <img src="/media/docs/dsh-quickstart-dsh-provider.png?v=api91fix-02" alt="DeepSeek Harness custom model API form with CacheDeep values and red callouts" width="1280" height="920" loading="lazy" />
+              <figcaption data-i18n="docs.dsh.s3.cap">dsh · OpenAI 相容供應商欄位（紅框標示）</figcaption>
+            </figure>
+          </article>
 
-      <section class="cd-docs_section" id="dsh">
-        <h2 data-i18n="docs.dsh.title">DeepSeek Harness（dsh）</h2>
-        <p data-i18n="docs.dsh.lead" data-i18n-mode="html">
-          以 OpenAI 相容 Chat Completions，將 DeepSeek Harness 對接 CacheDeep。Base URL
-          <code>https://api.cachedeep.com/v1</code>，模型 <code>deepseek-v4.1-flash</code> 與 <code>kimi-k3.2-flash</code>，Bearer 使用控制台核發的
-          <code>sk-…</code>。
-        </p>
-
-        <article class="cd-docs_guide">
-          <h3 data-i18n="docs.dsh.s1.title">1. 建立 CacheDeep API 金鑰</h3>
-          <p data-i18n="docs.dsh.s1.body" data-i18n-mode="html">
-            開啟控制台 → API 金鑰。填寫名稱與 Deep 額度後按「建立令牌」。請立即複製 <code>sk-…</code> Bearer——明文僅顯示一次。
-          </p>
-          <figure class="cd-docs_shot">
-            <img
-              src="/media/docs/dsh-quickstart-console-create-key.png?v=api91fix-02"
-              alt="CacheDeep console create API key with red rectangle callouts"
-              width="1280"
-              height="900"
-              loading="lazy"
-            />
-            <figcaption data-i18n="docs.dsh.s1.cap">控制台 · 建立金鑰並複製 sk-…（紅框標示）</figcaption>
-          </figure>
-        </article>
-
-        <article class="cd-docs_guide">
-          <h3 data-i18n="docs.dsh.s2.title">2. 安裝並啟動 dsh</h3>
-          <p data-i18n="docs.dsh.s2.body" data-i18n-mode="html">
-            執行 <code>npm install -g @deepseek-ai/dsh</code>，再以
-            <code>npx @deepseek-ai/dsh web --port 3080</code> 啟動，瀏覽 <code>http://127.0.0.1:3080</code>。
-          </p>
-          <div class="cd-copy-block">
-            <button type="button" class="cd-copy-btn" data-copy-btn data-i18n="common.copy">複製</button>
-            <pre class="cd-docs_code">npm install -g @deepseek-ai/dsh
-npx @deepseek-ai/dsh web --port 3080</pre>
-          </div>
-        </article>
-
-        <article class="cd-docs_guide">
-          <h3 data-i18n="docs.dsh.s3.title">3. 新增 Custom model API 供應商</h3>
-          <p data-i18n="docs.dsh.s3.body" data-i18n-mode="html">
-            Settings → Models → Add model provider → <strong>Custom model API</strong>。Base URL 填
-            <code>https://api.cachedeep.com/v1</code>，協定選 <code>openai-completions</code>，貼上控制台
-            <code>sk-…</code>，模型加入 <code>deepseek-v4.1-flash</code> 與 <code>kimi-k3.2-flash</code>，然後儲存。
-          </p>
-          <p class="cd-docs_note" data-i18n="docs.dsh.warn" data-i18n-mode="html">
-            Base URL <strong>不要</strong>加上 <code>/chat/completions</code>——dsh 會自動補上該路徑。
-          </p>
-          <figure class="cd-docs_shot">
-            <img
-              src="/media/docs/dsh-quickstart-dsh-provider.png?v=api91fix-02"
-              alt="DeepSeek Harness custom model API form with CacheDeep values and red callouts"
-              width="1280"
-              height="920"
-              loading="lazy"
-            />
-            <figcaption data-i18n="docs.dsh.s3.cap">dsh · OpenAI 相容供應商欄位（紅框標示）</figcaption>
-          </figure>
-        </article>
-
-        <article class="cd-docs_guide">
-          <h3 data-i18n="docs.dsh.s4.title">4. 參數速查</h3>
-          <figure class="cd-docs_shot">
-            <img
-              src="/media/docs/dsh-quickstart-values.png?v=api91fix-02"
-              alt="CacheDeep dsh values cheat sheet with red callouts"
-              width="1100"
-              height="620"
-              loading="lazy"
-            />
-            <figcaption data-i18n="docs.dsh.s4.cap">對接 CacheDeep 的必要欄位</figcaption>
-          </figure>
-          <div class="cd-copy-block">
-            <button type="button" class="cd-copy-btn" data-copy-btn data-i18n="common.copy">複製</button>
-            <pre class="cd-docs_code"># $DSH_HOME/profiles/web/cordis.patch.yml (and headless)
+          <article class="cd-docs-guide">
+            <h3 data-i18n="docs.dsh.s4.title">4. 參數速查</h3>
+            <figure class="cd-docs-shot">
+              <img src="/media/docs/dsh-quickstart-values.png?v=api91fix-02" alt="CacheDeep dsh values cheat sheet with red callouts" width="1100" height="620" loading="lazy" />
+              <figcaption data-i18n="docs.dsh.s4.cap">對接 CacheDeep 的必要欄位</figcaption>
+            </figure>
+            <div class="cd-docs-code-box">
+              <button type="button" class="cd-copy-mini" data-copy-btn data-i18n="common.copy">複製</button>
+              <pre># $DSH_HOME/profiles/web/cordis.patch.yml (and headless)
 - id: llm-pi-ai
   config:
     providers:
@@ -279,86 +307,80 @@ npx @deepseek-ai/dsh web --port 3080</pre>
   config:
     provider: cachedeep
     model: deepseek-v4.1-flash</pre>
+            </div>
+            <p class="cd-docs-note" data-i18n="docs.dsh.yaml.body" data-i18n-mode="html">
+              若採無頭模式或以環境變數注入金鑰，請在 <code>$DSH_HOME/profiles/web/cordis.patch.yml</code>（headless 同理）同時寫入
+              <code>llm-pi-ai</code> 與 <code>agent-default-model</code>。設定 <code>apiKeyEnv</code>，啟動前匯出對應環境變數。
+            </p>
+          </article>
+
+          <div class="cd-docs-actions">
+            <a class="cd-btn cd-btn--primary" href="/console/" data-i18n="docs.cta.console">開啟控制台</a>
+            <a class="cd-btn cd-btn--ghost" href="#opencode">OpenCode</a>
+            <a class="cd-btn cd-btn--ghost" href="#workbuddy">WorkBuddy</a>
+            <a class="cd-btn cd-btn--ghost" href="#curl" data-i18n="docs.tab.curl">curl</a>
           </div>
-          <p class="cd-docs_note" data-i18n="docs.dsh.yaml.body" data-i18n-mode="html">
-            若採無頭模式或以環境變數注入金鑰，請在 <code>$DSH_HOME/profiles/web/cordis.patch.yml</code>（headless 同理）同時寫入
-            <code>llm-pi-ai</code> 與 <code>agent-default-model</code>。設定 <code>apiKeyEnv</code>，啟動前匯出對應環境變數。
+        </section>
+
+        <section class="cd-docs-section" id="opencode">
+          <h2 data-i18n="docs.opencode.title">OpenCode</h2>
+          <p data-i18n="docs.opencode.lead" data-i18n-mode="html">
+            以 OpenAI 相容供應商將 OpenCode CLI／IDE 插件對接 CacheDeep。Base URL
+            <code>https://api.cachedeep.com/v1</code>，模型 <code>deepseek-v4.1-flash</code> 與 <code>kimi-k3.2-flash</code>，apiKey 使用控制台
+            <code>sk-…</code>。
           </p>
-        </article>
 
-        <div class="cd-docs_actions">
-          <a class="is-lime" href="/console/" data-i18n="docs.cta.console">開啟控制台</a>
-          <a class="is-ghost" href="#opencode">OpenCode</a>
-          <a class="is-ghost" href="#workbuddy">WorkBuddy</a>
-          <a class="is-ghost" href="#curl" data-i18n="docs.tab.curl">curl</a>
-        </div>
-      </section>
+          <article class="cd-docs-guide">
+            <h3 data-i18n="docs.opencode.s1.title">1. 取得 CacheDeep 憑證</h3>
+            <p data-i18n="docs.opencode.s1.body" data-i18n-mode="html">
+              開啟控制台 → API 金鑰，建立並複製 <code>sk-…</code>。Base URL 固定為
+              <code>https://api.cachedeep.com/v1</code>（勿加 <code>/chat/completions</code>）。
+            </p>
+            <div class="cd-docs-copy-row">
+              <span class="cd-docs-copy-row__label">Base URL</span>
+              <code class="cd-docs-copy-row__val" id="opencodeBase">https://api.cachedeep.com/v1</code>
+              <button type="button" class="cd-copy-mini" data-copy-btn data-copy-target="opencodeBase" data-i18n="common.copy">複製</button>
+            </div>
+            <div class="cd-docs-copy-row">
+              <span class="cd-docs-copy-row__label">Model</span>
+              <code class="cd-docs-copy-row__val" id="opencodeModel">deepseek-v4.1-flash</code>
+              <button type="button" class="cd-copy-mini" data-copy-btn data-copy-target="opencodeModel" data-i18n="common.copy">複製</button>
+            </div>
+            <div class="cd-docs-copy-row">
+              <span class="cd-docs-copy-row__label">Model</span>
+              <code class="cd-docs-copy-row__val" id="opencodeModelKimi">kimi-k3.2-flash</code>
+              <button type="button" class="cd-copy-mini" data-copy-btn data-copy-target="opencodeModelKimi" data-i18n="common.copy">複製</button>
+            </div>
+          </article>
 
-      <section class="cd-docs_section" id="opencode">
-        <h2 data-i18n="docs.opencode.title">OpenCode</h2>
-        <p data-i18n="docs.opencode.lead" data-i18n-mode="html">
-          以 OpenAI 相容供應商將 OpenCode CLI／IDE 插件對接 CacheDeep。Base URL
-          <code>https://api.cachedeep.com/v1</code>，模型 <code>deepseek-v4.1-flash</code> 與 <code>kimi-k3.2-flash</code>，apiKey 使用控制台
-          <code>sk-…</code>。
-        </p>
-
-        <article class="cd-docs_guide">
-          <h3 data-i18n="docs.opencode.s1.title">1. 取得 CacheDeep 憑證</h3>
-          <p data-i18n="docs.opencode.s1.body" data-i18n-mode="html">
-            開啟控制台 → API 金鑰，建立並複製 <code>sk-…</code>。Base URL 固定為
-            <code>https://api.cachedeep.com/v1</code>（勿加 <code>/chat/completions</code>）。
-          </p>
-          <div class="cd-copy-row">
-            <span class="cd-copy-row_label">Base URL</span>
-            <code class="cd-copy-row_val" id="opencodeBase">https://api.cachedeep.com/v1</code>
-            <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="opencodeBase" data-i18n="common.copy">複製</button>
-          </div>
-          <div class="cd-copy-row">
-            <span class="cd-copy-row_label">Model</span>
-            <code class="cd-copy-row_val" id="opencodeModel">deepseek-v4.1-flash</code>
-            <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="opencodeModel" data-i18n="common.copy">複製</button>
-          </div>
-          <div class="cd-copy-row">
-            <span class="cd-copy-row_label">Model</span>
-            <code class="cd-copy-row_val" id="opencodeModelKimi">kimi-k3.2-flash</code>
-            <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="opencodeModelKimi" data-i18n="common.copy">複製</button>
-          </div>
-        </article>
-
-        <article class="cd-docs_guide">
-          <h3 data-i18n="docs.opencode.s2.title">2. 安裝 OpenCode CLI</h3>
-          <p data-i18n="docs.opencode.s2.body" data-i18n-mode="html">
-            macOS／Linux 可用官方腳本；或先安裝 Node.js 18+ 後執行 <code>npm install -g opencode-ai</code>。以
-            <code>opencode -v</code> 驗證。
-          </p>
-          <div class="cd-copy-block">
-            <button type="button" class="cd-copy-btn" data-copy-btn data-i18n="common.copy">複製</button>
-            <pre class="cd-docs_code">curl -fsSL https://opencode.ai/install | bash
+          <article class="cd-docs-guide">
+            <h3 data-i18n="docs.opencode.s2.title">2. 安裝 OpenCode CLI</h3>
+            <p data-i18n="docs.opencode.s2.body" data-i18n-mode="html">
+              macOS／Linux 可用官方腳本；或先安裝 Node.js 18+ 後執行 <code>npm install -g opencode-ai</code>。以
+              <code>opencode -v</code> 驗證。
+            </p>
+            <div class="cd-docs-code-box">
+              <button type="button" class="cd-copy-mini" data-copy-btn data-i18n="common.copy">複製</button>
+              <pre>curl -fsSL https://opencode.ai/install | bash
 # 或
 npm install -g opencode-ai
 opencode -v</pre>
-          </div>
-          <figure class="cd-docs_shot">
-            <img
-              src="/media/docs/opencode-cli.png?v=api109-02"
-              alt="OpenCode CLI install and run steps for CacheDeep"
-              width="1100"
-              height="560"
-              loading="lazy"
-            />
-            <figcaption data-i18n="docs.opencode.s2.cap">OpenCode · 安裝與啟動步驟</figcaption>
-          </figure>
-        </article>
+            </div>
+            <figure class="cd-docs-shot">
+              <img src="/media/docs/opencode-cli.png?v=api109-02" alt="OpenCode CLI install and run steps for CacheDeep" width="1100" height="560" loading="lazy" />
+              <figcaption data-i18n="docs.opencode.s2.cap">OpenCode · 安裝與啟動步驟</figcaption>
+            </figure>
+          </article>
 
-        <article class="cd-docs_guide">
-          <h3 data-i18n="docs.opencode.s3.title">3. 設定 opencode.json</h3>
-          <p data-i18n="docs.opencode.s3.body" data-i18n-mode="html">
-            編輯或新建 <code>~/.config/opencode/opencode.json</code>（Windows：使用者目錄
-            <code>\.config\opencode\opencode.json</code>）。將 <code>sk-xxxxxxxx</code> 換成控制台金鑰。
-          </p>
-          <div class="cd-copy-block">
-            <button type="button" class="cd-copy-btn" data-copy-btn data-i18n="common.copy">複製</button>
-            <pre class="cd-docs_code">{
+          <article class="cd-docs-guide">
+            <h3 data-i18n="docs.opencode.s3.title">3. 設定 opencode.json</h3>
+            <p data-i18n="docs.opencode.s3.body" data-i18n-mode="html">
+              編輯或新建 <code>~/.config/opencode/opencode.json</code>（Windows：使用者目錄
+              <code>\.config\opencode\opencode.json</code>）。將 <code>sk-xxxxxxxx</code> 換成控制台金鑰。
+            </p>
+            <div class="cd-docs-code-box">
+              <button type="button" class="cd-copy-mini" data-copy-btn data-i18n="common.copy">複製</button>
+              <pre>{
   "$schema": "https://opencode.ai/config.json",
   "provider": {
     "cachedeep": {
@@ -383,100 +405,88 @@ opencode -v</pre>
     }
   }
 }</pre>
-          </div>
-          <figure class="cd-docs_shot">
-            <img
-              src="/media/docs/opencode-config.png?v=api109-02"
-              alt="OpenCode opencode.json fields for CacheDeep with red callouts"
-              width="1100"
-              height="720"
-              loading="lazy"
-            />
-            <figcaption data-i18n="docs.opencode.s3.cap">OpenCode · 自訂供應商欄位（紅框標示）</figcaption>
-          </figure>
-        </article>
+            </div>
+            <figure class="cd-docs-shot">
+              <img src="/media/docs/opencode-config.png?v=api109-02" alt="OpenCode opencode.json fields for CacheDeep with red callouts" width="1100" height="720" loading="lazy" />
+              <figcaption data-i18n="docs.opencode.s3.cap">OpenCode · 自訂供應商欄位（紅框標示）</figcaption>
+            </figure>
+          </article>
 
-        <article class="cd-docs_guide">
-          <h3 data-i18n="docs.opencode.s4.title">4. 啟動與 IDE 插件</h3>
-          <p data-i18n="docs.opencode.s4.body" data-i18n-mode="html">
-            於專案目錄執行 <code>opencode</code>，輸入 <code>/models</code> 切換
-            <code>deepseek-v4.1-flash</code> 或 <code>kimi-k3.2-flash</code>。VS Code 可安裝 opencode 插件；自訂供應商請沿用同一
-            <code>opencode.json</code>。
+          <article class="cd-docs-guide">
+            <h3 data-i18n="docs.opencode.s4.title">4. 啟動與 IDE 插件</h3>
+            <p data-i18n="docs.opencode.s4.body" data-i18n-mode="html">
+              於專案目錄執行 <code>opencode</code>，輸入 <code>/models</code> 切換
+              <code>deepseek-v4.1-flash</code> 或 <code>kimi-k3.2-flash</code>。VS Code 可安裝 opencode 插件；自訂供應商請沿用同一
+              <code>opencode.json</code>。
+            </p>
+            <div class="cd-docs-code-box">
+              <button type="button" class="cd-copy-mini" data-copy-btn data-i18n="common.copy">複製</button>
+              <pre>opencode</pre>
+            </div>
+          </article>
+
+          <div class="cd-docs-actions">
+            <a class="cd-btn cd-btn--primary" href="/console/#quick" data-i18n="docs.cta.console">開啟控制台</a>
+            <a class="cd-btn cd-btn--ghost" href="#workbuddy">WorkBuddy</a>
+          </div>
+        </section>
+
+        <section class="cd-docs-section" id="workbuddy">
+          <h2 data-i18n="docs.workbuddy.title">WorkBuddy</h2>
+          <p data-i18n="docs.workbuddy.lead" data-i18n-mode="html">
+            將 Tencent <strong>WorkBuddy</strong>（IDE／VS Code 插件／CLI）對接 CacheDeep。公開模型為
+            <code>deepseek-v4.1-flash</code> 與 <code>kimi-k3.2-flash</code>；<code>models.json</code> 的 <code>url</code> 需含
+            <code>/chat/completions</code>。
           </p>
-          <div class="cd-copy-block">
-            <button type="button" class="cd-copy-btn" data-copy-btn data-i18n="common.copy">複製</button>
-            <pre class="cd-docs_code">opencode</pre>
-          </div>
-        </article>
 
-        <div class="cd-docs_actions">
-          <a class="is-lime" href="/console/#quick" data-i18n="docs.cta.console">開啟控制台</a>
-          <a class="is-ghost" href="#workbuddy">WorkBuddy</a>
-        </div>
-      </section>
+          <article class="cd-docs-guide">
+            <h3 data-i18n="docs.workbuddy.s1.title">1. 取得 CacheDeep 憑證</h3>
+            <p data-i18n="docs.workbuddy.s1.body" data-i18n-mode="html">
+              控制台建立 <code>sk-…</code>。WorkBuddy 的 <code>url</code> 使用完整聊天端點
+              <code>https://api.cachedeep.com/v1/chat/completions</code>（與 dsh／OpenCode 的 Base URL 寫法不同）。
+            </p>
+            <div class="cd-docs-copy-row">
+              <span class="cd-docs-copy-row__label">Chat URL</span>
+              <code class="cd-docs-copy-row__val" id="workbuddyUrl">https://api.cachedeep.com/v1/chat/completions</code>
+              <button type="button" class="cd-copy-mini" data-copy-btn data-copy-target="workbuddyUrl" data-i18n="common.copy">複製</button>
+            </div>
+            <div class="cd-docs-copy-row">
+              <span class="cd-docs-copy-row__label">Model</span>
+              <code class="cd-docs-copy-row__val" id="workbuddyModel">deepseek-v4.1-flash</code>
+              <button type="button" class="cd-copy-mini" data-copy-btn data-copy-target="workbuddyModel" data-i18n="common.copy">複製</button>
+            </div>
+            <div class="cd-docs-copy-row">
+              <span class="cd-docs-copy-row__label">Model</span>
+              <code class="cd-docs-copy-row__val" id="workbuddyModelKimi">kimi-k3.2-flash</code>
+              <button type="button" class="cd-copy-mini" data-copy-btn data-copy-target="workbuddyModelKimi" data-i18n="common.copy">複製</button>
+            </div>
+          </article>
 
-      <section class="cd-docs_section" id="workbuddy">
-        <h2 data-i18n="docs.workbuddy.title">WorkBuddy</h2>
-        <p data-i18n="docs.workbuddy.lead" data-i18n-mode="html">
-          將 Tencent <strong>WorkBuddy</strong>（IDE／VS Code 插件／CLI）對接 CacheDeep。公開模型為
-          <code>deepseek-v4.1-flash</code> 與 <code>kimi-k3.2-flash</code>；<code>models.json</code> 的 <code>url</code> 需含
-          <code>/chat/completions</code>。
-        </p>
-
-        <article class="cd-docs_guide">
-          <h3 data-i18n="docs.workbuddy.s1.title">1. 取得 CacheDeep 憑證</h3>
-          <p data-i18n="docs.workbuddy.s1.body" data-i18n-mode="html">
-            控制台建立 <code>sk-…</code>。WorkBuddy 的 <code>url</code> 使用完整聊天端點
-            <code>https://api.cachedeep.com/v1/chat/completions</code>（與 dsh／OpenCode 的 Base URL 寫法不同）。
-          </p>
-          <div class="cd-copy-row">
-            <span class="cd-copy-row_label">Chat URL</span>
-            <code class="cd-copy-row_val" id="workbuddyUrl">https://api.cachedeep.com/v1/chat/completions</code>
-            <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="workbuddyUrl" data-i18n="common.copy">複製</button>
-          </div>
-          <div class="cd-copy-row">
-            <span class="cd-copy-row_label">Model</span>
-            <code class="cd-copy-row_val" id="workbuddyModel">deepseek-v4.1-flash</code>
-            <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="workbuddyModel" data-i18n="common.copy">複製</button>
-          </div>
-          <div class="cd-copy-row">
-            <span class="cd-copy-row_label">Model</span>
-            <code class="cd-copy-row_val" id="workbuddyModelKimi">kimi-k3.2-flash</code>
-            <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="workbuddyModelKimi" data-i18n="common.copy">複製</button>
-          </div>
-        </article>
-
-        <article class="cd-docs_guide">
-          <h3 data-i18n="docs.workbuddy.s2.title">2. 安裝 WorkBuddy</h3>
-          <p data-i18n="docs.workbuddy.s2.body" data-i18n-mode="html">
-            下載 WorkBuddy IDE，或於 VS Code 擴充功能搜尋「Tencent Cloud CodeBuddy」。CLI 需 Node.js 18.20+：
-          </p>
-          <div class="cd-copy-block">
-            <button type="button" class="cd-copy-btn" data-copy-btn data-i18n="common.copy">複製</button>
-            <pre class="cd-docs_code">npm install -g @tencent-ai/codebuddy-code
+          <article class="cd-docs-guide">
+            <h3 data-i18n="docs.workbuddy.s2.title">2. 安裝 WorkBuddy</h3>
+            <p data-i18n="docs.workbuddy.s2.body" data-i18n-mode="html">
+              下載 WorkBuddy IDE，或於 VS Code 擴充功能搜尋「Tencent Cloud CodeBuddy」。CLI 需 Node.js 18.20+：
+            </p>
+            <div class="cd-docs-code-box">
+              <button type="button" class="cd-copy-mini" data-copy-btn data-i18n="common.copy">複製</button>
+              <pre>npm install -g @tencent-ai/codebuddy-code
 codebuddy --version</pre>
-          </div>
-          <figure class="cd-docs_shot">
-            <img
-              src="/media/docs/workbuddy-cli.png?v=api109-02"
-              alt="WorkBuddy IDE, plugin, and CLI steps for CacheDeep"
-              width="1100"
-              height="580"
-              loading="lazy"
-            />
-            <figcaption data-i18n="docs.workbuddy.s2.cap">WorkBuddy · IDE／插件／CLI</figcaption>
-          </figure>
-        </article>
+            </div>
+            <figure class="cd-docs-shot">
+              <img src="/media/docs/workbuddy-cli.png?v=api109-02" alt="WorkBuddy IDE, plugin, and CLI steps for CacheDeep" width="1100" height="580" loading="lazy" />
+              <figcaption data-i18n="docs.workbuddy.s2.cap">WorkBuddy · IDE／插件／CLI</figcaption>
+            </figure>
+          </article>
 
-        <article class="cd-docs_guide">
-          <h3 data-i18n="docs.workbuddy.s3.title">3. 設定 models.json</h3>
-          <p data-i18n="docs.workbuddy.s3.body" data-i18n-mode="html">
-            編輯 <code>~/.codebuddy/models.json</code>（Windows：使用者目錄
-            <code>\.codebuddy\models.json</code>）。IDE 與插件會自動讀取同一檔。
-          </p>
-          <div class="cd-copy-block">
-            <button type="button" class="cd-copy-btn" data-copy-btn data-i18n="common.copy">複製</button>
-            <pre class="cd-docs_code">{
+          <article class="cd-docs-guide">
+            <h3 data-i18n="docs.workbuddy.s3.title">3. 設定 models.json</h3>
+            <p data-i18n="docs.workbuddy.s3.body" data-i18n-mode="html">
+              編輯 <code>~/.codebuddy/models.json</code>（Windows：使用者目錄
+              <code>\.codebuddy\models.json</code>）。IDE 與插件會自動讀取同一檔。
+            </p>
+            <div class="cd-docs-code-box">
+              <button type="button" class="cd-copy-mini" data-copy-btn data-i18n="common.copy">複製</button>
+              <pre>{
   "models": [
     {
       "id": "deepseek-v4.1-flash",
@@ -498,116 +508,99 @@ codebuddy --version</pre>
     }
   ]
 }</pre>
-          </div>
-          <figure class="cd-docs_shot">
-            <img
-              src="/media/docs/workbuddy-models.png?v=api109-02"
-              alt="WorkBuddy models.json fields for CacheDeep with red callouts"
-              width="1100"
-              height="640"
-              loading="lazy"
-            />
-            <figcaption data-i18n="docs.workbuddy.s3.cap">WorkBuddy · models.json 欄位（紅框標示）</figcaption>
-          </figure>
-        </article>
+            </div>
+            <figure class="cd-docs-shot">
+              <img src="/media/docs/workbuddy-models.png?v=api109-02" alt="WorkBuddy models.json fields for CacheDeep with red callouts" width="1100" height="640" loading="lazy" />
+              <figcaption data-i18n="docs.workbuddy.s3.cap">WorkBuddy · models.json 欄位（紅框標示）</figcaption>
+            </figure>
+          </article>
 
-        <article class="cd-docs_guide">
-          <h3 data-i18n="docs.workbuddy.s4.title">4. 啟動與切換模型</h3>
-          <p data-i18n="docs.workbuddy.s4.body" data-i18n-mode="html">
-            關閉 Auto mode 後，於模型列表選擇 <code>deepseek-v4.1-flash</code> 或 <code>kimi-k3.2-flash</code>。CLI：於專案目錄執行
-            <code>codebuddy</code>，再以 <code>/model</code>、<code>/status</code> 切換與查看。
+          <article class="cd-docs-guide">
+            <h3 data-i18n="docs.workbuddy.s4.title">4. 啟動與切換模型</h3>
+            <p data-i18n="docs.workbuddy.s4.body" data-i18n-mode="html">
+              關閉 Auto mode 後，於模型列表選擇 <code>deepseek-v4.1-flash</code> 或 <code>kimi-k3.2-flash</code>。CLI：於專案目錄執行
+              <code>codebuddy</code>，再以 <code>/model</code>、<code>/status</code> 切換與查看。
+            </p>
+            <div class="cd-docs-code-box">
+              <button type="button" class="cd-copy-mini" data-copy-btn data-i18n="common.copy">複製</button>
+              <pre>codebuddy</pre>
+            </div>
+            <p class="cd-docs-note" data-i18n="docs.workbuddy.note">
+              產品標示為 WorkBuddy（Tencent）。CLI 套件／路徑可能仍為 codebuddy（@tencent-ai/codebuddy-code、~/.codebuddy/）。
+            </p>
+          </article>
+
+          <div class="cd-docs-actions">
+            <a class="cd-btn cd-btn--primary" href="/console/#quick" data-i18n="docs.cta.console">開啟控制台</a>
+            <a class="cd-btn cd-btn--ghost" href="#curl" data-i18n="docs.tab.curl">curl</a>
+          </div>
+        </section>
+
+        <section class="cd-docs-section" id="base">
+          <h2 data-i18n="docs.base.title">Base URL</h2>
+          <p data-i18n="docs.base.body">
+            將 OpenAI SDK / 客戶端的 base_url 換成 CacheDeep 閘道根路徑（含 /v1）。不要指向官方供應商主機。
           </p>
-          <div class="cd-copy-block">
-            <button type="button" class="cd-copy-btn" data-copy-btn data-i18n="common.copy">複製</button>
-            <pre class="cd-docs_code">codebuddy</pre>
+          <div class="cd-docs-code-box">
+            <button type="button" class="cd-copy-mini" data-copy-btn data-copy-target="baseSnippet" data-i18n="common.copy">複製</button>
+            <pre id="baseSnippet">https://api.cachedeep.com/v1</pre>
           </div>
-          <p class="cd-docs_note" data-i18n="docs.workbuddy.note">
-            產品標示為 WorkBuddy（Tencent）。CLI 套件／路徑可能仍為 codebuddy（@tencent-ai/codebuddy-code、~/.codebuddy/）。
+          <p class="cd-docs-note" data-i18n="docs.base.note">
+            完整聊天端點：https://api.cachedeep.com/v1/chat/completions。部分客戶端若要求「完整 URL」，再補上路徑。
           </p>
-        </article>
+        </section>
 
-        <div class="cd-docs_actions">
-          <a class="is-lime" href="/console/#quick" data-i18n="docs.cta.console">開啟控制台</a>
-          <a class="is-ghost" href="#curl" data-i18n="docs.tab.curl">curl</a>
-        </div>
-      </section>
+        <section class="cd-docs-section" id="auth">
+          <h2 data-i18n="docs.auth.title">驗證</h2>
+          <p data-i18n="docs.auth.body">
+            使用控制台核發的金鑰作為 Bearer Token。不要把金鑰寫進前端公開儲存庫。
+          </p>
+          <dl class="cd-docs-kv">
+            <div><dt>Header</dt><dd>Authorization: Bearer sk-…</dd></div>
+            <div><dt>Model</dt><dd>deepseek-v4.1-flash</dd></div>
+            <div><dt>Model</dt><dd>kimi-k3.2-flash</dd></div>
+            <div><dt>Base URL</dt><dd>https://api.cachedeep.com/v1</dd></div>
+            <div><dt>Content-Type</dt><dd>application/json</dd></div>
+          </dl>
+        </section>
 
-      <section class="cd-docs_section" id="base">
-        <h2 data-i18n="docs.base.title">Base URL</h2>
-        <p data-i18n="docs.base.body">
-          將 OpenAI SDK / 客戶端的 base_url 換成 CacheDeep 閘道根路徑（含 /v1）。不要指向官方供應商主機。
-        </p>
-        <div class="cd-copy-block">
-          <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="baseSnippet" data-i18n="common.copy">複製</button>
-          <pre class="cd-docs_code" id="baseSnippet">https://api.cachedeep.com/v1</pre>
-        </div>
-        <p class="cd-docs_note" data-i18n="docs.base.note">
-          完整聊天端點：https://api.cachedeep.com/v1/chat/completions。部分客戶端若要求「完整 URL」，再補上路徑。
-        </p>
-      </section>
+        <section class="cd-docs-section" id="examples">
+          <h2 data-i18n="docs.examples.title">呼叫範例</h2>
+          <p data-i18n="docs.examples.body">
+            與 New API / OpenAI Chat Completions 相同形狀：messages + model。以下三個片段可直接改 sk-。
+          </p>
+          <div class="cd-docs-tabs-group">
+            <div class="cd-joined-tabs" role="tablist" aria-label="Code samples" style="margin-bottom:0">
+              <button type="button" class="cd-joined-tab is-active" role="tab" id="tab-curl" aria-controls="curl" aria-selected="true" data-panel="curl">curl</button>
+              <button type="button" class="cd-joined-tab" role="tab" id="tab-python" aria-controls="python" aria-selected="false" data-panel="python">Python</button>
+              <button type="button" class="cd-joined-tab" role="tab" id="tab-js" aria-controls="js" aria-selected="false" data-panel="js">JavaScript</button>
+            </div>
+            <div class="cd-joined-tabs" role="group" aria-label="Model selector" style="margin-bottom:0">
+              <button type="button" class="cd-joined-tab is-active" data-docs-model="deepseek-v4.1-flash" aria-pressed="true">deepseek-v4.1-flash</button>
+              <button type="button" class="cd-joined-tab" data-docs-model="kimi-k3.2-flash" aria-pressed="false">kimi-k3.2-flash</button>
+            </div>
+          </div>
+          <p class="cd-docs-note" id="docsKimiExampleNote" hidden data-i18n="docs.examples.kimiNote">
+            kimi-k3.2-flash 僅支援 /v1/chat/completions，上下文預算 232,000 tokens、單次輸出上限 32,000 tokens，拒絕 json_schema。
+          </p>
 
-      <section class="cd-docs_section" id="auth">
-        <h2 data-i18n="docs.auth.title">驗證</h2>
-        <p data-i18n="docs.auth.body">
-          使用控制台核發的金鑰作為 Bearer Token。不要把金鑰寫進前端公開儲存庫。
-        </p>
-        <dl class="cd-docs_auth">
-          <div class="cd-docs_auth_row">
-            <dt>Header</dt>
-            <dd>Authorization: Bearer sk-…</dd>
-          </div>
-          <div class="cd-docs_auth_row">
-            <dt>Model</dt>
-            <dd>deepseek-v4.1-flash</dd>
-          </div>
-          <div class="cd-docs_auth_row">
-            <dt>Model</dt>
-            <dd>kimi-k3.2-flash</dd>
-          </div>
-          <div class="cd-docs_auth_row">
-            <dt>Base URL</dt>
-            <dd>https://api.cachedeep.com/v1</dd>
-          </div>
-          <div class="cd-docs_auth_row">
-            <dt>Content-Type</dt>
-            <dd>application/json</dd>
-          </div>
-        </dl>
-      </section>
-
-      <section class="cd-docs_section" id="examples">
-        <h2 data-i18n="docs.examples.title">呼叫範例</h2>
-        <p data-i18n="docs.examples.body">
-          與 New API / OpenAI Chat Completions 相同形狀：messages + model。以下三個片段可直接改 sk-。
-        </p>
-        <div class="cd-docs_code-tabs" role="tablist" aria-label="Code samples">
-          <button type="button" role="tab" id="tab-curl" aria-controls="curl" data-panel="curl" class="is-active">curl</button>
-          <button type="button" role="tab" id="tab-python" aria-controls="python" data-panel="python">Python</button>
-          <button type="button" role="tab" id="tab-js" aria-controls="js" data-panel="js">JavaScript</button>
-        </div>
-        <div class="cd-docs_code-tabs" role="group" aria-label="Model selector" style="margin-top:8px">
-          <button type="button" data-docs-model="deepseek-v4.1-flash" aria-pressed="true" class="is-active">deepseek-v4.1-flash</button>
-          <button type="button" data-docs-model="kimi-k3.2-flash" aria-pressed="false">kimi-k3.2-flash</button>
-        </div>
-        <p class="cd-docs_note" id="docsKimiExampleNote" hidden data-i18n="docs.examples.kimiNote">kimi-k3.2-flash 僅支援 /v1/chat/completions，上下文預算 232,000 tokens、單次輸出上限 32,000 tokens，拒絕 json_schema。</p>
-
-        <div class="cd-docs_panel" id="curl" role="tabpanel" aria-labelledby="tab-curl">
-          <div class="cd-copy-block">
-            <button type="button" class="cd-copy-btn" data-copy-btn data-i18n="common.copy">複製</button>
-            <pre class="cd-docs_code">curl https://api.cachedeep.com/v1/chat/completions \
+          <div class="cd-docs-panel" id="curl" role="tabpanel" aria-labelledby="tab-curl">
+            <div class="cd-docs-code-box">
+              <button type="button" class="cd-copy-mini" data-copy-btn data-i18n="common.copy">複製</button>
+              <pre>curl https://api.cachedeep.com/v1/chat/completions \
   -H "Authorization: Bearer sk-..." \
   -H "Content-Type: application/json" \
   -d '{
     "model": "<span data-docs-model-val>deepseek-v4.1-flash</span>",
     "messages": [{"role":"user","content":"Hello"}]
   }'</pre>
+            </div>
           </div>
-        </div>
 
-        <div class="cd-docs_panel" id="python" role="tabpanel" aria-labelledby="tab-python" hidden>
-          <div class="cd-copy-block">
-            <button type="button" class="cd-copy-btn" data-copy-btn data-i18n="common.copy">複製</button>
-            <pre class="cd-docs_code">from openai import OpenAI
+          <div class="cd-docs-panel" id="python" role="tabpanel" aria-labelledby="tab-python" hidden>
+            <div class="cd-docs-code-box">
+              <button type="button" class="cd-copy-mini" data-copy-btn data-i18n="common.copy">複製</button>
+              <pre>from openai import OpenAI
 
 client = OpenAI(
     api_key="sk-...",
@@ -618,13 +611,13 @@ r = client.chat.completions.create(
     messages=[{"role": "user", "content": "Hello"}],
 )
 print(r.choices[0].message.content)</pre>
+            </div>
           </div>
-        </div>
 
-        <div class="cd-docs_panel" id="js" role="tabpanel" aria-labelledby="tab-js" hidden>
-          <div class="cd-copy-block">
-            <button type="button" class="cd-copy-btn" data-copy-btn data-i18n="common.copy">複製</button>
-            <pre class="cd-docs_code">import OpenAI from "openai";
+          <div class="cd-docs-panel" id="js" role="tabpanel" aria-labelledby="tab-js" hidden>
+            <div class="cd-docs-code-box">
+              <button type="button" class="cd-copy-mini" data-copy-btn data-i18n="common.copy">複製</button>
+              <pre>import OpenAI from "openai";
 
 const client = new OpenAI({
   apiKey: "sk-...",
@@ -636,242 +629,335 @@ const r = await client.chat.completions.create({
   messages: [{ role: "user", content: "Hello" }],
 });
 console.log(r.choices[0].message.content);</pre>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section class="cd-docs_section" id="cache">
-        <h2 data-i18n="docs.cache.title">快取命中計費</h2>
-        <p data-i18n="docs.cache.body">
-          約官方一半價（高峰／離峰同比例）。下表為完整對照。快取命中輸入單獨計價；穩定長前綴較易命中。
-        </p>
-        <p class="cd-docs_note" data-i18n="docs.cache.schedule">
-          高峰時段（UTC，與 DeepSeek 相同）：週一至五 01:00–04:00、06:00–10:00。週末與中國法定節假日全日離峰。
-        </p>
-        <p class="cd-promo-hitfree" data-cd-promo-hitfree hidden></p>
-        <p class="cd-docs_note"><code>deepseek-v4.1-flash</code></p>
-        <table class="volt-table">
-          <thead>
-            <tr>
-              <th data-i18n="docs.cache.col.line">項目</th>
-              <th data-i18n="docs.cache.col.oursPeak">我們·高峰 / 1M</th>
-              <th data-i18n="docs.cache.col.oursOff">我們·離峰 / 1M</th>
-              <th data-i18n="docs.cache.col.peak">官方高峰 / 1M</th>
-              <th data-i18n="docs.cache.col.off">官方離峰 / 1M</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td data-i18n="docs.cache.miss">輸入（未命中）</td>
-              <td class="cd-price" data-cd-price="ours.peak.miss">$0.15</td>
-              <td class="cd-price" data-cd-price="ours.offpeak.miss">$0.075</td>
-              <td data-cd-price="peak.miss">$0.30</td>
-              <td data-cd-price="official.offpeak.miss">$0.15</td>
-            </tr>
-            <tr>
-              <td data-i18n="docs.cache.hit">輸入（快取命中）</td>
-              <td class="cd-price" data-cd-price="ours.peak.hit">$0.003</td>
-              <td class="cd-price" data-cd-price="ours.offpeak.hit">$0.0015</td>
-              <td data-cd-price="peak.hit">$0.006</td>
-              <td data-cd-price="official.offpeak.hit">$0.003</td>
-            </tr>
-            <tr>
-              <td data-i18n="docs.cache.out">輸出</td>
-              <td class="cd-price" data-cd-price="ours.peak.out">$0.60</td>
-              <td class="cd-price" data-cd-price="ours.offpeak.out">$0.30</td>
-              <td data-cd-price="peak.out">$1.20</td>
-              <td data-cd-price="official.offpeak.out">$0.60</td>
-            </tr>
-          </tbody>
-        </table>
-        <div class="cd-docs_raise" id="kimi-pricing">
-          <h3><code>kimi-k3.2-flash</code></h3>
-          <p data-i18n="docs.kimi.price">kimi-k3.2-flash 全日同一價格，不區分高峰與離峰。</p>
-          <table class="volt-table">
-            <thead>
-              <tr>
-                <th data-i18n="docs.cache.col.line">項目</th>
-                <th data-i18n="docs.kimi.col">全日 / 1M</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td data-i18n="docs.cache.miss">輸入（未命中）</td>
-                <td class="cd-price" data-cd-price="kimi.miss">$0.15</td>
-              </tr>
-              <tr>
-                <td data-i18n="docs.cache.hit">輸入（快取命中）</td>
-                <td class="cd-price" data-cd-price="kimi.hit">$0.003</td>
-              </tr>
-              <tr>
-                <td data-i18n="docs.cache.out">輸出</td>
-                <td class="cd-price" data-cd-price="kimi.out">$0.60</td>
-              </tr>
-            </tbody>
-          </table>
-          <p class="cd-docs_note" data-i18n="docs.kimi.caps">支援文字與圖像輸入、串流輸出及工具呼叫，僅提供 /v1/chat/completions。</p>
-          <p class="cd-docs_note" data-i18n="docs.kimi.limits">kimi-k3.2-flash 的上下文預算為 232,000 tokens，單次輸出上限為 32,000 tokens。max_tokens 超過上限時會自動調降為 32,000。</p>
-          <p class="cd-docs_note" data-i18n="docs.kimi.params">n、logprobs、top_logprobs、thinking 與 enable_thinking 會被忽略，並列於回應標頭 x-cd-ignored-params。response_format 的 json_schema 與其他不支援的參數回傳 400 unsupported_parameter；輸入過長回傳 400 context_length_exceeded。</p>
-        </div>
-        <p class="cd-docs_note" data-i18n="docs.cache.hook" data-i18n-mode="html">
-          活動「命中完全不計費」開啟時，快取命中輸入免計費；未命中與輸出照常。活動結束後，命中輸入恢復為表列價格。
-        </p>
-        <div class="cd-docs_raise" id="cache-raise">
-          <h3 data-i18n="docs.cache.raise.title">如何提高快取命中</h3>
-          <p data-i18n="docs.cache.raise.lead" data-i18n-mode="html">
-            真實命中率 = <code>prompt_cache_hit_tokens ÷ (hit + miss)</code>。控制台顯示同一公式；不虛構命中。
+        <section class="cd-docs-section" id="cache">
+          <h2 data-i18n="docs.cache.title">快取命中計費</h2>
+          <p data-i18n="docs.cache.body">
+            約官方一半價（高峰／離峰同比例）。下表為完整對照。快取命中輸入單獨計價；穩定長前綴較易命中。
           </p>
-          <ol class="cd-docs_raise_list">
-            <li data-i18n="docs.cache.raise.1">把穩定的 system、工具定義、RAG／長文前綴放在最前面。</li>
-            <li data-i18n="docs.cache.raise.2">把會變的使用者問題、時間戳、請求 id 放在最後。</li>
-            <li data-i18n="docs.cache.raise.3">多輪對話只追加歷史，不要改寫先前輪次，也不要在 system 寫「現在＝…」。</li>
-            <li data-i18n="docs.cache.raise.4">長文問答：前 1–2 題常較弱；同一文件前綴重複使用後命中會上來。</li>
-            <li data-i18n="docs.cache.raise.5" data-i18n-mode="html">讀 <code>usage.prompt_cache_hit_tokens</code>／miss；命中率勿用「有命中的呼叫次數 ÷ 呼叫」代替。</li>
-          </ol>
-          <p class="cd-docs_note" data-i18n="docs.cache.raise.note">
-            快取為盡力而為，不保證固定命中率。主機 TTL 與上游帳號隔離都會影響。
+          <p class="cd-docs-note" data-i18n="docs.cache.schedule">
+            高峰時段（UTC，與 DeepSeek 相同）：週一至五 01:00–04:00、06:00–10:00。週末與中國法定節假日全日離峰。
           </p>
-        </div>
-        <div class="cd-docs_actions">
-          <a class="is-solid" href="/console/" data-i18n="docs.cta.console">開啟控制台</a>
-          <a class="is-ghost" href="/" data-i18n="docs.cta.home">回到首頁</a>
-        </div>
-      </section>
+          <p class="cd-docs-note" data-cd-promo-hitfree hidden></p>
+          <h3><code>deepseek-v4.1-flash</code></h3>
+          <div class="cd-table-wrap">
+            <table class="cd-table">
+              <thead>
+                <tr>
+                  <th scope="col" data-i18n="docs.cache.col.line">項目</th>
+                  <th scope="col" data-i18n="docs.cache.col.oursPeak">我們·高峰 / 1M</th>
+                  <th scope="col" data-i18n="docs.cache.col.oursOff">我們·離峰 / 1M</th>
+                  <th scope="col" data-i18n="docs.cache.col.peak">官方高峰 / 1M</th>
+                  <th scope="col" data-i18n="docs.cache.col.off">官方離峰 / 1M</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td data-i18n="docs.cache.miss">輸入（未命中）</td>
+                  <td class="is-ours" data-cd-price="ours.peak.miss">$0.15</td>
+                  <td class="is-ours" data-cd-price="ours.offpeak.miss">$0.075</td>
+                  <td class="is-muted" data-cd-price="peak.miss">$0.30</td>
+                  <td class="is-muted" data-cd-price="official.offpeak.miss">$0.15</td>
+                </tr>
+                <tr>
+                  <td data-i18n="docs.cache.hit">輸入（快取命中）</td>
+                  <td class="is-ours" data-cd-price="ours.peak.hit">$0.003</td>
+                  <td class="is-ours" data-cd-price="ours.offpeak.hit">$0.0015</td>
+                  <td class="is-muted" data-cd-price="peak.hit">$0.006</td>
+                  <td class="is-muted" data-cd-price="official.offpeak.hit">$0.003</td>
+                </tr>
+                <tr>
+                  <td data-i18n="docs.cache.out">輸出</td>
+                  <td class="is-ours" data-cd-price="ours.peak.out">$0.60</td>
+                  <td class="is-ours" data-cd-price="ours.offpeak.out">$0.30</td>
+                  <td class="is-muted" data-cd-price="peak.out">$1.20</td>
+                  <td class="is-muted" data-cd-price="official.offpeak.out">$0.60</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
 
-      <section class="cd-docs_section" id="deep">
-        <h2 data-i18n="docs.deep.title">Deep 額度</h2>
-        <p data-i18n="docs.deep.body" data-i18n-mode="html">
-          控制台餘額、金鑰額度與儲值都以 <strong>Deep</strong> 顯示。<strong>1 Deep = $0.1</strong> New API 帳本（僅顯示層；Deep = USD × 10）。固定參考匯率：<strong>0.67 CNY = 1 Deep</strong>。公開定價卡維持 USD；兌換／儲值在控制台以 Deep 顯示。
-        </p>
-        <p class="cd-docs_note" data-i18n="docs.deep.packs">
-          Deep 包（CNY）：10→¥7.8 · 30→¥20 · 50→¥33.5 · 100→¥66 · 500→¥330。Stripe Checkout 收 HKD = deep×0.1×1.03×7.8（例：10 Deep → HK$8.03；信用卡／微信）。例：$5 餘額顯示為 50 Deep。
-        </p>
-        <div class="cd-docs_actions">
-          <a class="is-lime" href="/console/" data-i18n="docs.cta.console">開啟控制台</a>
-          <a class="is-ghost" href="/" data-i18n="docs.cta.home">回到首頁</a>
-        </div>
-      </section>
+          <div class="cd-docs-raise" id="kimi-pricing">
+            <h3><code>kimi-k3.2-flash</code></h3>
+            <p data-i18n="docs.kimi.price">kimi-k3.2-flash 全日同一價格，不區分高峰與離峰。</p>
+            <div class="cd-table-wrap">
+              <table class="cd-table">
+                <thead>
+                  <tr>
+                    <th scope="col" data-i18n="docs.cache.col.line">項目</th>
+                    <th scope="col" data-i18n="docs.kimi.col">全日 / 1M</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td data-i18n="docs.cache.miss">輸入（未命中）</td>
+                    <td class="is-ours" data-cd-price="kimi.miss">$0.15</td>
+                  </tr>
+                  <tr>
+                    <td data-i18n="docs.cache.hit">輸入（快取命中）</td>
+                    <td class="is-ours" data-cd-price="kimi.hit">$0.003</td>
+                  </tr>
+                  <tr>
+                    <td data-i18n="docs.cache.out">輸出</td>
+                    <td class="is-ours" data-cd-price="kimi.out">$0.60</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="cd-docs-note" data-i18n="docs.kimi.caps">支援文字與圖像輸入、串流輸出及工具呼叫，僅提供 /v1/chat/completions。</p>
+            <p class="cd-docs-note" data-i18n="docs.kimi.limits">kimi-k3.2-flash 的上下文預算為 232,000 tokens，單次輸出上限為 32,000 tokens。max_tokens 超過上限時會自動調降為 32,000。</p>
+            <p class="cd-docs-note" data-i18n="docs.kimi.params">n、logprobs、top_logprobs、thinking 與 enable_thinking 會被忽略，並列於回應標頭 x-cd-ignored-params。response_format 的 json_schema 與其他不支援的參數回傳 400 unsupported_parameter；輸入過長回傳 400 context_length_exceeded。</p>
+          </div>
 
+          <p class="cd-docs-note" data-i18n="docs.cache.hook" data-i18n-mode="html">
+            活動「命中完全不計費」開啟時，快取命中輸入免計費；未命中與輸出照常。活動結束後，命中輸入恢復為表列價格。
+          </p>
 
-      <section class="cd-docs_section" id="errors">
-        <h2 data-i18n="docs.errors.title">常見錯誤</h2>
-        <p data-i18n="docs.errors.body">401：檢查 Bearer token。403：額度不足或未驗證 Email。429：請稍後重試。5xx：見 Status。模型名接受 deepseek-v4.1-flash 與 kimi-k3.2-flash。</p>
-        <ul>
-          <li><code>invalid_api_key</code> — 金鑰錯誤或已撤銷</li>
-          <li><code>insufficient_quota</code> — Deep 不足，請儲值</li>
-          <li><code>model_not_found</code> — 請改用 <code>deepseek-v4.1-flash</code> 或 <code>kimi-k3.2-flash</code></li>
-        </ul>
-      </section>
-      <section class="cd-docs_section" id="limits">
-        <h2 data-i18n="docs.limits.title">額度與限制</h2>
-        <p data-i18n="docs.limits.body">每枚金鑰可設定 Deep 總額度。並發與速率以閘道為準；長任務請保留重試。控制台延遲色帶：綠 ≤50s、橙 51–90s、紅 ≥91s。</p>
-      </section>
-      <section class="cd-docs_section" id="billing">
-        <h2 data-i18n="docs.billing.title">計費說明</h2>
-        <p data-i18n="docs.billing.body">輸入未命中／命中／輸出分開計價；標準檔約官方一半（高峰與離峰同比例）。控制台可支付寶或 Stripe Checkout 儲值 Deep 包；Stripe 結帳含 +3%。完整美元表見上方快取命中一節。</p>
-        <p class="cd-docs_note"><a href="/pricing/">定價頁</a> · <a href="/console/">控制台儲值</a></p>
-      </section>
+          <div class="cd-docs-raise" id="cache-raise">
+            <h3 data-i18n="docs.cache.raise.title">如何提高快取命中</h3>
+            <p data-i18n="docs.cache.raise.lead" data-i18n-mode="html">
+              真實命中率 = <code>prompt_cache_hit_tokens ÷ (hit + miss)</code>。控制台顯示同一公式；不虛構命中。
+            </p>
+            <ol>
+              <li data-i18n="docs.cache.raise.1">把穩定的 system、工具定義、RAG／長文前綴放在最前面。</li>
+              <li data-i18n="docs.cache.raise.2">把會變的使用者問題、時間戳、請求 id 放在最後。</li>
+              <li data-i18n="docs.cache.raise.3">多輪對話只追加歷史，不要改寫先前輪次，也不要在 system 寫「現在＝…」。</li>
+              <li data-i18n="docs.cache.raise.4">長文問答：前 1–2 題常較弱；同一文件前綴重複使用後命中會上來。</li>
+              <li data-i18n="docs.cache.raise.5" data-i18n-mode="html">讀 <code>usage.prompt_cache_hit_tokens</code>／miss；命中率勿用「有命中的呼叫次數 ÷ 呼叫」代替。</li>
+            </ol>
+            <p class="cd-docs-note" data-i18n="docs.cache.raise.note">
+              快取為盡力而為，不保證固定命中率。主機 TTL 與上游帳號隔離都會影響。
+            </p>
+          </div>
 
-      <section class="cd-docs_section" id="pay">
-        <h2 data-i18n="docs.pay.title">儲值（支付寶／Stripe）</h2>
-        <p data-i18n="docs.pay.body">可在控制台用支付寶或 Stripe Checkout 儲值 Deep；Stripe 結帳金額含 +3%。</p>
-        <div class="cd-docs_actions">
-          <a class="is-lime" href="/console/" data-i18n="docs.cta.console">開啟控制台</a>
-          <a class="is-ghost" href="/status/" data-i18n="docs.cta.status">服務狀態</a>
-        </div>
-      </section>
+          <div class="cd-docs-actions">
+            <a class="cd-btn cd-btn--primary" href="/console/" data-i18n="docs.cta.console">開啟控制台</a>
+            <a class="cd-btn cd-btn--ghost" href="/" data-i18n="docs.cta.home">回到首頁</a>
+          </div>
+        </section>
+
+        <section class="cd-docs-section" id="deep">
+          <h2 data-i18n="docs.deep.title">Deep 額度</h2>
+          <p data-i18n="docs.deep.body" data-i18n-mode="html">
+            控制台餘額、金鑰額度與儲值都以 <strong>Deep</strong> 顯示。<strong>1 Deep = $0.1</strong> New API 帳本（僅顯示層；Deep = USD × 10）。固定參考匯率：<strong>0.67 CNY = 1 Deep</strong>。公開定價卡維持 USD；兌換／儲值在控制台以 Deep 顯示。
+          </p>
+          <p class="cd-docs-note" data-i18n="docs.deep.packs">
+            Deep 包（CNY）：10→¥7.8 · 30→¥20 · 50→¥33.5 · 100→¥66 · 500→¥330。Stripe Checkout 收 HKD = deep×0.1×1.03×7.8（例：10 Deep → HK$8.03；信用卡／微信）。例：$5 餘額顯示為 50 Deep。
+          </p>
+          <div class="cd-docs-actions">
+            <a class="cd-btn cd-btn--primary" href="/console/" data-i18n="docs.cta.console">開啟控制台</a>
+            <a class="cd-btn cd-btn--ghost" href="/" data-i18n="docs.cta.home">回到首頁</a>
+          </div>
+        </section>
+
+        <section class="cd-docs-section" id="errors">
+          <h2 data-i18n="docs.errors.title">常見錯誤</h2>
+          <p data-i18n="docs.errors.body" data-i18n-mode="html">401：檢查 Bearer token。403：額度不足或未驗證 Email。429：請稍後重試。5xx：見 Status。模型名接受 deepseek-v4.1-flash 與 kimi-k3.2-flash。</p>
+          <ul>
+            <li><code>invalid_api_key</code> — 金鑰錯誤或已撤銷</li>
+            <li><code>insufficient_quota</code> — Deep 不足，請儲值</li>
+            <li><code>model_not_found</code> — 請改用 <code>deepseek-v4.1-flash</code> 或 <code>kimi-k3.2-flash</code></li>
+          </ul>
+        </section>
+
+        <section class="cd-docs-section" id="limits">
+          <h2 data-i18n="docs.limits.title">額度與限制</h2>
+          <p data-i18n="docs.limits.body">每枚金鑰可設定 Deep 總額度。並發與速率以閘道為準；長任務請保留重試。控制台延遲色帶：綠 ≤50s、橙 51–90s、紅 ≥91s。</p>
+        </section>
+
+        <section class="cd-docs-section" id="billing">
+          <h2 data-i18n="docs.billing.title">計費說明</h2>
+          <p data-i18n="docs.billing.body">輸入未命中／命中／輸出分開計價；標準檔約官方一半（高峰與離峰同比例）。控制台可支付寶或 Stripe Checkout 儲值 Deep 包；Stripe 結帳含 +3%。完整美元表見上方快取命中一節。</p>
+          <p class="cd-docs-note"><a href="/pricing/">定價頁</a> · <a href="/console/">控制台儲值</a></p>
+        </section>
+
+        <section class="cd-docs-section" id="pay">
+          <h2 data-i18n="docs.pay.title">儲值（支付寶／Stripe）</h2>
+          <p data-i18n="docs.pay.body">可在控制台用支付寶或 Stripe Checkout 儲值 Deep；Stripe 結帳金額含 +3%。</p>
+          <div class="cd-docs-actions">
+            <a class="cd-btn cd-btn--primary" href="/console/" data-i18n="docs.cta.console">開啟控制台</a>
+            <a class="cd-btn cd-btn--ghost" href="/status/" data-i18n="docs.cta.status">服務狀態</a>
+          </div>
+        </section>
+      </div>
     </div>
+  </main>
 
-    <script type="module">
-      const tabs = [...document.querySelectorAll("#docsTabs a")];
-      const codeTabs = [...document.querySelectorAll(".cd-docs_code-tabs button")];
-      const panels = {
-        curl: document.getElementById("curl"),
-        python: document.getElementById("python"),
-        js: document.getElementById("js"),
-      };
+  <footer class="cd-outro cd-docs-outro">
+    <div class="cd-wrap">
+      <div class="cd-foot-meta" style="margin-top:0;border-top:0;padding-top:0">
+        <div>© 2026 CacheDeep · <a href="mailto:CacheDeep@outlook.com">CacheDeep@outlook.com</a></div>
+        <div class="cd-foot-links">
+          <a href="/" data-next-i18n="nav.home">總覽</a>
+          <a href="/docs/#models" data-next-i18n="foot.models">模型列表</a>
+          <a href="/pricing/" data-next-i18n="foot.pricing">定價表</a>
+          <a href="/status/" data-next-i18n="foot.status">即時狀態</a>
+          <a href="/deepselect/" data-next-i18n="foot.deepselect">DeepSelect</a>
+          <a href="/privacy/" data-next-i18n="foot.privacy">隱私權</a>
+          <a href="/terms/" data-next-i18n="foot.terms">條款</a>
+        </div>
+      </div>
+    </div>
+  </footer>
 
-      function setActiveAnchor(id) {
-        tabs.forEach((a) => {
-          const on = a.getAttribute("href") === `#${id}`;
-          a.classList.toggle("is-active", on);
-        });
-      }
+  <div class="cd-corner-bar">
+    <button class="cd-cmd-trigger" type="button" id="cdCmdTrigger" aria-haspopup="dialog" aria-controls="cdCmdDialog">
+      <span class="cd-cmd-trigger__plus" aria-hidden="true">+</span>
+      <span data-next-i18n="cmd.trigger">快速指令</span>
+      <kbd>CTRL K</kbd>
+    </button>
+    <div class="cd-clock" aria-live="polite">
+      <span class="cd-clock__dot is-offpeak" id="cdClockDot" aria-hidden="true"></span>
+      <span id="cdClockTime">HKT --:--</span>
+      <span class="cd-clock__mode" id="cdClockMode">離峰 · 0.5× 官方</span>
+    </div>
+  </div>
 
-      function showCode(name) {
-        Object.entries(panels).forEach(([key, el]) => {
-          if (!el) return;
-          el.hidden = key !== name;
-        });
-        codeTabs.forEach((btn) => {
-          btn.classList.toggle("is-active", btn.dataset.panel === name);
-          btn.setAttribute("aria-selected", btn.dataset.panel === name ? "true" : "false");
-        });
-        setActiveAnchor(name === "js" ? "js" : name);
-      }
+  <dialog class="cd-cmd-dialog" id="cdCmdDialog" aria-labelledby="cdCmdTitle">
+    <div class="cd-cmd-head">
+      <span id="cdCmdTitle" data-next-i18n="cmd.title">開發者快速指令</span>
+      <button class="cd-cmd-close" type="button" id="cdCmdClose">ESC</button>
+    </div>
+    <div class="cd-cmd-search">
+      <span class="cd-mono" style="color:var(--accent)">&gt;</span>
+      <input type="search" id="cdCmdInput" autocomplete="off" placeholder="搜尋指令、模型或頁面…" data-next-i18n="cmd.placeholder" data-next-mode="placeholder" />
+    </div>
+    <ul class="cd-cmd-list" id="cdCmdList"></ul>
+    <div class="cd-cmd-foot">
+      <span data-next-i18n="cmd.footLeft">ESC 關閉 · ↑↓ 切換</span>
+      <span data-next-i18n="cmd.footRight">api.cachedeep.com/v1</span>
+    </div>
+  </dialog>
 
+  <script type="module" src="/volt/site-announce.js?v=passes-01"></script>
+  <script type="module" src="/volt/pricing-boot.js?v=passes-01"></script>
+  <script type="module" src="/volt/cd-next-shell.js?v=v6-02"></script>
+  <script type="module">
+    import { getLang, t, onLangChange } from "/volt/i18n.js?v=passes-01";
+    import { copyToClipboard } from "/volt/cd-next-shell.js?v=v6-02";
+
+    function applyDocsI18n(lang) {
+      document.querySelectorAll("[data-i18n]").forEach((el) => {
+        const key = el.getAttribute("data-i18n");
+        if (!key) return;
+        const val = t(key, undefined, lang);
+        if (!val || val === key) return;
+        if (el.getAttribute("data-i18n-mode") === "html") el.innerHTML = val;
+        else el.textContent = val;
+      });
+    }
+
+    applyDocsI18n(getLang());
+    onLangChange((lang) => applyDocsI18n(lang));
+
+    // Wire copy buttons
+    document.querySelectorAll("[data-copy-btn]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const targetId = btn.getAttribute("data-copy-target");
+        let text = "";
+        if (targetId) {
+          text = document.getElementById(targetId)?.textContent?.trim() || "";
+        } else {
+          const box = btn.closest(".cd-docs-code-box");
+          text = box?.querySelector("pre")?.textContent?.trim() || "";
+        }
+        if (text) copyToClipboard(text, btn);
+      });
+    });
+
+    // TOC & code panel switcher
+    const tabs = [...document.querySelectorAll("#docsTabs a")];
+    const codeTabs = [...document.querySelectorAll("[data-panel]")];
+    const panels = {
+      curl: document.getElementById("curl"),
+      python: document.getElementById("python"),
+      js: document.getElementById("js"),
+    };
+
+    function setActiveAnchor(id) {
       tabs.forEach((a) => {
-        a.addEventListener("click", (e) => {
-          const id = (a.getAttribute("href") || "").slice(1);
-          if (!id) return;
-          if (id === "curl" || id === "python" || id === "js") {
-            e.preventDefault();
-            showCode(id);
-            document.getElementById("examples")?.scrollIntoView({ behavior: "smooth", block: "start" });
-            history.replaceState(null, "", `#${id}`);
-            return;
-          }
-          setActiveAnchor(id);
-        });
+        a.classList.toggle("is-active", a.getAttribute("href") === `#${id}`);
       });
+    }
 
+    function showCode(name) {
+      Object.entries(panels).forEach(([key, el]) => {
+        if (!el) return;
+        el.hidden = key !== name;
+      });
       codeTabs.forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const name = btn.dataset.panel;
-          if (!name) return;
-          showCode(name);
-          history.replaceState(null, "", `#${name}`);
+        const on = btn.dataset.panel === name;
+        btn.classList.toggle("is-active", on);
+        btn.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      setActiveAnchor(name);
+    }
+
+    tabs.forEach((a) => {
+      a.addEventListener("click", (e) => {
+        const id = (a.getAttribute("href") || "").slice(1);
+        if (!id) return;
+        if (id === "curl" || id === "python" || id === "js") {
+          e.preventDefault();
+          showCode(id);
+          document.getElementById("examples")?.scrollIntoView({ behavior: "smooth", block: "start" });
+          history.replaceState(null, "", `#${id}`);
+          return;
+        }
+        setActiveAnchor(id);
+      });
+    });
+
+    codeTabs.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const name = btn.dataset.panel;
+        if (!name) return;
+        showCode(name);
+        history.replaceState(null, "", `#${name}`);
+      });
+    });
+
+    const docsModelBtns = [...document.querySelectorAll("[data-docs-model]")];
+    const docsKimiNote = document.getElementById("docsKimiExampleNote");
+    docsModelBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const model = btn.dataset.docsModel || "deepseek-v4.1-flash";
+        document.querySelectorAll("[data-docs-model-val]").forEach((el) => {
+          el.textContent = model;
         });
-      });
-
-      const docsModelBtns = [...document.querySelectorAll("[data-docs-model]")];
-      const docsKimiNote = document.getElementById("docsKimiExampleNote");
-      docsModelBtns.forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const model = btn.dataset.docsModel || "deepseek-v4.1-flash";
-          document.querySelectorAll("[data-docs-model-val]").forEach((el) => {
-            el.textContent = model;
-          });
-          docsModelBtns.forEach((b) => {
-            const on = b.dataset.docsModel === model;
-            b.classList.toggle("is-active", on);
-            b.setAttribute("aria-pressed", on ? "true" : "false");
-          });
-          if (docsKimiNote) docsKimiNote.hidden = model !== "kimi-k3.2-flash";
+        docsModelBtns.forEach((b) => {
+          const on = b.dataset.docsModel === model;
+          b.classList.toggle("is-active", on);
+          b.setAttribute("aria-pressed", on ? "true" : "false");
         });
+        if (docsKimiNote) docsKimiNote.hidden = model !== "kimi-k3.2-flash";
       });
+    });
 
-      const hash = (location.hash || "#start").slice(1);
-      if (hash === "curl" || hash === "python" || hash === "js") showCode(hash);
-      else if (hash) setActiveAnchor(hash);
+    const hash = (location.hash || "#start").slice(1);
+    if (hash === "curl" || hash === "python" || hash === "js") showCode(hash);
+    else if (hash) setActiveAnchor(hash);
 
-      const observer = new IntersectionObserver(
-        (entries) => {
-          const visible = entries
-            .filter((en) => en.isIntersecting)
-            .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
-          if (!visible?.target?.id) return;
-          const id = visible.target.id;
-          if (id === "examples") return;
-          if (["curl", "python", "js"].includes(location.hash.slice(1))) return;
-          setActiveAnchor(id);
-        },
-        { rootMargin: "-20% 0px -55% 0px", threshold: [0.2, 0.5] }
-      );
-      ["start", "models", "dsh", "opencode", "workbuddy", "base", "auth", "examples", "cache", "deep", "errors", "limits", "billing", "pay"].forEach((id) => {
-        const el = document.getElementById(id);
-        if (el) observer.observe(el);
-      });
-    </script>
-  </body>
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((en) => en.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+        if (!visible?.target?.id) return;
+        const id = visible.target.id;
+        if (id === "examples") return;
+        if (["curl", "python", "js"].includes(location.hash.slice(1))) return;
+        setActiveAnchor(id);
+      },
+      { rootMargin: "-20% 0px -55% 0px", threshold: [0.2, 0.5] }
+    );
+    ["start", "models", "dsh", "opencode", "workbuddy", "base", "auth", "examples", "cache", "deep", "errors", "limits", "billing", "pay"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) observer.observe(el);
+    });
+  </script>
+</body>
 </html>

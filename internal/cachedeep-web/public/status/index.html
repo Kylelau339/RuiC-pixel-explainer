@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant" data-brand="CacheDeep" data-stamp="v2-status-02" data-cd-theme="dark" data-cd-page="status" data-cd-lang-owner="next">
+<html lang="zh-Hant" data-brand="CacheDeep" data-stamp="v6-status-01" data-cd-theme="dark" data-cd-page="status" data-cd-lang-owner="next">
   <head>
     <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-M3LJ8TJK"></script>
     <script>
@@ -12,27 +12,27 @@
     <meta name="theme-color" content="#0b0d0c" />
     <title>CacheDeep · 服務狀態｜deepseek-v4.1-flash、kimi-k3.2-flash</title>
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
-    <meta name="description" content="CacheDeep 服務狀態：deepseek-v4.1-flash 與 kimi-k3.2-flash 即時健康檢查與近 90 日可用性。開啟本頁本身不算通過。" />
+    <meta name="description" content="CacheDeep 服務狀態：deepseek-v4.1-flash 與 kimi-k3.2-flash 即時健康檢查、近 90 日可用性與公開價格對照。開啟本頁本身不算通過。" />
     <link rel="canonical" href="https://cachedeep.com/status/" />
     <link rel="alternate" hreflang="zh-Hant" href="https://cachedeep.com/status/" />
     <link rel="alternate" hreflang="x-default" href="https://cachedeep.com/status/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="CacheDeep" />
     <meta property="og:title" content="CacheDeep · 服務狀態｜deepseek-v4.1-flash、kimi-k3.2-flash" />
-    <meta property="og:description" content="CacheDeep 服務狀態：deepseek-v4.1-flash 與 kimi-k3.2-flash 即時健康檢查與近 90 日可用性。開啟本頁本身不算通過。" />
+    <meta property="og:description" content="CacheDeep 服務狀態：deepseek-v4.1-flash 與 kimi-k3.2-flash 即時健康檢查、近 90 日可用性與公開價格。" />
     <meta property="og:url" content="https://cachedeep.com/status/" />
     <meta property="og:image" content="https://cachedeep.com/og.jpg?v=api103" />
     <meta property="og:locale" content="zh_Hant" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="CacheDeep · 服務狀態｜deepseek-v4.1-flash、kimi-k3.2-flash" />
-    <meta name="twitter:description" content="CacheDeep 服務狀態：deepseek-v4.1-flash 與 kimi-k3.2-flash 即時健康檢查與近 90 日可用性。" />
+    <meta name="twitter:title" content="CacheDeep · 服務狀態" />
+    <meta name="twitter:description" content="即時健康檢查、近 90 日可用性與公開價格。" />
     <meta name="twitter:image" content="https://cachedeep.com/og.jpg?v=api103" />
     <link rel="icon" href="/favicon.svg?v=cd-b1" type="image/svg+xml" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+TC:wght@300;400;500&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
-    <link rel="stylesheet" href="/volt/cd-next.css?v=v4-03" />
+    <link rel="stylesheet" href="/volt/cd-next.css?v=v6-02" />
     <script>
       try {
         var t = localStorage.getItem("cachedeep-next-theme");
@@ -40,8 +40,10 @@
       } catch (e) {}
     </script>
     <script type="module" src="/volt/site-announce.js?v=passes-01"></script>
+    <script type="module" src="/volt/pricing-boot.js?v=passes-01"></script>
     <script type="module" src="/volt/status-page.js?v=od-status-02"></script>
-    <script type="module" src="/volt/cd-next-shell.js?v=v4-04"></script>
+    <script type="module" src="/volt/cd-next-shell.js?v=v6-02"></script>
+    <script type="module" src="/volt/cd-next-app.js?v=v6-02"></script>
   </head>
   <body class="cd-next cd-status">
     <a class="cd-skip" href="#main" data-next-i18n="nav.skip">跳至主要內容</a>
@@ -98,6 +100,7 @@
         <li><a href="/pricing/" data-next-i18n="nav.pricing">定價</a></li>
         <li><a href="/status/" aria-current="page" data-next-i18n="nav.status">狀態</a></li>
         <li><a href="/docs/" data-next-i18n="nav.docs">文件</a></li>
+        <li><a href="/deepselect/" data-next-i18n="foot.deepselect">DeepSelect</a></li>
         <li><a href="/console/?auth=signup" data-next-i18n="foot.console">控制台</a></li>
       </ul>
       <div class="cd-menu-overlay__foot">
@@ -118,7 +121,7 @@
     <main id="main">
       <section class="cd-section cd-section--subhero">
         <div class="cd-wrap">
-          <p class="cd-kicker">LIVE STATUS &amp; PROBES</p>
+          <p class="cd-kicker">LIVE STATUS · PROBES · PRICING</p>
           <div class="cd-status_banner" id="overallBanner" data-overall="none" role="status" aria-live="polite" style="margin-top:20px;margin-bottom:0">
             <h1 id="overallTitle" data-i18n="status.loading.title">載入中…</h1>
             <p id="overallLead" data-i18n="status.loading.lead">正在讀取服務狀態與近 90 日紀錄。</p>
@@ -136,6 +139,7 @@
           <div class="cd-status-card">
             <div class="cd-status-card__top">
               <div class="cd-status-card__id">
+                <span class="cd-model-emblem"><img src="/media/frontend/logo-deepseek.svg" alt="DeepSeek" width="26" height="26" /></span>
                 <span class="cd-status_check" id="modelCheck" data-state="none" aria-hidden="true">
                   <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.2 6.6 11.2 12.5 4.8" /></svg>
                 </span>
@@ -156,11 +160,18 @@
               <li><span class="cd-status_swatch" data-state="none"></span>無資料</li>
             </ul>
             <p class="cd-status_empty" id="emptyNote" hidden data-i18n="status.empty">暫無歷史；檢查後開始記錄。</p>
+            <div class="cd-status-specs">
+              <span><span data-next-i18n="status.spec.offpeak">離峰 / 1M：</span><strong data-cd-price="ours.offpeak.miss">$0.075</strong> / <strong data-cd-price="ours.offpeak.hit">$0.0015</strong> / <strong data-cd-price="ours.offpeak.out">$0.30</strong></span>
+              <span><span data-next-i18n="status.spec.peak">高峰 / 1M：</span><strong data-cd-price="ours.peak.miss">$0.15</strong> / <strong data-cd-price="ours.peak.hit">$0.003</strong> / <strong data-cd-price="ours.peak.out">$0.60</strong></span>
+              <span data-next-i18n="status.spec.dsExtra">雙時段官方半價 · DeepSeek ↔ Kimi 容災備援</span>
+              <a href="/docs/#models" data-next-i18n="status.spec.dsLink">模型規格 →</a>
+            </div>
           </div>
 
           <div class="cd-status-card" id="kimiService">
             <div class="cd-status-card__top">
               <div class="cd-status-card__id">
+                <span class="cd-model-emblem"><img src="/media/frontend/logo-kimi.svg" alt="Kimi" width="26" height="26" /></span>
                 <span class="cd-status_check" id="kimiCheck" data-state="none" aria-hidden="true">
                   <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.2 6.6 11.2 12.5 4.8" /></svg>
                 </span>
@@ -181,6 +192,11 @@
               <li><span class="cd-status_swatch" data-state="none"></span>無資料</li>
             </ul>
             <p class="cd-status_empty" id="kimiEmptyNote" hidden data-i18n="status.empty">暫無歷史；檢查後開始記錄。</p>
+            <div class="cd-status-specs">
+              <span><span data-next-i18n="status.spec.kimiFlat">全日固定 / 1M：</span><strong data-cd-price="kimi.miss">$0.15</strong> / <strong data-cd-price="kimi.hit">$0.003</strong> / <strong data-cd-price="kimi.out">$0.60</strong></span>
+              <span data-next-i18n="status.spec.kimiExtra">232K 上下文 · 32K 輸出 · 僅 /v1/chat/completions</span>
+              <a href="/docs/#kimi-pricing" data-next-i18n="status.spec.kimiLink">Kimi 限制與價目 →</a>
+            </div>
           </div>
 
           <div class="cd-status_live">
@@ -192,6 +208,25 @@
             <p class="cd-status_live-ms" id="liveMs" data-i18n="status.live.idle">即時延遲：尚未檢查</p>
           </div>
           <p class="cd-status_note" id="checkNote" data-i18n="status.note">開啟本頁本身不算通過。頁面顯示最近一次真實探測；可選每 10 分鐘或每小時重新讀取。</p>
+
+          <div class="cd-status-overview">
+            <div class="cd-status-card" style="margin:0">
+              <p class="cd-kicker" style="margin-bottom:10px">ENDPOINT</p>
+              <div class="cd-endpoint-box">
+                <code>https://api.cachedeep.com/v1</code>
+                <button class="cd-copy-mini" type="button" data-copy="https://api.cachedeep.com/v1" data-next-i18n="common.copy">複製</button>
+              </div>
+              <p class="cd-table-note" data-next-i18n="status.ep.note" data-next-mode="html">OpenAI 相容 <code>/v1</code> 端點。支援 <code>POST /v1/chat/completions</code>。</p>
+            </div>
+            <div class="cd-status-card" style="margin:0">
+              <p class="cd-kicker" style="margin-bottom:10px">FAILOVER PROTECTION</p>
+              <p class="cd-lead" style="font-size:15px" data-next-i18n="status.fo.body">主模型家族出現嚴重逾時、5xx 或 429 故障並觸發熔斷器時，作為最後一道防線自動嘗試切換另一健康模型家族（DeepSeek ↔ Kimi）維持服務。</p>
+              <div class="cd-status-actions" style="margin-top:14px">
+                <a class="cd-text-link cd-mono" style="font-size:12px" href="/pricing/" data-next-i18n="status.fo.pricing">查看完整定價 →</a>
+                <a class="cd-text-link cd-mono" style="font-size:12px" href="/docs/" data-next-i18n="status.fo.docs">快速開始文件 →</a>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -203,9 +238,8 @@
       </section>
     </main>
 
-    <footer class="cd-outro">
-      <div class="cd-outro__core" aria-hidden="true"></div>
-      <div class="cd-wrap cd-outro__inner">
+    <footer class="cd-outro" style="min-height:auto;padding-block:48px 80px">
+      <div class="cd-wrap">
         <div class="cd-foot-meta" style="margin-top:0;border-top:0;padding-top:0">
           <div>© 2026 CacheDeep · <a href="mailto:CacheDeep@outlook.com">CacheDeep@outlook.com</a></div>
           <div class="cd-foot-links">
@@ -213,6 +247,7 @@
             <a href="/docs/#models" data-next-i18n="foot.models">模型列表</a>
             <a href="/pricing/" data-next-i18n="foot.pricing">定價表</a>
             <a href="/docs/" data-next-i18n="foot.docs">快速開始</a>
+            <a href="/deepselect/" data-next-i18n="foot.deepselect">DeepSelect</a>
             <a href="/privacy/" data-next-i18n="foot.privacy">隱私權</a>
             <a href="/terms/" data-next-i18n="foot.terms">條款</a>
           </div>

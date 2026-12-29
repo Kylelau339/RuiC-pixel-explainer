@@ -6,7 +6,7 @@
  *   - Stage 2 (#cdStageModelsStatus): pinned 100svh, Models 3D horizontal glide -> Status Track Record (continuous)
  *   - Below Stage 2: Pricing + Quickstart/FAQ + Outro in smooth Lenis vertical flow
  */
-import { copyToClipboard, dictFor, getLang } from "./cd-next-shell.js?v=v5-01";
+import { copyToClipboard, dictFor, getLang } from "./cd-next-shell.js?v=v6-02";
 
 const FALLBACK_RATES = {
   "deepseek-v4.1-flash": {
@@ -540,7 +540,12 @@ function initCinemaStages() {
   // Fallback mobile / reduced-motion tab clicks
   if (!hasLib || reduce || !desktop || !stage1 || !stage2) {
     document.querySelectorAll(".cd-ws-tab").forEach((t, idx) => {
-      t.addEventListener("click", () => selectTabVisual(".cd-ws-tab", idx));
+      t.addEventListener("click", () => {
+        selectTabVisual(".cd-ws-tab", idx);
+        document.querySelectorAll(".cd-arch-focus-stack > .cd-arch-focus").forEach((ch, i) => {
+          ch.hidden = i !== idx;
+        });
+      });
     });
     document.querySelectorAll(".cd-track-btn").forEach((t, idx) => {
       t.addEventListener("click", () => {
@@ -602,21 +607,21 @@ function initCinemaStages() {
      --------------------------------------------------------- */
   const heroLayer = stage1.querySelector(".cd-stage-layer--hero");
   const archLayer = stage1.querySelector(".cd-stage-layer--arch");
-  const archRail = document.getElementById("cdArchRail");
+  const archChapters = Array.from(stage1.querySelectorAll(".cd-arch-focus-stack > .cd-arch-focus"));
   const archPinBar = document.querySelector("#cdArchPinBar span");
 
   const st1 = gsap.timeline({
     scrollTrigger: {
       trigger: stage1,
-      start: "top 68px",
-      end: "+=2400",
+      start: "top 72px",
+      end: "+=2500",
       pin: true,
-      scrub: 0.55,
+      scrub: 0.5,
       anticipatePin: 1,
       snap: {
         snapTo: [0, 0.32, 0.66, 1],
-        duration: { min: 0.32, max: 0.68 },
-        delay: 0.12,
+        duration: { min: 0.3, max: 0.65 },
+        delay: 0.14,
         ease: "power2.inOut",
       },
       onUpdate: (self) => {
@@ -627,12 +632,15 @@ function initCinemaStages() {
         if (archLayer) archLayer.style.pointerEvents = heroOn ? "none" : "auto";
         if (p >= 0.2) {
           const ap = (p - 0.2) / 0.8;
-          selectTabVisual(".cd-ws-tab", ap < 0.34 ? 0 : ap < 0.68 ? 1 : 2);
+          const idx = ap < 0.34 ? 0 : ap < 0.68 ? 1 : 2;
+          selectTabVisual(".cd-ws-tab", idx);
+          archChapters.forEach((ch, i) => {
+            ch.style.pointerEvents = i === idx ? "auto" : "none";
+          });
         }
-        // Word-by-word illumination inside Architecture statement
         const n = cachedLitWords.length;
         if (n) {
-          const litP = Math.max(0, Math.min(1, (p - 0.12) / 0.32));
+          const litP = Math.max(0, Math.min(1, (p - 0.1) / 0.28));
           for (let i = 0; i < n; i++) {
             const lit = Math.max(0.18, Math.min(1, (litP - i / n) * 5.5 + 0.18));
             cachedLitWords[i].style.opacity = lit.toFixed(2);
@@ -643,41 +651,46 @@ function initCinemaStages() {
   });
 
   // 0 -> 0.22: Hero fades up/out inside fixed frame, Architecture enters smoothly
-  st1.to(heroLayer, { opacity: 0, y: -38, scale: 0.98, duration: 0.22, ease: "power2.out" }, 0);
+  st1.to(heroLayer, { opacity: 0, y: -38, scale: 0.985, duration: 0.22, ease: "power2.out" }, 0);
   st1.fromTo(archLayer, { opacity: 0, y: 34 }, { opacity: 1, y: 0, duration: 0.22, ease: "power2.out" }, 0.08);
-  // 0.24 -> 1.0: Continuous horizontal glide across the 3 schematic slides
-  if (archRail) {
-    st1.to(archRail, { xPercent: -66.6666, duration: 0.76, ease: "none" }, 0.24);
+  // ONE clean focused chapter at a time (01 -> 02 -> 03)
+  if (archChapters.length === 3) {
+    gsap.set(archChapters[0], { opacity: 1, y: 0 });
+    gsap.set([archChapters[1], archChapters[2]], { opacity: 0, y: 26 });
+    st1.to(archChapters[0], { opacity: 0, y: -24, duration: 0.12 }, 0.42);
+    st1.to(archChapters[1], { opacity: 1, y: 0, duration: 0.12 }, 0.46);
+    st1.to(archChapters[1], { opacity: 0, y: -24, duration: 0.12 }, 0.74);
+    st1.to(archChapters[2], { opacity: 1, y: 0, duration: 0.12 }, 0.78);
   }
   if (archPinBar) {
     st1.fromTo(archPinBar, { scaleX: 0 }, { scaleX: 1, duration: 0.76, ease: "none" }, 0.24);
   }
 
   /* ---------------------------------------------------------
-     STAGE 2: Pinned 100svh — Models Glide -> Status Track Record
-     Continuous scrub (NO snap), mirrors Pin-Spacer #1 exactly
+     STAGE 2: Pinned 100svh — Models Latest-Drops Glide -> Status Track Record
+     Continuous scrub (NO snap), mirrors Carmelo Pin-Spacer #1
      --------------------------------------------------------- */
   const modelsLayer = stage2.querySelector(".cd-stage-layer--models");
-  const modelsGrid = stage2.querySelector(".cd-models-grid");
+  const dropsTrack = document.getElementById("cdDropsTrack");
   const statusLayer = stage2.querySelector(".cd-stage-layer--status");
   const statusPanels = Array.from(stage2.querySelectorAll(".cd-track-panel-stack > .cd-track-panel"));
 
   const st2 = gsap.timeline({
     scrollTrigger: {
       trigger: stage2,
-      start: "top 68px",
+      start: "top 72px",
       end: "+=3400",
       pin: true,
-      scrub: 0.65,
+      scrub: 0.6,
       anticipatePin: 1,
       onUpdate: (self) => {
         const p = self.progress;
-        updateRail(p < 0.42 ? 2 : 4);
-        const modOn = p < 0.42;
+        updateRail(p < 0.44 ? 2 : 4);
+        const modOn = p < 0.44;
         if (modelsLayer) modelsLayer.style.pointerEvents = modOn ? "auto" : "none";
         if (statusLayer) statusLayer.style.pointerEvents = modOn ? "none" : "auto";
-        if (p >= 0.42) {
-          const sp = (p - 0.42) / 0.58;
+        if (p >= 0.44) {
+          const sp = (p - 0.44) / 0.56;
           const idx = sp < 0.34 ? 0 : sp < 0.68 ? 1 : 2;
           selectTabVisual(".cd-track-btn", idx);
           statusPanels.forEach((panel, i) => {
@@ -688,18 +701,17 @@ function initCinemaStages() {
     },
   });
 
-  // 0 -> 0.38: Models 3D horizontal arc glide across stage
-  if (modelsGrid) {
+  // 0 -> 0.4: Wide minimal model cards glide right-to-left like Carmelo Latest Drops
+  if (dropsTrack) {
     st2.fromTo(
-      modelsGrid,
-      { xPercent: 8, rotation: -1.6 },
-      { xPercent: -8, rotation: -0.6, duration: 0.38, ease: "none" },
+      dropsTrack,
+      { xPercent: 4, rotation: -1.6 },
+      { xPercent: -34, rotation: -0.9, duration: 0.4, ease: "none" },
       0
     );
   }
-  // 0.36 -> 0.48: Cross-fade in-place Models -> Status Track Record
-  st2.to(modelsLayer, { opacity: 0, y: -32, duration: 0.12, ease: "power2.inOut" }, 0.36);
-  st2.fromTo(statusLayer, { opacity: 0, y: 36 }, { opacity: 1, y: 0, duration: 0.12, ease: "power2.inOut" }, 0.4);
+  st2.to(modelsLayer, { opacity: 0, y: -32, duration: 0.12, ease: "power2.inOut" }, 0.38);
+  st2.fromTo(statusLayer, { opacity: 0, y: 36 }, { opacity: 1, y: 0, duration: 0.12, ease: "power2.inOut" }, 0.42);
 
   // 0.48 -> 1.0: Smooth 3-chapter Track Record cross-fades inside pinned frame
   if (statusPanels.length === 3) {

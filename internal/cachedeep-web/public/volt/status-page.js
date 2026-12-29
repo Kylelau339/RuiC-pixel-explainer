@@ -1,7 +1,7 @@
 /**
  * CacheDeep /status/ — history + probe UI with 简/繁/EN via shared i18n.
  */
-import { t, getLang, onLangChange } from "./i18n.js?v=od-status-01";
+import { t, getLang, onLangChange } from "./i18n.js?v=od-status-02";
 
 const KIMI_MODEL = "kimi-k3.2-flash";
 
@@ -171,9 +171,15 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
     });
   }
 
+  let chosenInterval = null;
   function selectedInterval() {
-    const saved = Number(localStorage.getItem(INTERVAL_KEY));
-    return saved === 60 ? 60 : 10;
+    if (chosenInterval === 10 || chosenInterval === 60) return chosenInterval;
+    try {
+      const saved = Number(localStorage.getItem(INTERVAL_KEY));
+      return saved === 60 ? 60 : 10;
+    } catch {
+      return 10;
+    }
   }
 
   function paintInterval() {
@@ -182,14 +188,17 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
     if (interval60) interval60.setAttribute("aria-pressed", String(n === 60));
     if (interval10) interval10.classList.toggle("od-btn-primary", n === 10);
     if (interval60) interval60.classList.toggle("od-btn-primary", n === 60);
+    interval10?.parentElement?.setAttribute("aria-label", t("status.interval.group"));
   }
 
   function lastRealText(sample) {
     if (!sample) return t("status.live.idle");
-    const when = sample.at ? new Date(sample.at).toLocaleString("zh-HK", { hour12: false, timeZone: "Asia/Hong_Kong" }) : "";
-    const real = sample.completion_ok === true ? "真實請求" : sample.completion_ok === false ? "未完成真實請求" : "探測";
+    const lang = getLang();
+    const locale = lang === "en" ? "en-HK" : lang === "zh-Hans" ? "zh-CN" : "zh-HK";
+    const when = sample.at ? new Date(sample.at).toLocaleString(locale, { hour12: false, timeZone: "Asia/Hong_Kong" }) : "";
+    const kind = sample.completion_ok === true ? t("status.live.kind.real") : sample.completion_ok === false ? t("status.live.kind.incomplete") : t("status.live.kind.probe");
     const ms = sample.ms != null ? `${sample.ms} ms` : "—";
-    return `最近一次${real}：${when} HKT · ${ms} · ${stateLabel(sample.state || "down")}`;
+    return t("status.live.last", { kind, when, ms, state: stateLabel(sample.state || "down") });
   }
 
   function paintLiveSample() {
@@ -311,6 +320,7 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
 
   function repaint() {
     paintStatic();
+    paintInterval();
     if (lastHistory) applyHistory(lastHistory);
     else setOverall(overallBanner.dataset.overall || "none");
     paintLiveSample();
@@ -326,7 +336,12 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
     }, ms);
   }
   function chooseInterval(minutes) {
-    localStorage.setItem(INTERVAL_KEY, String(minutes === 60 ? 60 : 10));
+    chosenInterval = minutes === 60 ? 60 : 10;
+    try {
+      localStorage.setItem(INTERVAL_KEY, String(chosenInterval));
+    } catch {
+      /* private mode can block storage; the choice still applies for this visit */
+    }
     paintInterval();
     armRefresh();
   }

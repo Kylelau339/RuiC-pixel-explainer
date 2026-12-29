@@ -8,6 +8,13 @@ const ms = (v) => (v == null ? "—" : `${int(v)} ms`);
 const RANGES = [["today", "今日"], ["24h", "24 小時"], ["7d", "7 天"], ["30d", "30 天"]];
 
 const PROBE_ERR = { probe_key_missing: "未設定探測金鑰", kimi_gateway_unavailable: "Kimi 閘道無法使用", "fetch failed": "連線失敗" };
+function degradedBanner(latest) {
+  if (!latest || latest.state !== "degraded" || latest.completion_ok !== true) return null;
+  const failed = [latest.gateway_ok === false ? "閘道" : null, latest.status_ok === false ? "狀態介面" : null].filter(Boolean);
+  if (failed.length) return banner("warn", `最近一次真實請求成功，但${failed.join("、")}檢查失敗，所以記為降級。`);
+  if (typeof latest.ms === "number" && latest.ms >= 2500) return banner("warn", `最近一次真實請求成功，但耗時 ${int(latest.ms)} ms，超過 2500 ms，所以記為降級。服務卡片只檢查連線，所以仍可顯示正常。`);
+  return banner("warn", "最近一次真實請求成功，但這次探測記為降級。");
+}
 export function probeError(e) {
   if (!e) return "";
   const m = /^completion_http_(\d+)$/.exec(e);
@@ -32,8 +39,10 @@ export default async function (ctx) {
     ctx.reload();
   };
   const setIntervalMinutes = async (minutes) => {
-    await act("/network/probe-interval", { method: "PUT", body: { intervalMinutes: Number(minutes) } });
-    toast(Number(minutes) === 60 ? "狀態檢查改為每小時一次" : "狀態檢查改為每 10 分鐘一次");
+    const next = Number(minutes) === 60 ? 60 : 10;
+    if (next === (st.intervalMinutes === 60 ? 60 : 10)) return;
+    await act("/network/probe-interval", { method: "PUT", body: { intervalMinutes: next } });
+    toast(next === 60 ? "狀態檢查改為每小時一次" : "狀態檢查改為每 10 分鐘一次");
     ctx.reload();
   };
   const policyForm = () => {
@@ -78,7 +87,7 @@ export default async function (ctx) {
         h("div", { class: "card-b stack", style: { paddingTop: 0 } },
           uptimeBars(st.days),
           st.latest && !st.realCompletion ? banner("warn", "目前的探測沒有包含真實模型請求。") : null,
-          st.latest?.state === "degraded" && st.latest.completion_ok ? banner("warn", `最近一次真實請求成功，但耗時 ${int(st.latest.ms)} ms，超過 2500 ms，所以記為降級。服務卡片只檢查連線，所以仍可顯示正常。`) : null,
+          degradedBanner(st.latest),
           h("div", { class: "row" },
             h("span", {}, "24 小時 ", uptimeText(st.day.uptime)), h("span", {}, "7 天 ", uptimeText(st.week.uptime)),
             st.latest ? [["閘道", st.latest.gateway_ok], ["狀態介面", st.latest.status_ok], ["真實模型請求", st.latest.completion_ok]].filter(([, v]) => v != null).map(([l, v]) => pill(`${l} ${v ? "正常" : "失敗"}`, v ? "ok" : "bad")) : null,

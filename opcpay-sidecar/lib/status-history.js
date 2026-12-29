@@ -23,6 +23,7 @@ export const PROBE_INTERVALS_MS = Object.freeze({
 const DEFAULT_INTERVAL_MS = PROBE_INTERVALS_MS[10];
 
 let timer = null;
+let bootTimer = null;
 let probing = false;
 let lastProbe = null;
 let kimiProbing = null;
@@ -355,6 +356,9 @@ export function setProbeIntervalMinutes(minutes) {
     err.status = 400;
     throw err;
   }
+  if (n === readProbeIntervalMinutes() && timer) {
+    return { interval_minutes: n, interval_ms: PROBE_INTERVALS_MS[n] };
+  }
   ensureDir();
   const tmp = `${schedulePath()}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify({ intervalMinutes: n, updatedAt: new Date().toISOString() }) + "\n", "utf8");
@@ -613,7 +617,7 @@ export function getLastProbe() {
   return lastProbe;
 }
 
-export function startStatusHistoryJob(intervalMs) {
+export function startStatusHistoryJob(intervalMs, { probeSoon = true } = {}) {
   if (timer) return;
   const ms = Math.max(60_000, Number(intervalMs) || readProbeIntervalMs() || DEFAULT_INTERVAL_MS);
   const tick = () => {
@@ -628,17 +632,25 @@ export function startStatusHistoryJob(intervalMs) {
     });
   };
   // First probe shortly after boot so empty history fills quickly.
-  setTimeout(tick, 8_000);
+  // An interval change only reschedules; it does not queue another completion.
+  if (probeSoon) {
+    bootTimer = setTimeout(tick, 8_000);
+    if (typeof bootTimer.unref === "function") bootTimer.unref();
+  }
   timer = setInterval(tick, ms);
   if (typeof timer.unref === "function") timer.unref();
 }
 
 export function restartStatusHistoryJob() {
+  if (bootTimer) {
+    clearTimeout(bootTimer);
+    bootTimer = null;
+  }
   if (timer) {
     clearInterval(timer);
     timer = null;
   }
-  startStatusHistoryJob();
+  startStatusHistoryJob(undefined, { probeSoon: false });
 }
 
 export function getStatusHistoryJobStatus() {

@@ -64,6 +64,12 @@ export function createNetwork({ cfg, ledger, gateway, upstream }) {
     });
   }
 
+  function probeIntervalMinutes() {
+    const saved = readJsonFile(path.join(cfg.statusDir, "probe-schedule.json"), null);
+    const n = Number(saved?.intervalMinutes);
+    return n === 60 ? 60 : 10;
+  }
+
   function status() {
     const list = probes();
     const latest = list[list.length - 1] || null;
@@ -97,10 +103,13 @@ export function createNetwork({ cfg, ledger, gateway, upstream }) {
       } else cur = null;
     }
     const ageSec = latest ? Math.round((now - Date.parse(latest.at)) / 1000) : null;
+    const intervalMinutes = probeIntervalMinutes();
+    const staleAfterSec = intervalMinutes * 60 + 120;
     return {
       latest: latest && { ...latest, error: latest.error ? redact(latest.error) : undefined },
-      state: !latest ? "unknown" : ageSec > 600 ? "stale" : latest.state,
+      state: !latest ? "unknown" : ageSec > staleAfterSec ? "stale" : latest.state,
       ageSec,
+      intervalMinutes,
       realCompletion: latest ? typeof latest.completion_ok === "boolean" : false,
       day: window(864e5),
       week: window(7 * 864e5),

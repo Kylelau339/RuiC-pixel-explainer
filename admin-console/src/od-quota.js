@@ -67,6 +67,8 @@ export function velaEnv(home, scratch) {
     VELA_PROFILE: "prod",
     VELA_INVOCATION_SOURCE: "open-design",
     LANG: "C.UTF-8",
+    SSL_CERT_FILE: "/etc/ssl/certs/ca-certificates.crt",
+    SSL_CERT_DIR: "/etc/ssl/certs",
   };
 }
 
@@ -261,6 +263,7 @@ export function startDeviceLogin(bin, home, { onActivation, timeoutMs = LOGIN_MS
       else if (code === 0) finish({ ok: true });
       else if (/expired|timed out/i.test(err)) finish({ ok: false, error: "expired" });
       else if (classifyFailure(err) === "rate_limited") finish({ ok: false, error: "rate_limited" });
+      else if (/certificate|x509|unknown authority|\btls:/i.test(err)) finish({ ok: false, error: "login_tls" });
       else finish({ ok: false, error: shown ? "login_failed" : "login_unavailable" });
     });
   });
@@ -282,6 +285,7 @@ const LOGIN_ERRORS = {
   expired: "登入連結已過期，請重新開始",
   login_failed: "OpenDesign 登入未完成，請重新開始",
   login_unavailable: "暫時無法開始 OpenDesign 登入，請稍後再試",
+  login_tls: "伺服器無法驗證 OpenDesign 的安全連線，登入尚未開始",
   no_workspace: "此 OpenDesign 帳號沒有可用的工作區",
   cancelled: "已取消登入",
 };

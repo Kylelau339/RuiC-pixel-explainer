@@ -150,6 +150,8 @@ describe("OpenDesign preflight reader", () => {
       assert.notEqual(call.env.AMR_HOME, home);
       assert.ok(!fs.existsSync(call.env.AMR_HOME));
       assert.equal(call.env.CD_ADMIN_SECRET_KEY, undefined);
+      assert.equal(call.env.SSL_CERT_FILE, "/etc/ssl/certs/ca-certificates.crt");
+      assert.equal(call.env.SSL_CERT_DIR, "/etc/ssl/certs");
       assert.ok(!fs.existsSync(call.env.HOME));
 
       s.set({ fail: "Error: fetch billing funding-check: API request failed with status 401: unauthorized" });

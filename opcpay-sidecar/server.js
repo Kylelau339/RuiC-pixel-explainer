@@ -259,6 +259,7 @@ import {
   runCachedLiveProbe,
   startStatusHistoryJob,
   getStatusHistoryJobStatus,
+  setProbeIntervalMinutes,
   PUBLIC_MODEL as STATUS_PUBLIC_MODEL,
 } from "./lib/status-history.js";
 import {
@@ -1938,6 +1939,16 @@ async function handler(req, res) {
           ok: true,
           ...getStatusHistoryJobStatus(),
         });
+      }
+      if (req.method === "PUT" && shPath === "/interval") {
+        if (!(await requireAdminOrSend(req, res))) return;
+        const body = (await readJson(req)) || {};
+        try {
+          const saved = setProbeIntervalMinutes(body.intervalMinutes ?? body.interval_minutes);
+          return send(req, res, 200, { ok: true, ...saved });
+        } catch (e) {
+          return send(req, res, e.status || 400, { ok: false, error: e.message || "interval_invalid" });
+        }
       }
       return send(req, res, 404, { error: "not_found", path: rawPath });
     } catch (e) {

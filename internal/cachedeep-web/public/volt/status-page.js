@@ -1,7 +1,7 @@
 /**
  * CacheDeep /status/ — history + probe UI with 简/繁/EN via shared i18n.
  */
-import { t, getLang, onLangChange } from "./i18n.js?v=passes-01";
+import { t, getLang, onLangChange } from "./i18n.js?v=od-status-02";
 
 const KIMI_MODEL = "kimi-k3.2-flash";
 
@@ -16,6 +16,9 @@ const emptyNote = document.getElementById("emptyNote");
 const checkBtn = document.getElementById("checkBtn");
 const checkNote = document.getElementById("checkNote");
 const liveMs = document.getElementById("liveMs");
+const interval10 = document.getElementById("interval10");
+const interval60 = document.getElementById("interval60");
+const INTERVAL_KEY = "cachedeep-status-interval";
 const kimiCheck = document.getElementById("kimiCheck");
 const kimiMeta = document.getElementById("kimiMeta");
 const kimiUptimePct = document.getElementById("kimiUptimePct");
@@ -143,6 +146,7 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
     historyLeadMode = history.has_history ? "default" : "empty";
     applyKimi(history);
     setOverall(history.overall || "none");
+    applyLatest(history);
   }
 
   function paintStatic() {
@@ -167,21 +171,48 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
     });
   }
 
+  let chosenInterval = null;
+  function selectedInterval() {
+    if (chosenInterval === 10 || chosenInterval === 60) return chosenInterval;
+    try {
+      const saved = Number(localStorage.getItem(INTERVAL_KEY));
+      return saved === 60 ? 60 : 10;
+    } catch {
+      return 10;
+    }
+  }
+
+  function paintInterval() {
+    const n = selectedInterval();
+    if (interval10) interval10.setAttribute("aria-pressed", String(n === 10));
+    if (interval60) interval60.setAttribute("aria-pressed", String(n === 60));
+    if (interval10) interval10.classList.toggle("od-btn-primary", n === 10);
+    if (interval60) interval60.classList.toggle("od-btn-primary", n === 60);
+    interval10?.parentElement?.setAttribute("aria-label", t("status.interval.group"));
+  }
+
+  function lastRealText(sample) {
+    if (!sample) return t("status.live.idle");
+    const lang = getLang();
+    const locale = lang === "en" ? "en-HK" : lang === "zh-Hans" ? "zh-CN" : "zh-HK";
+    const when = sample.at ? new Date(sample.at).toLocaleString(locale, { hour12: false, timeZone: "Asia/Hong_Kong" }) : "";
+    const kind = sample.completion_ok === true ? t("status.live.kind.real") : sample.completion_ok === false ? t("status.live.kind.incomplete") : t("status.live.kind.probe");
+    const ms = sample.ms != null ? `${sample.ms} ms` : "—";
+    return t("status.live.last", { kind, when, ms, state: stateLabel(sample.state || "down") });
+  }
+
   function paintLiveSample() {
     if (lastProbeNoteKey) {
       checkNote.textContent = t(lastProbeNoteKey);
-    } else if (!lastSample) {
+    } else {
       checkNote.textContent = t("status.note");
-      liveMs.textContent = t("status.live.idle");
     }
-    if (lastSample) {
-      const ms = lastSample.ms;
-      const state = lastSample.state || "down";
-      liveMs.textContent =
-        ms != null
-          ? t("status.live.ms", { ms, state: stateLabel(state) })
-          : t("status.live.dash");
-    }
+    liveMs.textContent = lastSample ? lastRealText(lastSample) : t("status.live.idle");
+  }
+
+  function applyLatest(history) {
+    if (history?.latest) lastSample = history.latest;
+    paintLiveSample();
   }
 
   async function fetchHistory() {
@@ -256,10 +287,7 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
       const ms = sample.ms != null ? sample.ms : null;
       const state = sample.state || "down";
       setOverall(state);
-      liveMs.textContent =
-        ms != null
-          ? t("status.live.ms", { ms, state: stateLabel(state) })
-          : t("status.live.dash");
+      liveMs.textContent = lastRealText({ ...sample, at: sample.at || new Date().toISOString() });
       lastProbeNoteKey =
         state === "ok"
           ? kimiAffected()
@@ -292,13 +320,37 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
 
   function repaint() {
     paintStatic();
+    paintInterval();
     if (lastHistory) applyHistory(lastHistory);
     else setOverall(overallBanner.dataset.overall || "none");
     paintLiveSample();
   }
 
+  let refreshTimer = null;
+  function armRefresh() {
+    clearInterval(refreshTimer);
+    const ms = selectedInterval() * 60 * 1000;
+    refreshTimer = setInterval(() => {
+      if (document.hidden) return;
+      runProbe();
+    }, ms);
+  }
+  function chooseInterval(minutes) {
+    chosenInterval = minutes === 60 ? 60 : 10;
+    try {
+      localStorage.setItem(INTERVAL_KEY, String(chosenInterval));
+    } catch {
+      /* private mode can block storage; the choice still applies for this visit */
+    }
+    paintInterval();
+    armRefresh();
+  }
+
   checkBtn.addEventListener("click", () => runProbe());
-  setInterval(() => { if (!document.hidden) runProbe(); }, 60000);
+  interval10?.addEventListener("click", () => chooseInterval(10));
+  interval60?.addEventListener("click", () => chooseInterval(60));
+  paintInterval();
+  armRefresh();
   onLangChange(() => repaint());
 
   // Initial paint for current lang (overlay may applyDict in parallel)
@@ -314,7 +366,6 @@ if (!overallBanner || !uptimeBar || !checkBtn) {
         historyLeadMode = "empty";
         overallLead.textContent = t("status.history.empty.lead");
       }
-      return runProbe();
     })
     .catch(() => {
       historyLeadMode = "fail";

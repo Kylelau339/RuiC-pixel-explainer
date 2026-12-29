@@ -4,7 +4,7 @@ import http from "node:http";
 import path from "node:path";
 import { APP_ROOT, ECO_MODEL, LOCKED, UPSTREAM_1214, PUBLIC_MODEL, QUOTA_PER_DEEP } from "./config.js";
 import { createActions, amount } from "./actions.js";
-import { createAuth, csrfOk, readCookie, roleAtLeast } from "./auth.js";
+import { createAuth, csrfOk, EMAIL_SETUP_COOKIE, readCookie, roleAtLeast } from "./auth.js";
 import { createCampaigns } from "./campaigns.js";
 import { createFinance } from "./finance.js";
 import { createPasses } from "./passes.js";
@@ -1094,7 +1094,23 @@ export function createApp(cfg) {
       res.setHeader("Set-Cookie", auth.cookie(r.token, Math.round(cfg.sessionHours * 3600)));
       return send(res, 200, { operator: r.operator, csrf: r.csrf });
     }
-    if (api === "/bootstrap" && req.method === "GET") return send(res, 200, { ready: auth.hasOperators() });
+    if (api === "/login/email/start" && req.method === "POST") {
+      const body = await readBody(req, 8192);
+      return send(res, 200, await auth.startEmailLogin(body, { ip }));
+    }
+    if (api === "/login/email/verify" && req.method === "POST") {
+      const body = await readBody(req, 8192);
+      const r = await auth.verifyEmailLogin(body, { ip });
+      res.setHeader("Set-Cookie", auth.emailSetupCookie(r.setup, 600));
+      return send(res, 200, { username: r.username, totpRequired: r.totpRequired });
+    }
+    if (api === "/login/email/password" && req.method === "POST") {
+      const body = await readBody(req, 8192);
+      const r = await auth.setPasswordFromEmail(readCookie(req.headers.cookie, EMAIL_SETUP_COOKIE), body.password, { ip });
+      res.setHeader("Set-Cookie", auth.emailSetupCookie("", 0));
+      return send(res, 200, r);
+    }
+    if (api === "/bootstrap" && req.method === "GET") return send(res, 200, { ready: auth.hasOperators(), emailLogin: true });
 
     const session = auth.session(readCookie(req.headers.cookie), { background: !mutating && req.headers["x-cd-background"] === "1" });
     if (!session) throw new HttpError(401, "unauthenticated", "請先登入營運台");

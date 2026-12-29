@@ -38,7 +38,7 @@ The console reads the New API ledger (`one-api.db`) and the pay sidecar's record
 
 Off by default. Set `CD_OD_QUOTA=1` in `/opt/cachedeep/secrets/admin-console.env` and run `docker compose up -d --force-recreate`. The normal image already includes OpenDesign's Vela CLI 0.1.15, and `docker compose up` creates the `cachedeep-od-quota` volume for credentials.
 
-An owner connects an account from the 上游 page with 連接 OpenDesign. Starting the login requires the owner's two-factor code. The console shows the OpenDesign link, the code, and a 15-minute countdown, and continues once the login is approved. With one workspace it connects directly. With several, the owner picks one. With none, the login is discarded. Attaching a workspace that another account already uses needs confirmation and leaves a warning on both accounts.
+An owner connects an account from the 上游 page with 連接 OpenDesign, or uses 依序連接剩餘帳號 to walk through every unconnected account in channel order. Starting each login requires the owner's two-factor code. The console shows the OpenDesign link, the code, and a 15-minute countdown, and continues once the login is approved. With one workspace it connects directly. With several, the owner picks one. With none, the login is discarded. Attaching a workspace that another account already uses needs confirmation and leaves a warning on both accounts. Dialog titles include the channel id, because two accounts can share a label.
 
 - Reads use `vela billing funding-check --workspace-id <id> --format json`, the same read behind `od workspace billing preflight --json`.
 - Vela has no command that lists workspaces. While connecting, the console makes the one directory read that the OpenDesign daemon uses (`GET /api/v1/workspaces`).

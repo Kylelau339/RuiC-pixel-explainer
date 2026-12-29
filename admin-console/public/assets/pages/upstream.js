@@ -1,6 +1,6 @@
 import { act, ago, api, banner, btn, can, card, changed, confirmBox, confirmRun, dec, diffList, dialog, empty, errorText, formDialog, h, int, kpi, kv, mini, mount, pill, state, tabView, table, time, toLocalInput, toast, toneClass, until, usd } from "../ui.js";
 import { FUNDING, WORKSPACE_TYPE, pctText, quotaSummary, tierText, windowText } from "../quota-display.js";
-import { odLoginDialog } from "./od-login.js";
+import { accountTitle, odLoginDialog } from "./od-login.js";
 import { channelPill, confPill, jsonField, meter, mono, pctTone, pretty, rowEditor, sub } from "./shared.js";
 
 const ANCHOR = { "402": "上游耗盡回應", "5h": "5 小時視窗", snapshot: "快照", manual: "手動設定", live: "OpenDesign 即時讀數" };
@@ -34,12 +34,31 @@ export default async function (ctx) {
   };
   const sourcePill = (q) => pill(q.label, q.tone, q.live ? "直接讀自 OpenDesign 的剩餘百分比" : "依我們的請求日誌推算的剩餘百分比");
 
-  function connectForm(a) {
+  function connectForm(a, opts) {
     if (!od.enabled || !od.ready) {
-      dialog(`連接 OpenDesign · ${a.label}`, banner("info", !od.enabled ? "伺服器尚未啟用 OpenDesign 即時額度讀取，目前只顯示估算。" : od.problem));
+      dialog(`連接 OpenDesign · ${accountTitle(a)}`, banner("info", !od.enabled ? "伺服器尚未啟用 OpenDesign 即時額度讀取，目前只顯示估算。" : od.problem));
       return;
     }
-    odLoginDialog(a, od, done);
+    odLoginDialog(a, od, done, opts);
+  }
+
+  const pendingOd = (accounts = d.accounts) => accounts
+    .filter((a) => !a.archived && !a.liveQuota?.connected)
+    .sort((a, b) => (a.channelId || 999) - (b.channelId || 999) || String(a.label).localeCompare(String(b.label), "zh-Hant"));
+
+  async function connectSequence(accounts) {
+    if (!od.enabled || !od.ready) {
+      dialog("依序連接 OpenDesign", banner("info", !od.enabled ? "伺服器尚未啟用 OpenDesign 即時額度讀取，目前只顯示估算。" : od.problem));
+      return;
+    }
+    const queue = pendingOd(accounts);
+    if (!queue.length) { toast("全部帳號已連接 OpenDesign"); ctx.reload(); return; }
+    const next = queue[0];
+    odLoginDialog(next, od, async (msg) => {
+      toast(msg);
+      const fresh = await api("/upstream");
+      await connectSequence(fresh.accounts);
+    }, { autoStart: true, sequence: true, remaining: queue.length });
   }
 
   async function refreshLive(a) {
@@ -224,7 +243,7 @@ export default async function (ctx) {
     const l = a.liveQuota || {};
     const reset = q.resetsAt;
     return h("section", { class: `card acct sev-${sev}` },
-      h("div", { class: "row between" }, h("div", {}, h("h4", {}, h("button", { type: "button", class: "rowlink", onclick: () => accountDrawer(a) }, a.label)), h("div", { class: "faint sm-t" }, `${a.poolName} · ${a.tierLabel} · ${usd(a.monthlyUsd)}/月`)), channelPill(a.channel?.state || "none")),
+      h("div", { class: "row between" }, h("div", {}, h("h4", {}, h("button", { type: "button", class: "rowlink", onclick: () => accountDrawer(a) }, accountTitle(a))), h("div", { class: "faint sm-t" }, `${a.poolName} · ${a.tierLabel} · ${usd(a.monthlyUsd)}/月`)), channelPill(a.channel?.state || "none")),
       h("div", { class: "meter-row" },
         h("div", { class: "row between" }, h("span", { class: "row" }, h("span", { class: `big ${toneClass(pctTone(q.value))}` }, q.text), sourcePill(q)), h("span", { class: "muted sm-t" }, q.live ? `${windowText(l.durationSeconds)}額度剩餘` : e.remainingCredits == null ? "無法估算" : short ? `5 小時額度剩 ${dec(e.short.remaining, 1)} / ${dec(e.short.budget, 1)} 點` : `每週額度剩 ${dec(e.remainingCredits, 1)} / ${dec(e.budget, 1)} 點`)),
         meter(q.value),
@@ -255,6 +274,9 @@ export default async function (ctx) {
       od.enabled
         ? banner("info", h("b", {}, "額度說明："), `標示「即時讀數」的百分比直接讀自 OpenDesign，每 ${od.intervalMinutes} 分鐘更新一次。未連接、讀取失敗或讀數超過 ${od.staleMinutes} 分鐘時，改用標示「估算」的數值，該數值依我們的請求日誌推算。`)
         : banner("info", h("b", {}, "估算說明："), "這是依我們的請求日誌推算的即時估算，不是 OpenDesign 官方餘額。若帳號在其他地方也被使用，估算的剩餘額度會偏高。"),
+      od.enabled && od.ready && pendingOd().length ? banner("warn", h("div", { class: "row between" },
+        h("span", {}, `還有 ${pendingOd().length} 個帳號尚未連接 OpenDesign。請依對話框上的渠道編號，登入該渠道所屬的 OpenDesign 帳號。`),
+        btn("依序連接剩餘帳號", () => connectSequence(), { sm: true, tone: "primary", role: "owner" }))) : null,
       h("div", { class: "row between" }, h("span", { class: "muted sm-t" }, "記錄快照可校準估算。"), h("div", { class: "row" },
         d.unlinkedChannels.length ? btn("綁定現有渠道", () => accountForm(), { role: "owner" }) : null,
         btn("新增帳號", newChannel, { tone: "primary", role: "owner", live: true }))),

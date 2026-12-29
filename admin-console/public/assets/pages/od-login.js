@@ -3,11 +3,13 @@ import { WORKSPACE_ROLE, WORKSPACE_TYPE, countdownText, pctText } from "../quota
 
 const ACTIVE = new Set(["starting", "waiting", "listing", "choose", "saving"]);
 
+export const accountTitle = (a) => (a.channelId ? `${a.label} · 渠道 ${a.channelId}` : a.label);
+
 /** Connects an upstream account to OpenDesign with a device login run by the server. */
-export function odLoginDialog(a, od, done) {
+export function odLoginDialog(a, od, done, opts = {}) {
   const base = `/accounts/${a.id}/od-quota`;
   const body = h("div", { class: "stack" });
-  let cur = null, poll = null, clock = null, shown = "", closed = false, busy = false, reported = false;
+  let cur = null, poll = null, clock = null, shown = "", closed = false, busy = false, reported = false, opened = false;
 
   const stop = () => { clearTimeout(poll); clearInterval(clock); poll = clock = null; };
   const path = () => `${base}/login/${cur.loginId}`;
@@ -33,9 +35,21 @@ export function odLoginDialog(a, od, done) {
     }
   }
 
+  async function startLogin() {
+    try {
+      return await act(`${base}/login`);
+    } catch (e) {
+      if (e.code !== "od_login_cooldown" || !e.data?.retryAt) throw e;
+      const wait = Math.max(0, Date.parse(e.data.retryAt) - Date.now()) + 400;
+      mount(body, h("p", { class: "muted" }, `請稍候 ${Math.ceil(wait / 1000)} 秒再開始下一個登入…`));
+      await new Promise((r) => setTimeout(r, wait));
+      return act(`${base}/login`);
+    }
+  }
+
   async function start() {
     stop();
-    cur = await act(`${base}/login`);
+    cur = await startLogin();
     gone();
     if (closed) return abandon();
     shown = "";
@@ -93,7 +107,8 @@ export function odLoginDialog(a, od, done) {
     const saved = od.profiles || [];
     let pick;
     mount(body,
-      h("p", {}, `將「${a.label}」連接到 OpenDesign 後，營運台每 ${od.intervalMinutes} 分鐘讀取一次實際剩餘額度。`),
+      opts.sequence ? h("p", { class: "muted sm-t" }, `依序連接，還剩 ${opts.remaining} 個帳號。請用這個渠道所屬的 OpenDesign 帳號核准。`) : null,
+      h("p", {}, `將「${accountTitle(a)}」連接到 OpenDesign 後，營運台每 ${od.intervalMinutes} 分鐘讀取一次實際剩餘額度。`),
       h("ol", { class: "od-steps" },
         h("li", {}, "驗證營運身分後，取得 OpenDesign 登入連結與驗證碼。"),
         h("li", {}, "在 OpenDesign 頁面以這個上游帳號登入並核准。"),
@@ -125,7 +140,12 @@ export function odLoginDialog(a, od, done) {
     }
     if (s === "starting") return mount(body, h("p", { class: "muted" }, "正在向 OpenDesign 取得登入連結…"));
     if (s === "waiting") {
+      if (!opened && cur.url) {
+        opened = true;
+        window.open(cur.url, "od-login", "noopener,noreferrer");
+      }
       return mount(body,
+        opts.sequence ? h("p", { class: "muted sm-t" }, `依序連接，還剩 ${opts.remaining} 個帳號。請登入「${accountTitle(a)}」所屬的 OpenDesign 帳號。`) : null,
         h("p", {}, "請開啟下方連結，以這個上游帳號的 OpenDesign 身分登入並核准。核准後此視窗會自動繼續。"),
         h("div", { class: "od-code" },
           h("span", { class: "faint sm-t" }, "驗證碼"),
@@ -166,7 +186,7 @@ export function odLoginDialog(a, od, done) {
       h("div", { class: "row" }, btn("重新開始", start, { tone: "primary", busyLabel: "準備中" })));
   }
 
-  const d = dialog(`連接 OpenDesign · ${a.label}`, body);
+  const d = dialog(`連接 OpenDesign · ${accountTitle(a)}`, body);
   function shut() {
     if (closed) return;
     closed = true;
@@ -174,6 +194,11 @@ export function odLoginDialog(a, od, done) {
     if (!busy) abandon();
   }
   d.el.addEventListener("close", shut);
-  intro();
+  if (opts.autoStart) start().catch((e) => {
+    if (closed) return;
+    if (e.code === "cancelled") { d.close(); return; }
+    mount(body, banner("bad", errorText(e)), h("div", { class: "row" }, btn("重新開始", start, { tone: "primary", busyLabel: "準備中" })));
+  });
+  else intro();
   return d;
 }

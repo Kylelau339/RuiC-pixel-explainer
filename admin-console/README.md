@@ -1,6 +1,6 @@
 # CacheDeep admin console
 
-A standalone operator console served at `https://admin.cachedeep.com/admin/`. It has its own login, sessions, roles, audit log, and API under `/admin/api/`. Customer accounts and customer sessions cannot sign in. Owners and operators must use two-factor login.
+A standalone operator console served at `https://admin.cachedeep.com/admin/`. It has its own login, sessions, roles, audit log, and API under `/admin/api/`. Customer accounts and customer sessions cannot sign in. Owners and operators must use two-factor login. The owner can also start a login with the single authorised email address. The console sends a one-time code through the existing Resend mail path, then requires that owner to set a new password. Later logins still need the existing username, password, and two-factor code. Other email addresses are rejected. The mail never contains a password.
 
 The console reads the New API ledger (`one-api.db`) and the pay sidecar's records. Changes to live systems go through the New API admin API and the sidecar's admin endpoints with a dedicated server-side token. Customer status, deletion, two-factor reset, and API token changes are written directly to the ledger. Customer status, deletion, and two-factor reset, and creating, rotating, or deleting an API token, require the operator to confirm with their own two-factor code. Disabling a token in the ledger is the primary way to stop it. The gateway deny list is a secondary control. The customer console, payment APIs, and `/v1` keep their current behavior.
 

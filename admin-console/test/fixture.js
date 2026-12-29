@@ -79,6 +79,7 @@ export async function fixture(env = {}) {
       const u = new URL(req.url, "http://x");
       calls.push({ method: req.method, path: u.pathname, body, headers: req.headers });
       let out = { success: true, ok: true, data: {} };
+      if (u.pathname === "/emails" && fake.failMail) { res.statusCode = 500; out = { error: "mail_failed" }; }
       if (u.pathname === "/api/option/" && req.method === "GET") out.data = db.prepare("SELECT key, value FROM options").all();
       if (u.pathname === "/api/option/" && req.method === "PUT") db.prepare("INSERT OR REPLACE INTO options VALUES (?, ?)").run(body.key, body.value);
       if (u.pathname === "/api/pricing" && req.method === "PUT") {

@@ -53,7 +53,7 @@ function loginView(message, ready = true) {
   const code = h("input", { name: "totp", inputmode: "numeric", autocomplete: "one-time-code", maxlength: 6, placeholder: "6 位數字" });
   const codeField = h("label", { class: "field", hidden: true }, h("span", {}, "兩步驗證碼"), code);
   const submit = h("button", { type: "submit", class: "btn primary block" }, "登入營運台");
-  const form = h("form", {
+  const accountForm = h("form", {
     onsubmit: async (e) => {
       e.preventDefault();
       err.textContent = "";
@@ -66,15 +66,185 @@ function loginView(message, ready = true) {
         err.textContent = ex.message;
       } finally { submit.disabled = false; }
     },
-  }, h("label", { class: "field" }, h("span", {}, "營運帳號"), user), h("label", { class: "field" }, h("span", {}, "密碼"), pass), codeField, err, submit);
+  }, h("label", { class: "field" }, h("span", {}, "營運帳號"), user), h("label", { class: "field" }, h("span", {}, "密碼"), pass), codeField, submit);
+
+  const email = h("input", { name: "email", type: "email", autocomplete: "email", required: true });
+  const emailCode = h("input", { name: "email-code", inputmode: "numeric", autocomplete: "one-time-code", maxlength: 6, placeholder: "6 位數字" });
+  const newPass = h("input", { name: "new-password", type: "password", autocomplete: "new-password" });
+  const newPass2 = h("input", { name: "confirm-password", type: "password", autocomplete: "new-password" });
+  const emailTotp = h("input", { name: "email-totp", inputmode: "numeric", autocomplete: "one-time-code", maxlength: 6, placeholder: "6 位數字" });
+  const enrollCode = h("input", { name: "enroll-totp", inputmode: "numeric", autocomplete: "one-time-code", maxlength: 6, placeholder: "6 位數字" });
+  let emailStep = "email";
+  let savedPassword = "";
+  let passwordSaved = false;
+  let saveAttempted = false;
+  let totpRequired = true;
+  let totpEnroll = false;
+  let enrollSetup = null;
+  let ownerName = "kyle";
+  const emailSubmit = h("button", { type: "submit", class: "btn primary block" }, "寄送驗證碼");
+  const emailHint = h("p", { class: "muted" }, "輸入獲授權的電郵，我們會寄送一次性驗證碼。信件不會包含密碼。");
+  const emailFields = h("div", { class: "gap-m" });
+  const renderEmailFields = () => {
+    email.required = emailStep === "email";
+    emailCode.required = emailStep === "code";
+    newPass.required = emailStep === "password" && !passwordSaved;
+    newPass2.required = emailStep === "password" && !passwordSaved;
+    emailTotp.required = emailStep === "totp";
+    enrollCode.required = emailStep === "enroll";
+    if (emailStep === "email") {
+      emailSubmit.textContent = "寄送驗證碼";
+      emailHint.textContent = "輸入獲授權的電郵，我們會寄送一次性驗證碼。信件不會包含密碼。";
+      mount(emailFields, h("label", { class: "field" }, h("span", {}, "電郵"), email));
+    } else if (emailStep === "code") {
+      emailSubmit.textContent = "驗證電郵";
+      emailHint.textContent = "請輸入信箱中的 6 位驗證碼。";
+      mount(emailFields, h("label", { class: "field" }, h("span", {}, "電郵驗證碼"), emailCode));
+    } else if (emailStep === "password") {
+      emailSubmit.textContent = passwordSaved ? "登入營運台" : "儲存新密碼";
+      emailHint.textContent = passwordSaved
+        ? "密碼已更新。請再按一次以登入營運台。"
+        : `請為帳號 ${ownerName} 設定新密碼，至少 12 個字元。`;
+      mount(emailFields, passwordSaved ? null : [
+        h("label", { class: "field" }, h("span", {}, "新密碼"), newPass),
+        h("label", { class: "field" }, h("span", {}, "確認新密碼"), newPass2),
+      ]);
+    } else if (emailStep === "enroll") {
+      emailSubmit.textContent = "啟用兩步驗證";
+      emailHint.textContent = "請用驗證器掃描 QR 碼，或手動輸入金鑰，再填入顯示的 6 位驗證碼。之後登入仍需要此驗證碼。";
+      mount(emailFields,
+        h("p", { class: "muted" }, "此帳號還沒有你可使用的驗證器。設定完成前無法進入營運台。"),
+        enrollSetup ? qrSvg(enrollSetup.uri) : null,
+        enrollSetup ? h("div", { class: "secret mono" }, enrollSetup.secret) : null,
+        enrollSetup ? h("div", { class: "row" }, btn("複製金鑰", () => copy(enrollSetup.secret), { sm: true }), h("a", { class: "btn sm", href: enrollSetup.uri }, "在驗證器開啟")) : null,
+        h("label", { class: "field" }, h("span", {}, "驗證碼"), enrollCode));
+    } else {
+      emailSubmit.textContent = "登入營運台";
+      emailHint.textContent = "密碼已更新。請輸入驗證器上的兩步驗證碼。之後登入仍需要此驗證碼。";
+      mount(emailFields, h("label", { class: "field" }, h("span", {}, "兩步驗證碼"), emailTotp));
+    }
+  };
+  const emailForm = h("form", {
+    hidden: true,
+    onsubmit: async (e) => {
+      e.preventDefault();
+      err.textContent = "";
+      emailSubmit.disabled = true;
+      try {
+        if (emailStep === "email") {
+          await api("/login/email/start", { method: "POST", body: { email: email.value.trim() } });
+          emailStep = "code";
+          renderEmailFields();
+          emailCode.focus();
+        } else if (emailStep === "code") {
+          const r = await api("/login/email/verify", { method: "POST", body: { email: email.value.trim(), code: emailCode.value.trim() } });
+          ownerName = r.username || ownerName;
+          totpRequired = Boolean(r.totpRequired);
+          totpEnroll = Boolean(r.totpEnroll);
+          emailStep = "password";
+          renderEmailFields();
+          newPass.focus();
+        } else if (emailStep === "password") {
+          if (!passwordSaved) {
+            if (newPass.value !== newPass2.value) throw Object.assign(new Error("兩次輸入的新密碼不一致"), { code: "mismatch" });
+            savedPassword = newPass.value;
+            const retryAfterSave = saveAttempted;
+            saveAttempted = true;
+            try {
+              const r = await api("/login/email/password", { method: "POST", body: { password: savedPassword } });
+              ownerName = r.username || ownerName;
+              totpRequired = Boolean(r.totpRequired);
+              totpEnroll = Boolean(r.totpEnroll);
+              passwordSaved = true;
+            } catch (ex) {
+              // A lost success response clears the setup cookie. Do not probe /login:
+              // a password that was never saved would count as a failed owner login.
+              if (!(retryAfterSave && ex.code === "email_setup_required")) throw ex;
+              try {
+                enrollSetup = await api("/login/email/totp/begin", { method: "POST", body: {} });
+                totpEnroll = true;
+                totpRequired = false;
+              } catch (beginEx) {
+                if (beginEx.code !== "totp_already_bound" && beginEx.code !== "email_setup_required") throw ex;
+              }
+              passwordSaved = true;
+            }
+            newPass.value = "";
+            newPass2.value = "";
+          }
+          if (totpEnroll) {
+            enrollSetup = await api("/login/email/totp/begin", { method: "POST", body: {} });
+            emailStep = "enroll";
+            renderEmailFields();
+            enrollCode.focus();
+          } else if (totpRequired) {
+            emailStep = "totp";
+            renderEmailFields();
+            emailTotp.focus();
+          } else {
+            try {
+              await api("/login", { method: "POST", body: { username: ownerName, password: savedPassword } });
+            } catch (ex) {
+              renderEmailFields();
+              throw ex;
+            }
+            savedPassword = "";
+            await boot();
+          }
+        } else if (emailStep === "enroll") {
+          await api("/login/email/totp/enable", { method: "POST", body: { code: enrollCode.value.trim() } });
+          savedPassword = "";
+          enrollSetup = null;
+          await boot();
+        } else {
+          await api("/login", { method: "POST", body: { username: ownerName, password: savedPassword, totp: emailTotp.value.trim() } });
+          savedPassword = "";
+          await boot();
+        }
+      } catch (ex) {
+        if (emailStep === "password" && savedPassword && ex.code === "totp_required") {
+          emailStep = "totp";
+          renderEmailFields();
+          emailTotp.focus();
+        }
+        err.textContent = ex.message;
+      } finally { emailSubmit.disabled = false; }
+    },
+  }, emailHint, emailFields, emailSubmit);
+  renderEmailFields();
+
+  const accountTab = h("button", { type: "button", class: "btn sm" }, "帳號登入");
+  const emailTab = h("button", { type: "button", class: "btn sm" }, "電郵登入");
+  const showAccount = () => {
+    accountForm.hidden = false;
+    emailForm.hidden = true;
+    accountTab.classList.add("primary");
+    emailTab.classList.remove("primary");
+    err.textContent = message || "";
+    user.focus();
+  };
+  const showEmail = () => {
+    accountForm.hidden = true;
+    emailForm.hidden = false;
+    emailTab.classList.add("primary");
+    accountTab.classList.remove("primary");
+    err.textContent = "";
+    (emailStep === "email" ? email : emailStep === "code" ? emailCode : emailStep === "password" ? newPass : emailTotp).focus();
+  };
+  accountTab.addEventListener("click", showAccount);
+  emailTab.addEventListener("click", showEmail);
+  accountTab.classList.add("primary");
+
+  const body = ready ? h("div", {}, h("div", { class: "login-switch" }, accountTab, emailTab), accountForm, emailForm, err)
+    : h("div", { class: "mt" }, banner("warn", h("b", {}, "尚未建立營運帳號。"), " 請在伺服器執行 ", h("code", { class: "mono" }, "node bin/operator.js create <帳號>"), "。"));
   mount(root, h("div", { class: "login" },
     h("div", { class: "login-art" }, brand(),
       h("div", {}, h("h1", {}, "CacheDeep 營運台"), h("p", {}, "上游、收支、客戶、訂單、模型與服務狀態。")),
       h("div", { class: "login-foot" }, "僅限獲授權的營運人員。所有操作均會記錄。")),
     h("div", { class: "login-form" }, h("div", { class: "login-card" },
       h("div", { class: "login-mobile" }, brand()),
-      h("h2", {}, "營運台登入"), h("p", { class: "muted" }, "使用獨立的營運帳號。客戶帳號無法登入此處。"),
-      ready ? form : h("div", { class: "mt" }, banner("warn", h("b", {}, "尚未建立營運帳號。"), " 請在伺服器執行 ", h("code", { class: "mono" }, "node bin/operator.js create <帳號>"), "。"))))));
+      h("h2", {}, "營運台登入"), h("p", { class: "muted" }, "使用獨立的營運帳號，或以獲授權電郵收取驗證碼。客戶帳號無法登入此處。"),
+      body))));
   if (ready) user.focus();
 }
 

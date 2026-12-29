@@ -81,6 +81,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .login-card { width: 100%; max-width: 360px; }
 .login-card h2 { font-size: 22px; margin-bottom: 6px; }
 .login-card form { margin-top: 24px; display: grid; gap: 14px; }
+.login-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 18px; }
+.login-card .login-switch + form { margin-top: 16px; }
 
 /* shell */
 .shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 100vh; }

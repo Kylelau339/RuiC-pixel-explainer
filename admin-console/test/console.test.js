@@ -146,6 +146,22 @@ describe("admin email login", () => {
       assert.equal(f.calls.filter((x) => x.path === "/emails").length, 1);
     } finally { f.close(); }
   });
+
+  test("a failed resend keeps the previous unused code", async () => {
+    const f = await fixture();
+    try {
+      await f.app.auth.createOperator({ username: "kyle", role: "owner", password: "correct-horse-battery" });
+      const c = f.client();
+      assert.equal((await c("POST", "/login/email/start", { email: allowed })).status, 200);
+      const first = mailCode(f);
+      f.app.store.db.prepare("UPDATE email_challenges SET created_at = ?").run(Date.now() - 61000);
+      f.fake.failMail = true;
+      assert.equal((await c("POST", "/login/email/start", { email: allowed })).status, 503);
+      f.fake.failMail = false;
+      const verified = await c("POST", "/login/email/verify", { email: allowed, code: first });
+      assert.equal(verified.status, 200);
+    } finally { f.close(); }
+  });
 });
 
 describe("console data and actions", () => {

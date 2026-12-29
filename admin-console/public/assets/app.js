@@ -125,12 +125,18 @@ function loginView(message, ready = true) {
           newPass.focus();
         } else if (emailStep === "password") {
           if (newPass.value !== newPass2.value) throw Object.assign(new Error("兩次輸入的新密碼不一致"), { code: "mismatch" });
-          const r = await api("/login/email/password", { method: "POST", body: { password: newPass.value } });
           savedPassword = newPass.value;
+          let totpRequired = true;
+          try {
+            const r = await api("/login/email/password", { method: "POST", body: { password: savedPassword } });
+            ownerName = r.username || ownerName;
+            totpRequired = Boolean(r.totpRequired);
+          } catch (ex) {
+            if (ex.code !== "email_setup_required") throw ex;
+          }
           newPass.value = "";
           newPass2.value = "";
-          ownerName = r.username || ownerName;
-          if (r.totpRequired) {
+          if (totpRequired) {
             emailStep = "totp";
             renderEmailFields();
             emailTotp.focus();
@@ -145,6 +151,11 @@ function loginView(message, ready = true) {
           await boot();
         }
       } catch (ex) {
+        if (emailStep === "password" && savedPassword && ex.code === "totp_required") {
+          emailStep = "totp";
+          renderEmailFields();
+          emailTotp.focus();
+        }
         err.textContent = ex.message;
       } finally { emailSubmit.disabled = false; }
     },

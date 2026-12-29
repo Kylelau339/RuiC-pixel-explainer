@@ -326,7 +326,6 @@ export function createAuth(store, cfg) {
       }
       const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
       const id = sha(randomBytes(32).toString("hex"));
-      db.prepare("UPDATE email_challenges SET used_at = ? WHERE email = ? AND used_at IS NULL").run(now, email);
       db.prepare("INSERT INTO email_challenges(id, email, operator_id, code_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)").run(
         id, email, op.id, sha(code), now, now + EMAIL_CODE_TTL_MS,
       );
@@ -337,6 +336,7 @@ export function createAuth(store, cfg) {
         store.audit({ operator: op.username, action: "auth.email_start", ok: false, ip: meta.ip });
         throw e;
       }
+      db.prepare("UPDATE email_challenges SET used_at = ? WHERE email = ? AND used_at IS NULL AND id != ?").run(Date.now(), email, id);
       refund(ipKey, 10);
       store.audit({ operator: op.username, action: "auth.email_start", ip: meta.ip });
       return { ok: true, cooldownSec: Math.round(EMAIL_CODE_COOLDOWN_MS / 1000) };
@@ -355,10 +355,11 @@ export function createAuth(store, cfg) {
         throw new HttpError(401, "invalid_code", "驗證碼不正確或已失效");
       }
       const op = loginOwner();
-      const row = db.prepare("SELECT * FROM email_challenges WHERE email = ? AND used_at IS NULL AND verified_at IS NULL ORDER BY created_at DESC LIMIT 1").get(email);
       const now = Date.now();
-      if (!op || !row || row.operator_id !== op.id || row.expires_at < now || row.attempts >= 5 || !safeEqual(row.code_hash, sha(code))) {
-        if (row) db.prepare("UPDATE email_challenges SET attempts = attempts + 1 WHERE id = ?").run(row.id);
+      const open = db.prepare("SELECT * FROM email_challenges WHERE email = ? AND used_at IS NULL AND verified_at IS NULL ORDER BY created_at DESC").all(email);
+      const row = open.find((item) => item.operator_id === op?.id && item.expires_at >= now && item.attempts < 5 && safeEqual(item.code_hash, sha(code)));
+      if (!op || !row) {
+        if (open[0]) db.prepare("UPDATE email_challenges SET attempts = attempts + 1 WHERE id = ?").run(open[0].id);
         store.audit({ operator: op?.username || "-", action: "auth.email_verify", ok: false, ip: meta.ip });
         throw new HttpError(401, "invalid_code", "驗證碼不正確或已失效");
       }

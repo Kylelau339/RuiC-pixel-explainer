@@ -109,6 +109,7 @@ export function openStore(dataDir) {
   if (!db.prepare("PRAGMA table_info(notifications)").all().some((c) => c.name === "link")) db.exec("ALTER TABLE notifications ADD COLUMN link TEXT NOT NULL DEFAULT ''");
   if (!db.prepare("PRAGMA table_info(operators)").all().some((c) => c.name === "email")) db.exec("ALTER TABLE operators ADD COLUMN email TEXT NOT NULL DEFAULT ''");
   if (!db.prepare("PRAGMA table_info(operators)").all().some((c) => c.name === "totp_bound")) db.exec("ALTER TABLE operators ADD COLUMN totp_bound INTEGER NOT NULL DEFAULT 0");
+  db.exec("UPDATE operators SET totp_bound = 1 WHERE totp_secret IS NOT NULL AND totp_bound = 0");
   db.exec(`
     CREATE TABLE IF NOT EXISTS email_challenges (
       id TEXT PRIMARY KEY,

@@ -195,7 +195,7 @@ export function createAuth(store, cfg) {
     clear(k);
   }
   const needsTotp = (op) => Boolean(cfg.requireTotp && roleAtLeast(op.role, "operator") && !op.totp_secret);
-  const needsEmailEnroll = (op) => Boolean(cfg.requireTotp && roleAtLeast(op.role, "operator") && !op.totp_bound);
+  const needsEmailEnroll = (op) => Boolean(cfg.requireTotp && roleAtLeast(op.role, "operator") && !op.totp_secret);
 
   async function finishLogin({ password, totp }, meta, name, ipKey, userKey) {
     const op = byName(name);
@@ -212,7 +212,7 @@ export function createAuth(store, cfg) {
         throw new HttpError(401, "totp_required", "請輸入兩步驗證碼");
       }
       const step = matchTotp(open(op.totp_secret), totp, byId(op.id).totp_last_step);
-      if (!step || !db.prepare("UPDATE operators SET totp_last_step = ? WHERE id = ? AND COALESCE(totp_last_step, 0) < ?").run(step, op.id, step).changes) {
+      if (!step || !db.prepare("UPDATE operators SET totp_last_step = ?, totp_bound = 1 WHERE id = ? AND COALESCE(totp_last_step, 0) < ?").run(step, op.id, step).changes) {
         store.audit({ operator: op.username, action: "auth.totp", ok: false, ip: meta.ip });
         throw new HttpError(401, "invalid_totp", "兩步驗證碼不正確");
       }

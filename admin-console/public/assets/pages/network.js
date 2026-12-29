@@ -1,4 +1,4 @@
-import { act, ago, api, banner, bar, btn, card, changed, chart, confirmRun, dec, empty, formDialog, h, hm, int, kpi, kv, latencyClass, pct, pill, seg, tabView, table, time, toast } from "../ui.js";
+import { act, ago, api, banner, bar, btn, can, card, changed, chart, confirmRun, dec, empty, formDialog, h, hm, int, kpi, kv, latencyClass, pct, pill, seg, tabView, table, time, toast } from "../ui.js";
 import { logsHref } from "./logs.js";
 import { gatewayCard, splitCard } from "./routing.js";
 import { CHANNEL, STATUS, levelPill, serviceList, statusHero, uptimeBars, uptimeText } from "./shared.js";
@@ -29,6 +29,11 @@ export default async function (ctx) {
   const probe = async () => {
     const r = await act("/network/probe");
     toast(r.cached ? "沿用最近一次探測結果" : `探測完成：${STATUS[r.sample?.state]?.[0] || "完成"}`);
+    ctx.reload();
+  };
+  const setIntervalMinutes = async (minutes) => {
+    await act("/network/probe-interval", { method: "PUT", body: { intervalMinutes: Number(minutes) } });
+    toast(Number(minutes) === 60 ? "狀態檢查改為每小時一次" : "狀態檢查改為每 10 分鐘一次");
     ctx.reload();
   };
   const policyForm = () => {
@@ -67,15 +72,18 @@ export default async function (ctx) {
 
   const views = {
     status: () => [
-      h("section", { class: "card" }, statusHero(st, btn("立即探測", probe, { tone: "primary", role: "operator", live: true, busyLabel: "探測中" })),
+      h("section", { class: "card" }, statusHero(st, h("div", { class: "row" },
+        can("owner") ? seg([["10", "每 10 分鐘"], ["60", "每小時"]], String(st.intervalMinutes === 60 ? 60 : 10), (v) => setIntervalMinutes(v), "狀態檢查間隔") : h("span", { class: "faint sm-t" }, st.intervalMinutes === 60 ? "每小時檢查" : "每 10 分鐘檢查"),
+        btn("立即探測", probe, { tone: "primary", role: "operator", live: true, busyLabel: "探測中" }))),
         h("div", { class: "card-b stack", style: { paddingTop: 0 } },
           uptimeBars(st.days),
           st.latest && !st.realCompletion ? banner("warn", "目前的探測沒有包含真實模型請求。") : null,
+          st.latest?.state === "degraded" && st.latest.completion_ok ? banner("warn", `最近一次真實請求成功，但耗時 ${int(st.latest.ms)} ms，超過 2500 ms，所以記為降級。服務卡片只檢查連線，所以仍可顯示正常。`) : null,
           h("div", { class: "row" },
             h("span", {}, "24 小時 ", uptimeText(st.day.uptime)), h("span", {}, "7 天 ", uptimeText(st.week.uptime)),
             st.latest ? [["閘道", st.latest.gateway_ok], ["狀態介面", st.latest.status_ok], ["真實模型請求", st.latest.completion_ok]].filter(([, v]) => v != null).map(([l, v]) => pill(`${l} ${v ? "正常" : "失敗"}`, v ? "ok" : "bad")) : null,
             st.kimi ? pill(`Kimi ${st.kimi.state === "ok" ? "正常" : st.kimi.state === "stale" ? "探測逾時" : st.kimi.state === "degraded" ? "降級" : "失敗"}`, st.kimi.state === "ok" ? "ok" : st.kimi.state === "down" ? "bad" : "warn", `${time(st.kimi.at)}${st.kimi.error ? ` · ${probeError(st.kimi.error)}` : ""}`) : null,
-            h("span", { class: "faint sm-t" }, "降級以一半計算可用率")))),
+            h("span", { class: "faint sm-t" }, `目前每 ${st.intervalMinutes === 60 ? "小時" : "10 分鐘"} 檢查一次 · 降級以一半計算可用率`)))),
       st.kimi ? card("Kimi 可用率", h("div", { class: "stack" },
         h("div", { class: "row" }, h("span", {}, "24 小時 ", uptimeText(st.kimi.day.uptime)), h("span", {}, "7 天 ", uptimeText(st.kimi.week.uptime)), h("span", { class: "faint sm-t" }, `最近探測 ${ago(st.kimi.at)}`), st.kimi.error ? pill(probeError(st.kimi.error), "bad") : null),
         h("div", { class: "row", style: { gap: "2px", flexWrap: "nowrap" }, role: "img", "aria-label": "Kimi 最近探測結果" }, st.kimi.recent.map((x) => h("i", { title: `${time(x.at)} · ${STATUS[x.state]?.[0] || x.state} · ${ms(x.ms)}`, style: { flex: "1", height: "18px", borderRadius: "2px", background: x.state === "ok" ? "#22c55e" : x.state === "degraded" ? "#f59e0b" : "#ef4444" } })))),

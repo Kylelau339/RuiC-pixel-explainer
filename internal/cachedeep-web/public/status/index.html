@@ -42,9 +42,9 @@
       .od-sub .cd-status_bar li { display: flex; flex: 1 1 0; min-width: 0; }
     </style>
     <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
-    <script type="module" src="/volt/overlay.js?v=passes-01"></script>
+    <script type="module" src="/volt/overlay.js?v=od-status-01"></script>
     <script type="module" src="/volt/site-announce.js?v=passes-01"></script>
-    <script type="module" src="/volt/status-page.js?v=passes-01"></script>
+    <script type="module" src="/volt/status-page.js?v=od-status-01"></script>
   </head>
   <body class="od-chrome od-sub cd-status">
     <!-- Google Tag Manager (noscript) -->
@@ -157,10 +157,14 @@
         <button type="button" class="od-btn od-btn-primary" id="checkBtn" data-i18n="status.check">
           立即檢查
         </button>
+        <div class="cd-status_interval" role="group" aria-label="自動檢查間隔">
+          <button type="button" class="od-btn" id="interval10" data-interval="10">每 10 分鐘</button>
+          <button type="button" class="od-btn" id="interval60" data-interval="60">每小時</button>
+        </div>
         <p class="cd-status_live-ms" id="liveMs" data-i18n="status.live.idle">即時延遲：尚未檢查</p>
       </div>
       <p class="cd-status_note" id="checkNote" data-i18n="status.note">
-        開啟本頁本身不算通過。請點「立即檢查」以探測模型服務；歷史列來自伺服器定時探測與檢查結果。
+        開啟本頁本身不算通過。頁面顯示最近一次真實探測；可選每 10 分鐘或每小時重新讀取。
       </p>
 
       <section id="cd-status-entity" class="od-sec" aria-label="CacheDeep 實體資訊">

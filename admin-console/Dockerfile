@@ -15,7 +15,11 @@ RUN set -eu; \
 
 FROM node:22-bookworm-slim
 WORKDIR /app
-RUN groupadd -g 8795 cdadmin && useradd -u 8795 -g 8795 -M -s /usr/sbin/nologin cdadmin \
+# Vela is a Go binary and needs the system CA bundle. Node ships its own CAs.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd -g 8795 cdadmin && useradd -u 8795 -g 8795 -M -s /usr/sbin/nologin cdadmin \
     && install -d -o 8795 -g 8795 -m 700 /var/lib/cachedeep-od-quota
 COPY --from=vela /opt/vela/vela /opt/vela/vela
 COPY package.json server.js ./

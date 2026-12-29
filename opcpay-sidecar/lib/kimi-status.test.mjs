@@ -136,6 +136,11 @@ try {
   assert.equal(kept[0].samples, 2);
   assert.equal(kept[0].state, "down");
   assert.equal(status.pruneProbes(file, now), false);
+  assert.equal(status.readProbeIntervalMinutes(), 10);
+  assert.equal(status.setProbeIntervalMinutes(60).interval_minutes, 60);
+  assert.equal(status.buildHistory({ days: 7 }).interval_minutes, 60);
+  assert.throws(() => status.setProbeIntervalMinutes(5), /interval_invalid/);
+  assert.equal(status.setProbeIntervalMinutes(10).interval_ms, 10 * 60 * 1000);
   console.log("kimi-status ok");
 } finally {
   globalThis.fetch = realFetch;

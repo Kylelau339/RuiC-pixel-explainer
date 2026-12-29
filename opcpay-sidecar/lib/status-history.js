@@ -16,7 +16,11 @@ const KIMI_INTERVAL_MS = 15 * 60 * 1000;
 const KIMI_RECHECK_MS = 60 * 1000;
 const KIMI_LIVE_MIN_AGE_MS = 5 * 60 * 1000;
 const DEGRADED_MS = 2500;
-const DEFAULT_INTERVAL_MS = 5 * 60 * 1000;
+export const PROBE_INTERVALS_MS = Object.freeze({
+  10: 10 * 60 * 1000,
+  60: 60 * 60 * 1000,
+});
+const DEFAULT_INTERVAL_MS = PROBE_INTERVALS_MS[10];
 
 let timer = null;
 let probing = false;
@@ -320,7 +324,44 @@ export function buildHistory(opts = {}) {
     if (historyCache.size >= 16) historyCache.delete(historyCache.keys().next().value);
     historyCache.set(days, hit);
   }
-  return { ...hit.value, kimi_pending: Boolean(kimiProbing) };
+  return {
+    ...hit.value,
+    kimi_pending: Boolean(kimiProbing),
+    interval_minutes: readProbeIntervalMinutes(),
+    interval_ms: readProbeIntervalMs(),
+  };
+}
+
+function schedulePath() {
+  return path.join(historyDir(), "probe-schedule.json");
+}
+
+export function readProbeIntervalMinutes() {
+  try {
+    const n = Number(JSON.parse(fs.readFileSync(schedulePath(), "utf8")).intervalMinutes);
+    if (n === 10 || n === 60) return n;
+  } catch {}
+  return 10;
+}
+
+export function readProbeIntervalMs() {
+  return PROBE_INTERVALS_MS[readProbeIntervalMinutes()];
+}
+
+export function setProbeIntervalMinutes(minutes) {
+  const n = Number(minutes);
+  if (n !== 10 && n !== 60) {
+    const err = new Error("interval_invalid");
+    err.status = 400;
+    throw err;
+  }
+  ensureDir();
+  const tmp = `${schedulePath()}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify({ intervalMinutes: n, updatedAt: new Date().toISOString() }) + "\n", "utf8");
+  fs.renameSync(tmp, schedulePath());
+  historyCache.clear();
+  if (timer) restartStatusHistoryJob();
+  return { interval_minutes: n, interval_ms: PROBE_INTERVALS_MS[n] };
 }
 
 function buildModelHistory(model, probes, last, days) {
@@ -383,6 +424,9 @@ function buildModelHistory(model, probes, last, days) {
           state: latest.state,
           ms: latest.ms,
           source: latest.source || "sidecar",
+          completion_ok: typeof latest.completion_ok === "boolean" ? latest.completion_ok : null,
+          gateway_ok: typeof latest.gateway_ok === "boolean" ? latest.gateway_ok : null,
+          status_ok: typeof latest.status_ok === "boolean" ? latest.status_ok : null,
         }
       : null,
   };
@@ -569,9 +613,9 @@ export function getLastProbe() {
   return lastProbe;
 }
 
-export function startStatusHistoryJob(intervalMs = DEFAULT_INTERVAL_MS) {
+export function startStatusHistoryJob(intervalMs) {
   if (timer) return;
-  const ms = Math.max(60_000, Number(intervalMs) || DEFAULT_INTERVAL_MS);
+  const ms = Math.max(60_000, Number(intervalMs) || readProbeIntervalMs() || DEFAULT_INTERVAL_MS);
   const tick = () => {
     runAndRecordProbe("cron").catch((e) => {
       console.error(
@@ -589,9 +633,19 @@ export function startStatusHistoryJob(intervalMs = DEFAULT_INTERVAL_MS) {
   if (typeof timer.unref === "function") timer.unref();
 }
 
+export function restartStatusHistoryJob() {
+  if (timer) {
+    clearInterval(timer);
+    timer = null;
+  }
+  startStatusHistoryJob();
+}
+
 export function getStatusHistoryJobStatus() {
   return {
     running: Boolean(timer),
+    interval_minutes: readProbeIntervalMinutes(),
+    interval_ms: readProbeIntervalMs(),
     last_probe: lastProbe,
     last_kimi_probe: latestKimiProbe(),
   };

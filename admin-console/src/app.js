@@ -732,6 +732,13 @@ export function createApp(cfg) {
     network.invalidate();
     return { sample: r.sample, cached: r.cached };
   }, live("network.probe"));
+  put("/network/probe-interval", async ({ body }) => {
+    const minutes = Number(body?.intervalMinutes);
+    if (minutes !== 10 && minutes !== 60) throw bad("interval_invalid", "探測間隔只能是 10 分鐘或 1 小時");
+    const r = await gateway.sidecar("/api/status-history/interval", { method: "PUT", body: { intervalMinutes: minutes } });
+    network.invalidate();
+    return { intervalMinutes: r.interval_minutes || minutes };
+  }, live("network.probe_interval", owner()));
   put("/network/policy", ({ body }) => {
     const mem = membership.state();
     const tier = mem.enabled && Object.keys(body.groupLimits || {}).find((g) => mem.tiers.some((t) => !t.base && t.group === g));

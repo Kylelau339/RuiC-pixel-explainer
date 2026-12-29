@@ -388,6 +388,9 @@ export function createAuth(store, cfg) {
       const current = byId(pending.operator.id);
       if (pending.passwordSet) {
         if (!needsEmailEnroll(current)) throw new HttpError(401, "email_setup_required", "請先完成電郵驗證");
+        if (!(await verifyPassword(String(password || "").slice(0, 256), current.password_hash))) {
+          throw new HttpError(401, "password_mismatch", "請使用剛才儲存的新密碼繼續設定驗證器");
+        }
         return {
           username: current.username, totpRequired: false, totpEnroll: true, setup: token,
           cookieMaxAge: Math.max(1, Math.ceil((pending.expiresAt - Date.now()) / 1000)),

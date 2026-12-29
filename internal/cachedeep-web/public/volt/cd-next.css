@@ -2494,7 +2494,126 @@ textarea {
   }
 }
 
-/* Sticky pinned chapter tracks (desktop + landscape height >= 640px) */
+/* =========================================================
+   v5-01 Real Lenis + GSAP ScrollTrigger 2-Stage Cinema Layout
+   (Matches carmelobisignano.com hybrid scroll type:
+    Stage 1 Hero->Architecture with snap, Stage 2 Models->Status continuous)
+   ========================================================= */
+.cd-cinema-stage {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+}
+.cd-stage-layer {
+  position: relative;
+  width: 100%;
+}
+
+@media (min-width: 960px) and (min-height: 640px) {
+  .cd-cinema-stage {
+    height: calc(100svh - var(--nav-h));
+    overflow: hidden;
+    contain: layout style;
+  }
+  .cd-stage-layer {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding-bottom: 42px;
+    will-change: opacity, transform;
+  }
+  .cd-stage-layer > .cd-section {
+    border-top: 0;
+    padding-block: clamp(16px, 2.6vh, 36px);
+    min-height: 0;
+    width: 100%;
+  }
+  /* Initial states before GSAP scrubs */
+  .cd-stage-layer--arch,
+  .cd-stage-layer--status {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .cd-stage-layer--models .cd-models-grid {
+    transform: rotate(-1.3deg);
+    will-change: transform;
+  }
+  .cd-stage-layer--status .cd-track-panel-stack {
+    position: relative;
+    min-height: 360px;
+  }
+  .cd-stage-layer--status .cd-track-panel-stack > .cd-track-panel {
+    position: absolute;
+    inset: 0 0 auto 0;
+    display: block !important;
+    opacity: 0;
+    pointer-events: none;
+    will-change: opacity, transform;
+  }
+  .cd-stage-layer--status .cd-track-panel-stack > .cd-track-panel:first-child {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .cd-stage-layer--arch .cd-arch-rail {
+    transform: none;
+    will-change: transform;
+  }
+  .cd-stage-layer--arch .cd-stage-3d__inner {
+    transform: none;
+  }
+}
+
+/* On narrow/mobile screens unstack cleanly into normal responsive sections */
+@media (max-width: 959px), (max-height: 639px) {
+  .cd-cinema-stage {
+    height: auto !important;
+    overflow: visible !important;
+  }
+  .cd-stage-layer {
+    position: relative !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    transform: none !important;
+    border-top: 1px solid var(--line);
+  }
+  .cd-stage-layer--hero {
+    border-top: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cd-cinema-stage {
+    height: auto !important;
+    overflow: visible !important;
+  }
+  .cd-stage-layer {
+    position: relative !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    transform: none !important;
+  }
+}
+
+/* Footer feels like Carmelo outro stage */
+.cd-outro {
+  min-height: 82svh;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+/* Keep pricing & quickstart clear below Stage 2 */
+#pricing,
+#quickstart {
+  border-top: 1px solid var(--line);
+}
+
+/* =========================================================
+   Original v3/v4 Pin helpers (kept for reduced-motion & shared classes)
+   ========================================================= */
 .cd-pin-track {
   position: relative;
   z-index: 2;

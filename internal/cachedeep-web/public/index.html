@@ -70,7 +70,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+TC:wght@300;400;500&display=swap" rel="stylesheet" />
 
   <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
-  <link rel="stylesheet" href="/volt/cd-next.css?v=v4-03" />
+  <link rel="stylesheet" href="/volt/cd-next.css?v=v5-01" />
   <script>
     try {
       var t = localStorage.getItem("cachedeep-next-theme");
@@ -176,7 +176,10 @@
   </div>
 
   <main id="main">
-    <!-- Section 1: Serene Carmelo-Grade Hero (Full Unobstructed 3D Caldera) -->
+    <!-- CINEMA STAGE 1 (Pinned 100svh, Lenis + GSAP Snap): Hero -> Architecture Workbench -->
+    <div class="cd-cinema-stage" id="cdStageHeroArch">
+      <div class="cd-stage-layer cd-stage-layer--hero">
+        <!-- Section 1: Serene Carmelo-Grade Hero (Full Unobstructed 3D Caldera) -->
     <section class="cd-section cd-section--hero" id="top">
       <div class="cd-wrap">
         <div class="cd-hero-air">
@@ -213,10 +216,10 @@
         </div>
       </div>
     </section>
+      </div>
 
-    <!-- Section 2: Architecture Workbench (Pinned 3D Scroll Stage) -->
-    <div class="cd-pin-track cd-pin-track--arch">
-      <div class="cd-pin-viewport">
+      <div class="cd-stage-layer cd-stage-layer--arch">
+        <!-- Section 2: Architecture Workbench (Slides in inside same 100svh viewport) -->
         <section class="cd-section" id="architecture">
           <div class="cd-wrap cd-stage-3d">
             <div class="cd-stage-3d__inner">
@@ -354,9 +357,10 @@
       </div>
     </div>
 
-    <!-- Section 3: Public Models Showcase (Pinned 3D Arc Stage) -->
-    <div class="cd-pin-track cd-pin-track--models">
-      <div class="cd-pin-viewport">
+    <!-- CINEMA STAGE 2 (Pinned 100svh, Continuous Scrub): Models -> Status Track Record -->
+    <div class="cd-cinema-stage" id="cdStageModelsStatus">
+      <div class="cd-stage-layer cd-stage-layer--models">
+        <!-- Section 3: Public Models Showcase (3D horizontal glide) -->
         <section class="cd-section" id="models">
       <div class="cd-wrap">
         <div class="cd-sec-meta">
@@ -445,6 +449,126 @@
           </article>
         </div>
       </div>
+        </section>
+      </div>
+
+      <div class="cd-stage-layer cd-stage-layer--status">
+        <!-- Section 5: Status Telemetry, Ecosystem & Guarantees (Cross-fades in inside same 100svh) -->
+        <section class="cd-section" id="status">
+          <div class="cd-wrap">
+            <div class="cd-sec-meta">
+              <span data-next-i18n="status.metaLeft">狀態與生態 / Telemetry</span>
+              <span class="cd-sec-meta__idx" data-next-i18n="status.metaRight">05 / 06</span>
+            </div>
+
+            <h2 class="cd-h2" style="margin-bottom:clamp(24px,3.5vw,44px)" data-next-i18n="status.h2" data-next-mode="html">真實可用性，<strong>不靠口號靠探測數據。</strong></h2>
+
+            <div class="cd-track-layout">
+              <div>
+                <div class="cd-track-nav" role="tablist" aria-label="Telemetry and ecosystem">
+                  <button class="cd-track-btn" role="tab" type="button" id="tr-tab-1" aria-controls="tr-panel-1" aria-selected="true">
+                    <span>01</span>
+                    <span data-next-i18n="status.tab1">模型狀態與測試</span>
+                  </button>
+                  <button class="cd-track-btn" role="tab" type="button" id="tr-tab-2" aria-controls="tr-panel-2" aria-selected="false" tabindex="-1">
+                    <span>02</span>
+                    <span data-next-i18n="status.tab2">支援工具與客戶端</span>
+                  </button>
+                  <button class="cd-track-btn" role="tab" type="button" id="tr-tab-3" aria-controls="tr-panel-3" aria-selected="false" tabindex="-1">
+                    <span>03</span>
+                    <span data-next-i18n="status.tab3">儲值與工程保障</span>
+                  </button>
+                </div>
+                <div class="cd-track-progress" aria-hidden="true"><span id="cdTrackProgress"></span></div>
+              </div>
+
+              <div class="cd-track-panel-stack">
+                <!-- Track 01: Live 90-day Status Bars + Real Probe -->
+                <div class="cd-track-panel" id="tr-panel-1" role="tabpanel" aria-labelledby="tr-tab-1">
+              <div class="cd-status-card">
+                <div class="cd-status-card__top">
+                  <div class="cd-status-card__id">
+                    <span class="cd-status_check" id="homeDsCheck" data-state="none" aria-hidden="true">
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.2 6.6 11.2 12.5 4.8" /></svg>
+                    </span>
+                    <div>
+                      <h3>deepseek-v4.1-flash</h3>
+                      <p class="cd-status-card__meta" id="homeDsMeta">—</p>
+                    </div>
+                  </div>
+                  <p class="cd-status-card__uptime"><span data-next-i18n="status.uptime">可用性</span><strong id="homeDsPct">—</strong></p>
+                </div>
+                <ul class="cd-uptime-bar" id="homeDsBar" hidden></ul>
+                <p class="cd-status_empty" id="homeDsEmpty" data-next-i18n="status.empty">暫無歷史紀錄；執行檢查後開始累積。</p>
+                <ul class="cd-status-legend" aria-hidden="true">
+                  <li><span class="cd-status_swatch" data-state="ok"></span><span data-next-i18n="status.legendOk">正常</span></li>
+                  <li><span class="cd-status_swatch" data-state="degraded"></span><span data-next-i18n="status.legendDeg">降級</span></li>
+                  <li><span class="cd-status_swatch" data-state="down"></span><span data-next-i18n="status.legendDown">中斷</span></li>
+                  <li><span class="cd-status_swatch" data-state="none"></span><span data-next-i18n="status.legendNone">無資料</span></li>
+                </ul>
+              </div>
+
+              <div class="cd-status-card">
+                <div class="cd-status-card__top">
+                  <div class="cd-status-card__id">
+                    <span class="cd-status_check" id="homeKmCheck" data-state="none" aria-hidden="true">
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.2 6.6 11.2 12.5 4.8" /></svg>
+                    </span>
+                    <div>
+                      <h3>kimi-k3.2-flash</h3>
+                      <p class="cd-status-card__meta" id="homeKmMeta">—</p>
+                    </div>
+                  </div>
+                  <p class="cd-status-card__uptime"><span data-next-i18n="status.uptime">可用性</span><strong id="homeKmPct">—</strong></p>
+                </div>
+                <ul class="cd-uptime-bar" id="homeKmBar" hidden></ul>
+                <p class="cd-status_empty" id="homeKmEmpty" data-next-i18n="status.empty">暫無歷史紀錄；執行檢查後開始累積。</p>
+              </div>
+
+              <div class="cd-status-actions">
+                <button class="cd-btn cd-btn--primary cd-btn--sm" type="button" id="homeProbeBtn" data-next-i18n="status.runProbe">立即執行真實檢測</button>
+                <a class="cd-btn cd-btn--ghost cd-btn--sm" href="/status/">
+                  <span data-next-i18n="status.openFull">前往完整狀態頁</span>
+                  <span class="cd-btn__arrow" aria-hidden="true">→</span>
+                </a>
+              </div>
+              <p class="cd-table-note" id="homeProbeNote" data-next-i18n="status.probeHint">開啟頁面不算通過；按下檢測會向閘道發送真實上游請求。</p>
+            </div>
+
+            <!-- Track 02: Real Compatible Tools -->
+            <div class="cd-track-panel" id="tr-panel-2" role="tabpanel" aria-labelledby="tr-tab-2" hidden>
+              <div class="cd-logo-grid">
+                <a class="cd-logo-cell" href="/docs/#opencode"><img src="/media/frontend/logo-opencode.svg" alt="" width="28" height="28" loading="lazy" /><div><strong>OpenCode</strong><span>/docs/#opencode</span></div></a>
+                <a class="cd-logo-cell" href="/docs/#workbuddy"><img src="/media/frontend/logo-workbuddy.svg" alt="" width="28" height="28" loading="lazy" /><div><strong>WorkBuddy</strong><span>/docs/#workbuddy</span></div></a>
+                <a class="cd-logo-cell" href="/docs/#dsh"><img src="/media/frontend/logo-dsh.svg" alt="" width="28" height="28" loading="lazy" /><div><strong>DSH</strong><span>/docs/#dsh</span></div></a>
+                <a class="cd-logo-cell" href="/docs/#examples"><img src="/media/frontend/logo-cursor.png" alt="" width="28" height="28" loading="lazy" /><div><strong>Cursor</strong><span>OpenAI /v1</span></div></a>
+                <a class="cd-logo-cell" href="/docs/#examples"><img src="/media/frontend/logo-cline.png" alt="" width="28" height="28" loading="lazy" /><div><strong>Cline</strong><span>OpenAI /v1</span></div></a>
+                <a class="cd-logo-cell" href="/docs/#examples"><img src="/media/frontend/logo-continue.png" alt="" width="28" height="28" loading="lazy" /><div><strong>Continue</strong><span>OpenAI /v1</span></div></a>
+                <a class="cd-logo-cell" href="/docs/#examples"><img src="/media/frontend/logo-openai.svg" alt="" width="28" height="28" loading="lazy" /><div><strong>OpenAI SDK</strong><span>Python / Node</span></div></a>
+                <a class="cd-logo-cell" href="/docs/#examples"><img src="/media/frontend/logo-claude.svg" alt="" width="28" height="28" loading="lazy" /><div><strong>Claude / Agents</strong><span>OpenAI-compat</span></div></a>
+                <a class="cd-logo-cell" href="/docs/#examples"><img src="/media/frontend/logo-hermes.png" alt="" width="28" height="28" loading="lazy" /><div><strong>Hermes</strong><span>OpenAI /v1</span></div></a>
+              </div>
+            </div>
+
+            <!-- Track 03: Payments & Engineering Guarantees -->
+            <div class="cd-track-panel" id="tr-panel-3" role="tabpanel" aria-labelledby="tr-tab-3" hidden>
+              <div class="cd-logo-grid" style="margin-bottom:16px">
+                <div class="cd-logo-cell"><img src="/media/frontend/logo-alipay.svg" alt="" width="28" height="28" loading="lazy" /><div><strong>Alipay · OPCPay</strong><span>10–500 Deep (CNY)</span></div></div>
+                <div class="cd-logo-cell"><img src="/media/frontend/logo-stripe.svg" alt="" width="28" height="28" loading="lazy" /><div><strong>Stripe Checkout</strong><span>HKD · Card</span></div></div>
+                <div class="cd-logo-cell"><img src="/media/frontend/logo-wechat.svg" alt="" width="28" height="28" loading="lazy" /><div><strong>WeChat Pay</strong><span>Via Stripe HKD</span></div></div>
+              </div>
+              <div class="cd-guarantee-grid">
+                <div class="cd-guarantee-cell"><h3 data-next-i18n="status.g1h">OpenAI /v1 相容</h3><p data-next-i18n="status.g1p">只需替換 Base URL 與 Bearer 金鑰，即可接入現有 SDK 與主流開發工具。</p></div>
+                <div class="cd-guarantee-cell"><h3 data-next-i18n="status.g2h">雙模型最後容災</h3><p data-next-i18n="status.g2p">單一模型上游出現異常時，透過熔斷器自動切換另一健康模型家族維持回覆。</p></div>
+                <div class="cd-guarantee-cell"><h3 data-next-i18n="status.g3h">24 小時長串流保活</h3><p data-next-i18n="status.g3p">針對長時間 Agent 與編碼任務優化連線保活，降低長串流中途斷線風險。</p></div>
+                <div class="cd-guarantee-cell"><h3 data-next-i18n="status.g4h">快取命中獨立計費</h3><p data-next-i18n="status.g4p">前綴快取命中單價低至未命中的 1/50，逐筆區分顯示、不混包隱藏成本。</p></div>
+                <div class="cd-guarantee-cell"><h3 data-next-i18n="status.g5h">彈性 Deep 儲值</h3><p data-next-i18n="status.g5p">支援支付寶（OPCPay）與 Stripe HKD（信用卡／微信支付），註冊即送 1 Deep 體驗。</p></div>
+                <div class="cd-guarantee-cell"><h3 data-next-i18n="status.g6h">公開 90 日狀態頁</h3><p data-next-i18n="status.g6p">長期記錄真實探測結果與延遲，狀態公開透明、隨時自行核驗。</p></div>
+              </div>
+            </div>
+          </div>
+        </div>
+          </div>
         </section>
       </div>
     </div>
@@ -599,128 +723,6 @@
         </div>
       </div>
     </section>
-
-    <!-- Section 5: Status Telemetry, Ecosystem & Guarantees (Pinned 3-Chapter Track) -->
-    <div class="cd-pin-track cd-pin-track--status">
-      <div class="cd-pin-viewport">
-        <section class="cd-section" id="status">
-          <div class="cd-wrap">
-            <div class="cd-sec-meta">
-              <span data-next-i18n="status.metaLeft">狀態與生態 / Telemetry</span>
-              <span class="cd-sec-meta__idx" data-next-i18n="status.metaRight">05 / 06</span>
-            </div>
-
-            <h2 class="cd-h2" style="margin-bottom:clamp(24px,3.5vw,44px)" data-next-i18n="status.h2" data-next-mode="html">真實可用性，<strong>不靠口號靠探測數據。</strong></h2>
-
-            <div class="cd-track-layout">
-              <div>
-                <div class="cd-track-nav" role="tablist" aria-label="Telemetry and ecosystem">
-                  <button class="cd-track-btn" role="tab" type="button" id="tr-tab-1" aria-controls="tr-panel-1" aria-selected="true">
-                    <span>01</span>
-                    <span data-next-i18n="status.tab1">模型狀態與測試</span>
-                  </button>
-                  <button class="cd-track-btn" role="tab" type="button" id="tr-tab-2" aria-controls="tr-panel-2" aria-selected="false" tabindex="-1">
-                    <span>02</span>
-                    <span data-next-i18n="status.tab2">支援工具與客戶端</span>
-                  </button>
-                  <button class="cd-track-btn" role="tab" type="button" id="tr-tab-3" aria-controls="tr-panel-3" aria-selected="false" tabindex="-1">
-                    <span>03</span>
-                    <span data-next-i18n="status.tab3">儲值與工程保障</span>
-                  </button>
-                </div>
-                <div class="cd-track-progress" aria-hidden="true"><span id="cdTrackProgress"></span></div>
-              </div>
-
-              <div class="cd-track-panel-stack">
-                <!-- Track 01: Live 90-day Status Bars + Real Probe -->
-                <div class="cd-track-panel" id="tr-panel-1" role="tabpanel" aria-labelledby="tr-tab-1">
-              <div class="cd-status-card">
-                <div class="cd-status-card__top">
-                  <div class="cd-status-card__id">
-                    <span class="cd-status_check" id="homeDsCheck" data-state="none" aria-hidden="true">
-                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.2 6.6 11.2 12.5 4.8" /></svg>
-                    </span>
-                    <div>
-                      <h3>deepseek-v4.1-flash</h3>
-                      <p class="cd-status-card__meta" id="homeDsMeta">—</p>
-                    </div>
-                  </div>
-                  <p class="cd-status-card__uptime"><span data-next-i18n="status.uptime">可用性</span><strong id="homeDsPct">—</strong></p>
-                </div>
-                <ul class="cd-uptime-bar" id="homeDsBar" hidden></ul>
-                <p class="cd-status_empty" id="homeDsEmpty" data-next-i18n="status.empty">暫無歷史紀錄；執行檢查後開始累積。</p>
-                <ul class="cd-status-legend" aria-hidden="true">
-                  <li><span class="cd-status_swatch" data-state="ok"></span><span data-next-i18n="status.legendOk">正常</span></li>
-                  <li><span class="cd-status_swatch" data-state="degraded"></span><span data-next-i18n="status.legendDeg">降級</span></li>
-                  <li><span class="cd-status_swatch" data-state="down"></span><span data-next-i18n="status.legendDown">中斷</span></li>
-                  <li><span class="cd-status_swatch" data-state="none"></span><span data-next-i18n="status.legendNone">無資料</span></li>
-                </ul>
-              </div>
-
-              <div class="cd-status-card">
-                <div class="cd-status-card__top">
-                  <div class="cd-status-card__id">
-                    <span class="cd-status_check" id="homeKmCheck" data-state="none" aria-hidden="true">
-                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.2 6.6 11.2 12.5 4.8" /></svg>
-                    </span>
-                    <div>
-                      <h3>kimi-k3.2-flash</h3>
-                      <p class="cd-status-card__meta" id="homeKmMeta">—</p>
-                    </div>
-                  </div>
-                  <p class="cd-status-card__uptime"><span data-next-i18n="status.uptime">可用性</span><strong id="homeKmPct">—</strong></p>
-                </div>
-                <ul class="cd-uptime-bar" id="homeKmBar" hidden></ul>
-                <p class="cd-status_empty" id="homeKmEmpty" data-next-i18n="status.empty">暫無歷史紀錄；執行檢查後開始累積。</p>
-              </div>
-
-              <div class="cd-status-actions">
-                <button class="cd-btn cd-btn--primary cd-btn--sm" type="button" id="homeProbeBtn" data-next-i18n="status.runProbe">立即執行真實檢測</button>
-                <a class="cd-btn cd-btn--ghost cd-btn--sm" href="/status/">
-                  <span data-next-i18n="status.openFull">前往完整狀態頁</span>
-                  <span class="cd-btn__arrow" aria-hidden="true">→</span>
-                </a>
-              </div>
-              <p class="cd-table-note" id="homeProbeNote" data-next-i18n="status.probeHint">開啟頁面不算通過；按下檢測會向閘道發送真實上游請求。</p>
-            </div>
-
-            <!-- Track 02: Real Compatible Tools -->
-            <div class="cd-track-panel" id="tr-panel-2" role="tabpanel" aria-labelledby="tr-tab-2" hidden>
-              <div class="cd-logo-grid">
-                <a class="cd-logo-cell" href="/docs/#opencode"><img src="/media/frontend/logo-opencode.svg" alt="" width="28" height="28" loading="lazy" /><div><strong>OpenCode</strong><span>/docs/#opencode</span></div></a>
-                <a class="cd-logo-cell" href="/docs/#workbuddy"><img src="/media/frontend/logo-workbuddy.svg" alt="" width="28" height="28" loading="lazy" /><div><strong>WorkBuddy</strong><span>/docs/#workbuddy</span></div></a>
-                <a class="cd-logo-cell" href="/docs/#dsh"><img src="/media/frontend/logo-dsh.svg" alt="" width="28" height="28" loading="lazy" /><div><strong>DSH</strong><span>/docs/#dsh</span></div></a>
-                <a class="cd-logo-cell" href="/docs/#examples"><img src="/media/frontend/logo-cursor.png" alt="" width="28" height="28" loading="lazy" /><div><strong>Cursor</strong><span>OpenAI /v1</span></div></a>
-                <a class="cd-logo-cell" href="/docs/#examples"><img src="/media/frontend/logo-cline.png" alt="" width="28" height="28" loading="lazy" /><div><strong>Cline</strong><span>OpenAI /v1</span></div></a>
-                <a class="cd-logo-cell" href="/docs/#examples"><img src="/media/frontend/logo-continue.png" alt="" width="28" height="28" loading="lazy" /><div><strong>Continue</strong><span>OpenAI /v1</span></div></a>
-                <a class="cd-logo-cell" href="/docs/#examples"><img src="/media/frontend/logo-openai.svg" alt="" width="28" height="28" loading="lazy" /><div><strong>OpenAI SDK</strong><span>Python / Node</span></div></a>
-                <a class="cd-logo-cell" href="/docs/#examples"><img src="/media/frontend/logo-claude.svg" alt="" width="28" height="28" loading="lazy" /><div><strong>Claude / Agents</strong><span>OpenAI-compat</span></div></a>
-                <a class="cd-logo-cell" href="/docs/#examples"><img src="/media/frontend/logo-hermes.png" alt="" width="28" height="28" loading="lazy" /><div><strong>Hermes</strong><span>OpenAI /v1</span></div></a>
-              </div>
-            </div>
-
-            <!-- Track 03: Payments & Engineering Guarantees -->
-            <div class="cd-track-panel" id="tr-panel-3" role="tabpanel" aria-labelledby="tr-tab-3" hidden>
-              <div class="cd-logo-grid" style="margin-bottom:16px">
-                <div class="cd-logo-cell"><img src="/media/frontend/logo-alipay.svg" alt="" width="28" height="28" loading="lazy" /><div><strong>Alipay · OPCPay</strong><span>10–500 Deep (CNY)</span></div></div>
-                <div class="cd-logo-cell"><img src="/media/frontend/logo-stripe.svg" alt="" width="28" height="28" loading="lazy" /><div><strong>Stripe Checkout</strong><span>HKD · Card</span></div></div>
-                <div class="cd-logo-cell"><img src="/media/frontend/logo-wechat.svg" alt="" width="28" height="28" loading="lazy" /><div><strong>WeChat Pay</strong><span>Via Stripe HKD</span></div></div>
-              </div>
-              <div class="cd-guarantee-grid">
-                <div class="cd-guarantee-cell"><h3 data-next-i18n="status.g1h">OpenAI /v1 相容</h3><p data-next-i18n="status.g1p">只需替換 Base URL 與 Bearer 金鑰，即可接入現有 SDK 與主流開發工具。</p></div>
-                <div class="cd-guarantee-cell"><h3 data-next-i18n="status.g2h">雙模型最後容災</h3><p data-next-i18n="status.g2p">單一模型上游出現異常時，透過熔斷器自動切換另一健康模型家族維持回覆。</p></div>
-                <div class="cd-guarantee-cell"><h3 data-next-i18n="status.g3h">24 小時長串流保活</h3><p data-next-i18n="status.g3p">針對長時間 Agent 與編碼任務優化連線保活，降低長串流中途斷線風險。</p></div>
-                <div class="cd-guarantee-cell"><h3 data-next-i18n="status.g4h">快取命中獨立計費</h3><p data-next-i18n="status.g4p">前綴快取命中單價低至未命中的 1/50，逐筆區分顯示、不混包隱藏成本。</p></div>
-                <div class="cd-guarantee-cell"><h3 data-next-i18n="status.g5h">彈性 Deep 儲值</h3><p data-next-i18n="status.g5p">支援支付寶（OPCPay）與 Stripe HKD（信用卡／微信支付），註冊即送 1 Deep 體驗。</p></div>
-                <div class="cd-guarantee-cell"><h3 data-next-i18n="status.g6h">公開 90 日狀態頁</h3><p data-next-i18n="status.g6p">長期記錄真實探測結果與延遲，狀態公開透明、隨時自行核驗。</p></div>
-              </div>
-            </div>
-          </div>
-        </div>
-          </div>
-        </section>
-      </div>
-    </div>
 
     <!-- Section 6: Quickstart Code Slab & FAQ -->
     <section class="cd-section" id="quickstart">
@@ -889,9 +891,12 @@ console.log(res.choices[0].message.content);</pre>
     </div>
   </dialog>
 
+  <script src="/volt/vendor/lenis.min.js?v=1.1.20" defer></script>
+  <script src="/volt/vendor/gsap.min.js?v=3.12.5" defer></script>
+  <script src="/volt/vendor/ScrollTrigger.min.js?v=3.12.5" defer></script>
   <script type="module" src="/volt/site-announce.js?v=passes-01"></script>
   <script type="module" src="/volt/pricing-boot.js?v=passes-01"></script>
-  <script type="module" src="/volt/cd-next-shell.js?v=v4-04"></script>
-  <script type="module" src="/volt/cd-next-app.js?v=v4-04"></script>
+  <script type="module" src="/volt/cd-next-shell.js?v=v5-01"></script>
+  <script type="module" src="/volt/cd-next-app.js?v=v5-01"></script>
 </body>
 </html>

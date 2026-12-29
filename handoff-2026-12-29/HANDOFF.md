@@ -5,7 +5,7 @@
 本機 checkout：`D:\CacheDeep\RuiC-pixel-explainer\RuiC-pixel-explainer`  
 本文件只記錄路徑、檔名、公開網址與已核對的行為。任何密碼、權杖、TOTP 種子、裝置碼、金鑰值都不寫在這裡。
 
-這次交接只把文件複製到本機資料夾，沒有 commit、push、部署，也沒有改動線上 VPS。
+這個資料夾已提交並推送到 `origin/main`，提交是 `964640a`。沒有部署，也沒有改動線上 VPS。
 
 ---
 
@@ -23,7 +23,7 @@
 
 注意：`main` 上的 `internal/routing-proxy/README.md` 仍寫「vision 走公開 Flash」。今天上線後，圖片請求已改走 Eco。以 `checks/eco-auto-routing-ship.md` 與未合併的 PR #57 為準。
 
-本機 `main` 目前在 `d3a899d`（PR #53 合併）。線上已疊了 #54–#57 的部分檔案，但這四個 PR 都還沒合併。本機 `main` 不等於線上程式。
+`origin/main` 目前是交接提交 `964640a`。這個提交只加入 `handoff-2026-12-29`。服務程式仍停在 PR #53 之後的狀態。線上已疊了 #54–#57 的部分檔案，但這四個 PR 都還沒合併。`main` 上的服務程式不等於線上程式。
 
 ---
 
@@ -102,7 +102,7 @@ ssh -L 3001:127.0.0.1:3001 root@83.229.125.201
 - 遠端：`origin`
 - 預設分支：`main`
 - 本機 checkout：`D:\CacheDeep\RuiC-pixel-explainer\RuiC-pixel-explainer`
-- 本機 `main`：`d3a899d`，對上 `origin/main`
+- `origin/main`：`964640a`（交接資料夾已提交並推送）
 
 下列四個 PR 在 2026-12-29 查詢時都是 **open、未合併**。其中一部分已經部署到 VPS，所以「線上在跑」和「已進 main」不是同一件事。合併前先 diff 線上檔案，不要用單一功能分支整棵覆蓋。
 

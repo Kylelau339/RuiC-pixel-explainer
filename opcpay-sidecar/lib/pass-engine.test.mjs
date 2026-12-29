@@ -64,7 +64,8 @@ const agg = aggregateConsumeLogs([flashLog, ecoLog]);
 const expected = 0.3 * 0.42 + 0.3 * 0.27;
 assert.ok(Math.abs(agg.totals.est_burn_usd - expected) < 1e-6);
 assert.ok(Math.abs(agg.totals.shared_remaining_credits_usd - (85 - expected)) < 1e-3);
-assert.ok(agg.models[0].pack_credit_usd !== agg.models[1].pack_credit_usd);
+assert.equal(agg.models[0].pack_credit_usd, agg.models[1].pack_credit_usd);
+assert.ok(agg.models[0].est_burn_usd !== agg.models[1].est_burn_usd);
 
 const seeded = readPassEngineConfig();
 assert.deepEqual(seeded.plans.filter((p) => p.published).map((p) => p.id), ["day_std", "day_fast"]);

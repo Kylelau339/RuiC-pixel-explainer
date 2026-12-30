@@ -1,0 +1,226 @@
+/* Kimi K3.2 Flash Launch Popup — Architectural Obsidian / Warm Paper Modal
+ * Matches CacheDeep v7 design tokens: 0px radii, 1px hairlines, tabular-nums mono, coral accent.
+ */
+.cd-kimi-pop-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 260;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgb(5 7 6 / 0.66);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  opacity: 0;
+  transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+[data-cd-theme="light"] .cd-kimi-pop-backdrop {
+  background: rgb(14 14 16 / 0.42);
+}
+.cd-kimi-pop-backdrop.is-open {
+  opacity: 1;
+}
+
+.cd-kimi-pop {
+  position: relative;
+  width: min(460px, 100%);
+  border: 1px solid var(--line-strong, rgb(242 242 239 / 0.28));
+  border-top: 2px solid var(--accent, #ed6f5c);
+  border-radius: 0;
+  background: var(--bg-elev, #131615);
+  color: var(--ink, #f2f2ef);
+  padding: 24px 24px 20px;
+  font-family: var(--font-body, "Inter", "Noto Sans TC", "PingFang TC", system-ui, sans-serif);
+  transform: translateY(12px) scale(0.985);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.cd-kimi-pop-backdrop.is-open .cd-kimi-pop {
+  transform: translateY(0) scale(1);
+}
+
+.cd-kimi-pop__close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line, rgb(242 242 239 / 0.14));
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink-2, #b4b4ae);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.cd-kimi-pop__close:hover {
+  border-color: var(--ink, #f2f2ef);
+  color: var(--ink, #f2f2ef);
+}
+
+.cd-kimi-pop__eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding-right: 36px;
+}
+.cd-kimi-pop__tag {
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border: 1px solid var(--accent-border, rgb(237 111 92 / 0.45));
+  background: var(--accent-soft, rgb(237 111 92 / 0.14));
+  color: var(--accent, #ed6f5c);
+}
+.cd-kimi-pop__kicker {
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--ink-3, #85857f);
+}
+
+.cd-kimi-pop__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.cd-kimi-pop__logo {
+  width: 34px;
+  height: 34px;
+  padding: 5px;
+  border: 1px solid var(--line, rgb(242 242 239 / 0.14));
+  background: var(--bg, #0b0d0c);
+  flex-shrink: 0;
+}
+.cd-kimi-pop__title {
+  margin: 0;
+  font-family: var(--font-display, "Montserrat", "Noto Sans TC", system-ui, sans-serif);
+  font-size: clamp(18px, 3vw, 22px);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  color: var(--ink, #f2f2ef);
+}
+
+.cd-kimi-pop__lead {
+  margin: 0 0 16px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--ink-2, #b4b4ae);
+}
+
+.cd-kimi-pop__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--line, rgb(242 242 239 / 0.14));
+  background: var(--bg-panel, #0f1211);
+  margin-bottom: 12px;
+}
+.cd-kimi-pop__stat {
+  padding: 10px 12px;
+  border-right: 1px solid var(--line, rgb(242 242 239 / 0.14));
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.cd-kimi-pop__stat:last-child { border-right: 0; }
+.cd-kimi-pop__stat span {
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
+  font-size: 10px;
+  color: var(--ink-3, #85857f);
+}
+.cd-kimi-pop__stat strong {
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink, #f2f2ef);
+}
+.cd-kimi-pop__stat--free strong {
+  color: var(--ok, #5cd69a);
+}
+
+.cd-kimi-pop__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 0 0 18px;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
+  font-size: 11px;
+  color: var(--ink-3, #85857f);
+  line-height: 1.5;
+}
+
+.cd-kimi-pop__actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 8px;
+}
+.cd-kimi-pop__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong, rgb(242 242 239 / 0.28));
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink, #f2f2ef);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+.cd-kimi-pop__btn:hover {
+  border-color: var(--ink, #f2f2ef);
+}
+.cd-kimi-pop__btn--primary {
+  background: var(--accent, #ed6f5c);
+  border-color: var(--accent, #ed6f5c);
+  color: var(--on-accent, #140b09);
+  font-weight: 600;
+}
+.cd-kimi-pop__btn--primary:hover {
+  filter: brightness(1.06);
+  border-color: var(--accent, #ed6f5c);
+}
+
+.cd-kimi-pop__foot {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 11.5px;
+  color: var(--ink-3, #85857f);
+}
+.cd-kimi-pop__dismiss {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--ink-3, #85857f);
+  font-size: 11.5px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.cd-kimi-pop__dismiss:hover { color: var(--ink, #f2f2ef); }
+
+@media (max-width: 480px) {
+  .cd-kimi-pop { padding: 20px 16px 16px; }
+  .cd-kimi-pop__actions { grid-template-columns: 1fr; }
+  .cd-kimi-pop__stat { padding: 9px 8px; }
+  .cd-kimi-pop__stat strong { font-size: 13px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cd-kimi-pop-backdrop, .cd-kimi-pop { transition: none; }
+}

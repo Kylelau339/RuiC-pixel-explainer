@@ -14,7 +14,7 @@ const SECRET_WARN_RE =
 const LABELS = {
   "zh-Hant": {
     title: "客服工單",
-    slaFallback: "通常 4–12 小時內回覆（台北時間 09:00–23:00）；儲值異常優先處理。",
+    slaFallback: "通常 4–12 小時內回覆（UTC+8 09:00–23:00）；儲值異常優先處理。",
     privacy: "切勿貼上完整 API Key；系統會自動遮罩疑似金鑰字串。急件可電郵 CacheDeep@outlook.com。",
     newBtn: "建立工單",
     emptyList: "目前尚無工單紀錄。",

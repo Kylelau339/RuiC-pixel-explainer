@@ -45,13 +45,14 @@ import {
 } from "./console-payments.js?v=v7-05";
 import {
   mountSavingsProofCard,
+  mountRecentCallsCard,
   mountUsageWorkbench,
-} from "./console-usage.js?v=v7-02";
+} from "./console-usage.js?v=v7-06";
 import {
   mountCheckinHeaderPill,
   mountCheckinStrip,
-} from "./console-checkin.js?v=v7-02";
-import { mountSupportPanel } from "./console-support.js?v=v7-02";
+} from "./console-checkin.js?v=v7-06";
+import { mountSupportPanel } from "./console-support.js?v=v7-06";
 import { pickPassResumeKey } from "./pass-resume.js?v=passes-01";
 import {
   clockOffset,
@@ -180,8 +181,10 @@ let mountedForUserId = null;
 let checkinPillCtrl = null;
 let checkinStripCtrl = null;
 let savingsProofCtrl = null;
+let recentCallsCtrl = null;
 let usageWorkbenchCtrl = null;
 let supportCtrl = null;
+let v7ChromeWired = false;
 let emailPrefsLoadedFor = null;
 let inviteBoundDismissed = false;
 /** @type {object | null} */
@@ -201,6 +204,7 @@ function teardownV6Modules() {
   checkinPillCtrl = null;
   checkinStripCtrl = null;
   savingsProofCtrl = null;
+  recentCallsCtrl = null;
   usageWorkbenchCtrl = null;
   supportCtrl = null;
   mountedForUserId = null;
@@ -238,7 +242,27 @@ function ensureV6ModulesMounted(user) {
   }
   const proofEl = document.getElementById("savingsProofMount");
   if (proofEl) {
-    savingsProofCtrl = mountSavingsProofCard(proofEl, { range: "30d" });
+    savingsProofCtrl = mountSavingsProofCard(proofEl, {
+      range: "30d",
+      compact: true,
+      onOpenUsage: () => setTab("usage"),
+      onSummary: (data) => {
+        const elSaved = document.getElementById("kpiSavedOfficial");
+        const elPct = document.getElementById("kpiSavedPct");
+        const savedUsd = Number(data?.savings?.saved_vs_official_usd || 0);
+        const pct = Number(data?.savings?.saved_vs_official_pct || 0);
+        if (elSaved) elSaved.textContent = `${(savedUsd / 0.1).toFixed(savedUsd > 0 && savedUsd < 0.1 ? 3 : 2)} Deep`;
+        if (elPct) elPct.textContent = pct > 0 ? `較官方 -${pct}%` : "對比 DeepSeek 官方";
+      },
+    });
+  }
+  const recentEl = document.getElementById("dashRecentCallsMount");
+  if (recentEl) {
+    recentCallsCtrl = mountRecentCallsCard(recentEl, {
+      limit: 5,
+      onOpenUsage: () => setTab("usage"),
+      onOpenQuick: () => setTab("quick"),
+    });
   }
   const usageEl = document.getElementById("usageWorkbenchMount");
   if (usageEl) {
@@ -1525,11 +1549,49 @@ function renderCallsChart(days, { animate = false, empty = false } = {}) {
   bindTrafficLegend(fig, mount);
 }
 
-function setTab(name, { animate = true } = {}) {
-  const tab = normalizeTab(name);
-  document.querySelectorAll("[data-console-tab]").forEach((btn) => {
-    btn.classList.toggle("is-active", btn.getAttribute("data-console-tab") === tab);
+function wireV7Chrome() {
+  if (v7ChromeWired) return;
+  v7ChromeWired = true;
+  document.getElementById("railToggleBtn")?.addEventListener("click", () => {
+    document.body.classList.toggle("is-rail-open");
   });
+  document.getElementById("railBackdrop")?.addEventListener("click", () => {
+    document.body.classList.remove("is-rail-open");
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") document.body.classList.remove("is-rail-open");
+  });
+  document.querySelectorAll("[data-goto-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => setTab(btn.getAttribute("data-goto-tab")));
+  });
+  document.querySelectorAll("[data-dash-chart-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = btn.getAttribute("data-dash-chart-tab");
+      document.querySelectorAll("[data-dash-chart-tab]").forEach((b) => {
+        const on = b.getAttribute("data-dash-chart-tab") === target;
+        b.classList.toggle("is-active", on);
+        b.setAttribute("aria-pressed", String(on));
+      });
+      const spend = document.getElementById("chartSpendFig");
+      const calls = document.getElementById("chartCallsFig");
+      if (spend) spend.hidden = target !== "spend";
+      if (calls) calls.hidden = target !== "calls";
+    });
+  });
+}
+
+function setTab(name, { animate = true } = {}) {
+  wireV7Chrome();
+  const tab = normalizeTab(name);
+  let activeLabel = "";
+  document.querySelectorAll("[data-console-tab]").forEach((btn) => {
+    const isAct = btn.getAttribute("data-console-tab") === tab;
+    btn.classList.toggle("is-active", isAct);
+    if (isAct) activeLabel = (btn.querySelector("span")?.textContent || btn.textContent || "").trim();
+  });
+  const titleEl = document.getElementById("topbarPageTitle");
+  if (titleEl && activeLabel) titleEl.textContent = activeLabel;
+  document.body.classList.remove("is-rail-open");
   document.querySelectorAll("[data-console-panel]").forEach((panel) => {
     const match = panel.getAttribute("data-console-panel") === tab;
     const wasHidden = panel.hidden;
@@ -1843,7 +1905,9 @@ function renderTokens(user, { stagger = false } = {}) {
     const row = document.createElement("div");
     row.className = "token-row token-row--full";
     const usedUsd = Number(k.usedUsd ?? 0);
-    // DOM order: identity → key → actions → meta (meta spans full width below).
+    const hasCap = k.unlimited === false && Number(k.quotaUsd) > 0;
+    const pct = hasCap ? Math.min(100, Math.round((usedUsd / Number(k.quotaUsd)) * 100)) : 0;
+    // DOM order: identity → key → actions → meta (with quota meter bar).
     row.innerHTML = `
       <div class="token-identity">
         <strong>${escapeHtml(k.name)}</strong>
@@ -1861,6 +1925,7 @@ function renderTokens(user, { stagger = false } = {}) {
       <div class="token-meta" aria-label="${t("rt.token.meta")}">
         <span class="token-chip">${t("rt.token.quotaChip", { v: k.unlimited === false ? fmtMoney(Number(k.quotaUsd) || 0) : limitLabel(k.quotaUsd) })}</span>
         <span class="token-chip">${t("rt.token.usedChip", { v: fmtMoney(usedUsd) })}</span>
+        ${hasCap ? `<div class="token-meter${pct >= 80 ? " is-high" : ""}" title="${pct}%"><i style="width:${pct}%"></i></div>` : ""}
       </div>`;
     keyList.appendChild(row);
   });
@@ -3529,6 +3594,8 @@ function render() {
   const userNameEl = document.getElementById("consoleUserName");
 
   if (!user) {
+    document.body.classList.remove("is-authed");
+    document.body.classList.add("is-guest");
     authView.hidden = false;
     appView.hidden = true;
     sessionChip.hidden = true;
@@ -3549,6 +3616,9 @@ function render() {
     return;
   }
 
+  document.body.classList.add("is-authed");
+  document.body.classList.remove("is-guest");
+  wireV7Chrome();
   authView.hidden = true;
   appView.hidden = false;
   logoutBtn.hidden = false;

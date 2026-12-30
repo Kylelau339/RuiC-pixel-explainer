@@ -72,6 +72,13 @@ const COPY = {
     formulaCacheSaved: "快取節省",
     chartTitle: "每日費用拆解（未命中 / 命中 / 輸出）",
     fallbackHint: "目前使用 API 備援讀取，詳細拆解可能受分頁限制。",
+    recentTitle: "最近 5 筆呼叫",
+    recentKicker: "RECENT ACTIVITY",
+    viewAll: "查看全部 →",
+    viewDetail: "查看逐筆明細 →",
+    goQuick: "前往快速開始 →",
+    recentEmpty: "尚未有 API 呼叫紀錄。前往「快速開始」即可 30 秒完成第一筆測試。",
+    savedCompactLabel: "近 30 日對比官方已省",
   },
   "zh-Hans": {
     proofTitle: "较官方节省验证",
@@ -137,6 +144,13 @@ const COPY = {
     formulaCacheSaved: "缓存节省",
     chartTitle: "每日费用拆解（未命中 / 命中 / 输出）",
     fallbackHint: "当前使用 API 备援读取，详细拆解可能受分页限制。",
+    recentTitle: "最近 5 笔调用",
+    recentKicker: "RECENT ACTIVITY",
+    viewAll: "查看全部 →",
+    viewDetail: "查看逐笔明细 →",
+    goQuick: "前往快速开始 →",
+    recentEmpty: "尚未有 API 调用记录。前往「快速开始」即可 30 秒完成第一笔测试。",
+    savedCompactLabel: "近 30 日对比官方已省",
   },
   en: {
     proofTitle: "Saved vs Official Proof",
@@ -202,6 +216,13 @@ const COPY = {
     formulaCacheSaved: "Cache saved",
     chartTitle: "Daily cost breakdown (miss / hit / output)",
     fallbackHint: "Using API fallback; detailed rows may be page-capped.",
+    recentTitle: "Recent 5 Calls",
+    recentKicker: "RECENT ACTIVITY",
+    viewAll: "View all →",
+    viewDetail: "View breakdown →",
+    goQuick: "Open Quick Start →",
+    recentEmpty: "No API calls yet. Open Quick Start to run your first test in 30 seconds.",
+    savedCompactLabel: "Saved vs official (30d)",
   },
 };
 
@@ -295,7 +316,7 @@ async function fetchJson(url) {
   return data;
 }
 
-function renderProofCardNode(data, unit, { onToggleUnit } = {}) {
+function renderProofCardNode(data, unit, { onToggleUnit, compact = false, onOpenUsage } = {}) {
   const s = data?.savings || {};
   const t = data?.totals || {};
   const offUsd = Number(s.deepseek_official_usd || 0);
@@ -309,7 +330,10 @@ function renderProofCardNode(data, unit, { onToggleUnit } = {}) {
   const outShare = Number(t.out_usd || 0) / totBilled;
   const billedPct = Math.min(100, (billedBase / maxBar) * 100);
 
-  const card = el("section", { class: "cd-proof-card", "aria-label": tr("proofTitle") });
+  const card = el("section", {
+    class: compact ? "cd-proof-card cd-proof-card--compact" : "cd-proof-card",
+    "aria-label": tr("proofTitle"),
+  });
 
   const toggleBtn = onToggleUnit
     ? el("button", {
@@ -336,7 +360,7 @@ function renderProofCardNode(data, unit, { onToggleUnit } = {}) {
       s.saved_vs_official_pct > 0
         ? el("span", { class: "cd-proof-pct", text: `-${s.saved_vs_official_pct}%` })
         : null,
-      el("span", { class: "cd-muted", text: tr("savedOfficial") }),
+      el("span", { class: "cd-muted", style: "font-size:12px", text: compact ? tr("savedCompactLabel") : tr("savedOfficial") }),
     ])
   );
 
@@ -364,10 +388,27 @@ function renderProofCardNode(data, unit, { onToggleUnit } = {}) {
   card.appendChild(
     el("div", { class: "cd-proof-legend" }, [
       el("span", {}, [el("i", { style: "background:var(--accent)" }), tr("miss")]),
-      el("span", {}, [el("i", { style: "background:var(--ok)" }), tr("hit")]),
+      el("span", {}, [el("i", { style: "background:var(--ok)" }), `${tr("hit")} ($0)`]),
       el("span", {}, [el("i", { style: "background:var(--ink-2)" }), tr("out")]),
     ])
   );
+
+  if (compact) {
+    if (onOpenUsage) {
+      card.appendChild(
+        el("div", { style: "display:flex;justify-content:space-between;align-items:center;gap:8px;padding-top:10px;border-top:1px solid var(--line)" }, [
+          el("span", { class: "cd-subtle cd-mono-num", style: "font-size:11.5px", text: `${fmtInt(t.requests)} ${tr("colReqs")}` }),
+          el("button", {
+            type: "button",
+            class: "cd-c-btn cd-c-btn--sm cd-c-btn--ghost",
+            text: tr("viewDetail"),
+            on: { click: () => onOpenUsage() },
+          }),
+        ])
+      );
+    }
+    return card;
+  }
 
   card.appendChild(
     el("div", { class: "cd-proof-grid" }, [
@@ -407,7 +448,7 @@ function renderProofCardNode(data, unit, { onToggleUnit } = {}) {
 /**
  * Compact Saved vs Official hero card for `/console/#dash`.
  */
-export function mountSavingsProofCard(container, { range = "30d", apiBase = "/api/pay/usage" } = {}) {
+export function mountSavingsProofCard(container, { range = "30d", apiBase = "/api/pay/usage", compact = false, onOpenUsage, onSummary } = {}) {
   if (!container) return { refresh: async () => {} };
   let unit = "deep";
   let lastData = null;
@@ -417,6 +458,8 @@ export function mountSavingsProofCard(container, { range = "30d", apiBase = "/ap
     if (!lastData) return;
     container.appendChild(
       renderProofCardNode(lastData, unit, {
+        compact,
+        onOpenUsage,
         onToggleUnit: () => {
           unit = unit === "deep" ? "usd" : "deep";
           paint();
@@ -428,10 +471,89 @@ export function mountSavingsProofCard(container, { range = "30d", apiBase = "/ap
   const refresh = async () => {
     try {
       lastData = await fetchJson(`${apiBase}/summary${buildQuery({ range })}`);
+      onSummary?.(lastData);
       paint();
     } catch {
       container.replaceChildren();
     }
+  };
+
+  void refresh();
+  return { refresh };
+}
+
+/**
+ * Compact Recent 5 Calls card for `/console/#dash` (Choice 2A).
+ */
+export function mountRecentCallsCard(container, { limit = 5, apiBase = "/api/pay/usage", onOpenUsage, onOpenQuick } = {}) {
+  if (!container) return { refresh: async () => {} };
+  let items = null;
+  let failed = false;
+
+  const paint = () => {
+    const card = el("section", { class: "cd-c-card", style: "height:100%;display:flex;flex-direction:column;gap:12px", "aria-label": tr("recentTitle") });
+    card.appendChild(
+      el("div", { style: "display:flex;align-items:flex-start;justify-content:space-between;gap:10px" }, [
+        el("div", {}, [
+          el("div", { class: "cd-c-kicker", text: tr("recentKicker") }),
+          el("h3", { text: tr("recentTitle") }),
+        ]),
+        onOpenUsage
+          ? el("button", { type: "button", class: "cd-c-btn cd-c-btn--sm cd-c-btn--ghost", text: tr("viewAll"), on: { click: () => onOpenUsage() } })
+          : null,
+      ])
+    );
+
+    if (failed || !items || !items.length) {
+      const box = el("div", { class: "cd-empty", style: "flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px" }, [
+        el("span", { text: failed ? tr("loadErr") : tr("recentEmpty") }),
+        !failed && onOpenQuick
+          ? el("button", { type: "button", class: "cd-c-btn cd-c-btn--sm cd-c-btn--primary", text: tr("goQuick"), on: { click: () => onOpenQuick() } })
+          : null,
+      ]);
+      card.appendChild(box);
+      container.replaceChildren(card);
+      return;
+    }
+
+    const thead = el("thead", {}, [
+      el("tr", {}, [
+        el("th", { text: tr("colModel") }),
+        el("th", { text: tr("colSrc") }),
+        el("th", { class: "is-num", text: tr("colTotal") }),
+      ]),
+    ]);
+    const tbody = el("tbody");
+    for (const r of items.slice(0, limit)) {
+      const src = srcLabel(r.billing_source);
+      const tShort = (() => {
+        try { return new Date(r.at).toLocaleTimeString(getLang(), { hour: "2-digit", minute: "2-digit", hour12: false }); } catch { return ""; }
+      })();
+      tbody.appendChild(
+        el("tr", {}, [
+          el("td", {}, [
+            el("div", { class: "cd-mono-num", style: "font-size:12px", text: r.model || "—" }),
+            el("div", { class: "cd-subtle cd-mono-num", style: "font-size:10.5px", text: `${tShort}${r.hit_tokens > 0 ? ` · ${fmtInt(r.hit_tokens)} hit` : ""}` }),
+          ]),
+          el("td", {}, [el("span", { class: `cd-badge ${src.cls}`, text: src.text })]),
+          el("td", { class: "is-num", text: fmtUnit(r.total_usd, "deep") }),
+        ])
+      );
+    }
+    card.appendChild(el("div", { class: "cd-table-wrap" }, [el("table", { class: "cd-c-table", style: "min-width:0" }, [thead, tbody])]));
+    container.replaceChildren(card);
+  };
+
+  const refresh = async () => {
+    try {
+      const data = await fetchJson(`${apiBase}/requests${buildQuery({ page: 1, page_size: limit })}`);
+      items = Array.isArray(data?.items) ? data.items : [];
+      failed = false;
+    } catch {
+      items = [];
+      failed = true;
+    }
+    paint();
   };
 
   void refresh();
@@ -615,10 +737,9 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
       el("option", { value: "miss", selected: state.cache === "miss", text: tr("cacheMiss") }),
     ]);
 
+    bar.append(modelSel, keySel);
+    if (state.tab === "req") bar.append(cacheSel);
     bar.append(
-      modelSel,
-      keySel,
-      state.tab === "req" ? cacheSel : null,
       el("button", {
         type: "button",
         class: "cd-c-btn cd-c-btn--ghost cd-c-btn--sm",
@@ -633,14 +754,21 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
   const buildDailyChart = (byDay) => {
     const days = [...(byDay || [])].reverse().slice(-31);
     if (!days.length) return null;
-    const maxUsd = Math.max(...days.map((d) => Number(d.billed_usd || 0)), 1e-9);
+    const daySum = (d) => {
+      const m = Number(d.miss_usd || 0);
+      const h = Number(d.hit_usd || 0);
+      const o = Number(d.out_usd || 0);
+      return Math.max(Number(d.billed_usd ?? d.total_usd ?? 0), m + h + o);
+    };
+    const maxUsd = Math.max(...days.map(daySum), 1e-9);
     const bars = el("div", { class: "cd-usg-bars" });
     const labels = el("div", { class: "cd-usg-bar-labels" });
     const showStep = days.length > 12 ? Math.ceil(days.length / 8) : 1;
     days.forEach((d, idx) => {
-      const mPct = (Number(d.miss_usd || 0) / maxUsd) * 100;
-      const hPct = (Number(d.hit_usd || 0) / maxUsd) * 100;
-      const oPct = (Number(d.out_usd || 0) / maxUsd) * 100;
+      const clamp = (v) => Math.min(100, Math.max(0, v));
+      const mPct = clamp((Number(d.miss_usd || 0) / maxUsd) * 100);
+      const hPct = clamp((Number(d.hit_usd || 0) / maxUsd) * 100);
+      const oPct = clamp((Number(d.out_usd || 0) / maxUsd) * 100);
       bars.appendChild(
         el("div", {
           class: "cd-usg-bar",

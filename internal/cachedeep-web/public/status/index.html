@@ -30,8 +30,8 @@
     <link rel="icon" href="/favicon.svg?v=cd-b1" type="image/svg+xml" />
     <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-02" />
     <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
-    <link rel="stylesheet" href="/volt/cd-next.css?v=v7-05" />
-    <link rel="stylesheet" href="/volt/kimi-launch-popup.css?v=v7-08" />
+    <link rel="stylesheet" href="/volt/cd-next.css?v=v7-09r" />
+    <link rel="stylesheet" href="/volt/kimi-launch-popup.css?v=v7-09r" />
     <script>
       try {
         var t = localStorage.getItem("cachedeep-next-theme");
@@ -39,7 +39,7 @@
       } catch (e) {}
     </script>
     <script type="module" src="/volt/site-announce.js?v=v7-05"></script>
-    <script type="module" src="/volt/pricing-boot.js?v=v7-05"></script>
+    <script type="module" src="/volt/pricing-boot.js?v=v7-07"></script>
     <script type="module" src="/volt/status-page.js?v=v7-05"></script>
     <script type="module" src="/volt/cd-next-shell.js?v=v7-05"></script>
     <script type="module" src="/volt/cd-next-app.js?v=v7-05"></script>
@@ -165,7 +165,7 @@
             <div class="cd-status-specs">
               <span><span data-next-i18n="status.spec.offpeak">離峰 / 1M：</span><strong data-cd-price="ours.offpeak.miss">$0.075</strong> / <strong data-cd-price="ours.offpeak.hit">$0</strong> / <strong data-cd-price="ours.offpeak.out">$0.30</strong></span>
               <span><span data-next-i18n="status.spec.peak">高峰 / 1M：</span><strong data-cd-price="ours.peak.miss">$0.15</strong> / <strong data-cd-price="ours.peak.hit">$0</strong> / <strong data-cd-price="ours.peak.out">$0.60</strong></span>
-              <span data-next-i18n="status.spec.dsExtra">雙時段 0.5× 官方五折 · 快取命中永久 $0</span>
+              <span data-next-i18n="status.spec.dsExtra">離峰 0.25×／高峰 0.5× 官方高峰 · 快取命中永久 $0</span>
               <a href="/docs/#models" data-next-i18n="status.spec.dsLink">模型規格 →</a>
             </div>
           </div>
@@ -235,7 +235,7 @@
       <section class="cd-section" id="cd-status-entity" aria-label="CacheDeep 實體資訊">
         <div class="cd-wrap">
           <h2 class="cd-h2" style="font-size:1.75rem;margin-bottom:14px" data-i18n="status.entity.title">關於本服務</h2>
-          <p class="cd-lead" data-i18n="status.entity.body">CacheDeep 提供 OpenAI 相容閘道。公開模型 deepseek-v4.1-flash 與 kimi-k3.2-flash；Base URL https://api.cachedeep.com/v1。DeepSeek 0.5× 官方五折，快取命中輸入永久 $0。本頁僅供健康檢查與近 90 日可用性摘要。</p>
+          <p class="cd-lead" data-i18n="status.entity.body">CacheDeep 提供 OpenAI 相容閘道。公開模型 deepseek-v4.1-flash 與 kimi-k3.2-flash；Base URL https://api.cachedeep.com/v1。DeepSeek 離峰為官方高峰價 0.25×、高峰為 0.5×，快取命中輸入永久 $0。本頁僅供健康檢查與近 90 日可用性摘要。</p>
         </div>
       </section>
     </main>
@@ -268,7 +268,7 @@
       <div class="cd-clock" aria-live="polite">
         <span class="cd-clock__dot is-offpeak" id="cdClockDot" aria-hidden="true"></span>
         <span id="cdClockTime">HKT --:--</span>
-        <span class="cd-clock__mode" id="cdClockMode">離峰 · 0.5× 官方</span>
+        <span class="cd-clock__mode" id="cdClockMode">離峰 · 0.25× 官方高峰</span>
       </div>
     </div>
 

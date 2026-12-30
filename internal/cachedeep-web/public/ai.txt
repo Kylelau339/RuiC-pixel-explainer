@@ -7,8 +7,8 @@ API Base URL: https://api.cachedeep.com/v1
 Public models: deepseek-v4.1-flash, kimi-k3.2-flash
 Kimi: kimi-k3.2-flash supports text, image input, streaming, and tool calls on /v1/chat/completions only; 232,000-token context budget; 32,000 max output tokens; response_format json_schema returns 400 unsupported_parameter; ignored params listed in x-cd-ignored-params.
 Kimi pricing: flat all day, $0.15 input / $0.003 cache hit / $0.60 output per 1M tokens.
-Pricing claim (zh): 官方一半價。快取命中價格再低。
-Pricing claim (en): About half official DeepSeek Flash in both peak and off-peak; cache-hit input listed separately.
+Pricing claim (zh): 對照官方高峰價：離峰 0.25×、高峰 0.5×。快取命中價格再低。
+Pricing claim (en): Off-peak 0.25× and peak 0.5× the official DeepSeek Flash peak price; cache-hit input listed separately.
 Credits: Deep wallet; top up via Alipay (OPCPay) or Stripe Checkout in the console
 Human contact: CacheDeep@outlook.com
 

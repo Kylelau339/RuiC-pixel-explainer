@@ -225,7 +225,7 @@ export function mountCheckinStrip(
     msg: "",
     msgKind: "",
     needCaptcha: false,
-    showHistory: false,
+    showHistory: true,
     history: null,
   };
   let countdownTimer = null;
@@ -333,19 +333,6 @@ export function mountCheckinStrip(
       }, 1000);
     }
 
-    const histBtn = el("button", {
-      type: "button",
-      class: "cd-c-btn cd-c-btn--sm cd-c-btn--ghost",
-      text: state.showHistory ? tr("hideHistoryBtn") : tr("historyBtn"),
-      on: {
-        click: () => {
-          state.showHistory = !state.showHistory;
-          if (state.showHistory && !state.history) void loadHistory();
-          else paint();
-        },
-      },
-    });
-
     strip.appendChild(
       el("div", { class: "cd-ck-top" }, [
         el("div", { class: "cd-ck-meta" }, [
@@ -354,7 +341,7 @@ export function mountCheckinStrip(
             el("span", { class: "cd-ck-streak", text: tr("streak", { n: st.current_streak || 0 }) }),
             el("span", {
               class: "cd-subtle cd-mono-num",
-              style: "font-size:11px",
+              style: "font-size:13px",
               text: `${tr("longest", { n: st.longest_streak || 0 })} · ${tr("monthCap", {
                 e: Number(st.month_earned_deep || 0).toFixed(2),
                 c: Number(st.month_cap_deep || 0).toFixed(0),
@@ -363,7 +350,7 @@ export function mountCheckinStrip(
           ]),
           el("span", { class: "cd-ck-note", text: tr("nonWithdrawable") }),
         ]),
-        el("div", { class: "cd-ck-actions" }, [claimBtn, histBtn]),
+        el("div", { class: "cd-ck-actions" }, [claimBtn]),
       ])
     );
 
@@ -386,8 +373,16 @@ export function mountCheckinStrip(
           text: state.msg,
         })
       );
-    } else if (!st.eligible && st.ineligible_reason === "no_activity") {
-      strip.appendChild(el("p", { class: "cd-ck-status", text: tr("errNoActivity") }));
+    } else if (!st.eligible && st.ineligible_reason) {
+      const reasonMap = {
+        no_activity: tr("errNoActivity"),
+        device_cap: "此裝置今日已簽到過，請於明日 UTC+8 00:00 後再試。",
+        ip_cap: "此網路今日簽到次數已達上限，請於明日再試。",
+        subnet_cap: "此網段今日簽到次數已達上限，請於明日再試。",
+        month_cap: "本月簽到獎勵已達上限。",
+        daily_budget: "今日全站簽到額度已領完，請明日再試。",
+      };
+      strip.appendChild(el("p", { class: "cd-ck-status", text: reasonMap[st.ineligible_reason] || st.ineligible_reason }));
     }
 
     if (state.needCaptcha) {
@@ -474,6 +469,7 @@ export function mountCheckinStrip(
   };
 
   void refresh();
+  void loadHistory();
   return {
     refresh,
     destroy: () => {

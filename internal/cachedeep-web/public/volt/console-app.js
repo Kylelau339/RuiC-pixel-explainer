@@ -47,12 +47,12 @@ import {
   mountSavingsProofCard,
   mountRecentCallsCard,
   mountUsageWorkbench,
-} from "./console-usage.js?v=v7-06";
+} from "./console-usage.js?v=v7-08c";
 import {
   mountCheckinHeaderPill,
   mountCheckinStrip,
-} from "./console-checkin.js?v=v7-06";
-import { mountSupportPanel } from "./console-support.js?v=v7-06";
+} from "./console-checkin.js?v=v7-09";
+import { mountSupportPanel } from "./console-support.js?v=v7-08e";
 import { pickPassResumeKey } from "./pass-resume.js?v=passes-01";
 import {
   clockOffset,
@@ -120,7 +120,7 @@ import {
   publicFacingModelName,
 } from "./console-api.js?v=passes-01";
 import { formatDeep, usdToDeep, deepToUsd } from "./currency.js?v=deep-01";
-import { t, getLang, onLangChange } from "./i18n.js?v=v7-05";
+import { t, getLang, onLangChange } from "./i18n.js?v=v7-08c";
 import { bindInviteReferralPoster } from "./invite-referral-popup.js?v=api209d";
 import { stripeChargeHkd, STRIPE_FEE_DEFAULTS } from "./finance-constants.js?v=v7-02";
 
@@ -1268,10 +1268,10 @@ function layoutHeatmapWidth(mount, weekCount) {
   mount.dataset.heatWeeks = String(weekCount);
   const weeksEl = mount.querySelector(".cd-heatmap_weeks");
   const scroll = mount.closest(".cd-heatmap_scroll") || mount.parentElement;
-  const cellGap = 3;
+  const cellGap = 5;
   const widthSource = weeksEl || scroll || mount;
   const avail = Math.max(0, widthSource.clientWidth || 0);
-  const cell = Math.max(11, Math.min(18, Math.floor((avail - Math.max(0, weekCount - 1) * cellGap) / weekCount)));
+  const cell = Math.max(16, Math.min(20, Math.floor((avail - Math.max(0, weekCount - 1) * cellGap) / weekCount)));
   mount.style.setProperty("--heat-cell", `${cell}px`);
 }
 
@@ -1399,7 +1399,7 @@ function renderSpendChart(days, { animate = false, empty = false } = {}) {
   }
   mount.dataset.seriesSig = seriesSig;
   const w = 360;
-  const h = 168;
+  const h = 220;
   const padL = 40;
   const padR = 12;
   const padT = 12;
@@ -1478,7 +1478,7 @@ function renderCallsChart(days, { animate = false, empty = false } = {}) {
   }
   mount.dataset.seriesSig = seriesSig;
   const w = 360;
-  const h = 168;
+  const h = 220;
   const padL = 36;
   const padR = 12;
   const padT = 12;
@@ -1917,10 +1917,10 @@ function renderTokens(user, { stagger = false } = {}) {
       <div class="token-actions">
         <button class="volt-btn is-ghost" type="button" data-copy-key="${k.id}">${t("common.copy")}</button>
         <button class="volt-btn is-ghost" type="button" data-edit-key="${k.id}">${t("rt.token.edit")}</button>
-        <button class="volt-btn is-ghost" type="button" data-disable="${k.id}" ${k.status !== "active" ? "disabled" : ""}>
+        <button class="volt-btn is-ghost token-act-danger" type="button" data-disable="${k.id}" ${k.status !== "active" ? "disabled" : ""}>
           ${k.status === "active" ? t("rt.token.disable") : t(`rt.token.status.${k.status}`)}
         </button>
-        <button class="volt-btn is-ghost" type="button" data-delete-key="${k.id}">${t("rt.token.delete")}</button>
+        <button class="volt-btn is-ghost token-act-danger" type="button" data-delete-key="${k.id}">${t("rt.token.delete")}</button>
       </div>
       <div class="token-meta" aria-label="${t("rt.token.meta")}">
         <span class="token-chip">${t("rt.token.quotaChip", { v: k.unlimited === false ? fmtMoney(Number(k.quotaUsd) || 0) : limitLabel(k.quotaUsd) })}</span>

@@ -42,7 +42,7 @@ import {
   bindInviteCode,
   fetchEmailPreferences,
   saveEmailPreferences,
-} from "./console-payments.js?v=v7-04";
+} from "./console-payments.js?v=v7-05";
 import {
   mountSavingsProofCard,
   mountUsageWorkbench,
@@ -78,7 +78,7 @@ import {
   sendAuthMail,
   startResendCountdown,
   otpCooldownSec,
-} from "./console-auth.js?v=v7-04";
+} from "./console-auth.js?v=v7-05";
 import {
   loadApiSession,
   clearApiSession,
@@ -119,7 +119,7 @@ import {
   publicFacingModelName,
 } from "./console-api.js?v=passes-01";
 import { formatDeep, usdToDeep, deepToUsd } from "./currency.js?v=deep-01";
-import { t, getLang, onLangChange } from "./i18n.js?v=v7-04";
+import { t, getLang, onLangChange } from "./i18n.js?v=v7-05";
 import { bindInviteReferralPoster } from "./invite-referral-popup.js?v=api209d";
 import { stripeChargeHkd, STRIPE_FEE_DEFAULTS } from "./finance-constants.js?v=v7-02";
 

@@ -2,7 +2,7 @@
  * OD homepage i18n — 繁 / 简 / EN.
  * Shares cachedeep-lang with free-days poster / rest of site.
  */
-import { LANG_KEY, persistLang } from "./i18n.js?v=v7-04";
+import { LANG_KEY, persistLang } from "./i18n.js?v=v7-05";
 import { odDict, odLocales, odDefaultLocale } from "./od-landing-dict.js?v=kimi-03";
 
 function getLang() {

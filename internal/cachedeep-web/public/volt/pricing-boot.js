@@ -15,7 +15,7 @@ import {
   fetchSiteConfig,
   applyPromoPricing,
   renderPromoCopy,
-} from "./site-announce.js?v=v7-04";
+} from "./site-announce.js?v=v7-05";
 
 function mergeIntoBrand(pricing) {
   const mapped = toBrandPricing(pricing);

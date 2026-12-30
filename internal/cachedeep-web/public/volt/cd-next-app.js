@@ -6,7 +6,7 @@
  *   - Stage 2 (#cdStageArchStatus): pinned 100svh, 05 Architecture 3 chapters -> 06 Status & Support
  *   - Lower normal Lenis flow: 07 DeepSelect -> 08 Quickstart & FAQ -> Outro
  */
-import { copyToClipboard, dictFor, getLang } from "./cd-next-shell.js?v=v7-02";
+import { copyToClipboard, dictFor, getLang } from "./cd-next-shell.js?v=v7-05";
 
 const DEFAULT_RATES = {
   "deepseek-v4.1-flash": {
@@ -388,7 +388,7 @@ function paintHomeStatus(history) {
     const when = history.latest?.at
       ? new Date(history.latest.at).toLocaleString(loc, { hour12: false, timeZone: "Asia/Hong_Kong" })
       : "";
-    dsMeta.textContent = `${stateText(dsState, d)}${dsMs != null ? ` · ${dsMs} ms` : ""}${when ? ` · ${when} HKT` : ""}`;
+    dsMeta.textContent = `${stateText(dsState, d)}${dsMs != null ? ` · ${dsMs} ms` : ""}${when ? ` · ${when} UTC+8` : ""}`;
   }
   if (dsBar && dsEmpty) {
     const has = Boolean(history.has_history);

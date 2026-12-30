@@ -3471,7 +3471,7 @@ textarea {
 }
 
 /* =========================================================
-   Section 04 — Animated Mainland -> HK Edge & 24H Streaming Continuity
+   Section 04 — Targeted Network Optimization & 24H Streaming Continuity
    ========================================================= */
 .cd-net-grid {
   display: grid;
@@ -4122,6 +4122,102 @@ textarea {
 @media (max-width: 420px) {
   .cd-nw {
     display: inline;
+  }
+}
+
+/* =========================================================
+   Why CacheDeep vs Typical Relay — Anti-Pitfall Comparison Grid
+   ========================================================= */
+.cd-why-block {
+  margin-top: clamp(36px, 5vw, 60px);
+  padding-top: clamp(28px, 3.6vw, 44px);
+  border-top: 1px solid var(--line);
+}
+.cd-why-head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 24px;
+}
+.cd-why-kicker {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.cd-why-h3 {
+  font-family: var(--font-display);
+  font-size: clamp(1.35rem, 2.2vw, 1.95rem);
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  line-height: 1.25;
+  color: var(--ink);
+}
+.cd-why-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.cd-why-card {
+  border: 1px solid var(--line);
+  background: var(--bg-panel);
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cd-why-card__title {
+  font-family: var(--font-display);
+  font-size: 15.5px;
+  font-weight: 600;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+.cd-why-row {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr);
+  gap: 10px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  align-items: start;
+}
+.cd-why-tag {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  padding: 2px 6px;
+  border: 1px solid var(--line-strong);
+  color: var(--ink-3);
+  text-align: center;
+  margin-top: 2px;
+}
+.cd-why-tag--us {
+  border-color: var(--ok);
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.cd-why-bad {
+  color: var(--ink-3);
+}
+.cd-why-good {
+  color: var(--ink);
+}
+.cd-code-tabs {
+  flex-wrap: wrap;
+}
+@media (max-width: 820px) {
+  .cd-why-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 480px) {
+  .cd-why-row {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .cd-why-tag {
+    width: fit-content;
   }
 }
 

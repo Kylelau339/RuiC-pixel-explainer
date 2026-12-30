@@ -35,8 +35,8 @@
   <link rel="icon" href="/favicon.svg?v=cd-b1" type="image/svg+xml" />
   <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-02" />
   <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
-  <link rel="stylesheet" href="/volt/cd-next.css?v=v7-05" />
-  <link rel="stylesheet" href="/volt/kimi-launch-popup.css?v=v7-08" />
+  <link rel="stylesheet" href="/volt/cd-next.css?v=v7-09u" />
+  <link rel="stylesheet" href="/volt/kimi-launch-popup.css?v=v7-09r" />
   <script>
     try {
       var t = localStorage.getItem("cachedeep-next-theme");
@@ -151,7 +151,6 @@
           <li><a href="#pay" data-i18n="docs.tab.pay">OPCPay</a></li>
           <li><a href="#errors" data-i18n="docs.tab.errors">錯誤</a></li>
           <li><a href="#limits" data-i18n="docs.tab.limits">額度與限制</a></li>
-          <li><a href="#billing" data-i18n="docs.tab.billing">計費說明</a></li>
         </ul>
       </nav>
 
@@ -193,44 +192,139 @@
           <p data-i18n="docs.models.lead" data-i18n-mode="html">
             CacheDeep 對外僅公開以下兩個模型 ID（<code>GET /v1/models</code> 同步列出）。請勿填寫任何內部路由名稱。
           </p>
-          <div class="cd-table-wrap">
-            <table class="cd-table">
-              <thead>
-                <tr>
-                  <th scope="col" data-i18n="docs.models.col.id">模型 ID</th>
-                  <th scope="col" data-i18n="docs.models.col.price">計價模式（每 1M tokens）</th>
-                  <th scope="col" data-i18n="docs.models.col.caps">能力</th>
-                  <th scope="col" data-i18n="docs.models.col.limits">上下文／輸出上限</th>
-                  <th scope="col" data-i18n="docs.models.col.endpoint">端點與備註</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td>
-                    <span class="cd-docs-model-cell">
-                      <span class="cd-model-emblem cd-model-emblem--sm"><img src="/media/frontend/logo-deepseek.svg" alt="DeepSeek" width="20" height="20" /></span>
-                      <code>deepseek-v4.1-flash</code>
-                    </span>
-                  </td>
-                  <td data-i18n="docs.models.ds.price">高峰 $0.15 / $0 / $0.60 · 離峰 $0.075 / $0 / $0.30（0.5× 官方五折，快取永久 $0）</td>
-                  <td data-i18n="docs.models.ds.caps">文字、圖像、串流、工具呼叫（後端自動路由）</td>
-                  <td data-i18n="docs.models.ds.limits">依上游規格</td>
-                  <td data-i18n="docs.models.ds.endpoint">OpenAI 相容 /v1（詳見 <a href="#cache">快取命中計費</a>）</td>
-                </tr>
-                <tr>
-                  <td>
-                    <span class="cd-docs-model-cell">
-                      <span class="cd-model-emblem cd-model-emblem--sm"><img src="/media/frontend/logo-kimi.svg" alt="Kimi" width="20" height="20" /></span>
-                      <code>kimi-k3.2-flash</code>
-                    </span>
-                  </td>
-                  <td data-i18n="docs.models.kimi.price">全日固定 $0.15 / $0 / $0.60（快取永久 $0）</td>
-                  <td data-i18n="docs.models.kimi.caps">文字、圖像、串流、工具呼叫</td>
-                  <td data-i18n="docs.models.kimi.limits">232,000 / 32,000 tokens</td>
-                  <td data-i18n="docs.models.kimi.endpoint">僅限 /v1/chat/completions；拒絕 json_schema（詳見 <a href="#kimi-pricing">Kimi 說明</a>）</td>
-                </tr>
-              </tbody>
-            </table>
+          <div class="cd-docs-model-cards">
+            <article class="cd-docs-model-card">
+              <header class="cd-docs-model-card__head">
+                <span class="cd-model-emblem"><img src="/media/frontend/logo-deepseek.svg" alt="DeepSeek" width="26" height="26" /></span>
+                <div>
+                  <h3><code>deepseek-v4.1-flash</code></h3>
+                  <p class="cd-docs-model-card__kicker" data-i18n="docs.models.ds.kicker">雙時段計價 · 離峰 0.25×／高峰 0.5× 官方高峰</p>
+                </div>
+              </header>
+              <p class="cd-docs-model-card__unit" data-i18n="docs.models.unit">每 1M tokens</p>
+              <div class="cd-docs-model-prices" role="table" aria-label="deepseek-v4.1-flash 價目">
+                <div class="cd-docs-model-prices__head" role="row">
+                  <span role="columnheader" data-i18n="docs.models.col.item">項目</span>
+                  <span role="columnheader" data-i18n="docs.models.col.off">離峰</span>
+                  <span role="columnheader" data-i18n="docs.models.col.peak">高峰</span>
+                </div>
+                <div class="cd-docs-model-prices__row" role="row">
+                  <span role="rowheader" data-i18n="docs.models.miss">未命中輸入</span>
+                  <strong role="cell">
+                    <span class="cd-docs-model-prices__period" data-i18n="docs.models.col.off">離峰</span>
+                    <span data-cd-price="ours.offpeak.miss">$0.075</span>
+                  </strong>
+                  <strong role="cell">
+                    <span class="cd-docs-model-prices__period" data-i18n="docs.models.col.peak">高峰</span>
+                    <span data-cd-price="ours.peak.miss">$0.15</span>
+                  </strong>
+                </div>
+                <div class="cd-docs-model-prices__row is-hit" role="row">
+                  <span role="rowheader" data-i18n="docs.models.hit">快取命中輸入</span>
+                  <strong role="cell">
+                    <span class="cd-docs-model-prices__period" data-i18n="docs.models.col.off">離峰</span>
+                    <span data-cd-price="ours.offpeak.hit">$0</span>
+                  </strong>
+                  <strong role="cell">
+                    <span class="cd-docs-model-prices__period" data-i18n="docs.models.col.peak">高峰</span>
+                    <span data-cd-price="ours.peak.hit">$0</span>
+                  </strong>
+                </div>
+                <div class="cd-docs-model-prices__row" role="row">
+                  <span role="rowheader" data-i18n="docs.models.out">輸出</span>
+                  <strong role="cell">
+                    <span class="cd-docs-model-prices__period" data-i18n="docs.models.col.off">離峰</span>
+                    <span data-cd-price="ours.offpeak.out">$0.30</span>
+                  </strong>
+                  <strong role="cell">
+                    <span class="cd-docs-model-prices__period" data-i18n="docs.models.col.peak">高峰</span>
+                    <span data-cd-price="ours.peak.out">$0.60</span>
+                  </strong>
+                </div>
+              </div>
+              <p class="cd-docs-model-card__hit" data-i18n="docs.models.hitNote">快取命中輸入單獨計價，目前為 $0。</p>
+              <ul class="cd-docs-model-chips" aria-label="能力">
+                <li data-i18n="docs.models.chip.text">文字</li>
+                <li data-i18n="docs.models.chip.image">圖像</li>
+                <li data-i18n="docs.models.chip.stream">串流</li>
+                <li data-i18n="docs.models.chip.tools">工具呼叫</li>
+              </ul>
+              <dl class="cd-docs-model-meta">
+                <div>
+                  <dt data-i18n="docs.models.meta.context">上下文</dt>
+                  <dd data-i18n="docs.models.ds.limits">依上游規格</dd>
+                </div>
+                <div>
+                  <dt data-i18n="docs.models.meta.endpoint">端點</dt>
+                  <dd data-i18n="docs.models.ds.endpoint">OpenAI 相容 /v1</dd>
+                </div>
+              </dl>
+              <p class="cd-docs-model-card__more"><a href="#cache" data-i18n="docs.models.ds.more">完整價目與時段說明</a></p>
+            </article>
+
+            <article class="cd-docs-model-card">
+              <header class="cd-docs-model-card__head">
+                <span class="cd-model-emblem"><img src="/media/frontend/logo-kimi.svg" alt="Kimi" width="26" height="26" /></span>
+                <div>
+                  <h3><code>kimi-k3.2-flash</code></h3>
+                  <p class="cd-docs-model-card__kicker" data-i18n="docs.models.kimi.kicker">全日固定價 · 不分高峰離峰</p>
+                </div>
+              </header>
+              <p class="cd-docs-model-card__unit" data-i18n="docs.models.unit">每 1M tokens</p>
+              <div class="cd-docs-model-prices cd-docs-model-prices--flat" role="table" aria-label="kimi-k3.2-flash 價目">
+                <div class="cd-docs-model-prices__head" role="row">
+                  <span role="columnheader" data-i18n="docs.models.col.item">項目</span>
+                  <span role="columnheader" data-i18n="docs.models.col.flat">全日</span>
+                </div>
+                <div class="cd-docs-model-prices__row" role="row">
+                  <span role="rowheader" data-i18n="docs.models.miss">未命中輸入</span>
+                  <strong role="cell">
+                    <span class="cd-docs-model-prices__period" data-i18n="docs.models.col.flat">全日</span>
+                    <span data-cd-price="kimi.miss">$0.15</span>
+                  </strong>
+                </div>
+                <div class="cd-docs-model-prices__row is-hit" role="row">
+                  <span role="rowheader" data-i18n="docs.models.hit">快取命中輸入</span>
+                  <strong role="cell">
+                    <span class="cd-docs-model-prices__period" data-i18n="docs.models.col.flat">全日</span>
+                    <span data-cd-price="kimi.hit">$0</span>
+                  </strong>
+                </div>
+                <div class="cd-docs-model-prices__row" role="row">
+                  <span role="rowheader" data-i18n="docs.models.out">輸出</span>
+                  <strong role="cell">
+                    <span class="cd-docs-model-prices__period" data-i18n="docs.models.col.flat">全日</span>
+                    <span data-cd-price="kimi.out">$0.60</span>
+                  </strong>
+                </div>
+              </div>
+              <p class="cd-docs-model-card__hit" data-i18n="docs.models.hitNote">快取命中輸入單獨計價，目前為 $0。</p>
+              <ul class="cd-docs-model-chips" aria-label="能力">
+                <li data-i18n="docs.models.chip.text">文字</li>
+                <li data-i18n="docs.models.chip.image">圖像</li>
+                <li data-i18n="docs.models.chip.stream">串流</li>
+                <li data-i18n="docs.models.chip.tools">工具呼叫</li>
+              </ul>
+              <dl class="cd-docs-model-meta">
+                <div>
+                  <dt data-i18n="docs.models.meta.context">上下文</dt>
+                  <dd data-i18n="docs.models.kimi.limits">232,000 tokens</dd>
+                </div>
+                <div>
+                  <dt data-i18n="docs.models.meta.output">單次輸出</dt>
+                  <dd data-i18n="docs.models.kimi.output">32,000 tokens</dd>
+                </div>
+                <div>
+                  <dt data-i18n="docs.models.meta.endpoint">端點</dt>
+                  <dd data-i18n="docs.models.kimi.endpoint">僅限 /v1/chat/completions</dd>
+                </div>
+                <div>
+                  <dt data-i18n="docs.models.meta.limit">限制</dt>
+                  <dd data-i18n="docs.models.kimi.schema">不接受 json_schema</dd>
+                </div>
+              </dl>
+              <p class="cd-docs-model-card__more"><a href="#kimi-pricing" data-i18n="docs.models.kimi.more">Kimi 限制與完整價目</a></p>
+            </article>
           </div>
           <p class="cd-docs-note" data-i18n="docs.models.note">
             兩款模型共用同一組 sk- 金鑰與 Base URL https://api.cachedeep.com/v1，只需在請求內切換 model 欄位。
@@ -637,7 +731,7 @@ console.log(r.choices[0].message.content);</pre>
         <section class="cd-docs-section" id="cache">
           <h2 data-i18n="docs.cache.title">快取命中計費</h2>
           <p data-i18n="docs.cache.body">
-            約官方一半價（高峰／離峰同比例）。下表為完整對照。快取命中輸入單獨計價；穩定長前綴較易命中。
+            對照官方高峰價：離峰 0.25×，高峰 0.5×。下表為完整對照。快取命中輸入單獨計價；穩定長前綴較易命中。
           </p>
           <p class="cd-docs-note" data-i18n="docs.cache.schedule">
             高峰時段（UTC，與 DeepSeek 相同）：週一至五 01:00–04:00、06:00–10:00。週末與中國法定節假日全日離峰。
@@ -649,8 +743,8 @@ console.log(r.choices[0].message.content);</pre>
               <thead>
                 <tr>
                   <th scope="col" data-i18n="docs.cache.col.line">項目</th>
-                  <th scope="col" data-i18n="docs.cache.col.oursPeak">我們·高峰 / 1M（0.5× 五折）</th>
-                  <th scope="col" data-i18n="docs.cache.col.oursOff">我們·離峰 / 1M（0.5× 五折）</th>
+                  <th scope="col" data-i18n="docs.cache.col.oursPeak">我們·高峰 / 1M（0.5× 官方高峰）</th>
+                  <th scope="col" data-i18n="docs.cache.col.oursOff">我們·離峰 / 1M（0.25× 官方高峰）</th>
                   <th scope="col" data-i18n="docs.cache.col.peak">官方高峰 / 1M</th>
                   <th scope="col" data-i18n="docs.cache.col.off">官方離峰 / 1M</th>
                 </tr>
@@ -769,12 +863,6 @@ console.log(r.choices[0].message.content);</pre>
           <p data-i18n="docs.limits.body">每枚金鑰可設定 Deep 總額度。並發與速率以閘道為準；長任務請保留重試。控制台延遲色帶：綠 ≤50s、橙 51–90s、紅 ≥91s。</p>
         </section>
 
-        <section class="cd-docs-section" id="billing">
-          <h2 data-i18n="docs.billing.title">計費說明</h2>
-          <p data-i18n="docs.billing.body">輸入未命中／命中／輸出分開計價；標準檔為官方 0.5×（五折，高峰與離峰同比例），快取命中輸入永久 $0 不計費。控制台可使用支付寶（OPCPay，10 Deep 起）或 Stripe Checkout HKD（30 Deep 起，結帳頁顯示實際金額）。完整美元表見上方快取命中一節。</p>
-          <p class="cd-docs-note"><a href="/pricing/">定價頁</a> · <a href="/console/">控制台儲值</a></p>
-        </section>
-
         <section class="cd-docs-section" id="pay">
           <h2 data-i18n="docs.pay.title">儲值（支付寶／Stripe）</h2>
           <p data-i18n="docs.pay.body">可在控制台使用支付寶（OPCPay，10 Deep 起）或 Stripe Checkout HKD（30 Deep 起，結帳頁顯示實際金額）儲值 Deep。</p>
@@ -815,7 +903,7 @@ console.log(r.choices[0].message.content);</pre>
     <div class="cd-clock" aria-live="polite">
       <span class="cd-clock__dot is-offpeak" id="cdClockDot" aria-hidden="true"></span>
       <span id="cdClockTime">HKT --:--</span>
-      <span class="cd-clock__mode" id="cdClockMode">離峰 · 0.5× 官方五折</span>
+      <span class="cd-clock__mode" id="cdClockMode">離峰 · 0.25× 官方高峰</span>
     </div>
   </div>
 
@@ -840,7 +928,7 @@ console.log(r.choices[0].message.content);</pre>
   <script type="module" src="/volt/cd-next-shell.js?v=v7-05"></script>
   <script type="module" src="/volt/kimi-launch-popup.js?v=v7-08"></script>
   <script type="module">
-    import { getLang, t, onLangChange } from "/volt/i18n.js?v=v7-05";
+    import { getLang, t, onLangChange } from "/volt/i18n.js?v=v7-09t";
     import { copyToClipboard } from "/volt/cd-next-shell.js?v=v7-05";
 
     function applyDocsI18n(lang) {
@@ -958,7 +1046,7 @@ console.log(r.choices[0].message.content);</pre>
       },
       { rootMargin: "-20% 0px -55% 0px", threshold: [0.2, 0.5] }
     );
-    ["start", "models", "dsh", "opencode", "workbuddy", "base", "auth", "examples", "cache", "deep", "errors", "limits", "billing", "pay"].forEach((id) => {
+    ["start", "models", "dsh", "opencode", "workbuddy", "base", "auth", "examples", "cache", "deep", "errors", "limits", "pay"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) observer.observe(el);
     });

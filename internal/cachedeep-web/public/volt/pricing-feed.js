@@ -3,7 +3,7 @@
  * Prefer this module over editing brand.js when a sibling owns overlay/dictionaries.
  * Fallback: last-known (localStorage) → embedded snapshot matching brand.js defaults.
  *
- * API-103: half official both windows. Landing uses active-window compact amounts;
+ * API-304: off-peak 0.25× / peak 0.5× official peak. Landing uses active-window compact amounts;
  * docs table uses peak/off-peak + official peak/off-peak columns.
  */
 
@@ -11,9 +11,9 @@ const STORAGE_KEY = "cd_pricing_last_known_v3";
 const DEFAULT_URLS = ["/api/public/pricing", "/volt/pricing.json"];
 
 export const PRICING_HEADLINE = {
-  "zh-Hant": "官方一半價。快取命中價格再低。",
-  "zh-Hans": "官方一半价。缓存命中价格再低。",
-  en: "About half official. Cache hits even lower.",
+  "zh-Hant": "離峰 0.25× 官方高峰價。快取命中價格再低。",
+  "zh-Hans": "离峰 0.25× 官方高峰价。缓存命中价格再低。",
+  en: "Off-peak 0.25× official peak. Cache hits even lower.",
 };
 
 /** Static fallback — used only if fetch + storage fail. Active = off-peak half. */

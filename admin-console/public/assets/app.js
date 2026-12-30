@@ -13,9 +13,13 @@ const PAGES = [
   { id: "orders", label: "訂單", desc: "付款、退款與贈送紀錄", icon: "M6 2h12v20l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6M9 15h4" },
   { id: "passes", label: "通行證", desc: "通行證銷售、權益與設定", icon: "M3 6h18v4a2 2 0 000 4v4H3v-4a2 2 0 000-4zM14 6v12", when: (s) => s.passes },
   { id: "tokens", label: "API 金鑰", desc: "客戶的 API 金鑰", icon: "M15.5 7.5a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0zM14 11l7 7-2 2-2-2-2 2-2-2" },
+  { id: "tickets", label: "客服工單", desc: "客戶工單對話、AI 草稿審核與 MCP 設定", icon: "M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" },
+  { id: "community", label: "社群管理", desc: "客戶討論區審核、檢舉處理與積分風控", icon: "M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z" },
   { group: "產品" },
   { id: "models", label: "模型", desc: "公開模型、售價、成本與表現", icon: "M12 2l9 5v10l-9 5-9-5V7zM12 22V12M21 7l-9 5-9-5" },
   { id: "pricing", label: "價格與優惠", desc: "售價、活動、公告、邀請與兌換碼", icon: "M20.6 13.4l-7.2 7.2a2 2 0 01-2.8 0L2 12V2h10l8.6 8.6a2 2 0 010 2.8zM7 7h.01" },
+  { id: "changelog", label: "更新日誌", desc: "公開更新動態、宣告式圖表與訂閱通知", icon: "M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8zM14 2v6h6M16 13H8M16 17H8M10 9H8" },
+  { id: "growth", page: "growth-settings", label: "增長設定", desc: "每日簽到、Stripe 費率、郵件召回與轉化漏斗", icon: "M13 2L3 14h9l-1 8 10-12h-9l1-8z" },
   { group: "系統" },
   { id: "network", label: "速度與網絡", desc: "可用性、延遲、路由與閘道設定", icon: "M22 12h-4l-3 9L9 3l-3 9H2" },
   { id: "logs", label: "請求日誌", desc: "API 請求與錯誤", icon: "M4 6h16M4 12h16M4 18h10" },
@@ -278,24 +282,39 @@ function totpGate() {
   pass.focus();
 }
 
-function setBadge(n) {
+function setBadgePill(el, n, label) {
+  if (!el) return;
+  const v = Number(n || 0);
+  el.hidden = !v;
+  el.textContent = v > 99 ? "99+" : v;
+  el.setAttribute("aria-label", `${v} ${label}`);
+}
+function setBadge(data) {
   if (!ui) return;
-  ui.badge.hidden = !n;
-  ui.badge.textContent = n > 99 ? "99+" : n;
-  ui.badge.setAttribute("aria-label", `${n} 則未讀通知`);
+  if (typeof data === "number") {
+    setBadgePill(ui.badge, data, "則未讀通知");
+    return;
+  }
+  const d = data || {};
+  setBadgePill(ui.badge, d.unread, "則未讀通知");
+  setBadgePill(ui.ticketsBadge, Number(d.ticketsUnread || 0) + Number(d.ticketsPendingDrafts || 0), "筆待處理工單或草稿");
+  setBadgePill(ui.communityBadge, d.communityPending, "筆待審社群項目");
 }
 async function pollBadge() {
   if (!ui) return;
-  try { setBadge((await api("/badge", { background: true })).unread); } catch { /* ignore */ }
+  try { setBadge(await api("/badge", { background: true })); } catch { /* ignore */ }
 }
 
 function buildShell() {
   const op = state.session.operator;
   const badge = h("span", { class: "count", hidden: true });
+  const ticketsBadge = h("span", { class: "count", hidden: true });
+  const communityBadge = h("span", { class: "count", hidden: true });
+  const navBadges = { notifications: badge, tickets: ticketsBadge, community: communityBadge };
   const links = {};
   const nav = h("nav", { class: "nav", "aria-label": "主選單" }, PAGES.filter((p) => !p.when || p.when(state.session)).map((p) => {
     if (p.group) return h("div", { class: "nav-label" }, p.group);
-    links[p.id] = h("a", { href: `#/${p.id}`, onclick: () => setMenu(false) }, icon(p.icon), p.label, p.id === "notifications" ? badge : null);
+    links[p.id] = h("a", { href: `#/${p.id}`, onclick: () => setMenu(false) }, icon(p.icon), p.label, navBadges[p.id] || null);
     return links[p.id];
   }));
   const themeLabel = () => (document.documentElement.dataset.theme === "dark" ? "淺色主題" : "深色主題");
@@ -330,8 +349,9 @@ function buildShell() {
   }
   shell.addEventListener("keydown", (e) => { if (e.key === "Escape" && shell.classList.contains("open")) { setMenu(false); menu.focus(); } });
   mount(root, shell);
-  ui = { links, title, desc, tools, content, badge, fresh, stale };
+  ui = { links, title, desc, tools, content, badge, ticketsBadge, communityBadge, fresh, stale };
   setBadge(state.session.unread);
+  pollBadge();
 }
 
 function tickFresh() {

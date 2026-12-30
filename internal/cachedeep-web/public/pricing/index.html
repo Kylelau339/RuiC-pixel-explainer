@@ -38,12 +38,10 @@
   }
   </script>
 
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+TC:wght@300;400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-01" />
 
   <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
-  <link rel="stylesheet" href="/volt/cd-next.css?v=v6-03" />
+  <link rel="stylesheet" href="/volt/cd-next.css?v=v7-01" />
   <script>
     try {
       var t = localStorage.getItem("cachedeep-next-theme");
@@ -84,7 +82,7 @@
           <button type="button" data-cd-lang="en" aria-pressed="false">EN</button>
         </div>
         <a class="cd-btn cd-btn--primary cd-nav__cta" href="/console/?auth=signup">
-          <span data-next-i18n="nav.console">免費開始</span>
+          <span data-next-i18n="nav.console">免費試用</span>
           <span class="cd-btn__arrow" aria-hidden="true">→</span>
         </a>
         <button class="cd-menu-btn" type="button" data-cd-menu-open aria-expanded="false" aria-controls="cdMenuOverlay">
@@ -107,6 +105,8 @@
       <li><a href="/status/" data-next-i18n="nav.status">狀態</a></li>
       <li><a href="/docs/" data-next-i18n="nav.docs">文件</a></li>
       <li><a href="/deepselect/" data-next-i18n="foot.deepselect">DeepSelect</a></li>
+      <li><a href="/changelog/" data-next-i18n="foot.changelog">更新日誌</a></li>
+      <li><a href="/community/" data-next-i18n="foot.community">開發者社群</a></li>
       <li><a href="/console/?auth=signup" data-next-i18n="foot.console">控制台</a></li>
     </ul>
     <div class="cd-menu-overlay__foot">
@@ -129,7 +129,7 @@
       <div class="cd-wrap">
         <p class="cd-kicker" data-next-i18n="pricing.hero.kicker">PRICING &amp; DEEP PACKS</p>
         <h1 class="cd-h1" style="margin-top:18px" data-next-i18n="pricing.hero.h1" data-next-mode="html">官方一半價，<strong>快取命中價格再低。</strong></h1>
-        <p class="cd-lead" style="margin-top:18px" data-next-i18n="pricing.hero.lead">兩款公開模型價格透明對照。高峰與離峰均清楚列出；無隱藏匯率附註，實際結帳以控制台紀錄為準。</p>
+        <p class="cd-lead" style="margin-top:18px" data-next-i18n="pricing.hero.lead">兩款公開模型全項單價透明攤開，高峰與離峰逐欄對照。隨用隨扣、無月費與自動續費，實際扣費以控制台即時帳本為準。</p>
       </div>
     </section>
 
@@ -201,13 +201,13 @@
                 </tbody>
               </table>
             </div>
-            <p class="cd-table-note" data-next-i18n="price.kimiNote" data-next-mode="html">kimi-k3.2-flash 全日同一價格，不區分高峰與離峰。232K 上下文預算、32K 單次輸出上限，僅支援 /v1/chat/completions，拒絕 json_schema。詳見 <a href="/docs/#kimi-pricing">Kimi 價格說明</a>。</p>
+            <p class="cd-table-note" data-next-i18n="price.kimiNote" data-next-mode="html">kimi-k3.2-flash 全日固定 $0.15 / $0.003 / $0.60（每 1M），無高峰與離峰波動。上下文 232K、單次輸出上限 32K；僅支援 /v1/chat/completions，拒絕 json_schema。詳見 <a href="/docs/#kimi-pricing">Kimi 價格說明</a>。</p>
           </div>
 
           <div class="cd-calc">
             <div class="cd-calc__head">
-              <h3 data-next-i18n="calc.title">互動帳單試算</h3>
-              <span id="calc-sub">USD<br />離峰標準檔</span>
+              <h3 data-next-i18n="calc.title">工作流成本試算</h3>
+              <span id="calc-sub" data-next-i18n="calc.subDs" data-next-mode="html">USD<br />離峰標準檔</span>
             </div>
             <div class="cd-joined-tabs" role="group" aria-label="Estimator model" style="margin-bottom:0;width:100%">
               <button type="button" class="cd-joined-tab is-active" style="flex:1;padding-inline:10px" data-calc-model="deepseek-v4.1-flash" aria-pressed="true">deepseek-v4.1-flash</button>
@@ -236,9 +236,11 @@
             </div>
             <div class="cd-calc__result">
               <div class="cd-calc__big" id="calc-total">$0.84<small>/ 估算</small></div>
+              <p class="cd-calc__compare" id="calc-compare" aria-live="polite"></p>
               <p class="cd-calc__summary" id="calc-summary" aria-live="polite"></p>
             </div>
-            <p class="cd-table-note" id="calc-note" style="margin-top:0">示意估算（預設離峰價）。實際結帳以控制台即時記錄為準。</p>
+            <p class="cd-table-note" id="calc-note" style="margin-top:0" data-next-i18n="calc.noteDs">預設按離峰價試算；高峰時段同樣維持官方一半價。實際扣費以控制台即時帳本為準。</p>
+            <p class="cd-table-note" style="margin-top:0" hidden data-feature-pending="usage-savings-proof" data-next-i18n="calc.pendingProof">登入控制台即可檢視每一筆呼叫「較官方已省下」累計金額。</p>
           </div>
         </div>
       </div>
@@ -252,13 +254,14 @@
         </div>
         <h2 class="cd-h2" style="margin-bottom:28px" data-next-i18n="pricing.packs.h2" data-next-mode="html">用 Deep 儲值，<strong>隨用隨扣不過期。</strong></h2>
         <div class="cd-pack-grid">
-          <div class="cd-pack-item"><div class="cd-pack-item__deep">10<span>Deep</span></div><div class="cd-pack-item__cny">¥7.8</div><div class="cd-pack-item__sub" data-next-i18n="price.packOnlyAlipay">僅支付寶</div></div>
-          <div class="cd-pack-item"><div class="cd-pack-item__deep">30<span>Deep</span></div><div class="cd-pack-item__cny">¥20</div><div class="cd-pack-item__sub" data-next-i18n="price.packStd">支付寶 / Stripe</div></div>
-          <div class="cd-pack-item"><div class="cd-pack-item__deep">50<span>Deep</span></div><div class="cd-pack-item__cny">¥33.5</div><div class="cd-pack-item__sub" data-next-i18n="price.packStd">支付寶 / Stripe</div></div>
-          <div class="cd-pack-item"><div class="cd-pack-item__deep">100<span>Deep</span></div><div class="cd-pack-item__cny">¥66</div><div class="cd-pack-item__sub" data-next-i18n="price.packStd">支付寶 / Stripe</div></div>
-          <div class="cd-pack-item"><div class="cd-pack-item__deep">500<span>Deep</span></div><div class="cd-pack-item__cny">¥330</div><div class="cd-pack-item__sub" data-next-i18n="price.packStd">支付寶 / Stripe</div></div>
+          <div class="cd-pack-item"><div class="cd-pack-item__deep">10<span>Deep</span></div><div class="cd-pack-item__cny">¥7.8</div><div class="cd-pack-item__sub" data-next-i18n="price.packOnlyAlipay">僅支付寶（OPCPay）· 入門小額</div></div>
+          <div class="cd-pack-item"><div class="cd-pack-item__deep">30<span>Deep</span></div><div class="cd-pack-item__cny">¥20</div><div class="cd-pack-item__sub" data-next-i18n="price.pack30Sub">支付寶 / Stripe · 靈活起步</div></div>
+          <div class="cd-pack-item cd-pack-item--rec" data-pack="pack_50"><span class="cd-pack-badge" data-next-i18n="price.pack50Badge">推薦首充 · +10 Deep</span><div class="cd-pack-item__deep">50<span>Deep</span></div><div class="cd-pack-item__cny">¥33.5</div><div class="cd-pack-item__sub" data-next-i18n="price.pack50Sub">支付寶 / Stripe · 首充達標加贈</div></div>
+          <div class="cd-pack-item"><div class="cd-pack-item__deep">100<span>Deep</span></div><div class="cd-pack-item__cny">¥66</div><div class="cd-pack-item__sub" data-next-i18n="price.pack100Sub">支付寶 / Stripe · 日常主力</div></div>
+          <div class="cd-pack-item"><div class="cd-pack-item__deep">500<span>Deep</span></div><div class="cd-pack-item__cny">¥330</div><div class="cd-pack-item__sub" data-next-i18n="price.pack500Sub">支付寶 / Stripe · 專案儲備</div></div>
         </div>
-        <p class="cd-table-note" data-next-i18n="price.packsNote" data-next-mode="html">1 Deep = $0.1 帳本（固定顯示 0.67 CNY = 1 Deep）。10 Deep（¥7.8）僅限支付寶（OPCPay）；Stripe Checkout 以 HKD 結帳（deep × 0.1 × 1.03 × 7.8；支援信用卡與微信支付）。新帳號免費試用 <span data-cd-welcome-deep>1</span> Deep。</p>
+        <p class="cd-table-note" data-next-i18n="price.packsNote" data-next-mode="html">1 Deep = $0.10 帳本額度（固定顯示 0.67 CNY = 1 Deep），隨用隨扣、餘額不過期。10 Deep（¥7.8）僅限支付寶（OPCPay）；30–500 Deep 支援支付寶與 Stripe Checkout（以結帳頁顯示之 HKD 總額為準，支援國際信用卡與微信支付）。累計首次儲值滿 50 Deep 加贈 10 Deep；新帳號免費贈送 <span data-cd-welcome-deep>1</span> Deep。</p>
+        <p class="cd-table-note" hidden data-feature-pending="daily-checkin" data-next-i18n="price.checkinPending">控制台另支援每日簽到領取非提現獎勵額度。</p>
       </div>
     </section>
 
@@ -274,7 +277,7 @@
           <button class="cd-copy-mini" type="button" data-copy="https://api.cachedeep.com/v1" data-next-i18n="common.copy">複製</button>
         </div>
         <div class="cd-hero-actions">
-          <a class="cd-btn cd-btn--primary" href="/console/?auth=signup"><span data-next-i18n="hero.ctaPrimary">免費試用 1 Deep</span><span class="cd-btn__arrow" aria-hidden="true">→</span></a>
+          <a class="cd-btn cd-btn--primary" href="/console/?auth=signup"><span data-next-i18n="hero.ctaPrimary">免費領取 1 Deep 實測</span><span class="cd-btn__arrow" aria-hidden="true">→</span></a>
           <a class="cd-btn cd-btn--ghost" href="/status/"><span data-next-i18n="foot.status">即時狀態</span><span class="cd-btn__arrow" aria-hidden="true">→</span></a>
         </div>
       </div>
@@ -292,6 +295,8 @@
           <a href="/status/" data-next-i18n="foot.status">即時狀態</a>
           <a href="/docs/" data-next-i18n="foot.docs">快速開始</a>
           <a href="/deepselect/" data-next-i18n="foot.deepselect">DeepSelect</a>
+          <a href="/changelog/" data-next-i18n="foot.changelog">更新日誌</a>
+          <a href="/community/" data-next-i18n="foot.community">開發者社群</a>
           <a href="/privacy/" data-next-i18n="foot.privacy">隱私權</a>
           <a href="/terms/" data-next-i18n="foot.terms">條款</a>
         </div>
@@ -330,7 +335,7 @@
 
   <script type="module" src="/volt/site-announce.js?v=passes-01"></script>
   <script type="module" src="/volt/pricing-boot.js?v=passes-01"></script>
-  <script type="module" src="/volt/cd-next-shell.js?v=v6-03"></script>
-  <script type="module" src="/volt/cd-next-app.js?v=v6-03"></script>
+  <script type="module" src="/volt/cd-next-shell.js?v=v7-01"></script>
+  <script type="module" src="/volt/cd-next-app.js?v=v7-01"></script>
 </body>
 </html>

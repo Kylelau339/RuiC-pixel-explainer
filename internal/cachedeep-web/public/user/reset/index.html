@@ -1,25 +1,97 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" data-cd-theme="dark">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="referrer" content="no-referrer" />
   <meta name="robots" content="noindex" />
-  <title>CacheDeep</title>
-  <link rel="icon" href="/favicon.svg" />
+  <title>CacheDeep · Reset Password</title>
+  <link rel="icon" href="/favicon.svg?v=cd-b1" />
+  <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-01" />
+  <link rel="stylesheet" href="/volt/cd-next.css?v=v7-01" />
+  <script>
+    try {
+      var t = localStorage.getItem("cachedeep-next-theme");
+      if (t === "light" || t === "dark") document.documentElement.setAttribute("data-cd-theme", t);
+    } catch (e) {}
+  </script>
   <style>
-    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #f6f7f4; color: #16181a; font: 16px/1.5 system-ui, sans-serif; }
-    main { width: min(420px, calc(100vw - 32px)); box-sizing: border-box; padding: 28px; background: #fff; border: 1px solid #e2e4df; border-radius: 14px; }
-    h1 { margin: 0 0 12px; font-size: 22px; }
-    p { margin: 0 0 16px; overflow-wrap: anywhere; }
-    code { display: block; margin: 0 0 16px; padding: 12px; background: #f1f2ee; border-radius: 8px; font-size: 18px; user-select: all; }
-    button, a.btn { display: inline-block; padding: 10px 18px; border: 0; border-radius: 8px; background: #16181a; color: #fff; font: inherit; text-decoration: none; cursor: pointer; }
-    button[disabled] { opacity: .6; cursor: wait; }
+    body {
+      margin: 0;
+      min-height: 100svh;
+      display: grid;
+      place-items: center;
+      background: var(--bg, #0b0d0c);
+      color: var(--ink, #f2f2ef);
+      font-family: "Inter", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 1.6;
+    }
+    main {
+      width: min(440px, calc(100vw - 32px));
+      padding: 28px;
+      background: var(--bg-elev, #141716);
+      border: 1px solid var(--line-strong, rgb(242 242 239 / 0.28));
+      border-top: 2px solid var(--accent, #ed6f5c);
+      border-radius: 0;
+    }
+    .kicker {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--accent, #ed6f5c);
+      margin-bottom: 8px;
+    }
+    h1 {
+      margin: 0 0 12px;
+      font-family: "Montserrat", "Noto Sans TC", "PingFang TC", sans-serif;
+      font-size: 22px;
+      font-weight: 500;
+      letter-spacing: -0.02em;
+    }
+    p {
+      margin: 0 0 18px;
+      color: var(--ink-2, #b4b4ae);
+      overflow-wrap: anywhere;
+    }
+    code {
+      display: block;
+      margin: 0 0 18px;
+      padding: 12px 14px;
+      background: var(--bg-panel, #101312);
+      border: 1px solid var(--line, rgb(242 242 239 / 0.13));
+      border-radius: 0;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 16px;
+      color: var(--ink, #f2f2ef);
+      user-select: all;
+      overflow-wrap: anywhere;
+    }
+    button, a.btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 40px;
+      padding: 0 18px;
+      border: 1px solid var(--accent, #ed6f5c);
+      border-radius: 0;
+      background: var(--accent, #ed6f5c);
+      color: var(--on-accent, #140b09);
+      font: inherit;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    button:hover, a.btn:hover { filter: brightness(1.06); }
+    button:focus-visible, a.btn:focus-visible { outline: 2px solid var(--accent, #ed6f5c); outline-offset: 2px; }
+    button[disabled] { opacity: 0.55; cursor: wait; }
     [hidden] { display: none !important; }
   </style>
 </head>
 <body>
   <main>
+    <div class="kicker">CacheDeep · Account</div>
     <h1 id="title"></h1>
     <p id="msg" role="status"></p>
     <code id="pw" hidden></code>

@@ -1,9 +1,9 @@
 /* CacheDeep Architectural Shell — v2 (Dark Obsidian + Warm Paper, Coral #ed6f5c) */
 
 :root {
-  /* Fonts */
-  --font-display: "Montserrat", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
-  --font-body: "Montserrat", "Inter", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+  /* Fonts (Latin self-hosted WOFF2 + crisp local CJK system stack) */
+  --font-display: "Montserrat", "PingFang TC", "PingFang SC", "Noto Sans CJK TC", "Noto Sans CJK SC", "Microsoft JhengHei", "Microsoft YaHei", system-ui, sans-serif;
+  --font-body: "Montserrat", "Inter", "PingFang TC", "PingFang SC", "Noto Sans CJK TC", "Noto Sans CJK SC", "Microsoft JhengHei", "Microsoft YaHei", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
 
   /* Radii — crisp architectural 0px controls */
@@ -1557,8 +1557,11 @@ textarea {
 }
 .cd-table-note {
   margin-top: 12px;
+  padding: 10px 14px;
+  background: var(--bg-glass);
+  border-left: 2px solid var(--line-strong);
   font-size: 13px;
-  color: var(--ink-3);
+  color: var(--ink-2);
   line-height: 1.6;
 }
 .cd-table-note a {
@@ -1574,11 +1577,30 @@ textarea {
   background: var(--bg-panel);
 }
 .cd-pack-item {
-  padding: 22px 16px;
+  position: relative;
+  padding: 36px 16px 22px;
   border-right: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+.cd-pack-item--rec {
+  background: linear-gradient(180deg, var(--accent-soft) 0%, transparent 55%), var(--bg-panel);
+  box-shadow: inset 0 2px 0 0 var(--accent);
+}
+.cd-pack-badge {
+  position: absolute;
+  top: 10px;
+  left: 16px;
+  padding: 2px 6px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+  white-space: nowrap;
 }
 .cd-pack-item:last-child {
   border-right: 0;
@@ -1700,8 +1722,19 @@ textarea {
   color: var(--ink-3);
   margin-left: 8px;
 }
+.cd-calc__compare {
+  margin-top: 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ok);
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.cd-calc__compare[hidden] {
+  display: none;
+}
 .cd-calc__summary {
-  margin-top: 10px;
+  margin-top: 8px;
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--ink-2);
@@ -2084,6 +2117,23 @@ textarea {
 .cd-guarantee-cell p {
   font-size: 14px;
   color: var(--ink-2);
+}
+.cd-support-strip {
+  margin-top: 14px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--accent);
+  background: var(--bg-panel);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-2);
+  line-height: 1.6;
+}
+.cd-support-strip [hidden] {
+  display: none;
 }
 
 /* =========================================================
@@ -3241,20 +3291,110 @@ textarea {
     min-height: 0;
     width: 100%;
   }
-  /* Initial states before GSAP scrubs */
-  .cd-stage-layer--arch,
+  /* Initial states before GSAP scrubs (Stage 1: Hero->Models, Stage 2: Arch->Status) */
+  .cd-stage-layer--models,
   .cd-stage-layer--status {
     opacity: 0;
     pointer-events: none;
+  }
+  .cd-stage-layer--arch {
+    opacity: 1;
+    pointer-events: auto;
   }
   .cd-stage-layer--models .cd-models-grid {
     transform: rotate(-1.3deg);
     will-change: transform;
   }
+  .cd-stage-layer--models .cd-drops-head {
+    margin-bottom: clamp(16px, 2.2vh, 30px);
+  }
+  .cd-stage-layer--models .cd-drop-card {
+    padding: clamp(18px, 2.2vh, 32px) clamp(22px, 2.6vw, 38px);
+    gap: clamp(10px, 1.4vh, 18px);
+  }
+  .cd-stage-layer--models .cd-drop-card__price {
+    font-size: clamp(1.9rem, 3.2vw, 3.4rem);
+  }
+  .cd-stage-layer--models .cd-spec-list li {
+    padding: clamp(5px, 0.8vh, 8px) 0;
+    font-size: 11.5px;
+  }
+  .cd-stage-layer--status .cd-guarantee-cell {
+    padding: clamp(12px, 1.6vh, 18px) 18px;
+  }
+  .cd-stage-layer--status .cd-logo-cell {
+    padding: clamp(12px, 1.5vh, 18px) 16px;
+  }
   .cd-stage-layer--status .cd-track-panel-stack {
     position: relative;
-    min-height: 360px;
+    min-height: 410px;
   }
+}
+/* Tighter vertical rhythm on 1280x720 laptop screens so Stage 2 #status panels never clip under corner bar */
+@media (min-width: 960px) and (max-height: 760px) {
+  .cd-stage-layer--status {
+    justify-content: flex-start;
+    padding-top: 8px;
+    padding-bottom: 58px;
+  }
+  .cd-stage-layer--status > .cd-section {
+    padding-block: 6px 4px;
+  }
+  .cd-stage-layer--status .cd-sec-meta {
+    margin-bottom: 6px;
+  }
+  .cd-stage-layer--status .cd-h2 {
+    font-size: clamp(1.35rem, 2.05vw, 1.9rem);
+    margin-bottom: 10px !important;
+  }
+  .cd-stage-layer--status .cd-track-layout {
+    gap: 14px;
+  }
+  .cd-stage-layer--status .cd-track-btn {
+    padding: 8px 0;
+  }
+  .cd-stage-layer--status .cd-track-panel-stack {
+    min-height: 300px;
+  }
+  .cd-stage-layer--status .cd-status-card {
+    padding: 10px 14px;
+    margin-bottom: 8px;
+  }
+  .cd-stage-layer--status .cd-status-card__top {
+    margin-bottom: 6px;
+  }
+  .cd-stage-layer--status .cd-status-specs {
+    margin-top: 6px;
+    padding-top: 6px;
+    font-size: 11px;
+  }
+  .cd-stage-layer--status .cd-status-actions {
+    margin-top: 8px;
+  }
+  .cd-stage-layer--status .cd-guarantee-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .cd-stage-layer--status .cd-guarantee-cell {
+    padding: 8px 12px;
+  }
+  .cd-stage-layer--status .cd-guarantee-cell h4 {
+    font-size: 13px;
+  }
+  .cd-stage-layer--status .cd-guarantee-cell p {
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .cd-stage-layer--status .cd-support-strip {
+    margin-top: 6px;
+    padding: 8px 12px;
+  }
+  .cd-stage-layer--status .cd-table-note {
+    margin-top: 6px;
+    padding: 6px 10px;
+    font-size: 11.5px;
+  }
+}
+@media (min-width: 960px) and (min-height: 640px) {
   .cd-stage-layer--status .cd-track-panel-stack > .cd-track-panel {
     position: absolute;
     inset: 0 0 auto 0;

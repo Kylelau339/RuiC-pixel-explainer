@@ -43,17 +43,47 @@ import {
   paidCumulativeDeep,
   recordRedeemOrder,
   toConsoleOrder,
+  listUnsettledIntents,
   listUnsettledIntentsForUser,
+  attachOrderVouchers,
   CONFIRM_UI_TTL_MS,
 } from "./lib/store.js";
-import { deepFromChargingOption, DEEP_PACKS, stripeChargeHkd } from "./lib/finance.js";
+import { deepFromChargingOption, DEEP_PACKS, roundMoney, stripeChargeHkd } from "./lib/finance.js";
+import {
+  getStripeFeeConfig,
+  saveStripeFeeConfig,
+  computeStripeChargeHkd,
+  computeStripeFeeEstimate,
+} from "./lib/stripe-config.js";
 import {
   stripeStatus,
   publicStripeStatus,
   createCheckoutSession,
   constructWebhookEvent,
   resolveStripePack,
+  extractStripeVouchers,
 } from "./lib/stripe.js";
+import {
+  getUserUsageSummary,
+  getUserUsageRequests,
+  exportUserUsageCsv,
+} from "./lib/console-usage.js";
+import {
+  getCheckinConfig,
+  saveCheckinConfig,
+  setUserCheckinBan,
+  grantBonusDeep,
+  getCheckinStatus,
+  claimCheckin,
+  getCheckinHistory,
+  getCheckinStats,
+} from "./lib/checkin.js";
+import { getEmailDb } from "./lib/email-db.js";
+import { createEmailEngine } from "./lib/email-worker.js";
+import { createSupportHandler } from "./lib/support-routes.js";
+import { openCommunityDb } from "./lib/community-db.js";
+import { createCommunityService } from "./lib/community-routes.js";
+import { createChangelogService } from "./lib/changelog-routes.js";
 import {
   startSettleRecover,
   getSettleRecoverStatus,
@@ -169,6 +199,7 @@ import {
 import { findGmailCanonicalConflict } from "./lib/gmail-normalize.js";
 import {
   assertNotDisposableEmail,
+  isDisposableEmailDomain,
   disposableEmailStats,
 } from "./lib/disposable-email.js";
 import {
@@ -766,8 +797,7 @@ async function handleStripeWebhook(req, res) {
       deep,
       packId,
       rail: "stripe",
-      // Fallback gross = HKD Checkout (deep × 0.1 × 1.03 × 7.8); prefer amount_total.
-      gross: Math.round((deep * 0.1 * 1.03 * 7.8 + Number.EPSILON) * 100) / 100,
+      gross: stripeChargeHkd(deep),
       checkoutSessionId: session.id,
       createdAt: new Date().toISOString(),
       status: "STRIPE_CHECKOUT",
@@ -789,6 +819,7 @@ async function handleStripeWebhook(req, res) {
         tradeNo: session.payment_intent || session.id,
       });
     }
+    const vouchers = await extractStripeVouchers(session);
     const settlement = await settlePaid({
       userId,
       idempotencyKey,
@@ -799,6 +830,7 @@ async function handleStripeWebhook(req, res) {
       gross: paidGross,
       tradeNo: session.payment_intent || session.id,
       checkoutSessionId: session.id,
+      ...vouchers,
       note: `Stripe Checkout ${event.type}`,
     });
     if (!settlement?.ok && settlement?.retryable) {
@@ -813,8 +845,221 @@ async function handleStripeWebhook(req, res) {
     });
   }
 
+  if (event.type === "invoice.paid" || event.type === "invoice.finalized") {
+    const inv = event.data?.object || {};
+    const idem = String(inv.metadata?.idempotencyKey || "").trim() || null;
+    attachOrderVouchers(
+      { invoiceId: inv.id, ...(idem ? { idempotencyKey: idem } : {}) },
+      {
+        invoiceId: inv.id,
+        hostedInvoiceUrl: inv.hosted_invoice_url,
+        invoicePdfUrl: inv.invoice_pdf,
+      }
+    );
+    return send(req, res, 200, { received: true, type: event.type });
+  }
+
+  if (event.type === "charge.succeeded" || event.type === "charge.updated") {
+    const ch = event.data?.object || {};
+    const idem = String(ch.metadata?.idempotencyKey || "").trim() || null;
+    if (idem && ch.receipt_url) {
+      attachOrderVouchers({ idempotencyKey: idem }, { receiptUrl: ch.receipt_url });
+    }
+    return send(req, res, 200, { received: true, type: event.type });
+  }
+
   // Acknowledge other events without action
   return send(req, res, 200, { received: true, type: event.type });
+}
+
+// --- Lazy-safe unified module instances (email, support, community, changelog) ---
+async function listAllUsersForEngine() {
+  if (!hasNewApiAdmin()) return [];
+  const all = [];
+  for (let page = 1; page <= 20; page++) {
+    try {
+      const res = await listUsers({ page, pageSize: 100 });
+      const items = Array.isArray(res?.items) ? res.items : [];
+      all.push(...items);
+      if (items.length < 100) break;
+    } catch {
+      break;
+    }
+  }
+  return all;
+}
+
+function buildStripeFeePreview(cfg) {
+  return DEEP_PACKS.map((p) => {
+    const baseHkd = roundMoney(p.deep * 0.1 * cfg.hkdPerUsd);
+    const chargeHkd = computeStripeChargeHkd(p.deep, cfg);
+    const feeIntl = computeStripeFeeEstimate(chargeHkd, "intl_card", cfg);
+    const feeHkCard = computeStripeFeeEstimate(chargeHkd, "hk_card", cfg);
+    const feeWechat = computeStripeFeeEstimate(chargeHkd, "wechat_pay", cfg);
+    return {
+      packId: p.id,
+      deep: p.deep,
+      cny: p.cny,
+      baseHkd,
+      chargeHkd,
+      enabledOnStripe: p.deep >= cfg.minStripeDeep,
+      feeIntl,
+      netIntl: roundMoney(chargeHkd - feeIntl),
+      feeHkCard,
+      netHkCard: roundMoney(chargeHkd - feeHkCard),
+      feeWechat,
+      netWechat: roundMoney(chargeHkd - feeWechat),
+    };
+  });
+}
+
+let _emailEngine = null;
+function getEmailEngine() {
+  if (_emailEngine) return _emailEngine;
+  const emailDb = getEmailDb();
+  _emailEngine = createEmailEngine({
+    db: emailDb.db,
+    listUsers: listAllUsersForEngine,
+    getOrders: async () => listOrders(),
+    getIntents: async () => listUnsettledIntents(),
+    grantBonusDeep,
+    isDisposable: isDisposableEmailDomain,
+  });
+  return _emailEngine;
+}
+
+let _supportHandler = null;
+function getSupportHandler() {
+  if (_supportHandler) return _supportHandler;
+  _supportHandler = createSupportHandler({
+    sendMail: async ({ to, replyTo, subject, text, idempotencyKey }) => {
+      const k = String(idempotencyKey || "");
+      if (k.startsWith("ticket-msg:")) {
+        const m = String(subject || "").match(/#([A-Za-z0-9_-]+)/);
+        const out = await getEmailEngine().sendTicketReplyEmail({
+          userId: 0,
+          email: to,
+          username: "customer",
+          ticketPublicId: m?.[1] || "support",
+          subject,
+          replyPreview: text,
+          messageId: k.slice("ticket-msg:".length),
+        });
+        if (out?.ok) return out;
+        if (out?.skipped && (out.reason?.startsWith("suppressed:") || out.reason === "trigger_disabled")) {
+          return out;
+        }
+      }
+      const apiKey = String(process.env.RESEND_API_KEY || "").trim();
+      if (!apiKey) return { ok: true, skipped: true, mock: true };
+      const from =
+        process.env.CD_SUPPORT_MAIL_FROM ||
+        process.env.RESEND_FROM ||
+        "CacheDeep <noreply@cachedeep.com>";
+      const r = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+          ...(k ? { "Idempotency-Key": k } : {}),
+        },
+        body: JSON.stringify({
+          from,
+          to: [to],
+          ...(replyTo ? { reply_to: replyTo } : {}),
+          subject,
+          text,
+        }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      return r.ok ? { ok: true } : { ok: false, error: `resend_${r.status}` };
+    },
+  });
+  return _supportHandler;
+}
+
+let _communityDb = null;
+function getCommunityDb() {
+  if (!_communityDb) _communityDb = openCommunityDb();
+  return _communityDb;
+}
+
+let _communitySvc = null;
+function getCommunitySvc() {
+  if (_communitySvc) return _communitySvc;
+  _communitySvc = createCommunityService({
+    db: getCommunityDb(),
+    grantBonusDeep,
+    debitBonusDeep: ({ newApiUserId, deep, note }) => debitNewApiDeep(newApiUserId, deep, note),
+    getUserInfo: async (uid) => {
+      const apiId = toNewApiUserId(uid);
+      let createdAtMs = 0;
+      let emailVerified = true;
+      if (apiId && hasNewApiAdmin()) {
+        try {
+          const u = await getUserById(apiId);
+          if (u?.created_at) {
+            const raw = Number(u.created_at);
+            createdAtMs = Number.isFinite(raw) ? (raw > 1e12 ? raw : raw * 1000) : Date.parse(String(u.created_at)) || 0;
+          }
+          emailVerified = Boolean(u?.email);
+        } catch {
+          /* best effort */
+        }
+      }
+      return {
+        createdAtMs,
+        paidDeep: paidCumulativeDeep(uid),
+        emailVerified,
+      };
+    },
+  });
+  return _communitySvc;
+}
+
+let _changelogSvc = null;
+function getChangelogSvc() {
+  if (_changelogSvc) return _changelogSvc;
+  _changelogSvc = createChangelogService({
+    db: getCommunityDb(),
+    notifyOptIn: async ({ entry, actor, preview, idempotencyKey }) => {
+      if (!process.env.CD_EMAIL_UNSUB_SECRET || process.env.CD_EMAIL_UNSUB_SECRET.trim().length < 16) {
+        return { available: false, error: "missing_unsub_secret" };
+      }
+      try {
+        const eng = getEmailEngine();
+        const url = `https://cachedeep.com/changelog/#${encodeURIComponent(entry.slug)}`;
+        if (preview) {
+          const pv = await eng.previewCampaign({
+            templateSlug: "changelog_update",
+            audience: "changelog_optin",
+            segment: {
+              audience: "changelog_optin",
+              category: "marketing",
+              changelog_id: String(entry.id),
+              changelog_title: entry.title_zh || entry.title_en || "",
+              changelog_summary: entry.summary_zh || entry.summary_en || "",
+              changelog_url: url,
+            },
+          });
+          return { available: true, total: pv.will_send || 0, preview: pv };
+        }
+        const camp = eng.queueChangelogBroadcast({
+          entryId: entry.id,
+          title: entry.title_zh || entry.title_en || "",
+          summary: entry.summary_zh || entry.summary_en || "",
+          url,
+          locale: "zh-Hant",
+          by: actor || "admin",
+          dryRun: false,
+        });
+        return { available: true, broadcastId: camp?.id || idempotencyKey, total: camp?.total_count || 0 };
+      } catch (e) {
+        return { available: false, error: e?.message || "email_engine_unavailable" };
+      }
+    },
+  });
+  return _changelogSvc;
 }
 
 function rejectReusedKey(req, res, existing, next) {
@@ -953,6 +1198,57 @@ async function handler(req, res) {
   // --- Stripe webhook (raw body; before JSON parsers) ---
   if (req.method === "POST" && isStripeWebhookPath(rawPath)) {
     return handleStripeWebhook(req, res);
+  }
+
+  // --- Public email routes (RFC 8058 unsubscribe, Resend Svix webhook, prefs) ---
+  if (rawPath.startsWith("/api/email/") || rawPath.startsWith("/email/")) {
+    const handled = await getEmailEngine().handlePublicEmailRoute({
+      req,
+      res,
+      pathname: rawPath,
+      url,
+      readRawBody,
+      readBody: readJson,
+      getSession: async (r) => {
+        const s = sessionFromRequest(r);
+        if (!s?.userId) return null;
+        let email = "";
+        const apiId = toNewApiUserId(s.userId);
+        if (apiId && hasNewApiAdmin()) {
+          try {
+            email = String((await getUserById(apiId))?.email || "");
+          } catch {
+            /* best effort */
+          }
+        }
+        return { ...s, email };
+      },
+    });
+    if (handled !== false) return;
+  }
+
+  // --- Support ticket-chat (/api/support*, /api/pay/admin/tickets*, /admin/tickets*, /api/support-agent*) ---
+  if (await getSupportHandler().handle(req, res, url)) return;
+
+  // --- Public Community Forum (/api/community*) ---
+  if (rawPath.startsWith("/api/community")) {
+    const handled = await getCommunitySvc().handlePublic(req, res, rawPath, url, {
+      send,
+      readJson,
+      readSession: sessionFromRequest,
+      clientIp,
+    });
+    if (handled) return;
+  }
+
+  // --- Public Changelog & feeds (/api/changelog*, /changelog/rss.xml, /changelog/feed.json) ---
+  if (
+    rawPath.startsWith("/api/changelog") ||
+    rawPath === "/changelog/rss.xml" ||
+    rawPath === "/changelog/feed.json"
+  ) {
+    const handled = await getChangelogSvc().handlePublic(req, res, rawPath, url, { send });
+    if (handled) return;
   }
 
   // --- P2: /api/user/groups login-gated (commercial ratios; was anonymous) ---
@@ -2724,6 +3020,14 @@ async function handler(req, res) {
           packs: status.packs,
         });
       }
+      const feeCfg = getStripeFeeConfig();
+      if (pack.deep < feeCfg.minStripeDeep) {
+        return send(req, res, 400, {
+          error: "pack_not_supported_on_stripe",
+          message: `Stripe Checkout starts at ${feeCfg.minStripeDeep} Deep. Please use Alipay for smaller packs.`,
+          min_stripe_deep: feeCfg.minStripeDeep,
+        });
+      }
       const headerKey = req.headers["idempotency-key"];
       const rawIdem =
         (typeof headerKey === "string" && headerKey.trim()) ||
@@ -2800,7 +3104,7 @@ async function handler(req, res) {
           ledgerUsd: created.ledgerUsd,
           packId: pack.id,
           guidance:
-            "Redirect browser to url (Stripe hosted Checkout, HKD). Webhook checkout.session.completed credits wallet — page return is not proof of payment. Charge = deep×0.1×1.03×7.8 HKD; Deep credited equals pack Deep.",
+            "Redirect browser to url (Stripe hosted Checkout, HKD). Webhook checkout.session.completed credits wallet — page return is not proof of payment. Deep credited equals pack Deep.",
         },
       });
     }
@@ -4188,7 +4492,187 @@ async function handler(req, res) {
     if (req.method === "GET" && pathname === "/admin/console-ops") {
       const me = await requireAdminOrSend(req, res);
       if (!me) return;
-      return send(req, res, 200, { ok: true, features: ["refunds", "group_ratio", "holidays", "model_pricing", "tier_ratio", "promo_expiry"] });
+      return send(req, res, 200, {
+        ok: true,
+        features: [
+          "refunds",
+          "group_ratio",
+          "holidays",
+          "model_pricing",
+          "tier_ratio",
+          "promo_expiry",
+          "tickets",
+          "community",
+          "changelog",
+          "checkin",
+          "email",
+          "stripe-config",
+        ],
+      });
+    }
+
+    // --- Customer Usage & Savings Proof (/api/pay/usage/*) ---
+    if (req.method === "GET" && pathname === "/usage/summary") {
+      const session = requireSession(req, res);
+      if (!session) return;
+      const out = await getUserUsageSummary(session.userId, Object.fromEntries(url.searchParams), { username: session.username });
+      return send(req, res, out.ok === false ? out.status || 400 : 200, out);
+    }
+    if (req.method === "GET" && pathname === "/usage/requests") {
+      const session = requireSession(req, res);
+      if (!session) return;
+      const out = await getUserUsageRequests(session.userId, Object.fromEntries(url.searchParams), { username: session.username });
+      return send(req, res, out.ok === false ? out.status || 400 : 200, out);
+    }
+    if (req.method === "GET" && pathname === "/usage/export.csv") {
+      const session = requireSession(req, res);
+      if (!session) return;
+      const out = await exportUserUsageCsv(session.userId, Object.fromEntries(url.searchParams), { username: session.username });
+      if (out?.ok === false) return send(req, res, out.status || 400, out);
+      const csv = typeof out === "string" ? out : out?.csv || "";
+      const filename = (typeof out === "object" && out?.filename) || "cachedeep-usage.csv";
+      res.writeHead(200, {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": `attachment; filename="${String(filename).replace(/[^A-Za-z0-9._-]/g, "_")}"`,
+        "Cache-Control": "no-store",
+        ...corsHeaders(req),
+      });
+      return res.end(csv);
+    }
+
+    // --- Customer Daily Check-in (/api/pay/checkin/*) ---
+    if (req.method === "GET" && pathname === "/checkin/status") {
+      const session = requireSession(req, res);
+      if (!session) return;
+      const out = await getCheckinStatus(session.userId);
+      return send(req, res, out.ok === false ? out.status || 400 : 200, out);
+    }
+    if (req.method === "POST" && pathname === "/checkin/claim") {
+      const session = requireSession(req, res);
+      if (!session) return;
+      const body = await readJson(req);
+      const out = await claimCheckin(session.userId, {
+        ip: clientIp(req),
+        deviceId: body.device_id || req.headers["x-cd-device-id"] || "",
+        userAgent: req.headers["user-agent"] || "",
+        captcha_kind: body.captcha_kind,
+        turnstileToken: body.turnstileToken,
+        slideTicket: body.slideTicket,
+      });
+      return send(req, res, out.ok === false ? out.status || 400 : 200, out);
+    }
+    if (req.method === "GET" && pathname === "/checkin/history") {
+      const session = requireSession(req, res);
+      if (!session) return;
+      const limit = Number(url.searchParams.get("limit")) || 30;
+      const out = getCheckinHistory(session.userId, { limit });
+      return send(req, res, out.ok === false ? out.status || 400 : 200, out);
+    }
+
+    // --- Admin Daily Check-in (/admin/checkin/*) ---
+    if (req.method === "GET" && pathname === "/admin/checkin/stats") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      return send(req, res, 200, getCheckinStats({ day: url.searchParams.get("day") || undefined }));
+    }
+    if (pathname === "/admin/checkin/config" && (req.method === "GET" || req.method === "PUT")) {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      if (req.method === "GET") return send(req, res, 200, { ok: true, config: getCheckinConfig() });
+      const body = await readJson(req);
+      const next = saveCheckinConfig(body?.config || body);
+      return send(req, res, 200, { ok: true, config: next });
+    }
+    const checkinBanMatch = pathname.match(/^\/admin\/checkin\/user\/([^/]+)\/ban$/);
+    if (req.method === "POST" && checkinBanMatch) {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const body = await readJson(req);
+      const uid = decodeURIComponent(checkinBanMatch[1]);
+      return send(req, res, 200, setUserCheckinBan(uid, body?.banned !== false));
+    }
+
+    // --- Admin Stripe Fee Config (/admin/stripe-config) ---
+    if (pathname === "/admin/stripe-config" && (req.method === "GET" || req.method === "PUT")) {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      if (req.method === "GET") {
+        const config = getStripeFeeConfig();
+        return send(req, res, 200, { ok: true, config, preview: buildStripeFeePreview(config) });
+      }
+      const body = await readJson(req);
+      const config = saveStripeFeeConfig(body?.config || body);
+      return send(req, res, 200, { ok: true, config, preview: buildStripeFeePreview(config) });
+    }
+
+    // --- Admin Email Engine (/admin/email/*) ---
+    if (pathname.startsWith("/admin/email")) {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const handled = await getEmailEngine().handleAdminEmailRoute({
+        req,
+        res,
+        pathname,
+        url,
+        readBody: readJson,
+      });
+      if (handled !== false) return;
+    }
+
+    // --- Admin Community & Changelog (/admin/community/*, /admin/changelog/*) ---
+    if (pathname.startsWith("/admin/community")) {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const actor = String(req.headers["x-cd-operator"] || req.headers["x-cd-admin-operator"] || me?.username || "admin");
+      if (await getCommunitySvc().handleAdmin(req, res, pathname, url, { send, readJson, actor })) return;
+    }
+    if (pathname.startsWith("/admin/changelog")) {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const actor = String(req.headers["x-cd-operator"] || req.headers["x-cd-admin-operator"] || me?.username || "admin");
+      if (await getChangelogSvc().handleAdmin(req, res, pathname, url, { send, readJson, actor })) return;
+    }
+
+    // --- Admin Growth Funnel Snapshot (/admin/analytics/funnel) ---
+    if (req.method === "GET" && pathname === "/admin/analytics/funnel") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const orders = listOrders();
+      const paidOrders = orders.filter(
+        (o) => String(o.status || "").toLowerCase() === "paid" && (o.rail === "opcpay" || o.rail === "stripe")
+      );
+      const userCounts = new Map();
+      const packBreakdown = {};
+      for (const o of paidOrders) {
+        const k = String(o.userId || "");
+        userCounts.set(k, (userCounts.get(k) || 0) + 1);
+        const pk = o.packId || `pack_${o.deep}`;
+        packBreakdown[pk] = (packBreakdown[pk] || 0) + 1;
+      }
+      const repeatPaidUsers = [...userCounts.values()].filter((c) => c >= 2).length;
+      const users = await listAllUsersForEngine();
+      let checkinUsers = 0;
+      let openTickets = 0;
+      let forumThreads = 0;
+      try { checkinUsers = getCheckinStats({}).creditedUsers || getCheckinStats({}).totalUsers || 0; } catch {}
+      try { openTickets = getSupportHandler().store.db.prepare("SELECT COUNT(*) AS n FROM tickets WHERE status IN ('open','waiting_admin')").get().n; } catch {}
+      try { forumThreads = getCommunityDb().db.prepare("SELECT COUNT(*) AS n FROM forum_threads WHERE status = 'published'").get().n; } catch {}
+      return send(req, res, 200, {
+        ok: true,
+        pending: false,
+        registered: users.length || null,
+        paidUsers: userCounts.size,
+        repeatPaidUsers,
+        openIntents: listUnsettledIntents().length,
+        paidOrdersCount: paidOrders.length,
+        paidOpcpayOrders: paidOrders.filter((o) => o.rail === "opcpay").length,
+        paidStripeOrders: paidOrders.filter((o) => o.rail === "stripe").length,
+        packBreakdown,
+        checkinUsers,
+        openTickets,
+        forumThreads,
+        generatedAt: new Date().toISOString(),
+      });
     }
     if (req.method === "GET" && pathname === "/admin/refunds") {
       const me = await requireAdminOrSend(req, res);
@@ -4331,5 +4815,6 @@ server.listen(PORT, BIND, () => {
   startCacheRatioRetry();
   // API-134: keep GroupRatio=0 inside free window; restore when it ends.
   startFreeApiPromoSync({ syncGroupRatio: syncNewApiGroupRatio });
+  try { getEmailEngine().start(15_000); } catch (e) { console.error(JSON.stringify({ level: "error", msg: "email_engine_start_failed", error: e.message })); }
 });
 // api218-restore 20261128T133901Z

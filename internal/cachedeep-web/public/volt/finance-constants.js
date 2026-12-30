@@ -1,8 +1,9 @@
 /**
  * CacheDeep Admin finance constants — packs, OPCPay fee, Stripe charge/fee, order economics.
- * Stripe Checkout presentment HKD = deep × 0.1 × 1.03 × HKD_PER_USD(7.8).
- * Admin rail cost = 3.4% of Stripe HKD gross. Deep credited = pack Deep (not reduced).
- * OPCPay stays 1% CNY. Never CNY on Stripe.
+ * Mirrors opcpay-sidecar/lib/stripe-config.js defaults:
+ *   Stripe Checkout presentment HKD uses exact break-even gross-up covering
+ *   worst-case HK intl card (3.9% + HK$2.35) + Invoice PDF (0.4% capped at HK$15.60).
+ *   Deep credited = pack Deep (not reduced). OPCPay stays 1% CNY. Never CNY on Stripe.
  * See docs/finance-opcpay.md + docs/stripe-integration.md + preferences.md.
  */
 
@@ -11,24 +12,36 @@ import { USD_PER_DEEP, CNY_PER_DEEP } from "./currency.js";
 /** OPCPay: JSAPI 0.6% + Instant 0.4% = 1.0% of CNY gross. */
 export const OPCPAY_FEE_RATE = 0.01;
 
-/**
- * Customer Stripe markup on ledger USD face (before HKD FX).
- * USD face = deep × USD_PER_DEEP × STRIPE_CUSTOMER_MARKUP.
- */
-export const STRIPE_CUSTOMER_MARKUP = 1.03;
+/** Default Stripe HK fee parameters (mirrors opcpay-sidecar/lib/stripe-config.js). */
+export const STRIPE_FEE_DEFAULTS = Object.freeze({
+  cardPctRate: 0.039,
+  hkCardPctRate: 0.034,
+  cardFixedHkd: 2.35,
+  wechatPctRate: 0.022,
+  wechatFixedHkd: 2.0,
+  invoicePctRate: 0.004,
+  invoiceCapHkd: 15.6,
+  hkdPerUsd: 7.8,
+  minStripeDeep: 30,
+  mode: "gross_up_intl_card",
+  legacyMarkup: 1.03,
+});
 
-/** Locked Stripe presentment FX: HKD per 1 USD of (list×1.03). Near HKD peg. */
-export const HKD_PER_USD = 7.8;
+/** @deprecated Legacy 3% flat markup retained for older imports / legacy_markup mode. */
+export const STRIPE_CUSTOMER_MARKUP = STRIPE_FEE_DEFAULTS.legacyMarkup;
 
-/** Admin Finance Stripe rail cost: 3.4% of Stripe gross charged (HKD). */
-export const STRIPE_FEE_RATE = 0.034;
+/** Default Stripe presentment FX: HKD per 1 USD (near HKD peg). */
+export const HKD_PER_USD = STRIPE_FEE_DEFAULTS.hkdPerUsd;
+
+/** Default Stripe HK intl card percentage component (fixed HK$2.35 + invoice fee applied in stripeFee()). */
+export const STRIPE_FEE_RATE = STRIPE_FEE_DEFAULTS.cardPctRate;
 
 /** Re-export product Deep rates for Admin Finance. */
 export { USD_PER_DEEP, CNY_PER_DEEP };
 
 /**
  * Deep pack SKUs (碳基圈 listing, max 5). Slight CNY/Deep variance is intentional.
- * 10 Deep · ¥7.8 is OPCPay/Alipay CNY; Stripe Checkout is HKD (list×1.03×7.8).
+ * 10 Deep · ¥7.8 is OPCPay/Alipay CNY only; Stripe enforces minStripeDeep (default 30).
  * @type {ReadonlyArray<{ id: string, deep: number, cny: number }>}
  */
 export const DEEP_PACKS = Object.freeze([
@@ -43,12 +56,12 @@ export const DEEP_PACKS = Object.freeze([
 export const PAYMENT_RAILS = Object.freeze(new Set(["opcpay", "stripe"]));
 
 /**
- * @deprecated Use STRIPE_FEE_RATE. Kept for older Admin imports.
+ * @deprecated Use STRIPE_FEE_RATE / stripeFee(). Kept for older Admin imports.
  */
 export const STRIPE_FEE_STUB = Object.freeze({
   percent: STRIPE_FEE_RATE,
   fixedUsd: 0,
-  note: "Stripe rail cost locked at 3.4% of HKD gross charged (list×1.03×7.8)",
+  note: "Stripe HK exact gross-up default: intl card 3.9% + HK$2.35 + Invoice 0.4% (cap HK$15.60)",
 });
 
 /**
@@ -73,22 +86,100 @@ export function roundMoney(n) {
   return Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 }
 
-/**
- * Intermediate USD face after +3% (before HKD FX).
- * @param {number} deep
- * @returns {number}
- */
-export function stripeChargeUsd(deep) {
-  return roundMoney(Number(deep || 0) * USD_PER_DEEP * STRIPE_CUSTOMER_MARKUP);
+function ceil2(n) {
+  return Math.ceil((Number(n) - 1e-12) * 100) / 100;
+}
+
+function mergeFeeCfg(cfg) {
+  return { ...STRIPE_FEE_DEFAULTS, ...(cfg && typeof cfg === "object" ? cfg : {}) };
+}
+
+function ratesForMethod(method, cfg) {
+  const m = String(method || "intl_card").toLowerCase();
+  if (m === "wechat" || m === "wechat_pay") {
+    return { pctRate: cfg.wechatPctRate, fixedHkd: cfg.wechatFixedHkd };
+  }
+  if (m === "hk_card" || m === "domestic_card") {
+    return { pctRate: cfg.hkCardPctRate, fixedHkd: cfg.cardFixedHkd };
+  }
+  return { pctRate: cfg.cardPctRate, fixedHkd: cfg.cardFixedHkd };
 }
 
 /**
- * Stripe Checkout amount charged (HKD) = USD face × HKD_PER_USD.
- * @param {number} deep
+ * Estimate total Stripe HK fee (HKD) mirroring opcpay-sidecar/lib/stripe-config.js.
+ * @param {number} grossHkd
+ * @param {"intl_card"|"hk_card"|"wechat_pay"|"card"} [method]
+ * @param {Partial<typeof STRIPE_FEE_DEFAULTS>|null} [cfgInput]
+ * @param {{ withInvoice?: boolean }} [opts]
  * @returns {number}
  */
-export function stripeChargeHkd(deep) {
-  return roundMoney(stripeChargeUsd(deep) * HKD_PER_USD);
+export function computeStripeFeeEstimate(grossHkd, method = "intl_card", cfgInput = null, opts = {}) {
+  const gross = Number(grossHkd || 0);
+  if (!(gross > 0)) return 0;
+  const cfg = mergeFeeCfg(cfgInput);
+  const { pctRate, fixedHkd } = ratesForMethod(method, cfg);
+  const withInvoice = opts.withInvoice !== false;
+  const procFee = roundMoney(gross * pctRate + fixedHkd);
+  const invFee = withInvoice ? roundMoney(Math.min(gross * cfg.invoicePctRate, cfg.invoiceCapHkd)) : 0;
+  return roundMoney(procFee + invFee);
+}
+
+/**
+ * Exact break-even gross-up charge (HKD) mirroring opcpay-sidecar/lib/stripe-config.js.
+ * @param {number} deep
+ * @param {Partial<typeof STRIPE_FEE_DEFAULTS>|null} [cfgInput]
+ * @returns {number}
+ */
+export function computeStripeChargeHkd(deep, cfgInput = null) {
+  const d = Number(deep || 0);
+  if (!(d > 0)) return 0;
+  const cfg = mergeFeeCfg(cfgInput);
+  const baseHkd = roundMoney(d * USD_PER_DEEP * cfg.hkdPerUsd);
+  if (cfg.mode === "legacy_markup") {
+    const faceUsd = roundMoney(d * USD_PER_DEEP * cfg.legacyMarkup);
+    return roundMoney(faceUsd * cfg.hkdPerUsd);
+  }
+  const targetMethod =
+    cfg.mode === "gross_up_wechat"
+      ? "wechat_pay"
+      : cfg.mode === "gross_up_hk_card"
+        ? "hk_card"
+        : "intl_card";
+  const { pctRate, fixedHkd } = ratesForMethod(targetMethod, cfg);
+  const invPct = cfg.invoicePctRate;
+  const invCap = cfg.invoiceCapHkd;
+  const uncapped = (baseHkd + fixedHkd) / (1 - pctRate - invPct);
+  let gross =
+    uncapped * invPct <= invCap
+      ? ceil2(uncapped)
+      : ceil2((baseHkd + fixedHkd + invCap) / (1 - pctRate));
+  for (let i = 0; i < 5; i++) {
+    const fee = computeStripeFeeEstimate(gross, targetMethod, cfg, { withInvoice: true });
+    if (roundMoney(gross - fee) >= baseHkd) break;
+    gross = roundMoney(gross + 0.01);
+  }
+  return gross;
+}
+
+/**
+ * Stripe Checkout charge expressed in USD equivalent (chargeHkd / hkdPerUsd).
+ * @param {number} deep
+ * @param {Partial<typeof STRIPE_FEE_DEFAULTS>|null} [cfgInput]
+ * @returns {number}
+ */
+export function stripeChargeUsd(deep, cfgInput = null) {
+  const cfg = mergeFeeCfg(cfgInput);
+  return roundMoney(computeStripeChargeHkd(deep, cfg) / cfg.hkdPerUsd);
+}
+
+/**
+ * Stripe Checkout amount charged (HKD) using exact break-even gross-up.
+ * @param {number} deep
+ * @param {Partial<typeof STRIPE_FEE_DEFAULTS>|null} [cfgInput]
+ * @returns {number}
+ */
+export function stripeChargeHkd(deep, cfgInput = null) {
+  return computeStripeChargeHkd(deep, cfgInput);
 }
 
 /**
@@ -101,12 +192,14 @@ export function opcpayFee(grossCny) {
 }
 
 /**
- * Stripe Admin cost on HKD gross charged.
+ * Stripe Admin cost on HKD gross charged (default worst-case intl card + Invoice PDF).
  * @param {number} grossHkd
+ * @param {"intl_card"|"hk_card"|"wechat_pay"|"card"} [method]
+ * @param {Partial<typeof STRIPE_FEE_DEFAULTS>|null} [cfgInput]
  * @returns {number}
  */
-export function stripeFee(grossHkd) {
-  return roundMoney(Number(grossHkd || 0) * STRIPE_FEE_RATE);
+export function stripeFee(grossHkd, method = "intl_card", cfgInput = null) {
+  return computeStripeFeeEstimate(grossHkd, method, cfgInput);
 }
 
 /** @deprecated Alias of stripeFee — name kept for older call sites. */
@@ -115,13 +208,15 @@ export function stripeFeeStub(grossHkd) {
 }
 
 /**
- * Per-rail fee. OPCPay 1% CNY; Stripe 3.4% of HKD gross charged.
+ * Per-rail fee. OPCPay 1% CNY; Stripe exact HK cost estimate.
  * @param {number} gross
  * @param {"opcpay"|"stripe"} rail
+ * @param {"intl_card"|"hk_card"|"wechat_pay"|"card"} [method]
+ * @param {Partial<typeof STRIPE_FEE_DEFAULTS>|null} [cfgInput]
  * @returns {number}
  */
-export function feeForRail(gross, rail = "opcpay") {
-  if (rail === "stripe") return stripeFee(gross);
+export function feeForRail(gross, rail = "opcpay", method = "intl_card", cfgInput = null) {
+  if (rail === "stripe") return stripeFee(gross, method, cfgInput);
   return opcpayFee(gross);
 }
 
@@ -129,7 +224,7 @@ export function feeForRail(gross, rail = "opcpay") {
  * Full order economics for Admin table/charts.
  * @param {number} gross Amount paid in order currency
  * @param {number} deep Deep credited from pack
- * @param {{ rail?: "opcpay"|"stripe", currency?: "CNY"|"HKD"|"USD" }} [opts]
+ * @param {{ rail?: "opcpay"|"stripe", currency?: "CNY"|"HKD"|"USD", method?: string, stripeCfg?: object }} [opts]
  */
 export function orderEconomics(gross, deep, opts = {}) {
   const rail = opts.rail === "stripe" ? "stripe" : "opcpay";
@@ -137,9 +232,14 @@ export function orderEconomics(gross, deep, opts = {}) {
     opts.currency || (rail === "stripe" ? "HKD" : "CNY");
   const g = Number(gross || 0);
   const d = Number(deep || 0);
-  const fee = feeForRail(g, rail);
+  const fee = feeForRail(g, rail, opts.method || "intl_card", opts.stripeCfg || null);
   const net = roundMoney(g - fee);
-  const feeRate = rail === "opcpay" ? OPCPAY_FEE_RATE : STRIPE_FEE_RATE;
+  const feeRate =
+    rail === "opcpay"
+      ? OPCPAY_FEE_RATE
+      : g > 0
+        ? roundMoney((fee / g) * 100) / 100
+        : STRIPE_FEE_RATE;
   return {
     gross: roundMoney(g),
     fee,

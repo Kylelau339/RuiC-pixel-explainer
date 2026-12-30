@@ -8,8 +8,8 @@
  *  - Live HKT clock + active pricing window indicator
  *  - Language sync (cooperates with overlay.js on /status/)
  */
-import { initMesh } from "./cd-next-mesh.js?v=v6-03";
-import { nextDict, nextLocales, nextDefaultLocale } from "./cd-next-dict.js?v=v6-03";
+import { initMesh } from "./cd-next-mesh.js?v=v7-01";
+import { nextDict, nextLocales, nextDefaultLocale } from "./cd-next-dict.js?v=v7-01";
 
 const THEME_KEY = "cachedeep-next-theme";
 const LANG_KEY = "cachedeep-lang";
@@ -249,7 +249,9 @@ function buildCommands(d) {
     { id: "go-models", num: "04", label: d["cmd.goModels"], meta: "/docs/#models", href: "/docs/#models" },
     { id: "go-pricing", num: "05", label: d["cmd.goPricing"], meta: "/pricing/", href: "/pricing/" },
     { id: "go-status", num: "06", label: d["cmd.goStatus"], meta: "/status/", href: "/status/" },
-    { id: "go-console", num: "07", label: d["cmd.goConsole"], meta: "/console/", href: "/console/?auth=signup" },
+    { id: "go-changelog", num: "07", label: d["cmd.goChangelog"], meta: "/changelog/", href: "/changelog/" },
+    { id: "go-community", num: "08", label: d["cmd.goCommunity"], meta: "/community/", href: "/community/" },
+    { id: "go-console", num: "09", label: d["cmd.goConsole"], meta: "/console/", href: "/console/?auth=signup" },
   ];
 }
 

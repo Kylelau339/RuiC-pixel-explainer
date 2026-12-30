@@ -67,11 +67,15 @@ before(async () => {
   cookie = (id) => setSessionCookieHeader(mintSession({ userId: `cd_uid_${id}`, username: `u${id}` })).split(";")[0];
 });
 
-after(() => {
-  proc?.kill();
+after(async () => {
+  if (proc && proc.exitCode === null) {
+    const exited = new Promise((r) => proc.once("exit", r));
+    proc.kill();
+    await Promise.race([exited, new Promise((r) => setTimeout(r, 2000))]);
+  }
   newApi.closeAllConnections();
   newApi.close();
-  fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 async function call(p, { body, user = 7, headers = {}, method } = {}) {
@@ -106,7 +110,12 @@ test("a purchase key keeps its rail, SKU, and owner", async () => {
 });
 
 test("transaction queries settle only OPCPay purchases and are throttled", async () => {
-  assert.equal((await call("/api/pay/stripe/checkout", { body: { idempotency_key: "paidS", deep: 10 } })).status, 200);
+  const blocked10 = await call("/api/pay/stripe/checkout", { body: { idempotency_key: "blocked10", deep: 10 } });
+  assert.equal(blocked10.status, 400);
+  assert.equal(blocked10.json.error, "pack_not_supported_on_stripe");
+  assert.equal(intent(7, "blocked10"), undefined);
+
+  assert.equal((await call("/api/pay/stripe/checkout", { body: { idempotency_key: "paidS", deep: 30 } })).status, 200);
   assert.equal((await call("/api/pay/transaction/query", { body: { idempotency_key: "paidS" } })).status, 409);
   assert.equal((await call("/api/pay/transaction/query", { body: { idempotency_key: "missing" } })).status, 404);
   assert.equal((await call("/api/pay/purchase", { body: { idempotency_key: "paidS", sku_id: "sku10" } })).status, 409);
@@ -127,7 +136,7 @@ test("callbacks must return to the site", async () => {
 test("Stripe settles asynchronous payments", async () => {
   const payload = JSON.stringify({
     id: "evt_1", object: "event", type: "checkout.session.async_payment_succeeded",
-    data: { object: { id: "cs_test_1", payment_status: "paid", amount_total: 803, metadata: { userId: "cd_uid_7", deep: "10", packId: intent(7, "paidS").packId, idempotencyKey: "paidS" } } },
+    data: { object: { id: "cs_test_1", payment_status: "paid", amount_total: 2691, metadata: { userId: "cd_uid_7", deep: "30", packId: intent(7, "paidS").packId, idempotencyKey: "paidS" } } },
   });
   const sig = Stripe.webhooks.generateTestHeaderString({ payload, secret: WEBHOOK });
   const r = await call("/api/stripe/webhook", { body: payload, headers: { "stripe-signature": sig } });

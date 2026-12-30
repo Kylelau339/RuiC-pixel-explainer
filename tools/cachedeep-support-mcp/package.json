@@ -1,0 +1,16 @@
+{
+  "name": "cachedeep-support-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency local stdio MCP server for CacheDeep Support Tickets (safe_mode draft-first)",
+  "bin": {
+    "cachedeep-support-mcp": "./index.js"
+  },
+  "scripts": {
+    "start": "node index.js"
+  },
+  "engines": {
+    "node": ">=22.0"
+  }
+}

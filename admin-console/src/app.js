@@ -59,7 +59,7 @@ export function createApp(cfg) {
   const refunds = createRefunds({ store, ledger, gateway, actions, passes });
   const publicDir = path.join(APP_ROOT, "public");
 
-  const AUDIT_TARGET = { pricing: "售價設定", site: "網站設定", routing: "路由閘道", network: "網絡策略", finance: "財務設定", notify: "通知設定", membership: "會員設定", passes: "通行證", broadcast: "客戶郵件" };
+  const AUDIT_TARGET = { pricing: "售價設定", site: "網站設定", routing: "路由閘道", network: "網絡策略", finance: "財務設定", notify: "通知設定", membership: "會員設定", passes: "通行證", broadcast: "客戶郵件", tickets: "客服工單", community: "社群管理", changelog: "更新日誌", checkin: "每日簽到", stripe: "Stripe 費率", email: "郵件引擎" };
   const auditTarget = (action, body, out) => {
     const o = out && typeof out === "object" ? out : {};
     const name = body.name || body.code || body.label || body.group || body.username || o.name || o.code || o.promo?.code || o.label;
@@ -167,7 +167,24 @@ export function createApp(cfg) {
     passes: session.needsTotp ? false : await passes.available(),
     caps: isOwner(session) ? null : { perAction: cfg.operatorMaxDeep, daily: cfg.operatorDailyDeep },
   }), { setup: true });
-  get("/badge", () => ({ unread: notify.unread() }));
+  get("/badge", async () => {
+    const unread = notify.unread();
+    let ticketsUnread = 0;
+    let ticketsPendingDrafts = 0;
+    let communityPending = 0;
+    if (gateway.configured) {
+      await Promise.all([
+        gateway.sidecar("/api/pay/admin/tickets/badge", { timeout: 2500 }).then((r) => {
+          ticketsUnread = Number(r?.unread || 0);
+          ticketsPendingDrafts = Number(r?.pendingDrafts || 0);
+        }).catch(() => {}),
+        gateway.sidecar("/api/pay/admin/community/overview", { timeout: 2500 }).then((r) => {
+          communityPending = Number(r?.badge ?? ((r?.pending_review || 0) + (r?.open_reports || 0)));
+        }).catch(() => {}),
+      ]);
+    }
+    return { unread, ticketsUnread, ticketsPendingDrafts, communityPending };
+  });
   post("/logout", ({ session, res }) => {
     auth.logout(session.id);
     res.setHeader("Set-Cookie", auth.cookie("", 0));
@@ -1073,6 +1090,126 @@ export function createApp(cfg) {
   }, owner());
   post("/broadcasts", ({ body, session }) => notify.broadcast(mailUsers(), body, who(session)), live("broadcast.send", owner({ idem: true, stepUp: true })));
 
+  // ---------- sidecar feature proxies (tickets, community, changelog, growth) ----------
+  const adminHdrs = (session) => ({
+    "X-CD-Operator": who(session),
+    "X-CD-Admin-Operator": who(session),
+    "X-CD-Admin-Role": session.operator.role,
+  });
+  const sidecarCall = async (p, opts = {}) => {
+    try {
+      return await gateway.sidecar(p, opts);
+    } catch (e) {
+      if (e?.extra?.upstreamStatus === 404) throw new HttpError(404, "not_found", e.message || "找不到此介面");
+      throw e;
+    }
+  };
+  const queryObj = (q) => Object.fromEntries(q.entries());
+
+  // Tickets & MCP (/admin/api/tickets* -> sidecar /api/pay/admin/tickets*)
+  get("/tickets/badge", ({ session }) => sidecarCall("/api/pay/admin/tickets/badge", { extraHeaders: adminHdrs(session) }));
+  get("/tickets/settings", ({ session }) => sidecarCall("/api/pay/admin/tickets/settings", { extraHeaders: adminHdrs(session) }));
+  put("/tickets/settings", ({ body, session }) => sidecarCall("/api/pay/admin/tickets/settings", { method: "PUT", body, extraHeaders: adminHdrs(session) }), owner({ audit: "tickets.settings", stepUp: true }));
+  get("/tickets/audit", ({ q, session }) => sidecarCall("/api/pay/admin/tickets/audit", { query: queryObj(q), extraHeaders: adminHdrs(session) }), { role: "operator" });
+  get("/tickets/mcp/tokens", ({ session }) => sidecarCall("/api/pay/admin/tickets/mcp/tokens", { extraHeaders: adminHdrs(session) }), owner());
+  post("/tickets/mcp/tokens", ({ body, session }) => sidecarCall("/api/pay/admin/tickets/mcp/tokens", { method: "POST", body, extraHeaders: adminHdrs(session) }), owner({ audit: "tickets.mcp_token_create", stepUp: true }));
+  put("/tickets/mcp/tokens/:id", ({ params, body, session }) => sidecarCall(`/api/pay/admin/tickets/mcp/tokens/${encodeURIComponent(params.id)}`, { method: "PUT", body, extraHeaders: adminHdrs(session) }), owner({ audit: "tickets.mcp_token_update", stepUp: true }));
+  post("/tickets/mcp/tokens/:id/revoke", ({ params, body, session }) => sidecarCall(`/api/pay/admin/tickets/mcp/tokens/${encodeURIComponent(params.id)}/revoke`, { method: "POST", body, extraHeaders: adminHdrs(session) }), owner({ audit: "tickets.mcp_token_revoke", stepUp: true }));
+  del("/tickets/attachments/:id", ({ params, session }) => sidecarCall(`/api/pay/admin/tickets/attachments/${encodeURIComponent(params.id)}`, { method: "DELETE", extraHeaders: adminHdrs(session) }), owner({ audit: "tickets.attachment_delete", stepUp: true }));
+  get("/tickets", ({ q, session }) => sidecarCall("/api/pay/admin/tickets", { query: queryObj(q), extraHeaders: adminHdrs(session) }));
+  get("/tickets/:publicId/attachments/:id", async ({ params, session }) => {
+    const r = await gateway.sidecarRaw(`/api/pay/admin/tickets/${encodeURIComponent(params.publicId)}/attachments/${encodeURIComponent(params.id)}`, { extraHeaders: adminHdrs(session) });
+    const disp = r.headers.get("content-disposition") || `attachment; filename="attachment-${params.id}"`;
+    const m = /filename="([^"]+)"/.exec(disp);
+    return {
+      file: {
+        name: m ? m[1] : `attachment-${params.id}`,
+        type: r.headers.get("content-type") || "application/octet-stream",
+        body: r.body,
+        cacheControl: "private, no-store",
+        headers: {
+          "Content-Disposition": disp,
+          "X-Content-Type-Options": "nosniff",
+          "Content-Security-Policy": r.headers.get("content-security-policy") || "sandbox; default-src 'none'",
+        },
+      },
+    };
+  });
+  get("/tickets/:publicId", ({ params, session }) => sidecarCall(`/api/pay/admin/tickets/${encodeURIComponent(params.publicId)}`, { extraHeaders: adminHdrs(session) }));
+  put("/tickets/:publicId", ({ params, body, session }) => sidecarCall(`/api/pay/admin/tickets/${encodeURIComponent(params.publicId)}`, { method: "PUT", body, extraHeaders: adminHdrs(session) }), own("tickets.triage"));
+  post("/tickets/:publicId/reply", ({ params, body, session }) => sidecarCall(`/api/pay/admin/tickets/${encodeURIComponent(params.publicId)}/reply`, { method: "POST", body, extraHeaders: adminHdrs(session) }), own("tickets.reply"));
+  post("/tickets/:publicId/note", ({ params, body, session }) => sidecarCall(`/api/pay/admin/tickets/${encodeURIComponent(params.publicId)}/note`, { method: "POST", body, extraHeaders: adminHdrs(session) }), own("tickets.note"));
+  post("/tickets/:publicId/drafts/:msgId/approve", ({ params, body, session }) => sidecarCall(`/api/pay/admin/tickets/${encodeURIComponent(params.publicId)}/drafts/${encodeURIComponent(params.msgId)}/approve`, { method: "POST", body, extraHeaders: adminHdrs(session) }), own("tickets.draft_approve"));
+  post("/tickets/:publicId/drafts/:msgId/reject", ({ params, body, session }) => sidecarCall(`/api/pay/admin/tickets/${encodeURIComponent(params.publicId)}/drafts/${encodeURIComponent(params.msgId)}/reject`, { method: "POST", body, extraHeaders: adminHdrs(session) }), own("tickets.draft_reject"));
+
+  // Community Forum (/admin/api/community* -> sidecar /api/pay/admin/community*)
+  get("/community/overview", ({ session }) => sidecarCall("/api/pay/admin/community/overview", { extraHeaders: adminHdrs(session) }));
+  get("/community/reports", ({ q, session }) => sidecarCall("/api/pay/admin/community/reports", { query: queryObj(q), extraHeaders: adminHdrs(session) }));
+  get("/community/threads", ({ q, session }) => sidecarCall("/api/pay/admin/community/threads", { query: queryObj(q), extraHeaders: adminHdrs(session) }));
+  get("/community/points/ledger", ({ q, session }) => sidecarCall("/api/pay/admin/community/points/ledger", { query: queryObj(q), extraHeaders: adminHdrs(session) }));
+  get("/community/mod-log", ({ q, session }) => sidecarCall("/api/pay/admin/community/mod-log", { query: queryObj(q), extraHeaders: adminHdrs(session) }));
+  post("/community/reports/:id/resolve", ({ params, body, session }) => sidecarCall(`/api/pay/admin/community/reports/${encodeURIComponent(params.id)}/resolve`, { method: "POST", body, extraHeaders: adminHdrs(session) }), own("community.report_resolve"));
+  post("/community/threads/:id/moderate", async ({ params, body, session }) => {
+    if (["remove", "delete"].includes(String(body?.action || ""))) {
+      needOwner(session, "永久移除討論串需要擁有者權限");
+      await auth.stepUp(session.operator.id, body);
+    }
+    return sidecarCall(`/api/pay/admin/community/threads/${encodeURIComponent(params.id)}/moderate`, { method: "POST", body, extraHeaders: adminHdrs(session) });
+  }, own("community.thread_mod"));
+  post("/community/posts/:id/moderate", async ({ params, body, session }) => {
+    if (["remove", "delete"].includes(String(body?.action || ""))) {
+      needOwner(session, "永久移除回覆需要擁有者權限");
+      await auth.stepUp(session.operator.id, body);
+    }
+    return sidecarCall(`/api/pay/admin/community/posts/${encodeURIComponent(params.id)}/moderate`, { method: "POST", body, extraHeaders: adminHdrs(session) });
+  }, own("community.post_mod"));
+  post("/community/users/:publicId/mute", ({ params, body, session }) => sidecarCall(`/api/pay/admin/community/users/${encodeURIComponent(params.publicId)}/mute`, { method: "POST", body, extraHeaders: adminHdrs(session) }), own("community.user_mute"));
+  post("/community/points/adjust", ({ body, session }) => sidecarCall("/api/pay/admin/community/points/adjust", { method: "POST", body, extraHeaders: adminHdrs(session) }), owner({ audit: "community.points_adjust", stepUp: true }));
+  put("/community/settings", ({ body, session }) => sidecarCall("/api/pay/admin/community/settings", { method: "PUT", body, extraHeaders: adminHdrs(session) }), owner({ audit: "community.settings", stepUp: true }));
+
+  // Changelog Publisher (/admin/api/changelog* -> sidecar /api/pay/admin/changelog*)
+  get("/changelog/audit", ({ q, session }) => sidecarCall("/api/pay/admin/changelog/audit", { query: queryObj(q), extraHeaders: adminHdrs(session) }));
+  get("/changelog", ({ q, session }) => sidecarCall("/api/pay/admin/changelog", { query: queryObj(q), extraHeaders: adminHdrs(session) }));
+  get("/changelog/:id", ({ params, session }) => sidecarCall(`/api/pay/admin/changelog/${encodeURIComponent(params.id)}`, { extraHeaders: adminHdrs(session) }));
+  post("/changelog", ({ body, session }) => sidecarCall("/api/pay/admin/changelog", { method: "POST", body, extraHeaders: adminHdrs(session) }), own("changelog.create"));
+  put("/changelog/:id", ({ params, body, session }) => sidecarCall(`/api/pay/admin/changelog/${encodeURIComponent(params.id)}`, { method: "PUT", body, extraHeaders: adminHdrs(session) }), own("changelog.update"));
+  post("/changelog/:id/status", ({ params, body, session }) => sidecarCall(`/api/pay/admin/changelog/${encodeURIComponent(params.id)}/status`, { method: "POST", body, extraHeaders: adminHdrs(session) }), own("changelog.status"));
+  del("/changelog/:id", ({ params, session }) => sidecarCall(`/api/pay/admin/changelog/${encodeURIComponent(params.id)}`, { method: "DELETE", extraHeaders: adminHdrs(session) }), owner({ audit: "changelog.delete", stepUp: true }));
+  post("/changelog/:id/notify", ({ params, body, session }) => sidecarCall(`/api/pay/admin/changelog/${encodeURIComponent(params.id)}/notify`, { method: "POST", body, extraHeaders: adminHdrs(session) }), owner({ audit: "changelog.notify", stepUp: (b) => b?.preview !== true }));
+
+  // Check-in (/admin/api/checkin* -> sidecar /api/pay/admin/checkin*)
+  get("/checkin/config", ({ session }) => sidecarCall("/api/pay/admin/checkin/config", { extraHeaders: adminHdrs(session) }));
+  get("/checkin/stats", ({ q, session }) => sidecarCall("/api/pay/admin/checkin/stats", { query: queryObj(q), extraHeaders: adminHdrs(session) }));
+  put("/checkin/config", ({ body, session }) => sidecarCall("/api/pay/admin/checkin/config", { method: "PUT", body, extraHeaders: adminHdrs(session) }), owner({ audit: "checkin.config", stepUp: true }));
+  post("/checkin/ban", ({ body, session }) => {
+    const uid = Number(body?.userId);
+    if (!(uid > 0)) throw bad("invalid_user_id", "請輸入有效的客戶 ID");
+    return sidecarCall(`/api/pay/admin/checkin/user/${encodeURIComponent(uid)}/ban`, { method: "POST", body: { banned: Boolean(body.banned), reason: body.reason }, extraHeaders: adminHdrs(session) });
+  }, owner({ audit: "checkin.ban", stepUp: true }));
+  post("/checkin/user/:id/ban", ({ params, body, session }) => sidecarCall(`/api/pay/admin/checkin/user/${encodeURIComponent(params.id)}/ban`, { method: "POST", body, extraHeaders: adminHdrs(session) }), owner({ audit: "checkin.ban", stepUp: true }));
+
+  // Stripe Fee Config (/admin/api/stripe-config -> sidecar /api/pay/admin/stripe-config)
+  get("/stripe-config", ({ session }) => sidecarCall("/api/pay/admin/stripe-config", { extraHeaders: adminHdrs(session) }));
+  put("/stripe-config", ({ body, session }) => sidecarCall("/api/pay/admin/stripe-config", { method: "PUT", body, extraHeaders: adminHdrs(session) }), owner({ audit: "stripe.config", stepUp: true }));
+
+  // Email Engine (/admin/api/email* -> sidecar /api/pay/admin/email*)
+  get("/email/overview", ({ q, session }) => sidecarCall("/api/pay/admin/email/overview", { query: queryObj(q), extraHeaders: adminHdrs(session) }));
+  get("/email/suppressions", ({ q, session }) => sidecarCall("/api/pay/admin/email/suppressions", { query: queryObj(q), extraHeaders: adminHdrs(session) }));
+  get("/email/templates", ({ q, session }) => sidecarCall("/api/pay/admin/email/templates", { query: queryObj(q), extraHeaders: adminHdrs(session) }));
+  put("/email/settings", ({ body, session }) => sidecarCall("/api/pay/admin/email/settings", { method: "PUT", body, extraHeaders: adminHdrs(session) }), owner({ audit: "email.settings", stepUp: true }));
+  post("/email/campaigns/preview", ({ body, session }) => sidecarCall("/api/pay/admin/email/campaigns/preview", { method: "POST", body, extraHeaders: adminHdrs(session) }), owner());
+  post("/email/campaigns", ({ body, session }) => sidecarCall("/api/pay/admin/email/campaigns", { method: "POST", body, extraHeaders: adminHdrs(session) }), owner({ audit: "email.campaign_create", stepUp: true }));
+  post("/email/campaigns/:id/pause", ({ params, body, session }) => sidecarCall(`/api/pay/admin/email/campaigns/${encodeURIComponent(params.id)}/pause`, { method: "POST", body, extraHeaders: adminHdrs(session) }), owner({ audit: "email.campaign_pause", stepUp: true }));
+  post("/email/campaigns/:id/resume", ({ params, body, session }) => sidecarCall(`/api/pay/admin/email/campaigns/${encodeURIComponent(params.id)}/resume`, { method: "POST", body, extraHeaders: adminHdrs(session) }), owner({ audit: "email.campaign_resume", stepUp: true }));
+  post("/email/campaigns/:id/cancel", ({ params, body, session }) => sidecarCall(`/api/pay/admin/email/campaigns/${encodeURIComponent(params.id)}/cancel`, { method: "POST", body, extraHeaders: adminHdrs(session) }), owner({ audit: "email.campaign_cancel", stepUp: true }));
+  post("/email/triggers/run", ({ body, session }) => sidecarCall("/api/pay/admin/email/triggers/run", { method: "POST", body, extraHeaders: adminHdrs(session) }), owner({ audit: "email.triggers_run", stepUp: (b) => b?.dryRun !== true }));
+  post("/email/suppressions", ({ body, session }) => sidecarCall("/api/pay/admin/email/suppressions", { method: "POST", body, extraHeaders: adminHdrs(session) }), owner({ audit: "email.suppression_add", stepUp: true }));
+  del("/email/suppressions", ({ body, session }) => sidecarCall("/api/pay/admin/email/suppressions", { method: "DELETE", body, extraHeaders: adminHdrs(session) }), owner({ audit: "email.suppression_delete", stepUp: true }));
+  put("/email/templates", ({ body, session }) => sidecarCall("/api/pay/admin/email/templates", { method: "PUT", body, extraHeaders: adminHdrs(session) }), owner({ audit: "email.template_update", stepUp: true }));
+
+  // Analytics Funnel (/admin/api/analytics/funnel -> sidecar /api/pay/admin/analytics/funnel)
+  get("/analytics/funnel", ({ q, session }) => sidecarCall("/api/pay/admin/analytics/funnel", { query: queryObj(q), extraHeaders: adminHdrs(session) }));
+
   async function scan() {
     const r = notify.rules();
     const before = notify.list(1)[0]?.id || 0;
@@ -1273,7 +1410,13 @@ export function createApp(cfg) {
           store.audit({ operator, action: r.audit, target: target || auditTarget(r.audit, body, out), ip, detail: r.before ? { input: body, before: snap, after } : body });
         }
         if (out?.file) {
-          res.writeHead(200, { ...SECURITY_HEADERS, "Content-Type": out.file.type, "Content-Disposition": `attachment; filename="${out.file.name}"`, "Cache-Control": "no-store" });
+          res.writeHead(200, {
+            ...SECURITY_HEADERS,
+            "Content-Type": out.file.type,
+            "Content-Disposition": `attachment; filename="${String(out.file.name).replace(/["\r\n]/g, "_")}"`,
+            "Cache-Control": out.file.cacheControl || "no-store",
+            ...(out.file.headers || {}),
+          });
           return res.end(out.file.body);
         }
         return send(res, 200, out ?? { ok: true });

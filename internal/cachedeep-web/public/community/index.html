@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-brand="CacheDeep" data-stamp="v6-community-01" data-cd-theme="dark" data-cd-page="community" data-cd-lang-owner="next">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0b0d0c" />
+    <title>CacheDeep · 開發者社群｜技巧、基準測試與功能討論</title>
+    <meta name="robots" content="index, follow" />
+    <meta name="description" content="CacheDeep 開發者討論區：交流提示技巧、模型對比、真實延遲與快取命中實測及功能許願。禁止廣告、詐騙與外洩金鑰。" />
+    <link rel="canonical" href="https://cachedeep.com/community/" />
+    <link rel="icon" href="/favicon.svg?v=cd-b1" type="image/svg+xml" />
+    <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-01" />
+    <link rel="stylesheet" href="/volt/cd-next.css?v=v7-01" />
+    <style>
+      .cd-cm-wrap { max-width: 1120px; margin: 0 auto; padding: calc(var(--nav-h) + 52px) var(--edge) 96px; }
+      .cd-cm-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 18px; border-bottom: 1px solid var(--line); padding-bottom: 24px; }
+      .cd-cm-title { font-family: var(--font-display); font-size: clamp(1.9rem, 3.8vw, 2.9rem); font-weight: 400; letter-spacing: -.03em; line-height: 1.08; }
+      .cd-cm-rules { margin-top: 10px; font-family: var(--font-mono); font-size: 12px; color: var(--ink-2); }
+      .cd-cm-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+      .cd-cm-btn { font-family: var(--font-mono); font-size: 12px; padding: 9px 15px; border: 1px solid var(--line-strong); background: var(--bg-panel); color: var(--ink); cursor: pointer; text-decoration: none; }
+      .cd-cm-btn:hover { border-color: var(--ink); }
+      .cd-cm-btn--primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 500; }
+      .cd-cm-btn--primary:hover { filter: brightness(1.06); }
+      .cd-cm-btn--sm { padding: 5px 10px; font-size: 11.5px; }
+      .cd-cm-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 0; border-bottom: 1px solid var(--line); margin-bottom: 20px; }
+      .cd-cm-cats { display: flex; flex-wrap: wrap; gap: 6px; }
+      .cd-cm-pill { font-family: var(--font-mono); font-size: 12px; padding: 6px 12px; border: 1px solid var(--line); background: transparent; color: var(--ink-2); cursor: pointer; }
+      .cd-cm-pill.is-on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+      .cd-cm-controls { display: flex; gap: 8px; flex-wrap: wrap; }
+      .cd-cm-input, .cd-cm-select, .cd-cm-textarea { font-family: var(--font-body); font-size: 14px; padding: 8px 12px; border: 1px solid var(--line-strong); background: var(--bg-panel); color: var(--ink); width: 100%; }
+      .cd-cm-input:focus, .cd-cm-select:focus, .cd-cm-textarea:focus { outline: none; border-color: var(--accent); }
+      .cd-cm-list { display: grid; border-top: 1px solid var(--line); }
+      .cd-cm-row { display: grid; grid-template-columns: 60px minmax(0, 1fr) auto; gap: 16px; padding: 18px 14px; border-bottom: 1px solid var(--line); align-items: start; background: var(--bg); }
+      .cd-cm-row:hover { background: var(--bg-subtle); }
+      .cd-cm-row.is-pinned { border-left: 3px solid var(--accent); }
+      .cd-cm-vote { border: 1px solid var(--line); background: var(--bg-panel); color: var(--ink-2); font-family: var(--font-mono); font-size: 12px; padding: 8px 6px; display: grid; place-items: center; gap: 2px; cursor: pointer; }
+      .cd-cm-vote.is-on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+      .cd-cm-row-title { font-family: var(--font-display); font-size: 1.08rem; font-weight: 500; color: var(--ink); background: none; border: 0; text-align: left; cursor: pointer; padding: 0; }
+      .cd-cm-row-title:hover { color: var(--accent); }
+      .cd-cm-row-excerpt { color: var(--ink-2); font-size: 13.5px; margin-top: 4px; }
+      .cd-cm-meta { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 8px; font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-3); }
+      .cd-cm-badge { padding: 2px 6px; border: 1px solid var(--line-strong); font-size: 10.5px; }
+      .cd-cm-badge--staff { border-color: var(--accent-border); color: var(--accent); }
+      .cd-cm-badge--verified_bench { border-color: var(--ok); color: var(--ok); }
+      .cd-cm-bench-mini { font-family: var(--font-mono); font-size: 11px; color: var(--ok); background: var(--ok-soft); padding: 2px 7px; border: 1px solid var(--ok); }
+      .cd-cm-detail { border: 1px solid var(--line); background: var(--bg-panel); padding: 24px; display: grid; gap: 18px; }
+      .cd-cm-post { border-top: 1px solid var(--line); padding-top: 16px; display: grid; gap: 8px; }
+      .cd-cm-post.is-accepted { border-left: 3px solid var(--ok); padding-left: 14px; }
+      .cd-cm-post.is-helpful { background: var(--ok-soft); padding: 14px; }
+      .cd-cm-reply-box { border-top: 1px solid var(--line-strong); padding-top: 18px; display: grid; gap: 10px; }
+      .cd-cm-warn { font-family: var(--font-mono); font-size: 12px; padding: 10px 12px; border: 1px solid var(--down); background: var(--down-soft); color: var(--down); }
+      .cd-cm-note { font-family: var(--font-mono); font-size: 12px; padding: 10px 12px; border: 1px solid var(--warn); background: var(--warn-soft); color: var(--warn); }
+      .cd-cm-empty { padding: 48px 20px; text-align: center; color: var(--ink-3); font-family: var(--font-mono); font-size: 13px; border: 1px dashed var(--line-strong); }
+      .cd-cm-dialog { background: var(--bg-elev); color: var(--ink); border: 1px solid var(--line-strong); width: min(680px, 94vw); max-height: 90vh; overflow-y: auto; padding: 24px; margin: auto; }
+      .cd-cm-dialog::backdrop { background: rgba(0, 0, 0, 0.72); }
+      .cd-cm-form { display: grid; gap: 12px; margin-top: 14px; }
+      .cd-cm-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .cd-cm-label { display: grid; gap: 5px; font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-2); }
+      .cd-bench-card { border: 1px solid var(--line); background: var(--bg-elev); padding: 14px; display: grid; gap: 8px; }
+      .cd-bench-grid { display: flex; flex-wrap: wrap; gap: 14px 24px; }
+      .cd-bench-cell { display: grid; gap: 2px; }
+      .cd-bench-k { font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-3); }
+      .cd-bench-v { font-family: var(--font-mono); font-size: 13px; color: var(--ink); }
+      .cd-bench-note { font-size: 12.5px; color: var(--ink-2); }
+      .cd-md { display: grid; gap: 10px; font-size: 14.5px; line-height: 1.65; color: var(--ink); }
+      .cd-md-h { font-family: var(--font-display); font-size: 1.05rem; }
+      .cd-md-list { padding-left: 20px; display: grid; gap: 4px; }
+      .cd-md-quote { border-left: 2px solid var(--accent-border); padding-left: 12px; color: var(--ink-2); }
+      .cd-md-code { font-family: var(--font-mono); font-size: 12.5px; background: var(--bg-elev); border: 1px solid var(--line); padding: 1px 5px; }
+      .cd-md-pre-wrap { position: relative; border: 1px solid var(--line); background: var(--bg-elev); }
+      .cd-md-lang { position: absolute; right: 10px; top: 6px; font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-3); }
+      .cd-md-pre { padding: 12px; overflow-x: auto; font-family: var(--font-mono); font-size: 12.5px; }
+      .cd-md-link { color: var(--accent); text-decoration: underline; }
+      @media (max-width: 680px) {
+        .cd-cm-row { grid-template-columns: 48px minmax(0, 1fr); }
+        .cd-cm-row-stat { grid-column: 2; }
+        .cd-cm-grid2 { grid-template-columns: 1fr; }
+      }
+    </style>
+    <script>
+      try {
+        var t = localStorage.getItem("cachedeep-next-theme");
+        if (t === "light" || t === "dark") document.documentElement.setAttribute("data-cd-theme", t);
+      } catch (e) {}
+    </script>
+    <script type="module" src="/volt/cd-next-shell.js?v=v7-01"></script>
+    <script type="module" src="/volt/community-page.js?v=cm-01"></script>
+  </head>
+  <body class="cd-next">
+    <a class="cd-skip" href="#main">跳至主要內容</a>
+    <canvas id="cd-mesh" aria-hidden="true"></canvas>
+    <div class="cd-pointer-glow" aria-hidden="true"></div>
+
+    <header class="cd-nav">
+      <div class="cd-nav__inner">
+        <a class="cd-brand" href="/" aria-label="CacheDeep">
+          <svg viewBox="0 0 40 20" fill="none" aria-hidden="true">
+            <path d="M4 16L10 4H19L17 8H12.5L10.5 12H15L13 16H4Z" fill="currentColor" />
+            <path d="M22 4H33L36 10L30 16H19L22 4ZM25.2 8L24.2 12H28.3L31 10L29.5 8H25.2Z" fill="var(--accent)" />
+          </svg>
+          <span>CacheDeep</span>
+        </a>
+        <div class="cd-nav__right">
+          <ul class="cd-nav__links">
+            <li><a class="cd-nav__link" href="/">總覽</a></li>
+            <li><a class="cd-nav__link" href="/docs/#models">模型</a></li>
+            <li><a class="cd-nav__link" href="/pricing/">定價</a></li>
+            <li><a class="cd-nav__link" href="/status/">狀態</a></li>
+            <li><a class="cd-nav__link" href="/docs/">文件</a></li>
+          </ul>
+          <span class="cd-nav__divider" aria-hidden="true"></span>
+          <button class="cd-rocker" type="button" role="switch" aria-checked="false" data-cd-theme-toggle aria-label="Switch theme">
+            <span class="cd-rocker__thumb"></span>
+          </button>
+          <div class="cd-lang-switch" role="group" aria-label="Language">
+            <button type="button" data-cd-lang="zh-Hant" aria-pressed="true">繁</button>
+            <button type="button" data-cd-lang="zh-Hans" aria-pressed="false">简</button>
+            <button type="button" data-cd-lang="en" aria-pressed="false">EN</button>
+          </div>
+          <a class="cd-btn cd-btn--primary cd-nav__cta" href="/console/?auth=signup">
+            <span>控制台</span>
+            <span class="cd-btn__arrow" aria-hidden="true">→</span>
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="cd-cm-wrap">
+      <div class="cd-cm-head">
+        <div>
+          <p class="cd-kicker" style="margin-bottom:8px">COMMUNITY / 開發者討論區</p>
+          <h1 class="cd-cm-title">開發者社群</h1>
+          <p class="cd-cm-rules">自由交流技巧、模型對比、真實延遲與快取命中實測及功能許願 · 禁止廣告、詐騙與外洩金鑰 · 貼文僅代表用戶個人意見</p>
+        </div>
+        <div class="cd-cm-actions">
+          <span class="cd-cm-meta" id="cmMeBadge" style="margin:0"></span>
+          <button class="cd-cm-btn" id="cmProfileBtn" type="button" hidden>設定暱稱</button>
+          <button class="cd-cm-btn cd-cm-btn--primary" id="cmNewBtn" type="button">發表討論</button>
+        </div>
+      </div>
+
+      <div id="cmBanner"></div>
+
+      <div class="cd-cm-bar" id="cmToolbar">
+        <div class="cd-cm-cats" id="cmCats"></div>
+        <div class="cd-cm-controls">
+          <select class="cd-cm-select" id="cmSort" style="width:auto" aria-label="排序">
+            <option value="active">最新動態</option>
+            <option value="top">最多讚</option>
+            <option value="recent">新發布</option>
+          </select>
+          <input class="cd-cm-input" id="cmSearch" type="search" placeholder="搜尋討論…" style="width:190px" autocomplete="off" />
+        </div>
+      </div>
+
+      <div id="cmView">
+        <div class="cd-cm-empty">載入討論區中…</div>
+      </div>
+    </main>
+
+    <footer class="cd-outro" style="min-height:auto;padding-block:48px 80px">
+      <div class="cd-wrap">
+        <div class="cd-foot-meta" style="margin-top:0;border-top:0;padding-top:0">
+          <div>© 2026 CacheDeep · <a href="mailto:CacheDeep@outlook.com">CacheDeep@outlook.com</a></div>
+          <div class="cd-foot-links">
+            <a href="/">總覽</a>
+            <a href="/changelog/" data-next-i18n="foot.changelog">更新日誌</a>
+            <a href="/community/" data-next-i18n="foot.community">開發者社群</a>
+            <a href="/pricing/" data-next-i18n="foot.pricing">定價表</a>
+            <a href="/status/">即時狀態</a>
+            <a href="/docs/">快速開始</a>
+            <a href="/privacy/">隱私權</a>
+            <a href="/terms/">條款</a>
+          </div>
+        </div>
+      </div>
+    </footer>
+
+    <dialog class="cd-cm-dialog" id="cmDialog"></dialog>
+  </body>
+</html>

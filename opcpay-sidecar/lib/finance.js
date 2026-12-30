@@ -1,29 +1,38 @@
 /**
  * Order economics — mirrors frontend volt/finance-constants.js.
- * OPCPay fee 1.0% (CNY); Stripe Checkout presentment HKD =
- *   deep × 0.1 × 1.03 × HKD_PER_USD (locked FX 7.8); Admin rail cost 3.4% of HKD gross.
- * Deep credited = pack Deep (not reduced). Ledger stays USD under the hood.
+ * OPCPay fee 1.0% (CNY); Stripe Checkout presentment HKD uses exact break-even
+ * gross-up from lib/stripe-config.js (default: HK intl card 3.9% + HK$2.35 +
+ * Invoice PDF 0.4% capped at HK$15.60). Deep credited = pack Deep (not reduced).
+ * Ledger stays USD under the hood.
  */
+
+import {
+  DEFAULT_STRIPE_FEE_CONFIG,
+  getStripeFeeConfig,
+  computeStripeChargeHkd,
+  computeStripeFeeEstimate,
+} from "./stripe-config.js";
 
 export const OPCPAY_FEE_RATE = 0.01;
 export const USD_PER_DEEP = 0.1;
-export const STRIPE_CUSTOMER_MARKUP = 1.03;
-export const STRIPE_FEE_RATE = 0.034;
+/** @deprecated Legacy 3% flat markup retained only for mode="legacy_markup" / old callers */
+export const STRIPE_CUSTOMER_MARKUP = DEFAULT_STRIPE_FEE_CONFIG.legacyMarkup;
+/** Default Stripe HK intl card percentage component (fixed HK$2.35 + invoice fee applied in stripeFee()). */
+export const STRIPE_FEE_RATE = DEFAULT_STRIPE_FEE_CONFIG.cardPctRate;
 
 /**
- * Locked Stripe presentment FX: HKD per 1 USD of (list×1.03) charge.
- * Not live FX — near HKD peg (~7.75–7.85). API-234.
+ * Default Stripe presentment FX: HKD per 1 USD (near HKD peg ~7.75–7.85).
  */
-export const HKD_PER_USD = 7.8;
+export const HKD_PER_USD = DEFAULT_STRIPE_FEE_CONFIG.hkdPerUsd;
 
-/** @deprecated Use STRIPE_FEE_RATE */
+/** @deprecated Use STRIPE_FEE_RATE / stripeFee() */
 export const STRIPE_FEE_STUB = Object.freeze({
   percent: STRIPE_FEE_RATE,
   fixedUsd: 0,
 });
 
 /** Locked Deep packs (碳基圈 listing, max 5).
- * 10 Deep CNY ¥7.8 is OPCPay/Alipay only; Stripe charges HKD via list×1.03×7.8.
+ * 10 Deep CNY ¥7.8 is OPCPay/Alipay only; Stripe enforces minStripeDeep (default 30).
  */
 export const DEEP_PACKS = Object.freeze([
   Object.freeze({ id: "pack_10", deep: 10, cny: 7.8 }),
@@ -37,26 +46,30 @@ export function roundMoney(n) {
   return Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 }
 
-/** Intermediate USD face after +3% (before HKD FX). Kept for docs / Admin. */
-export function stripeChargeUsd(deep) {
-  return roundMoney(Number(deep || 0) * USD_PER_DEEP * STRIPE_CUSTOMER_MARKUP);
+/** Stripe Checkout charge expressed in USD equivalent (chargeHkd / hkdPerUsd). */
+export function stripeChargeUsd(deep, cfg = null) {
+  const c = cfg || getStripeFeeConfig();
+  return roundMoney(computeStripeChargeHkd(deep, c) / c.hkdPerUsd);
 }
 
 /**
- * Stripe Checkout HKD charged = (deep × 0.1 × 1.03) × HKD_PER_USD.
+ * Stripe Checkout HKD charged using exact gross-up config (lib/stripe-config.js).
  * Presentment currency is HKD (WeChat requires hkd/cny on this account).
  */
-export function stripeChargeHkd(deep) {
-  return roundMoney(stripeChargeUsd(deep) * HKD_PER_USD);
+export function stripeChargeHkd(deep, cfg = null) {
+  return computeStripeChargeHkd(deep, cfg);
 }
 
 export function opcpayFee(grossCny) {
   return roundMoney(Number(grossCny || 0) * OPCPAY_FEE_RATE);
 }
 
-/** Stripe Admin cost on Checkout gross (HKD after FX). */
-export function stripeFee(grossHkd) {
-  return roundMoney(Number(grossHkd || 0) * STRIPE_FEE_RATE);
+/**
+ * Stripe HK cost estimate on Checkout gross (HKD):
+ * default worst-case intl card (3.9% + HK$2.35 + min(0.4%, HK$15.60)).
+ */
+export function stripeFee(grossHkd, method = "intl_card", cfg = null) {
+  return computeStripeFeeEstimate(grossHkd, method, cfg);
 }
 
 /** @deprecated Alias of stripeFee */
@@ -64,8 +77,8 @@ export function stripeFeeStub(grossHkd) {
   return stripeFee(grossHkd);
 }
 
-export function feeForRail(gross, rail = "opcpay") {
-  if (rail === "stripe") return stripeFee(gross);
+export function feeForRail(gross, rail = "opcpay", method = "intl_card", cfg = null) {
+  if (rail === "stripe") return stripeFee(gross, method, cfg);
   return opcpayFee(gross);
 }
 
@@ -102,8 +115,13 @@ export function orderEconomics(gross, deep, opts = {}) {
   const currency = opts.currency || (rail === "stripe" ? "HKD" : "CNY");
   const g = Number(gross || 0);
   const d = Number(deep || 0);
-  const fee = feeForRail(g, rail);
-  const feeRate = rail === "opcpay" ? OPCPAY_FEE_RATE : STRIPE_FEE_RATE;
+  const fee = feeForRail(g, rail, opts.method || "intl_card", opts.stripeCfg || null);
+  const feeRate =
+    rail === "opcpay"
+      ? OPCPAY_FEE_RATE
+      : g > 0
+        ? roundMoney((fee / g) * 100) / 100
+        : (opts.stripeCfg || getStripeFeeConfig()).cardPctRate;
   return {
     gross: roundMoney(g),
     fee,
@@ -159,6 +177,10 @@ export function buildFinanceOrder(input = {}) {
     tradeNo: input.tradeNo || null,
     skuId: input.skuId || null,
     checkoutSessionId: input.checkoutSessionId || null,
+    ...(input.invoiceId ? { invoiceId: String(input.invoiceId) } : {}),
+    ...(input.hostedInvoiceUrl ? { hostedInvoiceUrl: String(input.hostedInvoiceUrl) } : {}),
+    ...(input.invoicePdfUrl ? { invoicePdfUrl: String(input.invoicePdfUrl) } : {}),
+    ...(input.receiptUrl ? { receiptUrl: String(input.receiptUrl) } : {}),
     ...(input.inviteCrossingSnapshot ? { inviteCrossingSnapshot: input.inviteCrossingSnapshot } : {}),
   };
 }

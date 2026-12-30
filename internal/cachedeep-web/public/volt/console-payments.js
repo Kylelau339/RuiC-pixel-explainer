@@ -9,6 +9,7 @@ import {
   ensureAccessToken,
   loadApiSession,
 } from "./console-api.js?v=passes-01";
+import { stripeChargeHkd, stripeChargeUsd, STRIPE_FEE_DEFAULTS } from "./finance-constants.js?v=v7-01";
 
 /** @typedef {'pending'|'paid'|'failed'|'refunded'|'expired'|'stub'} OrderStatus */
 /** @typedef {'redeem'|'admin_credit'|'stripe'|'opcpay'} PayMethod */
@@ -146,10 +147,11 @@ export async function fetchOpcPayProduct() {
  * Map live charging_options → UI packs (only mapped Deep).
  * @param {object} product
  */
-export function packsFromProduct(product) {
+export function packsFromProduct(product, stripeCfg = null) {
   const opts = Array.isArray(product?.charging_options)
     ? product.charging_options
     : [];
+  const minStripeDeep = Number(stripeCfg?.minStripeDeep ?? STRIPE_FEE_DEFAULTS.minStripeDeep);
   return opts
     .map((o) => {
       const deep = o.cachedeep?.deep ?? o.quota_amount;
@@ -162,10 +164,9 @@ export function packsFromProduct(product) {
         cny: Number(o.price),
         currency: o.currency || "CNY",
         usdLedger: deepToUsd(d),
-        // Stripe Checkout HKD = deep × 0.1 × 1.03 × 7.8 — shown when rail=stripe.
-        chargeUsd: Math.round((d * 0.1 * 1.03 + Number.EPSILON) * 100) / 100,
-        chargeHkd:
-          Math.round((d * 0.1 * 1.03 * 7.8 + Number.EPSILON) * 100) / 100,
+        chargeUsd: stripeChargeUsd(d, stripeCfg),
+        chargeHkd: stripeChargeHkd(d, stripeCfg),
+        stripeEligible: d >= minStripeDeep,
       };
     })
     .filter(Boolean);
@@ -482,11 +483,59 @@ export function opcStatusLabel(status) {
   return map[status] || status;
 }
 
+/** Bind referral invite code prior to first paid order (POST /api/pay/invite/bind). */
+export async function bindInviteCode({ code, deviceId = "" }) {
+  const headers = deviceId ? { "X-CD-Device-Id": String(deviceId) } : {};
+  return payFetch("/invite/bind", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      code: String(code || "").trim(),
+      device_id: deviceId || undefined,
+    }),
+  });
+}
+
+/** Graceful email preference read/write (returns null when route not yet mounted). */
+export async function fetchEmailPreferences() {
+  try {
+    const res = await fetch("/api/email/preferences", {
+      credentials: "include",
+      headers: { Accept: "application/json" },
+    });
+    if (res.status === 404) return { unavailable: true };
+    const data = await res.json().catch(() => null);
+    if (!res.ok) return { unavailable: res.status === 404 || res.status === 501, error: data?.error || `http_${res.status}` };
+    return data;
+  } catch {
+    return { unavailable: true };
+  }
+}
+
+export async function saveEmailPreferences(prefs) {
+  const res = await fetch("/api/email/preferences", {
+    method: "PUT",
+    credentials: "include",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify(prefs || {}),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    const err = new Error(data?.error || `http_${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
 /**
  * Label for console order table.
  * @param {string} status
  */
 export function orderStatusLabel(status, method) {
+  if (["checkin_bonus", "comeback_30d", "winback_30d", "community_points"].includes(method)) {
+    return "贈送 · 不可提現";
+  }
   if (["redeem", "admin_credit", "first_topup_bonus", "invitee_first_topup", "invite_reward"].includes(method) && (status === "paid" || !status)) return t("pay.status.credited");
   const map = {
     pending: t("pay.status.confirming"),

@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash, timingSafeEqual } from "node:crypto";
 
-export const isConsoleRoute = (pathname) => /^\/admin\/(console-ops|refunds|group-ratio|console-models|holidays|passes)(\/|$)/.test(pathname);
+export const isConsoleRoute = (pathname) => /^\/admin\/(console-ops|refunds|group-ratio|console-models|holidays|passes|checkin|stripe-config|email|tickets|community|changelog|analytics)(\/|$)/.test(pathname);
 
 export function consoleAuthorized(headers) {
   if (headers["x-forwarded-for"] || headers.forwarded || headers.via || headers["cf-connecting-ip"] || headers["x-real-ip"]) return false;

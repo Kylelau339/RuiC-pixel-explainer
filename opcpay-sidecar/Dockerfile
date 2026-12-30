@@ -8,4 +8,4 @@ COPY scripts ./scripts
 ENV NODE_ENV=production
 ENV PORT=8790
 EXPOSE 8790
-CMD ["node", "server.js"]
+CMD ["node", "--disable-warning=ExperimentalWarning", "server.js"]

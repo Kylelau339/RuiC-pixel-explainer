@@ -1,12 +1,12 @@
 /**
- * CacheDeep v5-01 — Authentic Lenis + GSAP ScrollTrigger 2-Stage Cinema Controller
- * Mirrors carmelobisignano.com's exact hybrid scroll architecture using open-source
- * Lenis (MIT) + GSAP ScrollTrigger (vendored locally under /volt/vendor/):
- *   - Stage 1 (#cdStageHeroArch): pinned 100svh, Hero -> Architecture Workbench WITH post-scroll snap
- *   - Stage 2 (#cdStageModelsStatus): pinned 100svh, Models 3D horizontal glide -> Status Track Record (continuous)
- *   - Below Stage 2: Pricing + Quickstart/FAQ + Outro in smooth Lenis vertical flow
+ * CacheDeep v7 — Authentic Lenis + GSAP ScrollTrigger 2-Stage Cinema Controller
+ * Buyer-first flow with exact 2 .pin-spacer integrity:
+ *   - Stage 1 (#cdStageHeroModels): pinned 100svh, 01 Hero -> 02 Models 3D horizontal glide
+ *   - Middle normal Lenis flow: 03 Pricing & Workload Estimator
+ *   - Stage 2 (#cdStageArchStatus): pinned 100svh, 04 Architecture 3 chapters -> 05 Status & Support
+ *   - Lower normal Lenis flow: 06 DeepSelect -> 07 Quickstart & FAQ -> Outro
  */
-import { copyToClipboard, dictFor, getLang } from "./cd-next-shell.js?v=v6-03";
+import { copyToClipboard, dictFor, getLang } from "./cd-next-shell.js?v=v7-01";
 
 const FALLBACK_RATES = {
   "deepseek-v4.1-flash": {
@@ -16,6 +16,9 @@ const FALLBACK_RATES = {
     peakMiss: 0.15,
     peakHit: 0.003,
     peakOut: 0.6,
+    offMiss: 0.15,
+    offHit: 0.003,
+    offOut: 0.6,
   },
   "kimi-k3.2-flash": {
     miss: 0.15,
@@ -71,24 +74,45 @@ function initPreloader() {
 function initTypewriter() {
   const el = document.getElementById("cdKickerText");
   if (!el) return;
-  const phrases = [
-    "OPENAI-COMPATIBLE GATEWAY",
-    "DEEPSEEK-V4.1-FLASH · 50% OFF",
-    "KIMI-K3.2-FLASH · 232K CTX",
-    "24H LONG-STREAM KEEPALIVE",
-  ];
+  const byLocale = {
+    "zh-Hant": [
+      "OPENAI /V1 相容閘道",
+      "DEEPSEEK 雙時段官方半價",
+      "KIMI 232K 全日固定價",
+      "快取命中僅 1/50 單價",
+    ],
+    "zh-Hans": [
+      "OPENAI /V1 兼容网关",
+      "DEEPSEEK 双时段官方半价",
+      "KIMI 232K 全日固定价",
+      "缓存命中仅 1/50 单价",
+    ],
+    en: [
+      "OPENAI /V1 COMPATIBLE",
+      "DEEPSEEK · HALF OFFICIAL",
+      "KIMI · 232K FLAT RATE",
+      "CACHE HITS AT 1/50 RATE",
+    ],
+  };
+  let phrases = byLocale[getLang()] || byLocale["zh-Hant"];
   const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (reduce) {
-    el.textContent = phrases[0];
-    return;
-  }
   let pi = 0;
   let ci = phrases[0].length;
   let deleting = true;
   el.textContent = phrases[0];
 
+  document.addEventListener("cd:next-lang", () => {
+    phrases = byLocale[getLang()] || byLocale["zh-Hant"];
+    pi = 0;
+    ci = phrases[0].length;
+    deleting = true;
+    el.textContent = phrases[0];
+  });
+
+  if (reduce) return;
+
   const tick = () => {
-    const cur = phrases[pi];
+    const cur = phrases[pi] || phrases[0];
     if (deleting) {
       ci -= 1;
       el.textContent = cur.slice(0, Math.max(0, ci));
@@ -152,6 +176,8 @@ function ingestPricing(pricing) {
   const std = pricing.standard;
   const off = std.off_peak || {};
   const peak = std.peak || {};
+  const offOff = pricing.official_off_peak || { input_miss: 0.15, input_cache_hit: 0.003, output: 0.6 };
+  const peakOff = pricing.official_peak || { input_miss: 0.3, input_cache_hit: 0.006, output: 1.2 };
   liveRates["deepseek-v4.1-flash"] = {
     miss: Number(off.input_miss ?? 0.075),
     hit: pricing.cache_hit_free ? 0 : Number(off.input_cache_hit ?? 0.0015),
@@ -159,6 +185,9 @@ function ingestPricing(pricing) {
     peakMiss: Number(peak.input_miss ?? 0.15),
     peakHit: pricing.cache_hit_free ? 0 : Number(peak.input_cache_hit ?? 0.003),
     peakOut: Number(peak.output ?? 0.6),
+    offMiss: Number(offOff.input_miss ?? 0.15),
+    offHit: pricing.cache_hit_free ? 0 : Number(offOff.input_cache_hit ?? 0.003),
+    offOut: Number(offOff.output ?? 0.6),
   };
   const km = Array.isArray(pricing.models) ? pricing.models.find((m) => m?.model === "kimi-k3.2-flash") : null;
   liveRates["kimi-k3.2-flash"] = {
@@ -170,8 +199,6 @@ function ingestPricing(pricing) {
   cacheHitFree = Boolean(pricing.cache_hit_free);
 
   const ds = liveRates["deepseek-v4.1-flash"];
-  const offOff = pricing.official_off_peak || { input_miss: 0.15, input_cache_hit: 0.003, output: 0.6 };
-  const peakOff = pricing.official_peak || { input_miss: 0.3, input_cache_hit: 0.006, output: 1.2 };
   const map = {
     "ours.offpeak.miss": money(ds.miss, 3, 4),
     "ours.offpeak.hit": cacheHitFree ? "$0" : money(ds.hit, 4, 4),
@@ -219,15 +246,18 @@ function updateCalculator() {
   const hitEl = document.getElementById("calc-hit");
   const outEl = document.getElementById("calc-output");
   const totalEl = document.getElementById("calc-total");
+  const cmpEl = document.getElementById("calc-compare");
   const sumEl = document.getElementById("calc-summary");
   if (!inputEl || !hitEl || !outEl || !totalEl || !sumEl) return;
 
+  const isDs = calcModel === "deepseek-v4.1-flash";
   const r = liveRates[calcModel] || liveRates["deepseek-v4.1-flash"];
   const inputM = Number(inputEl.value);
   const hit = Number(hitEl.value) / 100;
   const outputM = Number(outEl.value);
   const blended = (1 - hit) * r.miss + hit * r.hit;
   const cost = inputM * blended + outputM * r.out;
+  const deepEq = cost / 0.1;
   const baseline = inputM * r.miss + outputM * r.out;
   const saved = baseline > 0 ? Math.max(0, (baseline - cost) / baseline) : 0;
 
@@ -237,9 +267,27 @@ function updateCalculator() {
   document.getElementById("calc-output-out").textContent = `${outputM} M`;
   const subEl = document.getElementById("calc-sub");
   const noteEl = document.getElementById("calc-note");
-  if (subEl) subEl.innerHTML = calcModel === "kimi-k3.2-flash" ? d["calc.subKimi"] : d["calc.subDs"];
-  if (noteEl) noteEl.textContent = calcModel === "kimi-k3.2-flash" ? d["calc.noteKimi"] : d["calc.noteDs"];
-  totalEl.innerHTML = `$${cost.toFixed(2)}<small>${d["calc.est"]}</small>`;
+  if (subEl) subEl.innerHTML = isDs ? d["calc.subDs"] : d["calc.subKimi"];
+  if (noteEl) noteEl.textContent = isDs ? d["calc.noteDs"] : d["calc.noteKimi"];
+  totalEl.innerHTML = `$${cost.toFixed(2)}<small>${d["calc.est"]} · ≈ ${deepEq.toFixed(1)} ${d["calc.deepUnit"]}</small>`;
+
+  if (cmpEl) {
+    if (isDs && r.offMiss != null) {
+      const offBlended = (1 - hit) * r.offMiss + hit * r.offHit;
+      const offCost = inputM * offBlended + outputM * r.offOut;
+      const offSaved = Math.max(0, offCost - cost);
+      const offPct = offCost > 0 ? Math.round((offSaved / offCost) * 100) : 0;
+      cmpEl.hidden = false;
+      cmpEl.textContent = (d["calc.savedOfficial"] || "")
+        .replace("{official}", money(offCost, 2, 2))
+        .replace("{saved}", money(offSaved, 2, 2))
+        .replace("{pct}", String(offPct));
+    } else {
+      cmpEl.hidden = true;
+      cmpEl.textContent = "";
+    }
+  }
+
   const saveHtml =
     saved > 0.001
       ? `${d["calc.saved"]} <b class="save">${Math.round(saved * 100)}%</b>`
@@ -524,11 +572,16 @@ function selectTabVisual(selector, idx) {
 
 /* =========================================================
    Real Lenis + GSAP ScrollTrigger 2-Stage Cinema Choreography
+   Buyer-first sequence:
+     Stage 1 (#cdStageHeroModels): 01 Hero -> 02 Models glide
+     Flow: 03 Pricing & Workload Estimator
+     Stage 2 (#cdStageArchStatus): 04 Architecture 3 chapters -> 05 Status & Support
+     Flow: 06 DeepSelect -> 07 Quickstart & FAQ -> Outro
    ========================================================= */
 function initCinemaStages() {
   splitLitWords();
-  const stage1 = document.getElementById("cdStageHeroArch");
-  const stage2 = document.getElementById("cdStageModelsStatus");
+  const stage1 = document.getElementById("cdStageHeroModels");
+  const stage2 = document.getElementById("cdStageArchStatus");
   const railFill = document.getElementById("cdScrollRailFill");
   const railNum = document.getElementById("cdScrollRailNum");
   const railDots = Array.from(document.querySelectorAll(".cd-scroll-rail__dots a"));
@@ -564,7 +617,6 @@ function initCinemaStages() {
   const ScrollTrigger = window.ScrollTrigger;
   gsap.registerPlugin(ScrollTrigger);
 
-  // Authentic Lenis smooth scrolling wired to GSAP's single ticker
   const lenis = new window.Lenis({
     lerp: 0.085,
     smoothWheel: true,
@@ -578,7 +630,6 @@ function initCinemaStages() {
   });
   gsap.ticker.lagSmoothing(0);
 
-  // Pause Lenis cleanly when CTRL K dialog opens
   const cmdDialog = document.getElementById("cdCmdDialog");
   if (cmdDialog) {
     new MutationObserver(() => {
@@ -592,7 +643,6 @@ function initCinemaStages() {
     railDots.forEach((a, i) => a.classList.toggle("is-active", i === idx));
   };
 
-  // Global vertical progress rail
   if (railFill) {
     gsap.to(railFill, {
       scaleY: 1,
@@ -602,76 +652,47 @@ function initCinemaStages() {
   }
 
   /* ---------------------------------------------------------
-     STAGE 1: Pinned 100svh — Hero -> Architecture (WITH SNAP!)
-     Mirrors carmelobisignano.com Pin-Spacer #0 exactly
+     STAGE 1: Pinned 100svh — 01 Hero -> 02 Models Glide
      --------------------------------------------------------- */
   const heroLayer = stage1.querySelector(".cd-stage-layer--hero");
-  const archLayer = stage1.querySelector(".cd-stage-layer--arch");
-  const archChapters = Array.from(stage1.querySelectorAll(".cd-arch-focus-stack > .cd-arch-focus"));
-  const archPinBar = document.querySelector("#cdArchPinBar span");
+  const modelsLayer = stage1.querySelector(".cd-stage-layer--models");
+  const dropsTrack = document.getElementById("cdDropsTrack");
 
   const st1 = gsap.timeline({
     scrollTrigger: {
       trigger: stage1,
       start: "top 72px",
-      end: "+=2500",
+      end: "+=2100",
       pin: true,
-      scrub: 0.5,
+      scrub: 0.55,
       anticipatePin: 1,
-      snap: {
-        snapTo: [0, 0.32, 0.66, 1],
-        duration: { min: 0.3, max: 0.65 },
-        delay: 0.14,
-        ease: "power2.inOut",
-      },
       onUpdate: (self) => {
         const p = self.progress;
-        updateRail(p < 0.2 ? 0 : 1);
-        const heroOn = p < 0.19;
+        updateRail(p < 0.22 ? 0 : 1);
+        const heroOn = p < 0.22;
         if (heroLayer) heroLayer.style.pointerEvents = heroOn ? "auto" : "none";
-        if (archLayer) archLayer.style.pointerEvents = heroOn ? "none" : "auto";
-        if (p >= 0.2) {
-          const ap = (p - 0.2) / 0.8;
-          const idx = ap < 0.34 ? 0 : ap < 0.68 ? 1 : 2;
-          selectTabVisual(".cd-ws-tab", idx);
-          archChapters.forEach((ch, i) => {
-            ch.style.pointerEvents = i === idx ? "auto" : "none";
-          });
-        }
-        const n = cachedLitWords.length;
-        if (n) {
-          const litP = Math.max(0, Math.min(1, (p - 0.1) / 0.28));
-          for (let i = 0; i < n; i++) {
-            const lit = Math.max(0.18, Math.min(1, (litP - i / n) * 5.5 + 0.18));
-            cachedLitWords[i].style.opacity = lit.toFixed(2);
-          }
-        }
+        if (modelsLayer) modelsLayer.style.pointerEvents = heroOn ? "none" : "auto";
       },
     },
   });
 
-  // 0 -> 0.22: Hero fades up/out inside fixed frame, Architecture enters smoothly
-  st1.to(heroLayer, { opacity: 0, y: -38, scale: 0.985, duration: 0.22, ease: "power2.out" }, 0);
-  st1.fromTo(archLayer, { opacity: 0, y: 34 }, { opacity: 1, y: 0, duration: 0.22, ease: "power2.out" }, 0.08);
-  // ONE clean focused chapter at a time (01 -> 02 -> 03)
-  if (archChapters.length === 3) {
-    gsap.set(archChapters[0], { opacity: 1, y: 0 });
-    gsap.set([archChapters[1], archChapters[2]], { opacity: 0, y: 26 });
-    st1.to(archChapters[0], { opacity: 0, y: -24, duration: 0.12 }, 0.42);
-    st1.to(archChapters[1], { opacity: 1, y: 0, duration: 0.12 }, 0.46);
-    st1.to(archChapters[1], { opacity: 0, y: -24, duration: 0.12 }, 0.74);
-    st1.to(archChapters[2], { opacity: 1, y: 0, duration: 0.12 }, 0.78);
-  }
-  if (archPinBar) {
-    st1.fromTo(archPinBar, { scaleX: 0 }, { scaleX: 1, duration: 0.76, ease: "none" }, 0.24);
+  st1.to(heroLayer, { opacity: 0, y: -38, scale: 0.985, duration: 0.24, ease: "power2.out" }, 0);
+  st1.fromTo(modelsLayer, { opacity: 0, y: 34 }, { opacity: 1, y: 0, duration: 0.24, ease: "power2.out" }, 0.12);
+  if (dropsTrack) {
+    st1.fromTo(
+      dropsTrack,
+      { xPercent: 3, rotation: -1.4 },
+      { xPercent: -26, rotation: -0.6, duration: 0.72, ease: "none" },
+      0.24
+    );
   }
 
   /* ---------------------------------------------------------
-     STAGE 2: Pinned 100svh — Models Latest-Drops Glide -> Status Track Record
-     Continuous scrub (NO snap), mirrors Carmelo Pin-Spacer #1
+     STAGE 2: Pinned 100svh — 04 Architecture -> 05 Status & Support
      --------------------------------------------------------- */
-  const modelsLayer = stage2.querySelector(".cd-stage-layer--models");
-  const dropsTrack = document.getElementById("cdDropsTrack");
+  const archLayer = stage2.querySelector(".cd-stage-layer--arch");
+  const archChapters = Array.from(stage2.querySelectorAll(".cd-arch-focus-stack > .cd-arch-focus"));
+  const archPinBar = document.querySelector("#cdArchPinBar span");
   const statusLayer = stage2.querySelector(".cd-stage-layer--status");
   const statusPanels = Array.from(stage2.querySelectorAll(".cd-track-panel-stack > .cd-track-panel"));
 
@@ -681,48 +702,63 @@ function initCinemaStages() {
       start: "top 72px",
       end: "+=3400",
       pin: true,
-      scrub: 0.6,
+      scrub: 0.55,
       anticipatePin: 1,
       onUpdate: (self) => {
         const p = self.progress;
-        updateRail(p < 0.44 ? 2 : 4);
-        const modOn = p < 0.44;
-        if (modelsLayer) modelsLayer.style.pointerEvents = modOn ? "auto" : "none";
-        if (statusLayer) statusLayer.style.pointerEvents = modOn ? "none" : "auto";
-        if (p >= 0.44) {
-          const sp = (p - 0.44) / 0.56;
+        updateRail(p < 0.48 ? 3 : 4);
+        const archOn = p < 0.48;
+        if (archLayer) archLayer.style.pointerEvents = archOn ? "auto" : "none";
+        if (statusLayer) statusLayer.style.pointerEvents = archOn ? "none" : "auto";
+        if (archOn) {
+          const idx = p < 0.16 ? 0 : p < 0.32 ? 1 : 2;
+          selectTabVisual(".cd-ws-tab", idx);
+          archChapters.forEach((ch, i) => {
+            ch.style.pointerEvents = i === idx ? "auto" : "none";
+          });
+        } else {
+          const sp = (p - 0.48) / 0.52;
           const idx = sp < 0.34 ? 0 : sp < 0.68 ? 1 : 2;
           selectTabVisual(".cd-track-btn", idx);
           statusPanels.forEach((panel, i) => {
             panel.style.pointerEvents = i === idx ? "auto" : "none";
           });
         }
+        const n = cachedLitWords.length;
+        if (n) {
+          const litP = Math.max(0.2, Math.min(1, p / 0.14 + 0.2));
+          for (let i = 0; i < n; i++) {
+            const lit = Math.max(0.28, Math.min(1, (litP - i / n) * 5.2 + 0.28));
+            cachedLitWords[i].style.opacity = lit.toFixed(2);
+          }
+        }
       },
     },
   });
 
-  // 0 -> 0.4: Wide minimal model cards glide right-to-left like Carmelo Latest Drops
-  if (dropsTrack) {
-    st2.fromTo(
-      dropsTrack,
-      { xPercent: 4, rotation: -1.6 },
-      { xPercent: -34, rotation: -0.9, duration: 0.4, ease: "none" },
-      0
-    );
+  if (archChapters.length === 3) {
+    gsap.set(archChapters[0], { opacity: 1, y: 0 });
+    gsap.set([archChapters[1], archChapters[2]], { opacity: 0, y: 26 });
+    st2.to(archChapters[0], { opacity: 0, y: -24, duration: 0.08 }, 0.14);
+    st2.to(archChapters[1], { opacity: 1, y: 0, duration: 0.08 }, 0.16);
+    st2.to(archChapters[1], { opacity: 0, y: -24, duration: 0.08 }, 0.3);
+    st2.to(archChapters[2], { opacity: 1, y: 0, duration: 0.08 }, 0.32);
   }
-  st2.to(modelsLayer, { opacity: 0, y: -32, duration: 0.12, ease: "power2.inOut" }, 0.38);
-  st2.fromTo(statusLayer, { opacity: 0, y: 36 }, { opacity: 1, y: 0, duration: 0.12, ease: "power2.inOut" }, 0.42);
+  if (archPinBar) {
+    st2.fromTo(archPinBar, { scaleX: 0 }, { scaleX: 1, duration: 0.45, ease: "none" }, 0);
+  }
+  st2.to(archLayer, { opacity: 0, y: -32, duration: 0.09, ease: "power2.inOut" }, 0.44);
+  st2.fromTo(statusLayer, { opacity: 0, y: 36 }, { opacity: 1, y: 0, duration: 0.09, ease: "power2.inOut" }, 0.47);
 
-  // 0.48 -> 1.0: Smooth 3-chapter Track Record cross-fades inside pinned frame
   if (statusPanels.length === 3) {
     gsap.set(statusPanels[0], { opacity: 1, y: 0 });
     gsap.set([statusPanels[1], statusPanels[2]], { opacity: 0, y: 28 });
 
-    st2.to(statusPanels[0], { opacity: 0, y: -24, duration: 0.08 }, 0.6);
-    st2.to(statusPanels[1], { opacity: 1, y: 0, duration: 0.08 }, 0.62);
+    st2.to(statusPanels[0], { opacity: 0, y: -24, duration: 0.07 }, 0.64);
+    st2.to(statusPanels[1], { opacity: 1, y: 0, duration: 0.07 }, 0.66);
 
-    st2.to(statusPanels[1], { opacity: 0, y: -24, duration: 0.08 }, 0.78);
-    st2.to(statusPanels[2], { opacity: 1, y: 0, duration: 0.08 }, 0.8);
+    st2.to(statusPanels[1], { opacity: 0, y: -24, duration: 0.07 }, 0.81);
+    st2.to(statusPanels[2], { opacity: 1, y: 0, duration: 0.07 }, 0.83);
   }
 
   // Click tabs / nav anchors via Lenis
@@ -732,23 +768,27 @@ function initCinemaStages() {
   };
   document.querySelectorAll(".cd-ws-tab").forEach((t, idx) => {
     t.addEventListener("click", () => {
-      if (st1.scrollTrigger) scrollToStageFrac(st1.scrollTrigger, [0.28, 0.62, 0.96][idx] ?? 0.28);
+      if (st2.scrollTrigger) scrollToStageFrac(st2.scrollTrigger, [0.06, 0.24, 0.4][idx] ?? 0.06);
     });
   });
   document.querySelectorAll(".cd-track-btn").forEach((t, idx) => {
     t.addEventListener("click", () => {
-      if (st2.scrollTrigger) scrollToStageFrac(st2.scrollTrigger, [0.5, 0.7, 0.92][idx] ?? 0.5);
+      if (st2.scrollTrigger) scrollToStageFrac(st2.scrollTrigger, [0.58, 0.76, 0.94][idx] ?? 0.58);
     });
   });
 
-  // Rail updates for Pricing & Quickstart below Stage 2
+  // Rail updates for normal-flow sections
   const pricingSec = document.getElementById("pricing");
+  const extSec = document.getElementById("deepselect");
   const qsSec = document.getElementById("quickstart");
   if (pricingSec) {
-    ScrollTrigger.create({ trigger: pricingSec, start: "top 45%", end: "bottom 45%", onEnter: () => updateRail(3), onEnterBack: () => updateRail(3) });
+    ScrollTrigger.create({ trigger: pricingSec, start: "top 45%", end: "bottom 45%", onEnter: () => updateRail(2), onEnterBack: () => updateRail(2) });
+  }
+  if (extSec) {
+    ScrollTrigger.create({ trigger: extSec, start: "top 45%", end: "bottom 45%", onEnter: () => updateRail(5), onEnterBack: () => updateRail(5) });
   }
   if (qsSec) {
-    ScrollTrigger.create({ trigger: qsSec, start: "top 45%", end: "bottom 45%", onEnter: () => updateRail(5), onEnterBack: () => updateRail(5) });
+    ScrollTrigger.create({ trigger: qsSec, start: "top 45%", end: "bottom 45%", onEnter: () => updateRail(6), onEnterBack: () => updateRail(6) });
   }
 
   document.querySelectorAll('a[href^="#"]').forEach((a) => {
@@ -757,15 +797,15 @@ function initCinemaStages() {
       if (id === "top") {
         e.preventDefault();
         lenis.scrollTo(0, { duration: 0.9 });
-      } else if (id === "architecture" && st1.scrollTrigger) {
+      } else if (id === "models" && st1.scrollTrigger) {
         e.preventDefault();
-        scrollToStageFrac(st1.scrollTrigger, 0.32);
-      } else if (id === "models" && st2.scrollTrigger) {
+        scrollToStageFrac(st1.scrollTrigger, 0.36);
+      } else if (id === "architecture" && st2.scrollTrigger) {
         e.preventDefault();
-        scrollToStageFrac(st2.scrollTrigger, 0.04);
+        scrollToStageFrac(st2.scrollTrigger, 0.06);
       } else if (id === "status" && st2.scrollTrigger) {
         e.preventDefault();
-        scrollToStageFrac(st2.scrollTrigger, 0.5);
+        scrollToStageFrac(st2.scrollTrigger, 0.58);
       } else {
         const el = document.getElementById(id);
         if (el) {

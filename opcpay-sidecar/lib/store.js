@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { dataDir } from "./env.js";
-import { buildFinanceOrder, deepFromChargingOption } from "./finance.js";
+import { buildFinanceOrder, deepFromChargingOption, stripeChargeHkd } from "./finance.js";
 import { grantOnFirstTopup, toNewApiUserId } from "./free-cards.js";
 import { resolveInviterId } from "./newapi.js";
 import { grantFirstTopupBonus } from "./first-topup-bonus.js";
@@ -195,11 +195,28 @@ export function toConsoleOrder(o) {
   } else {
     displayId = rawId;
   }
+  const safeHttps = (raw) => {
+    if (typeof raw !== "string") return null;
+    const s = raw.trim();
+    if (!s) return null;
+    try {
+      const u = new URL(s);
+      return u.protocol === "https:" ? u.toString() : null;
+    } catch {
+      return null;
+    }
+  };
   return {
     id: displayId,
     method,
     amountUsd: Number(o.usdLedger != null ? o.usdLedger : Number(o.deep || 0) * 0.1) || 0,
     deep: Number(o.deep) || 0,
+    gross: o.gross != null && Number.isFinite(Number(o.gross)) ? Number(o.gross) : null,
+    currency: o.currency ? String(o.currency) : method === "stripe" ? "HKD" : "CNY",
+    invoiceId: o.invoiceId ? String(o.invoiceId) : null,
+    hostedInvoiceUrl: safeHttps(o.hostedInvoiceUrl),
+    invoicePdfUrl: safeHttps(o.invoicePdfUrl),
+    receiptUrl: safeHttps(o.receiptUrl),
     status,
     createdAt: o.createdAt || new Date().toISOString(),
     note:
@@ -213,6 +230,61 @@ export function toConsoleOrder(o) {
     idempotencyKey: o.idempotencyKey || undefined,
     redeemCode: safeRedeem || undefined,
   };
+}
+
+function safeVoucherUrl(raw) {
+  if (typeof raw !== "string") return null;
+  const s = raw.trim();
+  if (!s) return null;
+  try {
+    const u = new URL(s);
+    return u.protocol === "https:" ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeVouchers(v = {}) {
+  return {
+    invoiceId: typeof v.invoiceId === "string" && v.invoiceId.trim() ? v.invoiceId.trim() : null,
+    hostedInvoiceUrl: safeVoucherUrl(v.hostedInvoiceUrl),
+    invoicePdfUrl: safeVoucherUrl(v.invoicePdfUrl),
+    receiptUrl: safeVoucherUrl(v.receiptUrl),
+  };
+}
+
+/**
+ * Backfill Stripe invoice / receipt voucher fields onto an existing order row.
+ * Matches by checkoutSessionId, invoiceId, idempotencyKey, or order id.
+ */
+export function attachOrderVouchers(match = {}, vouchers = {}) {
+  const norm = normalizeVouchers(vouchers);
+  if (!norm.invoiceId && !norm.hostedInvoiceUrl && !norm.invoicePdfUrl && !norm.receiptUrl) {
+    return null;
+  }
+  const data = readJson(ordersPath(), { orders: [] });
+  const orders = Array.isArray(data.orders) ? data.orders : [];
+  let updated = null;
+  for (const o of orders) {
+    const hit =
+      (match.id && o.id === match.id) ||
+      (match.idempotencyKey && o.idempotencyKey === match.idempotencyKey) ||
+      (match.checkoutSessionId && o.checkoutSessionId === match.checkoutSessionId) ||
+      (match.invoiceId && o.invoiceId === match.invoiceId);
+    if (!hit) continue;
+    let changed = false;
+    for (const k of ["invoiceId", "hostedInvoiceUrl", "invoicePdfUrl", "receiptUrl"]) {
+      if (norm[k] && o[k] !== norm[k]) {
+        o[k] = norm[k];
+        changed = true;
+      }
+    }
+    if (changed) updated = o;
+  }
+  if (updated) {
+    writeJson(ordersPath(), { orders, updatedAt: new Date().toISOString() });
+  }
+  return updated;
 }
 
 /**
@@ -505,10 +577,14 @@ export async function settlePaid(ctx) {
     (option.price != null ? Number(option.price) : null) ??
     null;
   if (gross == null && rail === "stripe") {
-    // Match Checkout HKD: deep × 0.1 × 1.03 × 7.8 (markup + locked FX).
-    gross =
-      Math.round((Number(deep) * 0.1 * 1.03 * 7.8 + Number.EPSILON) * 100) / 100;
+    gross = stripeChargeHkd(Number(deep));
   }
+  const voucherFields = normalizeVouchers({
+    invoiceId: ctx.invoiceId ?? ctx.vouchers?.invoiceId,
+    hostedInvoiceUrl: ctx.hostedInvoiceUrl ?? ctx.vouchers?.hostedInvoiceUrl,
+    invoicePdfUrl: ctx.invoicePdfUrl ?? ctx.vouchers?.invoicePdfUrl,
+    receiptUrl: ctx.receiptUrl ?? ctx.vouchers?.receiptUrl,
+  });
   if (gross == null) {
     return { ok: false, error: "cannot_resolve_gross", intent };
   }
@@ -618,26 +694,42 @@ export async function settlePaid(ctx) {
                 checkoutSessionId:
                   ctx.checkoutSessionId || intent?.checkoutSessionId || null,
                 skuId: intent?.skuId || option.sku_id || null,
+                invoiceId: voucherFields.invoiceId,
+                hostedInvoiceUrl: voucherFields.hostedInvoiceUrl,
+                invoicePdfUrl: voucherFields.invoicePdfUrl,
+                receiptUrl: voucherFields.receiptUrl,
                 note: ctx.note || defaultNote,
                 createdAt: credit?.credit?.at || new Date().toISOString(),
                 inviteCrossingSnapshot: snapshot,
               })
             );
-          } else if (!existing.inviteCrossingSnapshot) {
+          } else {
+            let dirty = false;
             const data = readJson(ordersPath(), { orders: [] });
             const orders = Array.isArray(data.orders) ? data.orders : [];
             for (const o of orders) {
               if (o.idempotencyKey === ctx.idempotencyKey) {
-                o.inviteCrossingSnapshot = snapshot;
+                if (!existing.inviteCrossingSnapshot) {
+                  o.inviteCrossingSnapshot = snapshot;
+                  dirty = true;
+                }
+                for (const k of ["invoiceId", "hostedInvoiceUrl", "invoicePdfUrl", "receiptUrl"]) {
+                  if (voucherFields[k] && o[k] !== voucherFields[k]) {
+                    o[k] = voucherFields[k];
+                    dirty = true;
+                  }
+                }
                 nextOrder = o;
               }
             }
-            writeJson(ordersPath(), {
-              orders,
-              updatedAt: new Date().toISOString(),
-            });
-          } else {
-            nextOrder = existing;
+            if (dirty) {
+              writeJson(ordersPath(), {
+                orders,
+                updatedAt: new Date().toISOString(),
+              });
+            } else {
+              nextOrder = existing;
+            }
           }
           let obx = null;
           if (

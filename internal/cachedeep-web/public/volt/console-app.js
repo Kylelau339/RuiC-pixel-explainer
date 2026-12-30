@@ -39,7 +39,19 @@ import {
   opcConfirmTimeoutMsg,
   OPC_CONFIRM_TIMEOUT_MSG,
   clearPaySession,
-} from "./console-payments.js?v=passes-01";
+  bindInviteCode,
+  fetchEmailPreferences,
+  saveEmailPreferences,
+} from "./console-payments.js?v=v7-01";
+import {
+  mountSavingsProofCard,
+  mountUsageWorkbench,
+} from "./console-usage.js?v=v7-01";
+import {
+  mountCheckinHeaderPill,
+  mountCheckinStrip,
+} from "./console-checkin.js?v=v7-01";
+import { mountSupportPanel } from "./console-support.js?v=v7-01";
 import { pickPassResumeKey } from "./pass-resume.js?v=passes-01";
 import {
   clockOffset,
@@ -51,6 +63,7 @@ import {
 import { qrDataUrl } from "./qr-lite.js?v=stripe-01";
 import {
   bootAuthChrome,
+  mountTurnstile,
   getUsernameCheckState,
   showAuthPanel,
   passwordStrength,
@@ -108,7 +121,7 @@ import {
 import { formatDeep, usdToDeep, deepToUsd } from "./currency.js?v=deep-01";
 import { t, getLang, onLangChange } from "./i18n.js?v=passes-01";
 import { bindInviteReferralPoster } from "./invite-referral-popup.js?v=api209d";
-import { stripeChargeHkd } from "./finance-constants.js?v=api234b";
+import { stripeChargeHkd, STRIPE_FEE_DEFAULTS } from "./finance-constants.js?v=v7-01";
 
 const LIVE_REFRESH_MS = 8000;
 /** @type {ReturnType<typeof setInterval> | null} */
@@ -161,7 +174,106 @@ function applyCooldownToButton(btn, retryAfterSec, label) {
 const STORE = "cachedeep-console-v4";
 const MODEL = API_MODEL || "deepseek-v4.1-flash";
 const BASE_URL = LLM_BASE;
-const TABS = ["dash", "quick", "tokens", "usage", "credits", "invite", "settings"];
+const TABS = ["dash", "quick", "tokens", "usage", "credits", "invite", "support", "settings"];
+
+let mountedForUserId = null;
+let checkinPillCtrl = null;
+let checkinStripCtrl = null;
+let savingsProofCtrl = null;
+let usageWorkbenchCtrl = null;
+let supportCtrl = null;
+let emailPrefsLoadedFor = null;
+let inviteBoundDismissed = false;
+/** @type {object | null} */
+let stripeFeeCfg = null;
+let lastRevealedQuickKey = "";
+
+function normalizeTab(name) {
+  const n = String(name || "").toLowerCase();
+  if (n === "billing") return "credits";
+  return TABS.includes(n) ? n : "dash";
+}
+
+function teardownV6Modules() {
+  try { checkinPillCtrl?.destroy?.(); } catch { /* ignore */ }
+  try { checkinStripCtrl?.destroy?.(); } catch { /* ignore */ }
+  try { supportCtrl?.destroy?.(); } catch { /* ignore */ }
+  checkinPillCtrl = null;
+  checkinStripCtrl = null;
+  savingsProofCtrl = null;
+  usageWorkbenchCtrl = null;
+  supportCtrl = null;
+  mountedForUserId = null;
+  emailPrefsLoadedFor = null;
+  lastRevealedQuickKey = "";
+  const badge = document.getElementById("supportUnreadBadge");
+  if (badge) { badge.hidden = true; badge.textContent = "0"; }
+}
+
+function ensureV6ModulesMounted(user) {
+  const uid = String(user?.id || "");
+  if (!uid || mountedForUserId === uid) return;
+  teardownV6Modules();
+  mountedForUserId = uid;
+
+  const pillEl = document.getElementById("checkinHeaderPill");
+  if (pillEl) {
+    checkinPillCtrl = mountCheckinHeaderPill(pillEl, {
+      onOpen: () => setTab("dash"),
+    });
+  }
+  const stripEl = document.getElementById("checkinStripMount");
+  if (stripEl) {
+    checkinStripCtrl = mountCheckinStrip(stripEl, {
+      mountCaptcha: mountTurnstile,
+      onClaimed: async () => {
+        try {
+          await refreshFromApi();
+          paintLive();
+        } catch {
+          /* ignore */
+        }
+      },
+    });
+  }
+  const proofEl = document.getElementById("savingsProofMount");
+  if (proofEl) {
+    savingsProofCtrl = mountSavingsProofCard(proofEl, { range: "30d" });
+  }
+  const usageEl = document.getElementById("usageWorkbenchMount");
+  if (usageEl) {
+    usageWorkbenchCtrl = mountUsageWorkbench(usageEl);
+  }
+  const supEl = document.getElementById("supportPanelMount");
+  if (supEl) {
+    supportCtrl = mountSupportPanel(supEl, {
+      lang: getLang,
+      onUnreadChange: (count) => {
+        const badge = document.getElementById("supportUnreadBadge");
+        if (!badge) return;
+        const n = Number(count || 0);
+        badge.hidden = !(n > 0);
+        badge.textContent = n > 99 ? "99+" : String(n);
+      },
+    });
+  }
+}
+
+function paidCumulativeFromOrders(orders) {
+  let deep = 0;
+  for (const o of orders || []) {
+    if (!o || o.status !== "paid") continue;
+    if (o.method !== "opcpay" && o.method !== "stripe") continue;
+    const d = Number(o.deep) || (Number(o.amountUsd) || 0) * 10;
+    if (d > 0) deep += d;
+  }
+  return deep;
+}
+
+function safeHttpsUrl(raw) {
+  const s = String(raw || "").trim();
+  return /^https:\/\//i.test(s) ? s : "";
+}
 
 /** Invite program + ladder feature flags (OpenAPI InviteProgram). */
 let INVITE_PROGRAM = {
@@ -1414,7 +1526,7 @@ function renderCallsChart(days, { animate = false, empty = false } = {}) {
 }
 
 function setTab(name, { animate = true } = {}) {
-  const tab = TABS.includes(name) ? name : "dash";
+  const tab = normalizeTab(name);
   document.querySelectorAll("[data-console-tab]").forEach((btn) => {
     btn.classList.toggle("is-active", btn.getAttribute("data-console-tab") === tab);
   });
@@ -1436,6 +1548,12 @@ function setTab(name, { animate = true } = {}) {
   syncLiveRefresh(tab);
   if (tab === "invite" && loadApiSession()) {
     void refreshInviteSummary();
+  }
+  if (tab === "usage" && loadApiSession()) {
+    void usageWorkbenchCtrl?.refresh?.();
+  }
+  if (tab === "support" && loadApiSession()) {
+    void supportCtrl?.refresh?.();
   }
 }
 
@@ -1558,15 +1676,114 @@ function setQuickView(next) {
   if (workbuddy) workbuddy.hidden = quickView !== "workbuddy";
 }
 
+let quickModel = "deepseek-v4.1-flash";
+
+function activeQuickKey(user) {
+  if (lastRevealedQuickKey && !lastRevealedQuickKey.includes("*")) return lastRevealedQuickKey;
+  const keys = (user?.keys || []).filter((k) => k.status === "active");
+  const full = keys.find((k) => k.token && !k.token.includes("*"));
+  return full?.token || keys[0]?.token || "sk-YOUR_KEY";
+}
+
 function renderQuick(user) {
-  const keys = (user.keys || []).filter((k) => k.status === "active");
-  const sample = keys[0]?.token || "sk-••••";
+  const sample = activeQuickKey(user);
+  const fullOrPlaceholder = sample.includes("*") ? "sk-YOUR_KEY" : sample;
   const snip = document.getElementById("quickSnippet");
   if (snip) {
     snip.textContent = `curl ${BASE_URL}/chat/completions \\
-  -H "Authorization: Bearer ${maskKey(sample)}" \\
+  -H "Authorization: Bearer ${fullOrPlaceholder}" \\
   -H "Content-Type: application/json" \\
-  -d '{"model":"${MODEL}","messages":[{"role":"user","content":"hi"}]}'`;
+  -d '{"model":"${quickModel}","messages":[{"role":"user","content":"Hello"}]}'`;
+  }
+  const pySnip = document.getElementById("quickSnippetPython");
+  if (pySnip) {
+    pySnip.textContent = `from openai import OpenAI
+
+client = OpenAI(
+    api_key="${fullOrPlaceholder}",
+    base_url="${BASE_URL}",
+)
+resp = client.chat.completions.create(
+    model="${quickModel}",
+    messages=[{"role": "user", "content": "Hello"}],
+)
+print(resp.choices[0].message.content)`;
+  }
+  const jsSnip = document.getElementById("quickSnippetJs");
+  if (jsSnip) {
+    jsSnip.textContent = `import OpenAI from "openai";
+
+const client = new OpenAI({
+  apiKey: "${fullOrPlaceholder}",
+  baseURL: "${BASE_URL}",
+});
+const resp = await client.chat.completions.create({
+  model: "${quickModel}",
+  messages: [{ role: "user", content: "Hello" }],
+});
+console.log(resp.choices[0].message.content);`;
+  }
+  const cursorSnip = document.getElementById("quickSnippetCursor");
+  if (cursorSnip) {
+    cursorSnip.textContent = `Provider: OpenAI-Compatible
+Base URL: ${BASE_URL}
+API Key:  ${fullOrPlaceholder}
+Model ID: ${quickModel}
+# Works identically in Cursor, Cline, and Continue`;
+  }
+  const ocJson = document.getElementById("quickOpencodeJson");
+  if (ocJson) {
+    ocJson.textContent = JSON.stringify({
+      $schema: "https://opencode.ai/config.json",
+      provider: {
+        cachedeep: {
+          npm: "@ai-sdk/openai-compatible",
+          name: "CacheDeep",
+          options: { baseURL: BASE_URL, apiKey: fullOrPlaceholder },
+          models: {
+            "deepseek-v4.1-flash": {
+              name: "deepseek-v4.1-flash",
+              limit: { context: 1048576, output: 8192 },
+              modalities: { input: ["text", "image"], output: ["text"] },
+            },
+            "kimi-k3.2-flash": {
+              name: "kimi-k3.2-flash",
+              limit: { context: 232000, output: 32000 },
+              modalities: { input: ["text", "image"], output: ["text"] },
+            },
+          },
+        },
+      },
+    }, null, 2);
+  }
+  const wbJson = document.getElementById("quickWorkbuddyJson");
+  if (wbJson) {
+    wbJson.textContent = JSON.stringify({
+      models: [
+        {
+          id: "deepseek-v4.1-flash",
+          name: "deepseek-v4.1-flash",
+          vendor: "CacheDeep",
+          apiKey: fullOrPlaceholder,
+          url: `${BASE_URL}/chat/completions`,
+          supportsToolCall: true,
+          supportsImages: true,
+        },
+        {
+          id: "kimi-k3.2-flash",
+          name: "kimi-k3.2-flash",
+          vendor: "CacheDeep",
+          apiKey: fullOrPlaceholder,
+          url: `${BASE_URL}/chat/completions`,
+          supportsToolCall: true,
+          supportsImages: true,
+        },
+      ],
+    }, null, 2);
+  }
+  const keyOut = document.getElementById("quickLiveKey");
+  if (keyOut) {
+    keyOut.textContent = sample.includes("*") ? maskKey(sample) : sample;
   }
   const base = document.getElementById("quickBase");
   const model = document.getElementById("quickModel");
@@ -2069,6 +2286,12 @@ function selectPayRail(rail) {
   if (rail === "stripe" && !stripeConfigured) return;
   if (rail !== "opcpay" && rail !== "stripe") return;
   selectedPayRail = rail;
+  const minStripe = Number(stripeFeeCfg?.minStripeDeep ?? STRIPE_FEE_DEFAULTS.minStripeDeep);
+  if (rail === "stripe" && selectedPackSku) {
+    const cur = opcLivePacks.find((p) => p.skuId === selectedPackSku);
+    if (cur && cur.deep < minStripe) selectedPackSku = null;
+  }
+  paintOpcPackTiles();
   syncPayMethodStep();
 }
 
@@ -2079,14 +2302,26 @@ function syncPayMethodStep() {
   const pack = opcLivePacks.find((p) => p.skuId === selectedPackSku);
   syncStripeRailUi();
   if (!step) return;
+  // Rail-first UX: always keep rail selector visible so users pick CNY vs HKD first.
+  step.hidden = false;
   if (!pack) {
-    step.hidden = true;
-    if (continueBtn) continueBtn.disabled = true;
+    if (summary) {
+      summary.textContent = selectedPayRail === "stripe"
+        ? "已選 Stripe HKD（信用卡／微信支付，最低 30 Deep）。請選擇上方額度包。"
+        : "已選支付寶 CNY（OPCPay，10 Deep 起）。請選擇上方額度包。";
+    }
+    if (continueBtn) {
+      continueBtn.disabled = true;
+      continueBtn.textContent = selectedPayRail === "stripe" ? "請選擇 Deep 包" : "請選擇 Deep 包";
+    }
+    document.querySelectorAll(".cd-pack-tile").forEach((el) => {
+      el.classList.remove("is-selected");
+      el.setAttribute("aria-selected", "false");
+    });
     return;
   }
-  step.hidden = false;
   const usd = Number(pack.usdLedger);
-  const chargeHkd = stripeChargeHkd(pack.deep);
+  const chargeHkd = stripeChargeHkd(pack.deep, stripeFeeCfg);
   if (summary) {
     summary.textContent =
       selectedPayRail === "stripe"
@@ -2116,10 +2351,13 @@ async function refreshStripeStatus() {
   try {
     const st = await fetchStripeStatus();
     stripeConfigured = Boolean(st?.configured);
+    stripeFeeCfg = st?.fees || st?.config || null;
   } catch {
     stripeConfigured = false;
+    stripeFeeCfg = null;
   }
   syncStripeRailUi();
+  paintOpcPackTiles();
   syncPayMethodStep();
 }
 
@@ -2130,10 +2368,12 @@ function paintOpcPackTiles() {
     pkgBox.innerHTML = `<span class="volt-muted">${t("rt.pay.packs.empty")}</span>`;
     return;
   }
-  const skuSig = [getLang(), ...opcLivePacks.map((p) => p.skuId)].join("|");
+  const minStripe = Number(stripeFeeCfg?.minStripeDeep ?? STRIPE_FEE_DEFAULTS.minStripeDeep);
+  const railNote = document.getElementById("stripeMinPackNote");
+  if (railNote) railNote.hidden = selectedPayRail !== "stripe";
+  const skuSig = [getLang(), selectedPayRail, minStripe, ...opcLivePacks.map((p) => p.skuId)].join("|");
   const existingSig = pkgBox.dataset.skuSig || "";
   if (existingSig === skuSig && pkgBox.querySelectorAll("[data-opc-sku]").length) {
-    // Update selection classes only — do not rebuild (stops flicker).
     pkgBox.querySelectorAll("[data-opc-sku]").forEach((el) => {
       const on = el.getAttribute("data-opc-sku") === selectedPackSku;
       el.classList.toggle("is-selected", on);
@@ -2147,31 +2387,48 @@ function paintOpcPackTiles() {
   if (selectedPackSku && !opcLivePacks.some((p) => p.skuId === selectedPackSku)) {
     selectedPackSku = null;
   }
-  const featuredDeep = 100;
+  const recFirstDeep = 50;
   const valueDeep = 500;
   opcLivePacks.forEach((p) => {
+    const blockedOnStripe = selectedPayRail === "stripe" && p.deep < minStripe;
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "cd-pack-tile";
     btn.dataset.opcSku = p.skuId;
     btn.setAttribute("role", "option");
     btn.setAttribute("aria-selected", selectedPackSku === p.skuId ? "true" : "false");
+    if (blockedOnStripe) {
+      btn.disabled = true;
+      btn.hidden = true;
+      btn.title = "10 Deep 僅限支付寶";
+    }
     if (selectedPackSku === p.skuId) btn.classList.add("is-selected");
-    if (p.deep === featuredDeep) btn.classList.add("is-featured");
+    if (p.deep === recFirstDeep) btn.classList.add("is-featured");
     if (p.deep === valueDeep) btn.classList.add("is-value");
+    const hkd = stripeChargeHkd(p.deep, stripeFeeCfg);
+    const effectiveDeep = p.deep === recFirstDeep ? p.deep + 10 : p.deep;
     const perDeep =
-      p.deep > 0 ? (Number(p.cny) / Number(p.deep)).toFixed(2).replace(/\.?0+$/, "") : "—";
+      p.deep > 0
+        ? selectedPayRail === "stripe"
+          ? `HK$${(hkd / p.deep).toFixed(2)} / Deep`
+          : p.deep === recFirstDeep
+            ? `首充實得 60 Deep · ¥${(Number(p.cny) / effectiveDeep).toFixed(3)} / Deep`
+            : t("rt.pay.perDeep", { v: (Number(p.cny) / Number(p.deep)).toFixed(2).replace(/\.?0+$/, "") })
+        : "—";
     const badge =
-      p.deep === featuredDeep
-        ? `<span class="cd-pack-tile_badge">${t("rt.pay.badge.rec")}</span>`
+      p.deep === recFirstDeep
+        ? `<span class="cd-pack-tile_badge">推薦首充 · +10 Deep</span>`
         : p.deep === valueDeep
           ? `<span class="cd-pack-tile_badge cd-pack-tile_badge--value">${t("rt.pay.badge.value")}</span>`
-          : "";
+          : p.deep === 10
+            ? `<span class="cd-pack-tile_badge">僅限支付寶</span>`
+            : "";
+    const priceLabel = selectedPayRail === "stripe" ? `HK$${hkd.toFixed(2)}` : `¥${escapeHtml(String(p.cny))}`;
     btn.innerHTML = `
       ${badge}
       <strong>${escapeHtml(String(p.deep))} <span class="cd-pack-tile_unit-label">Deep</span></strong>
-      <em class="cd-pack-tile_price">¥${escapeHtml(String(p.cny))}</em>
-      <span class="cd-pack-tile_hint">${t("rt.pay.perDeep", { v: escapeHtml(perDeep) })}</span>`;
+      <em class="cd-pack-tile_price">${priceLabel}</em>
+      <span class="cd-pack-tile_hint">${escapeHtml(perDeep)}</span>`;
     pkgBox.appendChild(btn);
   });
   syncPayMethodStep();
@@ -2492,7 +2749,7 @@ async function refreshOpcPacks(user, { force = false } = {}) {
       await bindPaySession(user);
       void refreshStripeStatus();
       const product = await fetchOpcPayProduct();
-      opcLivePacks = packsFromProduct(product);
+      opcLivePacks = packsFromProduct(product, stripeFeeCfg);
       opcPacksLoaded = true;
       paintOpcPackTiles();
     } catch (e) {
@@ -2883,7 +3140,7 @@ async function mergeOrdersFromSidecar(user) {
 function ordersTableSignature(orders) {
   return (orders || [])
     .map((o) =>
-      [o.id, o.method, o.status, o.amountUsd, o.createdAt, o.redeemCode || "", o.note || ""].join(":")
+      [o.id, o.method, o.status, o.amountUsd, o.gross ?? "", o.currency ?? "", o.invoicePdfUrl ?? o.invoice_pdf ?? "", o.receiptUrl ?? o.receipt_url ?? "", o.createdAt, o.redeemCode || "", o.note || ""].join(":")
     )
     .join("|");
 }
@@ -2903,12 +3160,25 @@ function paintOrdersBody(orders) {
       o.method === "redeem"
         ? o.redeemCode || o.id || o.note || "—"
         : o.id || "";
+    const grossText =
+      o.gross != null && Number(o.gross) > 0 && o.currency
+        ? ` · ${escapeHtml(String(o.currency === "CNY" ? "¥" : o.currency === "HKD" ? "HK$" : "$") + Number(o.gross).toFixed(2))}`
+        : "";
+    const invUrl = safeHttpsUrl(o.invoicePdfUrl || o.invoice_pdf || o.hostedInvoiceUrl || o.hosted_invoice_url);
+    const recUrl = safeHttpsUrl(o.receiptUrl || o.receipt_url);
+    const voucherHtml = [
+      invUrl ? `<a class="cd-badge" href="${escapeHtml(invUrl)}" target="_blank" rel="noopener noreferrer">Invoice PDF</a>` : "",
+      recUrl ? `<a class="cd-badge" href="${escapeHtml(recUrl)}" target="_blank" rel="noopener noreferrer">Receipt</a>` : "",
+    ].filter(Boolean).join(" ") || "—";
+    const isBonus = ["checkin_bonus", "comeback_30d", "winback_30d", "community_points"].includes(o.method);
+    const statusCls = isBonus ? "cd-badge cd-badge--accent" : `cd-status cd-status--${escapeHtml(st)}`;
     tr.innerHTML = `
-      <td><code>${escapeHtml(String(orderId))}</code></td>
-      <td>${methodLabel(o.method)}</td>
-      <td>${fmtMoney(o.amountUsd)}</td>
-      <td><span class="cd-status cd-status--${escapeHtml(st)}">${escapeHtml(orderStatusLabel(st, o.method))}</span></td>
-      <td>${fmtWhen(o.createdAt)}</td>`;
+      <td><code class="cd-mono-num">${escapeHtml(String(orderId))}</code></td>
+      <td>${escapeHtml(methodLabel(o.method))}</td>
+      <td class="cd-mono-num">${fmtMoney(o.amountUsd)}${grossText}</td>
+      <td><span class="${statusCls}">${escapeHtml(orderStatusLabel(st, o.method))}</span></td>
+      <td>${voucherHtml}</td>
+      <td class="cd-mono-num">${fmtWhen(o.createdAt)}</td>`;
     tbody.appendChild(tr);
   });
 }
@@ -2929,6 +3199,10 @@ function renderCredits(user, { hydrate = true } = {}) {
   document.getElementById("creditsBalance").textContent = fmtMoney(user.balance);
   document.getElementById("creditsSpent").textContent = fmtMoney(user.usedLifetime);
   paintOrdersBody(user.orders);
+  const bindCard = document.getElementById("billingInviteBindCard");
+  if (bindCard) {
+    bindCard.hidden = inviteBoundDismissed || paidCumulativeFromOrders(user.orders) > 0;
+  }
   if (!hydrate) return;
   void refreshOpcPacks(user);
   void refreshPassPanel(user);
@@ -2946,6 +3220,9 @@ function renderCredits(user, { hydrate = true } = {}) {
     }, { quiet: true });
     const fresh = userRecord(ensureSeed(load()));
     if (!fresh || document.getElementById("appView")?.hidden) return;
+    if (bindCard) {
+      bindCard.hidden = inviteBoundDismissed || paidCumulativeFromOrders(fresh.orders) > 0;
+    }
     if (ordersTableSignature(fresh.orders) === before) return;
     paintOrdersBody(fresh.orders);
   });
@@ -2960,6 +3237,10 @@ function methodLabel(m) {
     first_topup_bonus: t("rt.order.firstBonus"),
     invitee_first_topup: t("rt.order.inviteeBonus"),
     invite_reward: t("rt.order.inviteReward"),
+    checkin_bonus: "簽到獎勵",
+    comeback_30d: "回歸禮遇",
+    winback_30d: "回歸禮遇",
+    community_points: "社群積分",
   };
   return map[m] || m;
 }
@@ -3100,6 +3381,29 @@ function renderSettings(user) {
   const userEl = document.getElementById("setUsername");
   if (emailEl) emailEl.value = user.email || "";
   if (userEl) userEl.value = user.username || "";
+  const uid = String(user?.id || "");
+  if (uid && emailPrefsLoadedFor !== uid) {
+    emailPrefsLoadedFor = uid;
+    void (async () => {
+      const sec = document.getElementById("emailPrefsSection");
+      if (!sec) return;
+      const res = await fetchEmailPreferences();
+      if (!res || res.unavailable) {
+        sec.hidden = true;
+        return;
+      }
+      sec.hidden = false;
+      const p = res.preferences || res;
+      const setCheck = (id, v) => {
+        const el = document.getElementById(id);
+        if (el) el.checked = Boolean(v);
+      };
+      setCheck("prefMarketing", p.marketing_opt_in ?? p.marketing ?? true);
+      setCheck("prefChangelog", p.changelog_opt_in ?? p.changelog ?? true);
+      setCheck("prefLowBalance", p.low_balance_opt_in ?? p.low_balance ?? true);
+      setCheck("prefTicketReply", p.ticket_reply_opt_in ?? p.ticket_reply ?? true);
+    })();
+  }
 }
 
 /** @type {{ email: string } | null} */
@@ -3241,6 +3545,7 @@ function render() {
       banner.textContent = "";
     }
     document.getElementById("consoleHero")?.classList.remove("is-app");
+    teardownV6Modules();
     return;
   }
 
@@ -3264,6 +3569,7 @@ function render() {
   const verifyBanner = document.getElementById("verifyGateBanner");
   if (verifyBanner) verifyBanner.hidden = true;
 
+  ensureV6ModulesMounted(user);
   renderDash(user);
   renderQuick(user);
   renderTokens(user, { stagger: true });
@@ -3272,14 +3578,14 @@ function render() {
   renderInvite(user);
   renderSettings(user);
 
-  const hash = (location.hash || "").replace("#", "");
+  const hash = normalizeTab((location.hash || "").replace("#", ""));
   // Never re-trigger panel enter animation on routine paints.
-  if (TABS.includes(hash)) setTab(hash, { animate: false });
+  if (location.hash) setTab(hash, { animate: false });
 }
 
 /**
  * Live poll paint — update balance/usage/credits only.
- * Skips keys/invite rebuild, panel enter, and credits hydrate loops.
+ * Skips keys/invite/check-in/support rebuilds and delegates #usage safely to usageWorkbenchCtrl.
  */
 function paintLive() {
   const state = ensureSeed(load());
@@ -3291,6 +3597,8 @@ function paintLive() {
   if (authView) authView.hidden = true;
   renderDash(user);
   renderUsage(user);
+  void usageWorkbenchCtrl?.refresh?.();
+  void savingsProofCtrl?.refresh?.();
   renderCredits(user, { hydrate: false });
   // Soft-update keys meta without stagger when usage counters change.
   renderTokens(user, { stagger: false });
@@ -3805,6 +4113,7 @@ function bind() {
       });
       await refreshFromApi();
       if (created.key) {
+        lastRevealedQuickKey = created.key;
         const st = ensureSeed(load());
         const row = (st.liveUser?.keys || []).find((k) => String(k.id) === String(created.id));
         if (row) row.token = created.key;
@@ -3813,7 +4122,7 @@ function bind() {
       }
       flash(t("rt.flash.quick.ok"));
       render();
-      setTab("tokens");
+      if (quickView === "chooser") setTab("quick");
     } catch (err) {
       flash(t("rt.flash.quick.fail", { err: err.message || "error" }));
       try {
@@ -3846,6 +4155,113 @@ function bind() {
   document.getElementById("quickPickNormal")?.addEventListener("click", () => {
     setQuickView("normal");
   });
+  document.getElementById("quickCreateKeyMain")?.addEventListener("click", () => {
+    createQuickstartKey();
+  });
+  document.querySelectorAll("[data-quick-model-opt]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      quickModel = btn.getAttribute("data-quick-model-opt") || "deepseek-v4.1-flash";
+      document.querySelectorAll("[data-quick-model-opt]").forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle("is-active", on);
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+      renderQuick(userRecord(ensureSeed(load())) || {});
+    });
+  });
+  document.querySelectorAll("[data-quick-snippet-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = btn.getAttribute("data-quick-snippet-tab");
+      document.querySelectorAll("[data-quick-snippet-tab]").forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle("is-active", on);
+        b.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      document.querySelectorAll("[data-quick-snippet-panel]").forEach((p) => {
+        p.hidden = p.getAttribute("data-quick-snippet-panel") !== target;
+      });
+    });
+  });
+  document.getElementById("billingInviteBindForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = document.getElementById("billingInviteBindCode");
+    const statusEl = document.getElementById("billingInviteBindStatus");
+    const btn = document.getElementById("billingInviteBindBtn");
+    const code = String(input?.value || "").trim();
+    if (!code) return;
+    if (btn) btn.disabled = true;
+    try {
+      const dev = (() => { try { return localStorage.getItem("cachedeep-device-id-v1") || ""; } catch { return ""; } })();
+      await bindInviteCode({ code, deviceId: dev });
+      inviteBoundDismissed = true;
+      if (statusEl) {
+        statusEl.hidden = false;
+        statusEl.className = "cd-ck-status is-ok";
+        statusEl.textContent = "已成功綁定邀請碼。";
+      }
+      setTimeout(() => {
+        const card = document.getElementById("billingInviteBindCard");
+        if (card) card.hidden = true;
+      }, 1500);
+    } catch (err) {
+      const msg = err?.body?.error?.message || err?.body?.message || err?.message || "綁定失敗";
+      if (err?.status === 409) inviteBoundDismissed = true;
+      if (statusEl) {
+        statusEl.hidden = false;
+        statusEl.className = "cd-ck-status is-err";
+        statusEl.textContent = msg;
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+  document.getElementById("emailPrefsForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const statusEl = document.getElementById("emailPrefsStatus");
+    const btn = document.getElementById("emailPrefsSaveBtn");
+    if (btn) btn.disabled = true;
+    try {
+      await saveEmailPreferences({
+        marketing_opt_in: Boolean(document.getElementById("prefMarketing")?.checked),
+        changelog_opt_in: Boolean(document.getElementById("prefChangelog")?.checked),
+        low_balance_opt_in: Boolean(document.getElementById("prefLowBalance")?.checked),
+        ticket_reply_opt_in: Boolean(document.getElementById("prefTicketReply")?.checked),
+      });
+      if (statusEl) {
+        statusEl.hidden = false;
+        statusEl.className = "cd-ck-status is-ok";
+        statusEl.textContent = "通知偏好已儲存。";
+      }
+    } catch {
+      if (statusEl) {
+        statusEl.hidden = false;
+        statusEl.className = "cd-ck-status is-err";
+        statusEl.textContent = "儲存失敗，請稍後再試。";
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+  // v6 Dual-Theme Rocker (Obsidian Dark <-> Warm Paper Light)
+  {
+    const syncRockers = (theme) => {
+      document.querySelectorAll("[data-cd-theme-toggle]").forEach((btn) => {
+        btn.setAttribute("aria-checked", theme === "light" ? "true" : "false");
+      });
+    };
+    const cur = document.documentElement.getAttribute("data-cd-theme") || "dark";
+    syncRockers(cur);
+    document.querySelectorAll("[data-cd-theme-toggle]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const now = document.documentElement.getAttribute("data-cd-theme") === "light" ? "dark" : "light";
+        document.documentElement.classList.add("cd-theme-switching");
+        document.documentElement.setAttribute("data-cd-theme", now);
+        try { localStorage.setItem("cachedeep-next-theme", now); } catch { /* ignore */ }
+        syncRockers(now);
+        requestAnimationFrame(() => document.documentElement.classList.remove("cd-theme-switching"));
+      });
+    });
+  }
   document.getElementById("quickPickDsh")?.addEventListener("click", () => {
     setQuickView("dsh");
   });
@@ -4569,6 +4985,7 @@ function bind() {
     payReturn === "stripe_return" ||
     payReturn === "stripe_cancel" ||
     params.get("tab") === "credits" ||
+    params.get("tab") === "billing" ||
     params.get("pass") === "return"
   ) {
     if (loadApiSession()) {

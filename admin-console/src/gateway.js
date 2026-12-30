@@ -51,10 +51,39 @@ export function createGateway(cfg) {
     } catch { throw new HttpError(503, "console_token_readonly", "無法寫入付款服務的共用密鑰"); }
     return t;
   }
+  const CONSOLE_TOKEN_RE = /^\/(?:api\/pay\/)?admin\/(console-ops|refunds|group-ratio|console-models|holidays|passes|tickets|community|changelog|checkin|stripe-config|email|analytics)(\/|$)/;
   const sidecar = (p, opts = {}) => {
-    if (/^\/api\/pay\/admin\/(console-ops|refunds|group-ratio|console-models|holidays|passes)(\/|$)/.test(p)) opts = { ...opts, extraHeaders: { ...opts.extraHeaders, "X-CD-Console-Token": consoleToken() } };
+    if (CONSOLE_TOKEN_RE.test(p)) opts = { ...opts, extraHeaders: { ...opts.extraHeaders, "X-CD-Console-Token": consoleToken() } };
     return request(cfg.sidecarBase, p, opts);
   };
+
+  async function sidecarRaw(p, { method = "GET", query, timeout = 20000, extraHeaders } = {}) {
+    if (!cfg.newApiToken) throw new HttpError(503, "gateway_token_missing", "尚未設定 New API 管理權杖");
+    const url = new URL(cfg.sidecarBase + p);
+    for (const [k, v] of Object.entries(query || {})) if (v != null && v !== "") url.searchParams.set(k, String(v));
+    const mergedHeaders = {
+      ...headers({ ...extraHeaders }),
+      ...(CONSOLE_TOKEN_RE.test(p) ? { "X-CD-Console-Token": consoleToken() } : {}),
+    };
+    let res;
+    try {
+      res = await fetch(url, { method, headers: mergedHeaders, signal: AbortSignal.timeout(timeout), redirect: "manual" });
+    } catch (e) {
+      throw new HttpError(502, "upstream_unreachable", `內部服務無法連線：${redact(e.message)}`);
+    }
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      let data = null;
+      try { data = text ? JSON.parse(text) : null; } catch {}
+      const msg = redact(data?.message || data?.error || `HTTP ${res.status}`);
+      throw new HttpError(res.status === 404 ? 404 : res.status >= 400 && res.status < 500 ? res.status : 502, data?.error || "upstream_rejected", msg, { upstreamStatus: res.status });
+    }
+    return {
+      status: res.status,
+      headers: res.headers,
+      body: Buffer.from(await res.arrayBuffer()),
+    };
+  }
 
   async function probe(url, timeout = 4000) {
     const t = Date.now();
@@ -131,5 +160,5 @@ export function createGateway(cfg) {
 
   const setRequestPolicy = (options) => newApi("/api/option/request_policy", { method: "PATCH", body: { options } });
 
-  return { newApi, sidecar, probe, getOption, setOption, patchOptionMap, setModelPricing, setRequestPolicy, sidecarFeatures, knownFeatures, configured: Boolean(cfg.newApiToken) };
+  return { newApi, sidecar, sidecarRaw, probe, getOption, setOption, patchOptionMap, setModelPricing, setRequestPolicy, sidecarFeatures, knownFeatures, configured: Boolean(cfg.newApiToken) };
 }

@@ -9,7 +9,7 @@
     "product": "node scripts/discover-product.mjs",
     "apply-pricing": "node scripts/apply-pricing.mjs",
     "assert:detectors": "bash scripts/assert-admin-detectors-route.sh .",
-    "test": "node lib/admin-detectors.test.mjs && node lib/admin-usage-board.test.mjs && node lib/ext-trial.test.mjs && node lib/kimi-model.test.mjs && node lib/kimi-status.test.mjs && node lib/console-models.test.mjs && node lib/pass-service.test.mjs && node lib/pass-cards.test.mjs && node lib/pass-admin.test.mjs && node lib/pass-resume.test.mjs && node lib/pass-engine.test.mjs && node lib/pass-fixes.test.mjs && node lib/pass-http.test.mjs && node --test test/prelaunch.test.mjs test/refunds.test.mjs test/functional.test.mjs && npm run assert:detectors"
+    "test": "node lib/admin-detectors.test.mjs && node lib/admin-usage-board.test.mjs && node lib/ext-trial.test.mjs && node lib/kimi-model.test.mjs && node lib/kimi-status.test.mjs && node lib/console-models.test.mjs && node lib/pass-service.test.mjs && node lib/pass-cards.test.mjs && node lib/pass-admin.test.mjs && node lib/pass-resume.test.mjs && node lib/pass-engine.test.mjs && node lib/pass-fixes.test.mjs && node lib/pass-http.test.mjs && node --disable-warning=ExperimentalWarning --test lib/finance-stripe.test.mjs lib/console-usage.test.mjs lib/checkin.test.mjs lib/support.test.mjs lib/community.test.mjs lib/email.test.mjs && node --disable-warning=ExperimentalWarning --test test/prelaunch.test.mjs test/refunds.test.mjs test/functional.test.mjs && npm run assert:detectors"
   },
   "engines": {
     "node": ">=22.13"

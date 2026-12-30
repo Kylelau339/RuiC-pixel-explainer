@@ -1,0 +1,110 @@
+/**
+ * Persist a verified email onto New API `users.email`.
+ * Live New API v1.0.0-rc.51 admin PUT /api/user/ drops email (EditWithTx).
+ * OTP verification stays in the sidecar; this module only writes the column.
+ * Never log emails, tokens, or secrets.
+ */
+import fs from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+
+const EMAIL_MAX_LEN = 50;
+
+export function newApiEmailDbPath() {
+  return (
+    process.env.CD_NEWAPI_DB_PATH ||
+    process.env.CD_PASS_TOKEN_DB_PATH ||
+    "/opt/cachedeep/new-api/data/one-api.db"
+  );
+}
+
+/**
+ * @param {unknown} email
+ * @returns {string}
+ */
+export function normalizeAccountEmail(email) {
+  return String(email || "")
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * @param {unknown} email
+ * @returns {{ ok: true, email: string } | { ok: false, error: string }}
+ */
+export function validateAccountEmail(email) {
+  const normalized = normalizeAccountEmail(email);
+  if (!normalized || !normalized.includes("@") || normalized.length > EMAIL_MAX_LEN) {
+    return { ok: false, error: "invalid_email" };
+  }
+  return { ok: true, email: normalized };
+}
+
+function closeDb(db) {
+  try {
+    db?.close();
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * Write only `users.email` for one user id after sidecar OTP verification.
+ * @param {string|number} userId
+ * @param {unknown} email
+ * @returns {{ ok: true, email: string } | { ok: false, error: string }}
+ */
+export function persistUserEmail(userId, email) {
+  const id = Number(userId);
+  if (!(id > 0) || !Number.isInteger(id)) {
+    return { ok: false, error: "invalid_user_id" };
+  }
+  const checked = validateAccountEmail(email);
+  if (!checked.ok) return checked;
+  const normalized = checked.email;
+
+  const file = newApiEmailDbPath();
+  try {
+    const st = fs.statSync(file);
+    if (!st.isFile()) {
+      return { ok: false, error: "email_store_unavailable" };
+    }
+  } catch {
+    return { ok: false, error: "email_store_unavailable" };
+  }
+
+  try {
+    fs.accessSync(file, fs.constants.W_OK);
+  } catch {
+    return { ok: false, error: "email_not_saved" };
+  }
+
+  let db;
+  try {
+    db = new DatabaseSync(file);
+    db.exec("PRAGMA busy_timeout = 5000");
+
+    const clash = db
+      .prepare(
+        `SELECT id FROM users
+         WHERE LOWER(email) = ? AND id != ?
+         LIMIT 1`
+      )
+      .get(normalized, id);
+    if (clash) {
+      return { ok: false, error: "email_in_use" };
+    }
+
+    db.prepare("UPDATE users SET email = ? WHERE id = ?").run(normalized, id);
+
+    const row = db.prepare("SELECT email FROM users WHERE id = ?").get(id);
+    const stored = normalizeAccountEmail(row?.email);
+    if (stored !== normalized) {
+      return { ok: false, error: "email_not_saved" };
+    }
+    return { ok: true, email: stored };
+  } catch {
+    return { ok: false, error: "email_not_saved" };
+  } finally {
+    closeDb(db);
+  }
+}

@@ -1886,6 +1886,18 @@ async function handler(req, res) {
             error: updated.error || "update_failed",
           });
         }
+        const savedEmail = String(updated.user?.email || "")
+          .trim()
+          .toLowerCase();
+        const wantedEmail = String(consumed.email || "")
+          .trim()
+          .toLowerCase();
+        if (!wantedEmail || savedEmail !== wantedEmail) {
+          return send(req, res, 502, {
+            ok: false,
+            error: "email_not_saved",
+          });
+        }
         if (previousEmail && previousEmail.includes("@") && previousEmail !== consumed.email) {
           sendTransactional({
             kind: "email_change_notify",

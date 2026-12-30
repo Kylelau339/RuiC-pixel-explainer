@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant" data-brand="CacheDeep" data-stamp="v6-docs-01" data-cd-theme="dark" data-cd-page="docs" data-cd-lang-owner="next">
+<html lang="zh-Hant" data-brand="CacheDeep" data-stamp="v7-02" data-cd-theme="dark" data-cd-page="docs" data-cd-lang-owner="next">
 <head>
   <!-- Google Tag Manager -->
   <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-M3LJ8TJK"></script>
@@ -33,9 +33,9 @@
   <meta name="twitter:description" content="CacheDeep 快速開始：Base URL https://api.cachedeep.com/v1、公開模型 deepseek-v4.1-flash、kimi-k3.2-flash、Bearer sk-… 金鑰、快取命中計費說明、完整美元價目，以及 Deep 儲值（支付寶／Stripe）。" />
   <meta name="twitter:image" content="https://cachedeep.com/og.jpg?v=api103" />
   <link rel="icon" href="/favicon.svg?v=cd-b1" type="image/svg+xml" />
-  <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-01" />
+  <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-02" />
   <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
-  <link rel="stylesheet" href="/volt/cd-next.css?v=v7-01" />
+  <link rel="stylesheet" href="/volt/cd-next.css?v=v7-02" />
   <script>
     try {
       var t = localStorage.getItem("cachedeep-next-theme");
@@ -211,7 +211,7 @@
                       <code>deepseek-v4.1-flash</code>
                     </span>
                   </td>
-                  <td data-i18n="docs.models.ds.price">高峰 $0.15 / $0.003 / $0.60 · 離峰 $0.075 / $0.0015 / $0.30</td>
+                  <td data-i18n="docs.models.ds.price">高峰 $0.15 / $0 / $0.60 · 離峰 $0.075 / $0 / $0.30（0.5× 官方五折，快取永久 $0）</td>
                   <td data-i18n="docs.models.ds.caps">文字、圖像、串流、工具呼叫（後端自動路由）</td>
                   <td data-i18n="docs.models.ds.limits">依上游規格</td>
                   <td data-i18n="docs.models.ds.endpoint">OpenAI 相容 /v1（詳見 <a href="#cache">快取命中計費</a>）</td>
@@ -223,7 +223,7 @@
                       <code>kimi-k3.2-flash</code>
                     </span>
                   </td>
-                  <td data-i18n="docs.models.kimi.price">全日固定 $0.15 / $0.003 / $0.60</td>
+                  <td data-i18n="docs.models.kimi.price">全日固定 $0.15 / $0 / $0.60（快取永久 $0）</td>
                   <td data-i18n="docs.models.kimi.caps">文字、圖像、串流、工具呼叫</td>
                   <td data-i18n="docs.models.kimi.limits">232,000 / 32,000 tokens</td>
                   <td data-i18n="docs.models.kimi.endpoint">僅限 /v1/chat/completions；拒絕 json_schema（詳見 <a href="#kimi-pricing">Kimi 說明</a>）</td>
@@ -648,8 +648,8 @@ console.log(r.choices[0].message.content);</pre>
               <thead>
                 <tr>
                   <th scope="col" data-i18n="docs.cache.col.line">項目</th>
-                  <th scope="col" data-i18n="docs.cache.col.oursPeak">我們·高峰 / 1M</th>
-                  <th scope="col" data-i18n="docs.cache.col.oursOff">我們·離峰 / 1M</th>
+                  <th scope="col" data-i18n="docs.cache.col.oursPeak">我們·高峰 / 1M（0.5× 五折）</th>
+                  <th scope="col" data-i18n="docs.cache.col.oursOff">我們·離峰 / 1M（0.5× 五折）</th>
                   <th scope="col" data-i18n="docs.cache.col.peak">官方高峰 / 1M</th>
                   <th scope="col" data-i18n="docs.cache.col.off">官方離峰 / 1M</th>
                 </tr>
@@ -664,8 +664,8 @@ console.log(r.choices[0].message.content);</pre>
                 </tr>
                 <tr>
                   <td data-i18n="docs.cache.hit">輸入（快取命中）</td>
-                  <td class="is-ours" data-cd-price="ours.peak.hit">$0.003</td>
-                  <td class="is-ours" data-cd-price="ours.offpeak.hit">$0.0015</td>
+                  <td class="is-ours"><span data-cd-price="ours.peak.hit">$0</span> <span class="cd-free-tag" data-next-i18n="price.hitFreeTag">0× · 永久免費</span></td>
+                  <td class="is-ours"><span data-cd-price="ours.offpeak.hit">$0</span> <span class="cd-free-tag" data-next-i18n="price.hitFreeTag">0× · 永久免費</span></td>
                   <td class="is-muted" data-cd-price="peak.hit">$0.006</td>
                   <td class="is-muted" data-cd-price="official.offpeak.hit">$0.003</td>
                 </tr>
@@ -698,7 +698,7 @@ console.log(r.choices[0].message.content);</pre>
                   </tr>
                   <tr>
                     <td data-i18n="docs.cache.hit">輸入（快取命中）</td>
-                    <td class="is-ours" data-cd-price="kimi.hit">$0.003</td>
+                    <td class="is-ours"><span data-cd-price="kimi.hit">$0</span> <span class="cd-free-tag" data-next-i18n="price.hitFreeTag">0× · 永久免費</span></td>
                   </tr>
                   <tr>
                     <td data-i18n="docs.cache.out">輸出</td>
@@ -814,7 +814,7 @@ console.log(r.choices[0].message.content);</pre>
     <div class="cd-clock" aria-live="polite">
       <span class="cd-clock__dot is-offpeak" id="cdClockDot" aria-hidden="true"></span>
       <span id="cdClockTime">HKT --:--</span>
-      <span class="cd-clock__mode" id="cdClockMode">離峰 · 0.5× 官方</span>
+      <span class="cd-clock__mode" id="cdClockMode">離峰 · 0.5× 官方五折</span>
     </div>
   </div>
 
@@ -836,10 +836,10 @@ console.log(r.choices[0].message.content);</pre>
 
   <script type="module" src="/volt/site-announce.js?v=passes-01"></script>
   <script type="module" src="/volt/pricing-boot.js?v=passes-01"></script>
-  <script type="module" src="/volt/cd-next-shell.js?v=v7-01"></script>
+  <script type="module" src="/volt/cd-next-shell.js?v=v7-02"></script>
   <script type="module">
     import { getLang, t, onLangChange } from "/volt/i18n.js?v=passes-01";
-    import { copyToClipboard } from "/volt/cd-next-shell.js?v=v7-01";
+    import { copyToClipboard } from "/volt/cd-next-shell.js?v=v7-02";
 
     function applyDocsI18n(lang) {
       document.querySelectorAll("[data-i18n]").forEach((el) => {

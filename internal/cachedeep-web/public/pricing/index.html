@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant" data-brand="CacheDeep" data-stamp="v2-pricing-01" data-cd-theme="dark" data-cd-page="pricing" data-cd-lang-owner="next">
+<html lang="zh-Hant" data-brand="CacheDeep" data-stamp="v7-02" data-cd-theme="dark" data-cd-page="pricing" data-cd-lang-owner="next">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -13,8 +13,8 @@
   <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-M3LJ8TJK"></script>
   <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());</script>
 
-  <title>CacheDeep · 定價｜雙時段半價對照、Kimi 全日價與 Deep 儲值</title>
-  <meta name="description" content="deepseek-v4.1-flash 雙時段皆為官方一半價，快取命中單價低至 1/50。kimi-k3.2-flash 全日 $0.15/$0.003/$0.60（每 1M tokens）。Deep 儲值支援支付寶與 Stripe HKD。" />
+  <title>CacheDeep · 定價｜DeepSeek 0.5× 官方五折、快取命中永久 $0 與 Deep 儲值</title>
+  <meta name="description" content="deepseek-v4.1-flash 雙時段 0.5× 官方五折，兩款模型快取命中輸入永久 $0。kimi-k3.2-flash 全日 $0.15/$0/$0.60（每 1M tokens）。餘額不過期，支援支付寶與 Stripe HKD。" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="CacheDeep" />
   <meta property="og:title" content="CacheDeep · 定價｜官方一半價，快取命中再低" />
@@ -38,10 +38,10 @@
   }
   </script>
 
-  <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-01" />
+  <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-02" />
 
   <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
-  <link rel="stylesheet" href="/volt/cd-next.css?v=v7-01" />
+  <link rel="stylesheet" href="/volt/cd-next.css?v=v7-02" />
   <script>
     try {
       var t = localStorage.getItem("cachedeep-next-theme");
@@ -128,8 +128,8 @@
     <section class="cd-section cd-section--subhero">
       <div class="cd-wrap">
         <p class="cd-kicker" data-next-i18n="pricing.hero.kicker">PRICING &amp; DEEP PACKS</p>
-        <h1 class="cd-h1" style="margin-top:18px" data-next-i18n="pricing.hero.h1" data-next-mode="html">官方一半價，<strong>快取命中價格再低。</strong></h1>
-        <p class="cd-lead" style="margin-top:18px" data-next-i18n="pricing.hero.lead">兩款公開模型全項單價透明攤開，高峰與離峰逐欄對照。隨用隨扣、無月費與自動續費，實際扣費以控制台即時帳本為準。</p>
+        <h1 class="cd-h1" style="margin-top:18px" data-next-i18n="pricing.hero.h1" data-next-mode="html">0.5× 官方五折，<strong>快取命中永久 $0。</strong></h1>
+        <p class="cd-lead" style="margin-top:18px" data-next-i18n="pricing.hero.lead">兩款公開模型全項單價透明攤開：deepseek-v4.1-flash 雙時段五折，快取命中輸入永久免費不計費。隨用隨扣、無月費與自動續費。</p>
       </div>
     </section>
 
@@ -144,9 +144,9 @@
                   <tr>
                     <th scope="col" data-next-i18n="price.colItem">計費項目（每 1M tokens）</th>
                     <th scope="col" data-next-i18n="price.colOffOfficial">官方離峰</th>
-                    <th scope="col" data-win-col="off_peak"><span data-next-i18n="price.colOffOurs">CacheDeep 離峰</span> <span class="cd-save-tag" data-next-i18n="price.save50">官方半價</span></th>
+                    <th scope="col" data-win-col="off_peak"><span data-next-i18n="price.colOffOurs">CacheDeep 離峰</span> <span class="cd-save-tag" data-next-i18n="price.save50">0.5×（官方五折）</span></th>
                     <th scope="col" data-next-i18n="price.colPeakOfficial">官方高峰</th>
-                    <th scope="col" data-win-col="peak"><span data-next-i18n="price.colPeakOurs">CacheDeep 高峰</span> <span class="cd-save-tag" data-next-i18n="price.save50">官方半價</span></th>
+                    <th scope="col" data-win-col="peak"><span data-next-i18n="price.colPeakOurs">CacheDeep 高峰</span> <span class="cd-save-tag" data-next-i18n="price.save50">0.5×（官方五折）</span></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -160,9 +160,9 @@
                   <tr>
                     <th scope="row" data-next-i18n="price.rowHit">輸入 · 快取命中</th>
                     <td class="is-muted" data-cd-price="official.offpeak.hit">$0.003</td>
-                    <td class="is-ours" data-cd-price="ours.offpeak.hit">$0.0015</td>
+                    <td class="is-ours"><span data-cd-price="ours.offpeak.hit">$0</span> <span class="cd-free-tag" data-next-i18n="price.hitFreeTag">0× · 永久免費</span></td>
                     <td class="is-muted" data-cd-price="peak.hit">$0.006</td>
-                    <td class="is-ours" data-cd-price="ours.peak.hit">$0.003</td>
+                    <td class="is-ours"><span data-cd-price="ours.peak.hit">$0</span> <span class="cd-free-tag" data-next-i18n="price.hitFreeTag">0× · 永久免費</span></td>
                   </tr>
                   <tr>
                     <th scope="row" data-next-i18n="price.rowOut">輸出</th>
@@ -174,7 +174,7 @@
                 </tbody>
               </table>
             </div>
-            <p class="cd-table-note" data-next-i18n="price.dsNote" data-next-mode="html">高峰時段（UTC）：週一至週五 01:00–04:00、06:00–10:00（香港時間 09:00–12:00、14:00–18:00）；週末與中國內地法定假日全日離峰。詳見 <a href="/docs/#cache">快取與價目說明</a>。</p>
+            <p class="cd-table-note" data-next-i18n="price.dsNote" data-next-mode="html">高峰時段（UTC）：週一至週五 01:00–04:00、06:00–10:00（香港時間 09:00–12:00、14:00–18:00）；週末與中國內地法定假日全日離峰。快取命中輸入永久 $0 不計費。詳見 <a href="/docs/#cache">快取與價目說明</a>。</p>
 
             <h2 id="kimi-pricing" class="cd-mono" style="font-size:13px;letter-spacing:.1em;color:var(--accent);margin:40px 0 14px">kimi-k3.2-flash</h2>
             <div class="cd-table-wrap">
@@ -192,7 +192,7 @@
                   </tr>
                   <tr>
                     <th scope="row" data-next-i18n="price.rowHit">輸入 · 快取命中</th>
-                    <td class="is-ours" data-cd-price="kimi.hit">$0.003</td>
+                    <td class="is-ours"><span data-cd-price="kimi.hit">$0</span> <span class="cd-free-tag" data-next-i18n="price.hitFreeTag">0× · 永久免費</span></td>
                   </tr>
                   <tr>
                     <th scope="row" data-next-i18n="price.rowOut">輸出</th>
@@ -201,13 +201,13 @@
                 </tbody>
               </table>
             </div>
-            <p class="cd-table-note" data-next-i18n="price.kimiNote" data-next-mode="html">kimi-k3.2-flash 全日固定 $0.15 / $0.003 / $0.60（每 1M），無高峰與離峰波動。上下文 232K、單次輸出上限 32K；僅支援 /v1/chat/completions，拒絕 json_schema。詳見 <a href="/docs/#kimi-pricing">Kimi 價格說明</a>。</p>
+            <p class="cd-table-note" data-next-i18n="price.kimiNote" data-next-mode="html">kimi-k3.2-flash 全日固定 $0.15 / $0（永久免費）/ $0.60（每 1M），無高峰與離峰波動。上下文 232K、單次輸出上限 32K；僅支援 /v1/chat/completions，拒絕 json_schema。詳見 <a href="/docs/#kimi-pricing">Kimi 價格說明</a>。</p>
           </div>
 
           <div class="cd-calc">
             <div class="cd-calc__head">
               <h3 data-next-i18n="calc.title">工作流成本試算</h3>
-              <span id="calc-sub" data-next-i18n="calc.subDs" data-next-mode="html">USD<br />離峰標準檔</span>
+              <span id="calc-sub" data-next-i18n="calc.subDs" data-next-mode="html">USD · 0.5× 離峰<br />快取命中永久 $0</span>
             </div>
             <div class="cd-joined-tabs" role="group" aria-label="Estimator model" style="margin-bottom:0;width:100%">
               <button type="button" class="cd-joined-tab is-active" style="flex:1;padding-inline:10px" data-calc-model="deepseek-v4.1-flash" aria-pressed="true">deepseek-v4.1-flash</button>
@@ -235,11 +235,11 @@
               <input type="range" id="calc-output" min="1" max="20" step="1" value="2" />
             </div>
             <div class="cd-calc__result">
-              <div class="cd-calc__big" id="calc-total">$0.84<small>/ 估算</small></div>
-              <p class="cd-calc__compare" id="calc-compare" aria-live="polite"></p>
+              <div class="cd-calc__big" id="calc-total">$0.83<small>/ 估算 · ≈ 8.3 Deep</small></div>
+              <p class="cd-calc__compare" id="calc-compare" aria-live="polite">較官方離峰 $1.67 省下 $0.85（51%）</p>
               <p class="cd-calc__summary" id="calc-summary" aria-live="polite"></p>
             </div>
-            <p class="cd-table-note" id="calc-note" style="margin-top:0" data-next-i18n="calc.noteDs">預設按離峰價試算；高峰時段同樣維持官方一半價。實際扣費以控制台即時帳本為準。</p>
+            <p class="cd-table-note" id="calc-note" style="margin-top:0" data-next-i18n="calc.noteDs">預設按離峰價試算（快取命中輸入永久 $0）；高峰同樣維持 0.5× 官方五折。實際扣費以控制台即時帳本為準。</p>
             <p class="cd-table-note" style="margin-top:0" hidden data-feature-pending="usage-savings-proof" data-next-i18n="calc.pendingProof">登入控制台即可檢視每一筆呼叫「較官方已省下」累計金額。</p>
           </div>
         </div>
@@ -313,7 +313,7 @@
     <div class="cd-clock" aria-live="polite">
       <span class="cd-clock__dot is-offpeak" id="cdClockDot" aria-hidden="true"></span>
       <span id="cdClockTime">HKT --:--</span>
-      <span class="cd-clock__mode" id="cdClockMode">離峰 · 0.5× 官方</span>
+      <span class="cd-clock__mode" id="cdClockMode">離峰 · 0.5× 官方五折</span>
     </div>
   </div>
 
@@ -335,7 +335,7 @@
 
   <script type="module" src="/volt/site-announce.js?v=passes-01"></script>
   <script type="module" src="/volt/pricing-boot.js?v=passes-01"></script>
-  <script type="module" src="/volt/cd-next-shell.js?v=v7-01"></script>
-  <script type="module" src="/volt/cd-next-app.js?v=v7-01"></script>
+  <script type="module" src="/volt/cd-next-shell.js?v=v7-02"></script>
+  <script type="module" src="/volt/cd-next-app.js?v=v7-02"></script>
 </body>
 </html>

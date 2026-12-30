@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant" data-brand="CacheDeep" data-stamp="v6-status-01" data-cd-theme="dark" data-cd-page="status" data-cd-lang-owner="next">
+<html lang="zh-Hant" data-brand="CacheDeep" data-stamp="v7-02" data-cd-theme="dark" data-cd-page="status" data-cd-lang-owner="next">
   <head>
     <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-M3LJ8TJK"></script>
     <script>
@@ -28,9 +28,9 @@
     <meta name="twitter:description" content="即時健康檢查、近 90 日可用性與公開價格。" />
     <meta name="twitter:image" content="https://cachedeep.com/og.jpg?v=api103" />
     <link rel="icon" href="/favicon.svg?v=cd-b1" type="image/svg+xml" />
-    <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-01" />
+    <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-02" />
     <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
-    <link rel="stylesheet" href="/volt/cd-next.css?v=v7-01" />
+    <link rel="stylesheet" href="/volt/cd-next.css?v=v7-02" />
     <script>
       try {
         var t = localStorage.getItem("cachedeep-next-theme");
@@ -40,8 +40,8 @@
     <script type="module" src="/volt/site-announce.js?v=passes-01"></script>
     <script type="module" src="/volt/pricing-boot.js?v=passes-01"></script>
     <script type="module" src="/volt/status-page.js?v=od-status-02"></script>
-    <script type="module" src="/volt/cd-next-shell.js?v=v7-01"></script>
-    <script type="module" src="/volt/cd-next-app.js?v=v7-01"></script>
+    <script type="module" src="/volt/cd-next-shell.js?v=v7-02"></script>
+    <script type="module" src="/volt/cd-next-app.js?v=v7-02"></script>
   </head>
   <body class="cd-next cd-status">
     <a class="cd-skip" href="#main" data-next-i18n="nav.skip">跳至主要內容</a>
@@ -161,9 +161,9 @@
             </ul>
             <p class="cd-status_empty" id="emptyNote" hidden data-i18n="status.empty">暫無歷史；檢查後開始記錄。</p>
             <div class="cd-status-specs">
-              <span><span data-next-i18n="status.spec.offpeak">離峰 / 1M：</span><strong data-cd-price="ours.offpeak.miss">$0.075</strong> / <strong data-cd-price="ours.offpeak.hit">$0.0015</strong> / <strong data-cd-price="ours.offpeak.out">$0.30</strong></span>
-              <span><span data-next-i18n="status.spec.peak">高峰 / 1M：</span><strong data-cd-price="ours.peak.miss">$0.15</strong> / <strong data-cd-price="ours.peak.hit">$0.003</strong> / <strong data-cd-price="ours.peak.out">$0.60</strong></span>
-              <span data-next-i18n="status.spec.dsExtra">雙時段官方半價 · 24H 長串流保活</span>
+              <span><span data-next-i18n="status.spec.offpeak">離峰 / 1M：</span><strong data-cd-price="ours.offpeak.miss">$0.075</strong> / <strong data-cd-price="ours.offpeak.hit">$0</strong> / <strong data-cd-price="ours.offpeak.out">$0.30</strong></span>
+              <span><span data-next-i18n="status.spec.peak">高峰 / 1M：</span><strong data-cd-price="ours.peak.miss">$0.15</strong> / <strong data-cd-price="ours.peak.hit">$0</strong> / <strong data-cd-price="ours.peak.out">$0.60</strong></span>
+              <span data-next-i18n="status.spec.dsExtra">雙時段 0.5× 官方五折 · 快取命中永久 $0</span>
               <a href="/docs/#models" data-next-i18n="status.spec.dsLink">模型規格 →</a>
             </div>
           </div>
@@ -193,7 +193,7 @@
             </ul>
             <p class="cd-status_empty" id="kimiEmptyNote" hidden data-i18n="status.empty">暫無歷史；檢查後開始記錄。</p>
             <div class="cd-status-specs">
-              <span><span data-next-i18n="status.spec.kimiFlat">全日固定 / 1M：</span><strong data-cd-price="kimi.miss">$0.15</strong> / <strong data-cd-price="kimi.hit">$0.003</strong> / <strong data-cd-price="kimi.out">$0.60</strong></span>
+              <span><span data-next-i18n="status.spec.kimiFlat">全日固定 / 1M：</span><strong data-cd-price="kimi.miss">$0.15</strong> / <strong data-cd-price="kimi.hit">$0</strong> / <strong data-cd-price="kimi.out">$0.60</strong></span>
               <span data-next-i18n="status.spec.kimiExtra">232K 上下文 · 32K 輸出 · 僅 /v1/chat/completions</span>
               <a href="/docs/#kimi-pricing" data-next-i18n="status.spec.kimiLink">Kimi 限制與價目 →</a>
             </div>
@@ -220,7 +220,7 @@
             </div>
             <div class="cd-status-card" style="margin:0">
               <p class="cd-kicker" style="margin-bottom:10px">REALTIME PROBES</p>
-              <p class="cd-lead" style="font-size:15px" data-next-i18n="status.fo.body">本頁顯示最近一次真實上游探測與近 90 日可用性紀錄；可隨時按「立即檢查」取得最新延遲與回應狀態。</p>
+              <p class="cd-lead" style="font-size:15px" data-next-i18n="status.fo.body">本頁顯示兩款獨立模型的最近一次真實上游探測與近 90 日可用性紀錄；可隨時點擊「立即檢查」獲取最新延遲與回應狀態。</p>
               <div class="cd-status-actions" style="margin-top:14px">
                 <a class="cd-text-link cd-mono" style="font-size:12px" href="/pricing/" data-next-i18n="status.fo.pricing">查看完整定價 →</a>
                 <a class="cd-text-link cd-mono" style="font-size:12px" href="/docs/" data-next-i18n="status.fo.docs">快速開始文件 →</a>
@@ -233,7 +233,7 @@
       <section class="cd-section" id="cd-status-entity" aria-label="CacheDeep 實體資訊">
         <div class="cd-wrap">
           <h2 class="cd-h2" style="font-size:1.75rem;margin-bottom:14px" data-i18n="status.entity.title">關於本服務</h2>
-          <p class="cd-lead" data-i18n="status.entity.body">CacheDeep 提供 OpenAI 相容閘道。公開模型 deepseek-v4.1-flash 與 kimi-k3.2-flash；Base URL https://api.cachedeep.com/v1。官方一半價，快取命中另列。本頁僅供健康檢查與近 90 日可用性摘要。</p>
+          <p class="cd-lead" data-i18n="status.entity.body">CacheDeep 提供 OpenAI 相容閘道。公開模型 deepseek-v4.1-flash 與 kimi-k3.2-flash；Base URL https://api.cachedeep.com/v1。DeepSeek 0.5× 官方五折，快取命中輸入永久 $0。本頁僅供健康檢查與近 90 日可用性摘要。</p>
         </div>
       </section>
     </main>

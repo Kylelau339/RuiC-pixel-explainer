@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant" data-brand="CacheDeep" data-cd-theme="dark" data-stamp="v7-console-01">
+<html lang="zh-Hant" data-brand="CacheDeep" data-cd-theme="dark" data-stamp="v7-03">
   <head><!-- Google Tag Manager -->
 <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-M3LJ8TJK"></script>
 <script>
@@ -31,18 +31,22 @@
     <meta name="twitter:description" content="CacheDeep 控制台：OpenAI 相容 Base URL https://api.cachedeep.com/v1，公開模型 deepseek-v4.1-flash、kimi-k3.2-flash。" />
     <meta name="twitter:image" content="https://cachedeep.com/og.jpg?v=api103" />
     <link rel="icon" href="/favicon.svg?v=cd-b1" type="image/svg+xml" />
-    <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-01" />
-    <link rel="stylesheet" href="/volt/overlay.css?v=api154-console-limited" />
+    <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-02" />
+    <link rel="stylesheet" href="/volt/overlay.css?v=v7-02" />
     <link rel="stylesheet" href="/volt/console.css?v=api224" />
     <link rel="stylesheet" href="/volt/od-console.css?v=api224" />
     <link rel="stylesheet" href="/volt/site-announce.css?v=api141-02" />
-    <link rel="stylesheet" href="/volt/pass-cards.css?v=v7-01" />
-    <link rel="stylesheet" href="/volt/cd-next.css?v=v7-01" />
-    <link rel="stylesheet" href="/volt/console-v6.css?v=v7-01" />
+    <link rel="stylesheet" href="/volt/pass-cards.css?v=v7-02" />
+    <link rel="stylesheet" href="/volt/cd-next.css?v=v7-02" />
+    <link rel="stylesheet" href="/volt/console-v6.css?v=v7-03" />
     <script>
       try {
+        document.documentElement.removeAttribute("hidden");
         var t = localStorage.getItem("cachedeep-next-theme");
         if (t === "light" || t === "dark") document.documentElement.setAttribute("data-cd-theme", t);
+        document.addEventListener("DOMContentLoaded", function () {
+          document.documentElement.removeAttribute("hidden");
+        });
       } catch (e) {}
     </script>
     <style>
@@ -391,11 +395,11 @@
         body.cd-console-v6 .cd-rail-ext { display: none; }
       }
     </style>
-    <script type="module" src="/volt/overlay.js?v=passes-01"></script>
+    <script type="module" src="/volt/overlay.js?v=v7-02"></script>
     <script type="module" src="/volt/inbox-badge.js?v=no-lna-01"></script>
     <script type="module" src="/volt/site-announce.js?v=passes-01"></script>
     <script type="module" src="/volt/copy-blocks.js?v=api141-02"></script>
-    <script type="module" src="/volt/console-app.js?v=v7-01"></script>
+    <script type="module" src="/volt/console-app.js?v=v7-02"></script>
   </head>
   <body class="volt-page cd-console cd-console-v6"><!-- Google Tag Manager (noscript) -->
 <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-M3LJ8TJK" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
@@ -422,8 +426,8 @@
         </div>
 
         <div class="cd-c-topbar_right">
-          <a class="cd-badge cd-badge--accent" id="consoleHitFreeBadge" href="/docs/#cache" hidden aria-hidden="true">
-            <span data-i18n="console.nav.cacheHitFree">限時緩存命中全免費</span>
+          <a class="cd-badge cd-badge--ok" id="consoleHitFreeBadge" href="/docs/#cache">
+            <span>快取命中永久 $0</span>
           </a>
           <span id="checkinHeaderPill"></span>
           <div class="cd-lang-switch" role="group" aria-label="Language">
@@ -449,8 +453,8 @@
       <div style="min-width:0">
         <!-- Promo band from /api/site-config -->
         <aside class="cd-promo-band" data-cd-promo-band hidden aria-live="polite">
-          <span class="cd-promo-band_badge" data-cd-promo-band-badge>命中完全不計費</span>
-          <p class="cd-promo-band_line" data-cd-promo-band-line></p>
+          <span class="cd-promo-band_badge" data-cd-promo-band-badge>命中完全不計費（永久）</span>
+          <p class="cd-promo-band_line" data-cd-promo-band-line>永久政策：快取命中輸入 $0 不計費；未命中輸入與輸出按 0.5×（官方五折）計價。</p>
         </aside>
 
         <header class="cd-console_hero" id="consoleHero">
@@ -472,9 +476,9 @@
               <div class="cd-auth_promo_mark" aria-hidden="true">
                 <span class="cd-od-mark cd-od-mark--promo" style="color:var(--accent)">C</span>
               </div>
-              <p class="cd-auth_promo_kicker" data-promo-kicker>模型</p>
-              <h2 class="cd-auth_promo_title" data-promo-title>DeepSeek 與 Kimi Flash 模型</h2>
-              <p class="cd-auth_promo_body" data-promo-body>OpenAI 相容 /v1。註冊贈 1 Deep 免費試用，無需綁卡。</p>
+              <p class="cd-auth_promo_kicker" data-promo-kicker>永久政策</p>
+              <h2 class="cd-auth_promo_title" data-promo-title>命中完全不計費（永久）</h2>
+              <p class="cd-auth_promo_body" data-promo-body>永久政策：快取命中輸入 $0 不計費；未命中輸入與輸出按 0.5×（官方五折）計價。</p>
               <div class="cd-auth_promo_dots" aria-hidden="true">
                 <span data-promo-dot class="is-active"></span>
                 <span data-promo-dot></span>
@@ -886,13 +890,13 @@
                         <tbody>
                           <tr>
                             <td><code class="cd-mono-num">deepseek-v4.1-flash</code></td>
-                            <td class="cd-mono-num">高峰 $0.15/$0.003/$0.60<br />離峰 $0.075/$0.0015/$0.30</td>
-                            <td>約官方半價 · 文字/圖像/工具</td>
+                            <td class="cd-mono-num">高峰 $0.15 / $0 / $0.60 <span class="cd-badge cd-badge--accent">0.5×</span><br />離峰 $0.075 / $0 / $0.30 <span class="cd-badge cd-badge--accent">0.5×</span></td>
+                            <td>0.5×（官方五折） · 快取命中輸入永久 $0（0×） · 獨立旗艦模型</td>
                           </tr>
                           <tr>
                             <td><code class="cd-mono-num">kimi-k3.2-flash</code></td>
-                            <td class="cd-mono-num">全日固定 $0.15/$0.003/$0.60</td>
-                            <td>232K/32K · 僅 <code>/v1/chat/completions</code> · 拒絕 <code>json_schema</code></td>
+                            <td class="cd-mono-num">全日固定 $0.15 / $0 / $0.60 <span class="cd-badge cd-badge--ok">命中 $0</span></td>
+                            <td>快取命中輸入永久 $0（0×） · 232K/32K · 僅 <code>/v1/chat/completions</code> · 拒絕 <code>json_schema</code></td>
                           </tr>
                           <tr>
                             <td><span class="cd-badge cd-badge--down">不支援</span></td>
@@ -918,13 +922,13 @@
                         <tbody>
                           <tr>
                             <td><span class="cd-badge cd-badge--ok">免費贈送</span></td>
-                            <td>註冊試用 / 每日簽到 / 邀請達標</td>
-                            <td>不可提現、不可退費；限時命中免計僅活動期間適用。</td>
+                            <td>註冊試用 / 每日簽到 / 邀請達標 / 快取命中輸入（永久 $0，0×）</td>
+                            <td>試用與簽到獎勵不可提現、不可退費；兩款模型快取命中輸入皆永久不計費。</td>
                           </tr>
                           <tr>
                             <td><span class="cd-badge cd-badge--accent">付費扣額</span></td>
-                            <td>未命中輸入 / 輸出 / 表列命中輸入</td>
-                            <td><code>1 Deep = $0.10</code>（參考 <code>0.67 CNY = 1 Deep</code>）；餘額永久不過期。</td>
+                            <td>未命中輸入 / 輸出</td>
+                            <td>DeepSeek 為官方 0.5×（五折）；<code>1 Deep = $0.10</code>（參考 <code>0.67 CNY = 1 Deep</code>）；餘額永久不過期。</td>
                           </tr>
                           <tr>
                             <td><span class="cd-badge">儲值通道</span></td>
@@ -1380,16 +1384,10 @@
 
     <script>
       (function () {
+        // Permanent $0 cache hits: keep badge visible and clear any accidental hidden attr on <html>
+        document.documentElement.removeAttribute('hidden');
         var el = document.getElementById('consoleHitFreeBadge');
-        if (!el) return;
-        function hide() { el.hidden = true; el.setAttribute('aria-hidden', 'true'); }
-        function show() { el.hidden = false; el.setAttribute('aria-hidden', 'false'); }
-        function fromCfg(cfg) { if (cfg && cfg.promo && cfg.promo.cacheHitFree) show(); else hide(); }
-        fetch('/api/site-config', { headers: { Accept: 'application/json' }, cache: 'no-cache', credentials: 'same-origin' })
-          .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
-          .then(fromCfg)
-          .catch(hide);
-        document.addEventListener('cd:site-config', function (ev) { if (ev && ev.detail) fromCfg(ev.detail); });
+        if (el) { el.hidden = false; el.removeAttribute('aria-hidden'); }
       })();
     </script>
   </body>

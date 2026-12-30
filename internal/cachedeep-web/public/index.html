@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant" data-brand="CacheDeep" data-stamp="v7-01" data-cd-theme="dark" data-cd-page="home" data-cd-lang-owner="next">
+<html lang="zh-Hant" data-brand="CacheDeep" data-stamp="v7-02" data-cd-theme="dark" data-cd-page="home" data-cd-lang-owner="next">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -12,18 +12,18 @@
   <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-M3LJ8TJK"></script>
   <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());</script>
 
-  <title>CacheDeep — DeepSeek 雙時段半價 API 閘道｜內建 Kimi 容災與快取獨立計費</title>
-  <meta name="description" content="換一行 Base URL 即接入兩款主力模型：deepseek-v4.1-flash 雙時段官方半價（離峰 $0.075/$0.0015/$0.30），kimi-k3.2-flash 全日固定 $0.15/$0.003/$0.60（232K 上下文）。快取命中 1/50 單價、跨模型最後容災，註冊免綁卡送 1 Deep。" />
+  <title>CacheDeep — DeepSeek 0.5× 官方五折 API 閘道｜快取命中永久 $0 免費</title>
+  <meta name="description" content="換一行 Base URL 即接入兩款獨立主力模型：deepseek-v4.1-flash 雙時段 0.5× 官方五折（離峰 $0.075/$0/$0.30），kimi-k3.2-flash 全日固定 $0.15/$0/$0.60（232K 上下文）。快取命中輸入永久 $0 不計費，香港邊緣直連與 24H 長串流保活，註冊免綁卡送 1 Deep。" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="CacheDeep" />
-  <meta property="og:title" content="CacheDeep — DeepSeek 雙時段半價 API 閘道｜內建 Kimi 容災與快取獨立計費" />
-  <meta property="og:description" content="單一 OpenAI 相容端點 https://api.cachedeep.com/v1，同時接通 deepseek-v4.1-flash 與 kimi-k3.2-flash，註冊免綁卡送 1 Deep。" />
+  <meta property="og:title" content="CacheDeep — DeepSeek 0.5× 官方五折 API 閘道｜快取命中永久 $0 免費" />
+  <meta property="og:description" content="單一 OpenAI 相容端點 https://api.cachedeep.com/v1，接入 deepseek-v4.1-flash 與 kimi-k3.2-flash，快取命中輸入永久 $0，註冊免綁卡送 1 Deep。" />
   <meta property="og:url" content="https://cachedeep.com/" />
   <meta property="og:image" content="https://cachedeep.com/og.jpg?v=api103" />
   <meta property="og:locale" content="zh_Hant" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="CacheDeep — deepseek-v4.1-flash 與 kimi-k3.2-flash API 閘道" />
-  <meta name="twitter:description" content="OpenAI 相容 API 閘道，雙時段半價、快取獨立計費、跨模型最後容災，餘額不過期。" />
+  <meta name="twitter:description" content="OpenAI 相容 API 閘道，DeepSeek 雙時段 0.5× 官方五折，兩款模型快取命中永久 $0，餘額不過期。" />
   <meta name="twitter:image" content="https://cachedeep.com/og.jpg?v=api103" />
 
   <script type="application/ld+json">
@@ -34,7 +34,7 @@
         "@type": "WebSite",
         "name": "CacheDeep",
         "url": "https://cachedeep.com/",
-        "description": "OpenAI 相容 API 閘道，公開模型 deepseek-v4.1-flash 與 kimi-k3.2-flash。"
+        "description": "OpenAI 相容 API 閘道，公開模型 deepseek-v4.1-flash 與 kimi-k3.2-flash，快取命中輸入永久 $0。"
       },
       {
         "@type": "Service",
@@ -54,10 +54,9 @@
   }
   </script>
 
-  <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-01" />
-
+  <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-02" />
   <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
-  <link rel="stylesheet" href="/volt/cd-next.css?v=v7-01" />
+  <link rel="stylesheet" href="/volt/cd-next.css?v=v7-02" />
   <script>
     try {
       var t = localStorage.getItem("cachedeep-next-theme");
@@ -156,7 +155,7 @@
   </div>
 
   <main id="main">
-    <!-- CINEMA STAGE 1 (Lenis + GSAP Pin): 01 Hero -> 02 Public Models Glide -->
+    <!-- CINEMA STAGE 1 (Lenis + GSAP Pin #1): 01 Hero -> 02 Public Models Glide -->
     <div class="cd-cinema-stage" id="cdStageHeroModels">
       <div class="cd-stage-layer cd-stage-layer--hero">
         <section class="cd-section" id="top">
@@ -167,7 +166,7 @@
                 <span class="cd-caret" aria-hidden="true"></span>
               </p>
               <h1 class="cd-h1 cd-enter cd-enter-d1" data-next-i18n="hero.h1" data-next-mode="html">
-                <strong><span class="cd-nw">DeepSeek API 成本減半，</span></strong><span class="cd-nw">雙模型容災與快取帳單一次到位。</span>
+                <strong><span class="cd-nw">DeepSeek 0.5× 官方五折，</span></strong><span class="cd-nw">快取命中輸入永久 $0 免費。</span>
               </h1>
               <p class="cd-hero-spec cd-enter cd-enter-d2" data-next-i18n="hero.lead">
                 只換一行 Base URL（https://api.cachedeep.com/v1），無縫沿用 OpenAI SDK 與 Cursor、Cline、OpenCode。註冊免綁卡送 1 Deep，離峰純輸入最高可跑約 133 萬 tokens。
@@ -182,7 +181,7 @@
                 </a>
               </div>
               <div class="cd-hero-facts cd-enter cd-enter-d3" aria-label="Key highlights">
-                <span><i aria-hidden="true"></i><span data-next-i18n="hero.fact1">離峰 $0.075 / $0.0015 / $0.30（每 1M）</span></span>
+                <span><i aria-hidden="true"></i><span data-next-i18n="hero.fact1">離峰 $0.075 / $0（永久免費）/ $0.30（每 1M）</span></span>
                 <span><i aria-hidden="true"></i><span data-next-i18n="hero.fact2">支付寶 / Stripe / 微信支付儲值</span></span>
                 <span><i aria-hidden="true"></i><span data-next-i18n="hero.fact3">隨用隨扣、餘額不過期</span></span>
               </div>
@@ -209,10 +208,10 @@
               <div>
                 <div class="cd-sec-meta" style="margin-bottom:12px">
                   <span data-next-i18n="models.metaLeft">公開模型 / Models</span>
-                  <span class="cd-sec-meta__idx" data-next-i18n="models.metaRight">02 / 07</span>
+                  <span class="cd-sec-meta__idx" data-next-i18n="models.metaRight">02 / 08</span>
                 </div>
-                <h2 class="cd-h2" data-next-i18n="models.h2" data-next-mode="html">兩款主力模型，<strong>價格、能力與限制一次攤開。</strong></h2>
-                <p class="cd-lead" style="margin-top:12px" data-next-i18n="models.lead">公開端點僅提供以下兩個標準模型名稱，所有能力與相容限制提前載明，避免接入時踩坑。</p>
+                <h2 class="cd-h2" data-next-i18n="models.h2" data-next-mode="html">兩款獨立主力模型，<strong>價格、能力與限制一次攤開。</strong></h2>
+                <p class="cd-lead" style="margin-top:12px" data-next-i18n="models.lead">公開端點提供以下兩個獨立標準模型名稱，所有能力與相容限制提前載明，互不混用、避免接入時踩坑。</p>
               </div>
               <a class="cd-btn cd-btn--ghost cd-btn--tilt" href="/docs/#models">
                 <span data-next-i18n="models.viewAll">完整模型規格</span>
@@ -228,15 +227,15 @@
                       <span class="cd-model-emblem"><img src="/media/frontend/logo-deepseek.svg" alt="DeepSeek" width="28" height="28" /></span>
                       <h3>deepseek-v4.1-flash</h3>
                     </div>
-                    <span class="cd-model-card__badge" data-next-i18n="models.m1.badge">雙時段官方半價</span>
+                    <span class="cd-model-card__badge" data-next-i18n="models.m1.badge">0.5× 官方五折</span>
                   </div>
                   <div class="cd-drop-card__price"><span data-cd-price="ours.offpeak.miss">$0.075</span><small>/ 1M IN · OFF-PEAK</small></div>
-                  <p data-next-i18n="models.m1.desc">日常開發、編碼代理與圖像理解首選。高峰（$0.15 / $0.003 / $0.60）與離峰（$0.075 / $0.0015 / $0.30）均約官方一半價，並支援串流與工具呼叫。</p>
+                  <p data-next-i18n="models.m1.desc">日常開發、編碼代理與圖像理解首選。高峰（$0.15 / $0 / $0.60）與離峰（$0.075 / $0 / $0.30）均為 0.5× 官方五折，快取命中永久 $0，支援串流與工具呼叫。</p>
                   <ul class="cd-spec-list">
-                    <li><span data-next-i18n="models.m1.s1k">離峰每 1M</span><strong><span data-cd-price="ours.offpeak.miss">$0.075</span> / <span data-cd-price="ours.offpeak.hit">$0.0015</span> / <span data-cd-price="ours.offpeak.out">$0.30</span></strong></li>
-                    <li><span data-next-i18n="models.m1.s2k">高峰每 1M</span><strong><span data-cd-price="ours.peak.miss">$0.15</span> / <span data-cd-price="ours.peak.hit">$0.003</span> / <span data-cd-price="ours.peak.out">$0.60</span></strong></li>
+                    <li><span data-next-i18n="models.m1.s1k">離峰每 1M</span><strong><span data-cd-price="ours.offpeak.miss">$0.075</span> / <span data-cd-price="ours.offpeak.hit">$0</span> / <span data-cd-price="ours.offpeak.out">$0.30</span></strong></li>
+                    <li><span data-next-i18n="models.m1.s2k">高峰每 1M</span><strong><span data-cd-price="ours.peak.miss">$0.15</span> / <span data-cd-price="ours.peak.hit">$0</span> / <span data-cd-price="ours.peak.out">$0.60</span></strong></li>
                     <li><span data-next-i18n="models.m1.s3k">支援能力</span><strong data-next-i18n="models.m1.s3v">文字 / 圖像 / 串流 / 工具</strong></li>
-                    <li><span data-next-i18n="models.m1.s4k">容災防線</span><strong data-next-i18n="models.m1.s4v">異常時支援 Kimi 最後容災</strong></li>
+                    <li><span data-next-i18n="models.m1.s4k">穩定運作</span><strong data-next-i18n="models.m1.s4v">獨立健康監測與隔離保護</strong></li>
                   </ul>
                   <div class="cd-drop-card__foot">
                     <a class="cd-text-link" href="/status/" data-next-i18n="models.m1.l2">即時狀態</a>
@@ -253,9 +252,9 @@
                     <span class="cd-model-card__badge" data-next-i18n="models.m2.badge">232K 全日固定價</span>
                   </div>
                   <div class="cd-drop-card__price"><span data-cd-price="kimi.miss">$0.15</span><small>/ 1M IN · ALL DAY</small></div>
-                  <p data-next-i18n="models.m2.desc">不區分高峰離峰，尖峰時段與 DeepSeek 高峰同價且無時段浮動。適合長文件分析、多步驟代理及跨模型備援；快取命中 $0.003、輸出 $0.60。</p>
+                  <p data-next-i18n="models.m2.desc">不區分高峰離峰，尖峰時段與 DeepSeek 高峰同價且無時段浮動。適合長文件分析與多步驟代理；快取命中永久 $0、輸出 $0.60。</p>
                   <ul class="cd-spec-list">
-                    <li><span data-next-i18n="models.m2.s1k">全日每 1M</span><strong><span data-cd-price="kimi.miss">$0.15</span> / <span data-cd-price="kimi.hit">$0.003</span> / <span data-cd-price="kimi.out">$0.60</span></strong></li>
+                    <li><span data-next-i18n="models.m2.s1k">全日每 1M</span><strong><span data-cd-price="kimi.miss">$0.15</span> / <span data-cd-price="kimi.hit">$0</span> / <span data-cd-price="kimi.out">$0.60</span></strong></li>
                     <li><span data-next-i18n="models.m2.s2k">上下文 / 輸出上限</span><strong data-next-i18n="models.m2.s2v">232K / 32K tokens</strong></li>
                     <li><span data-next-i18n="models.m2.s3k">端點限制</span><strong data-next-i18n="models.m2.s3v">僅 /v1/chat/completions</strong></li>
                     <li><span data-next-i18n="models.m2.s4k">參數說明</span><strong data-next-i18n="models.m2.s4v">拒絕 json_schema</strong></li>
@@ -296,11 +295,11 @@
       <div class="cd-wrap">
         <div class="cd-sec-meta">
           <span data-next-i18n="price.metaLeft">定價與試算 / Pricing</span>
-          <span class="cd-sec-meta__idx" data-next-i18n="price.metaRight">03 / 07</span>
+          <span class="cd-sec-meta__idx" data-next-i18n="price.metaRight">03 / 08</span>
         </div>
 
-        <h2 class="cd-h2" data-next-i18n="price.h2" data-next-mode="html">與官方同欄對照，<strong>先算清楚省多少再儲值。</strong></h2>
-        <p class="cd-lead" style="margin:14px 0 28px" data-next-i18n="price.lead">所有單價均以美元每 1M tokens 計費，快取命中獨立列帳。目前生效時段由公開價格介面即時同步，無隱藏月費或自動扣款。</p>
+        <h2 class="cd-h2" data-next-i18n="price.h2" data-next-mode="html">與官方同欄對照，<strong>五折計價、快取命中永久 $0。</strong></h2>
+        <p class="cd-lead" style="margin:14px 0 28px" data-next-i18n="price.lead">所有單價均以美元每 1M tokens 計費：deepseek-v4.1-flash 雙時段均為 0.5×（官方五折），兩款模型快取命中輸入永久 $0 不計費。無隱藏月費或自動扣款。</p>
 
         <div class="cd-joined-tabs" role="tablist" aria-label="Pricing tables">
           <button class="cd-joined-tab cd-price-tab is-active" role="tab" type="button" id="pr-tab-ds" aria-controls="pr-panel-ds" aria-selected="true" data-next-i18n="price.tabDs">deepseek-v4.1-flash</button>
@@ -317,9 +316,9 @@
                     <tr>
                       <th scope="col" data-next-i18n="price.colItem">計費項目（每 1M tokens）</th>
                       <th scope="col" data-next-i18n="price.colOffOfficial">官方離峰</th>
-                      <th scope="col" data-win-col="off_peak"><span data-next-i18n="price.colOffOurs">CacheDeep 離峰</span> <span class="cd-save-tag" data-next-i18n="price.save50">官方半價</span></th>
+                      <th scope="col" data-win-col="off_peak"><span data-next-i18n="price.colOffOurs">CacheDeep 離峰</span> <span class="cd-save-tag" data-next-i18n="price.save50">0.5×（官方五折）</span></th>
                       <th scope="col" data-next-i18n="price.colPeakOfficial">官方高峰</th>
-                      <th scope="col" data-win-col="peak"><span data-next-i18n="price.colPeakOurs">CacheDeep 高峰</span> <span class="cd-save-tag" data-next-i18n="price.save50">官方半價</span></th>
+                      <th scope="col" data-win-col="peak"><span data-next-i18n="price.colPeakOurs">CacheDeep 高峰</span> <span class="cd-save-tag" data-next-i18n="price.save50">0.5×（官方五折）</span></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -333,9 +332,9 @@
                     <tr>
                       <th scope="row" data-next-i18n="price.rowHit">輸入 · 快取命中</th>
                       <td class="is-muted" data-cd-price="official.offpeak.hit">$0.003</td>
-                      <td class="is-ours" data-cd-price="ours.offpeak.hit">$0.0015</td>
+                      <td class="is-ours"><span data-cd-price="ours.offpeak.hit">$0</span> <span class="cd-free-tag" data-next-i18n="price.hitFreeTag">0× · 永久免費</span></td>
                       <td class="is-muted" data-cd-price="peak.hit">$0.006</td>
-                      <td class="is-ours" data-cd-price="ours.peak.hit">$0.003</td>
+                      <td class="is-ours"><span data-cd-price="ours.peak.hit">$0</span> <span class="cd-free-tag" data-next-i18n="price.hitFreeTag">0× · 永久免費</span></td>
                     </tr>
                     <tr>
                       <th scope="row" data-next-i18n="price.rowOut">輸出</th>
@@ -347,7 +346,7 @@
                   </tbody>
                 </table>
               </div>
-              <p class="cd-table-note" data-next-i18n="price.dsNote" data-next-mode="html">高峰時段（UTC）：週一至週五 01:00–04:00、06:00–10:00（香港時間 09:00–12:00、14:00–18:00）；週末與中國內地法定假日全日離峰。詳見 <a href="/docs/#cache">快取與價目說明</a>。</p>
+              <p class="cd-table-note" data-next-i18n="price.dsNote" data-next-mode="html">高峰時段（UTC）：週一至週五 01:00–04:00、06:00–10:00（香港時間 09:00–12:00、14:00–18:00）；週末與中國內地法定假日全日離峰。快取命中輸入永久 $0 不計費。詳見 <a href="/docs/#cache">快取與價目說明</a>。</p>
             </div>
 
             <div id="pr-panel-kimi" role="tabpanel" aria-labelledby="pr-tab-kimi" hidden>
@@ -361,12 +360,12 @@
                   </thead>
                   <tbody>
                     <tr><th scope="row" data-next-i18n="price.rowMiss">輸入 · 未命中</th><td class="is-ours" data-cd-price="kimi.miss">$0.15</td></tr>
-                    <tr><th scope="row" data-next-i18n="price.rowHit">輸入 · 快取命中</th><td class="is-ours" data-cd-price="kimi.hit">$0.003</td></tr>
+                    <tr><th scope="row" data-next-i18n="price.rowHit">輸入 · 快取命中</th><td class="is-ours"><span data-cd-price="kimi.hit">$0</span> <span class="cd-free-tag" data-next-i18n="price.hitFreeTag">0× · 永久免費</span></td></tr>
                     <tr><th scope="row" data-next-i18n="price.rowOut">輸出</th><td class="is-ours" data-cd-price="kimi.out">$0.60</td></tr>
                   </tbody>
                 </table>
               </div>
-              <p class="cd-table-note" data-next-i18n="price.kimiNote" data-next-mode="html">kimi-k3.2-flash 全日固定 $0.15 / $0.003 / $0.60（每 1M），無高峰與離峰波動。上下文 232K、單次輸出上限 32K；僅支援 /v1/chat/completions，拒絕 json_schema。詳見 <a href="/docs/#kimi-pricing">Kimi 價格說明</a>。</p>
+              <p class="cd-table-note" data-next-i18n="price.kimiNote" data-next-mode="html">kimi-k3.2-flash 全日固定 $0.15 / $0（永久免費）/ $0.60（每 1M），無高峰與離峰波動。上下文 232K、單次輸出上限 32K；僅支援 /v1/chat/completions，拒絕 json_schema。詳見 <a href="/docs/#kimi-pricing">Kimi 價格說明</a>。</p>
             </div>
 
             <div id="pr-panel-packs" role="tabpanel" aria-labelledby="pr-tab-packs" hidden>
@@ -393,7 +392,7 @@
           <div class="cd-calc">
             <div class="cd-calc__head">
               <h3 data-next-i18n="calc.title">工作流成本試算</h3>
-              <span id="calc-sub" data-next-i18n="calc.subDs" data-next-mode="html">USD<br />離峰標準檔</span>
+              <span id="calc-sub" data-next-i18n="calc.subDs" data-next-mode="html">USD · 0.5× 離峰<br />快取命中永久 $0</span>
             </div>
             <div class="cd-joined-tabs" role="group" aria-label="Estimator model" style="margin-bottom:0;width:100%">
               <button type="button" class="cd-joined-tab is-active" style="flex:1;padding-inline:10px" data-calc-model="deepseek-v4.1-flash" aria-pressed="true">deepseek-v4.1-flash</button>
@@ -421,29 +420,178 @@
               <input type="range" id="calc-output" min="1" max="20" step="1" value="2" />
             </div>
             <div class="cd-calc__result">
-              <div class="cd-calc__big" id="calc-total">$0.84<small>/ 估算</small></div>
-              <p class="cd-calc__compare" id="calc-compare" aria-live="polite"></p>
+              <div class="cd-calc__big" id="calc-total">$0.83<small>/ 估算 · ≈ 8.3 Deep</small></div>
+              <p class="cd-calc__compare" id="calc-compare" aria-live="polite">較官方離峰 $1.67 省下 $0.85（51%）</p>
               <p class="cd-calc__summary" id="calc-summary" aria-live="polite"></p>
             </div>
-            <p class="cd-table-note" id="calc-note" style="margin-top:0" data-next-i18n="calc.noteDs">預設按離峰價試算；高峰時段同樣維持官方一半價。實際扣費以控制台即時帳本為準。</p>
+            <p class="cd-table-note" id="calc-note" style="margin-top:0" data-next-i18n="calc.noteDs">預設按離峰價試算（快取命中輸入永久 $0）；高峰同樣維持 0.5× 官方五折。實際扣費以控制台即時帳本為準。</p>
             <p class="cd-table-note" style="margin-top:0" hidden data-feature-pending="usage-savings-proof" data-next-i18n="calc.pendingProof">登入控制台即可檢視每一筆呼叫「較官方已省下」累計金額。</p>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- CINEMA STAGE 2 (Lenis + GSAP Pin): 04 Architecture -> 05 Status & Trust -->
+    <!-- Section 04: Animated Mainland -> HK Network Path & 24H Streaming Continuity -->
+    <section class="cd-section" id="network">
+      <div class="cd-wrap">
+        <div class="cd-sec-meta">
+          <span data-next-i18n="net.metaLeft">網路與連線 / Edge &amp; Streaming</span>
+          <span class="cd-sec-meta__idx" data-next-i18n="net.metaRight">04 / 08</span>
+        </div>
+
+        <h2 class="cd-h2" data-next-i18n="net.h2" data-next-mode="html">中國內地友善香港路徑，<strong>專為 24 小時長串流保活打造。</strong></h2>
+        <p class="cd-lead" style="margin:14px 0 32px" data-next-i18n="net.lead">API 端點以香港獨立邊緣域名直接承載，搭配自託管拉丁字體與 10 秒級 SSE 心跳保活，大幅減少跨境載入等待與長任務中途斷線風險。</p>
+
+        <div class="cd-net-grid">
+          <!-- Card A: Mainland -> HK Edge Direct Path -->
+          <article class="cd-net-card">
+            <div class="cd-net-card__head">
+              <span class="cd-net-kicker" data-next-i18n="net.c1.kicker">EDGE PATH · 01</span>
+              <span class="cd-net-badge">HK EDGE</span>
+            </div>
+            <h3 data-next-i18n="net.c1.h">中國內地 → 香港邊緣直達路徑</h3>
+            <p data-next-i18n="net.c1.p">api.cachedeep.com 採獨立香港節點域名，減少額外代理層繞轉；網站並自託管字體資源（147KB），打開控制台與文件不再卡頓。</p>
+
+            <div class="cd-net-stage" role="img" aria-label="Mainland China cities connecting directly to Hong Kong edge node api.cachedeep.com">
+              <svg viewBox="0 0 600 250" fill="none" class="cd-net-svg" aria-hidden="true">
+                <!-- Indirect dashed relay comparison -->
+                <path d="M 106 48 Q 300 -10 492 125" class="cd-net-relay" />
+                <text x="298" y="26" text-anchor="middle" class="cd-net-lbl-muted" data-next-i18n="net.c1.relay">一般繞路中轉</text>
+
+                <!-- Direct curved paths from Mainland cities to HK Edge -->
+                <path id="netPathBj" d="M 106 54 C 202 54, 232 125, 309 125" class="cd-net-path" />
+                <path id="netPathSh" d="M 106 102 C 202 102, 232 125, 309 125" class="cd-net-path" />
+                <path id="netPathGz" d="M 106 150 C 202 150, 232 125, 309 125" class="cd-net-path" />
+                <path id="netPathSz" d="M 106 198 C 202 198, 232 125, 309 125" class="cd-net-path" />
+                <path id="netPathGw" d="M 411 125 L 486 125" class="cd-net-path cd-net-path--hot" />
+
+                <!-- Animated traveling packets -->
+                <circle r="3.5" class="cd-net-pkt">
+                  <animateMotion dur="2.6s" repeatCount="indefinite" begin="0s"><mpath href="#netPathBj" /></animateMotion>
+                </circle>
+                <circle r="3.5" class="cd-net-pkt">
+                  <animateMotion dur="2.3s" repeatCount="indefinite" begin="0.55s"><mpath href="#netPathSh" /></animateMotion>
+                </circle>
+                <circle r="3.5" class="cd-net-pkt">
+                  <animateMotion dur="2.0s" repeatCount="indefinite" begin="1.1s"><mpath href="#netPathGz" /></animateMotion>
+                </circle>
+                <circle r="3.5" class="cd-net-pkt">
+                  <animateMotion dur="1.8s" repeatCount="indefinite" begin="0.25s"><mpath href="#netPathSz" /></animateMotion>
+                </circle>
+                <circle r="4" class="cd-net-pkt cd-net-pkt--ok">
+                  <animateMotion dur="1.2s" repeatCount="indefinite" begin="0s"><mpath href="#netPathGw" /></animateMotion>
+                </circle>
+
+                <!-- Mainland city nodes -->
+                <g class="cd-net-node">
+                  <rect x="26" y="40" width="80" height="28" />
+                  <text x="66" y="58" text-anchor="middle">北京 BJ</text>
+                </g>
+                <g class="cd-net-node">
+                  <rect x="26" y="88" width="80" height="28" />
+                  <text x="66" y="106" text-anchor="middle">上海 SH</text>
+                </g>
+                <g class="cd-net-node">
+                  <rect x="26" y="136" width="80" height="28" />
+                  <text x="66" y="154" text-anchor="middle">廣州 GZ</text>
+                </g>
+                <g class="cd-net-node">
+                  <rect x="26" y="184" width="80" height="28" />
+                  <text x="66" y="202" text-anchor="middle">深圳 SZ</text>
+                </g>
+
+                <!-- HK Edge node with pulse ring -->
+                <rect x="303" y="96" width="114" height="58" class="cd-net-pulse" />
+                <rect x="309" y="102" width="102" height="46" class="cd-net-node-accent" />
+                <text x="360" y="122" text-anchor="middle" class="cd-net-lbl-accent">HK</text>
+                <text x="360" y="137" text-anchor="middle" class="cd-net-lbl-sub" data-next-i18n="net.c1.edge">香港邊緣節點</text>
+                <text x="360" y="170" text-anchor="middle" class="cd-net-lbl-muted">api.cachedeep.com</text>
+
+                <!-- CacheDeep Gateway node -->
+                <rect x="486" y="102" width="90" height="46" class="cd-net-node-gw" />
+                <text x="531" y="123" text-anchor="middle" class="cd-net-lbl-gw">GATEWAY</text>
+                <text x="531" y="138" text-anchor="middle" class="cd-net-lbl-sub-ok">200 OK</text>
+                <text x="531" y="170" text-anchor="middle" class="cd-net-lbl-muted" data-next-i18n="net.c1.gw">CacheDeep 閘道</text>
+              </svg>
+            </div>
+
+            <div class="cd-net-chips">
+              <span data-next-i18n="net.c1.chip1">香港獨立 API 域名</span>
+              <span data-next-i18n="net.c1.chip2">無多餘代理層</span>
+              <span data-next-i18n="net.c1.chip3">自託管字體免卡頓</span>
+              <span data-next-i18n="net.c1.chip4">繁 / 簡 / 英介面</span>
+            </div>
+          </article>
+
+          <!-- Card B: 24H Nonstop Streaming Continuity -->
+          <article class="cd-net-card">
+            <div class="cd-net-card__head">
+              <span class="cd-net-kicker" data-next-i18n="net.c2.kicker">CONTINUITY · 02</span>
+              <span class="cd-net-badge cd-net-badge--ok">24H STREAM</span>
+            </div>
+            <h3 data-next-i18n="net.c2.h">24 小時長串流持續保活</h3>
+            <p data-next-i18n="net.c2.p">針對長程式碼生成與多步驟 Agent 任務設計：連線層維持穩定 SSE 心跳與優雅恢復，避免長時間思考與輸出中途被閒置逾時切斷。</p>
+
+            <div class="cd-net-stage" role="img" aria-label="24-hour continuous SSE streaming wave with 10-second keepalive heartbeat">
+              <svg viewBox="0 0 600 250" fill="none" class="cd-net-svg" aria-hidden="true">
+                <!-- Vertical hour markers -->
+                <line x1="40" y1="54" x2="40" y2="174" class="cd-net-grid" />
+                <line x1="170" y1="54" x2="170" y2="174" class="cd-net-grid" />
+                <line x1="300" y1="54" x2="300" y2="174" class="cd-net-grid" />
+                <line x1="430" y1="54" x2="430" y2="174" class="cd-net-grid" />
+                <line x1="560" y1="54" x2="560" y2="174" class="cd-net-grid" />
+                <line x1="40" y1="114" x2="560" y2="114" class="cd-net-grid" />
+
+                <!-- Status header -->
+                <text x="40" y="36" class="cd-net-lbl-accent">SSE KEEP-ALIVE · 10s</text>
+                <text x="560" y="36" text-anchor="end" class="cd-net-lbl-sub-ok">STREAM ACTIVE · 24H</text>
+
+                <!-- Continuous wave base & animated signal -->
+                <path id="streamWave" d="M 40 114 C 95 66, 130 162, 185 114 C 240 66, 275 162, 330 114 C 385 66, 420 162, 475 114 C 505 88, 530 114, 560 114" class="cd-net-wave-track" />
+                <path d="M 40 114 C 95 66, 130 162, 185 114 C 240 66, 275 162, 330 114 C 385 66, 420 162, 475 114 C 505 88, 530 114, 560 114" class="cd-net-wave-dash" />
+
+                <!-- Travelling heartbeat beacon -->
+                <circle r="10" class="cd-net-beacon-halo">
+                  <animateMotion dur="4.2s" repeatCount="indefinite"><mpath href="#streamWave" /></animateMotion>
+                </circle>
+                <circle r="4.5" class="cd-net-pkt">
+                  <animateMotion dur="4.2s" repeatCount="indefinite"><mpath href="#streamWave" /></animateMotion>
+                </circle>
+
+                <!-- 0h -> 12h -> 24h timeline bar -->
+                <rect x="40" y="192" width="520" height="4" class="cd-net-bar-track" />
+                <rect x="40" y="192" width="520" height="4" class="cd-net-bar-fill" />
+                <text x="40" y="218" class="cd-net-lbl-muted">0h</text>
+                <text x="170" y="218" text-anchor="middle" class="cd-net-lbl-muted">6h</text>
+                <text x="300" y="218" text-anchor="middle" class="cd-net-lbl-accent">12h</text>
+                <text x="430" y="218" text-anchor="middle" class="cd-net-lbl-muted">18h</text>
+                <text x="560" y="218" text-anchor="end" class="cd-net-lbl-sub-ok">24h</text>
+              </svg>
+            </div>
+
+            <div class="cd-net-chips">
+              <span data-next-i18n="net.c2.chip1">不斷線串流</span>
+              <span data-next-i18n="net.c2.chip2">SSE 10s 保活</span>
+              <span data-next-i18n="net.c2.chip3">軟重連恢復</span>
+              <span data-next-i18n="net.c2.chip4">長文與 Agent 適配</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- CINEMA STAGE 2 (Lenis + GSAP Pin #2): 05 Architecture -> 06 Status & Trust -->
     <div class="cd-cinema-stage" id="cdStageArchStatus">
       <div class="cd-stage-layer cd-stage-layer--arch">
         <section class="cd-section" id="architecture">
           <div class="cd-wrap">
             <div class="cd-sec-meta">
               <span data-next-i18n="ws.metaLeft">閘道架構 / Architecture</span>
-              <span class="cd-sec-meta__idx" data-next-i18n="ws.metaRight">04 / 07</span>
+              <span class="cd-sec-meta__idx" data-next-i18n="ws.metaRight">05 / 08</span>
             </div>
 
             <h2 class="cd-h2" data-lit-statement data-next-i18n="ws.h2" data-next-mode="html">
-              <span class="cd-nw">換一行 Base URL，</span><strong>同時接通半價調度、斷線接手與逐項對帳。</strong>
+              <span class="cd-nw">換一行 Base URL，</span><strong>同時接通智慧分流、獨立隔離與永久 $0 快取。</strong>
             </h2>
 
             <div class="cd-ws-tabs" role="tablist" aria-label="Gateway architecture">
@@ -453,11 +601,11 @@
               </button>
               <button class="cd-ws-tab" role="tab" type="button" id="ws-tab-2" aria-controls="ws-panel-2" aria-selected="false" tabindex="-1">
                 <span class="cd-ws-tab__num">02</span>
-                <span data-next-i18n="ws.t2">雙模型容災</span>
+                <span data-next-i18n="ws.t2">獨立隔離保護</span>
               </button>
               <button class="cd-ws-tab" role="tab" type="button" id="ws-tab-3" aria-controls="ws-panel-3" aria-selected="false" tabindex="-1">
                 <span class="cd-ws-tab__num">03</span>
-                <span data-next-i18n="ws.t3">快取獨立計費</span>
+                <span data-next-i18n="ws.t3">快取永久 $0</span>
               </button>
             </div>
             <div class="cd-pin-bar" id="cdArchPinBar" aria-hidden="true"><span></span></div>
@@ -492,53 +640,53 @@
 
               <article class="cd-arch-focus" id="ws-panel-2" role="tabpanel" aria-labelledby="ws-tab-2">
                 <div class="cd-arch-focus__head">
-                  <h3 data-next-i18n="ws.t2">雙模型容災</h3>
+                  <h3 data-next-i18n="ws.t2">獨立隔離保護</h3>
                   <span class="cd-arch-focus__num">02 / 03</span>
                 </div>
                 <div class="cd-arch-steps">
                   <div class="cd-arch-step">
-                    <span class="cd-arch-step__kicker" data-next-i18n="ws.p2.c1.tag">PRIMARY</span>
-                    <h4 data-next-i18n="ws.p2.c1.h">平時鎖定您指定的模型</h4>
-                    <p data-next-i18n="ws.p2.c1.p">上游健康時，100% 由您呼叫的模型家族回覆，維持預期語氣與輸出習慣。</p>
+                    <span class="cd-arch-step__kicker" data-next-i18n="ws.p2.c1.tag">INDEPENDENT</span>
+                    <h4 data-next-i18n="ws.p2.c1.h">100% 鎖定您指定的模型</h4>
+                    <p data-next-i18n="ws.p2.c1.p">呼叫 deepseek-v4.1-flash 或 kimi-k3.2-flash 各自獨立運作，始終維持您預期的語氣與輸出格式。</p>
                     <code data-next-i18n="ws.p2.c1.foot">獨立健康監測</code>
                   </div>
                   <div class="cd-arch-step">
                     <span class="cd-arch-step__kicker" data-next-i18n="ws.p2.c3.tag">ISOLATE</span>
-                    <h4 data-next-i18n="ws.p2.c3.h">故障通道自動隔離</h4>
-                    <p data-next-i18n="ws.p2.c3.p">一旦上游出現連續逾時、5xx 或 429 擁塞，系統即時旁路異常線路並持續探測恢復狀態，不拖垮您的併發任務。</p>
-                    <code data-next-i18n="ws.p2.c3.foot">分家族獨立隔離</code>
+                    <h4 data-next-i18n="ws.p2.c3.h">異常線路自動旁路隔離</h4>
+                    <p data-next-i18n="ws.p2.c3.p">不穩定的上游線路會暫時隔離並定期探測恢復狀態，防止重試風暴拖垮您的併發任務。</p>
+                    <code data-next-i18n="ws.p2.c3.foot">獨立隔離保護</code>
                   </div>
                   <div class="cd-arch-step cd-arch-step--accent">
-                    <span class="cd-arch-step__kicker" data-next-i18n="ws.p2.c4.tag">FALLBACK</span>
-                    <h4 data-next-i18n="ws.p2.c4.h">DeepSeek ↔ Kimi 最後接手</h4>
-                    <p data-next-i18n="ws.p2.c4.p">僅在主模型嚴重中斷時啟動最後防線，自動轉由另一健康模型家族完成回覆，讓長時間 Agent 與線上服務不斷線。</p>
-                    <code data-next-i18n="ws.p2.c4.foot">最後一道可用性防線</code>
+                    <span class="cd-arch-step__kicker" data-next-i18n="ws.p2.c4.tag">STABLE</span>
+                    <h4 data-next-i18n="ws.p2.c4.h">長串流保活與透明狀態</h4>
+                    <p data-next-i18n="ws.p2.c4.p">搭配 10 秒級 SSE 保活降低長輸出斷線風險，並將兩款模型的即時探測數據完整公開於狀態頁。</p>
+                    <code data-next-i18n="ws.p2.c4.foot">公開 90 日真實紀錄</code>
                   </div>
                 </div>
               </article>
 
               <article class="cd-arch-focus" id="ws-panel-3" role="tabpanel" aria-labelledby="ws-tab-3">
                 <div class="cd-arch-focus__head">
-                  <h3 data-next-i18n="ws.t3">快取獨立計費</h3>
+                  <h3 data-next-i18n="ws.t3">快取永久 $0</h3>
                   <span class="cd-arch-focus__num">03 / 03</span>
                 </div>
                 <div class="cd-arch-steps">
                   <div class="cd-arch-step">
                     <span class="cd-arch-step__kicker" data-next-i18n="ws.p3.c1.tag">PREFIX</span>
-                    <h4 data-next-i18n="ws.p3.c1.h">長對話與程式庫重複省費</h4>
+                    <h4 data-next-i18n="ws.p3.c1.h">長對話與程式庫重複命中</h4>
                     <p data-next-i18n="ws.p3.c1.p">將不變的 System Prompt、規則與參考文件置於開頭，多輪對話與 Agent 呼叫即可連續命中前綴快取。</p>
                     <code data-next-i18n="ws.p3.c1.foot">長文與 Agent 工作流友好</code>
                   </div>
                   <div class="cd-arch-step cd-arch-step--accent">
-                    <span class="cd-arch-step__kicker" data-next-i18n="ws.p3.c2.tag">1 / 50</span>
-                    <h4 data-next-i18n="ws.p3.c2.h">命中輸入僅收未命中的 1/50</h4>
-                    <p data-next-i18n="ws.p3.c2.p">以 deepseek-v4.1-flash 離峰為例：未命中 $0.075，命中僅 $0.0015（每 1M），高命中場景可再大幅壓低均價。</p>
-                    <code data-next-i18n="ws.p3.c2.foot">命中越高，成本越低</code>
+                    <span class="cd-arch-step__kicker" data-next-i18n="ws.p3.c2.tag">0× · 永久免費</span>
+                    <h4 data-next-i18n="ws.p3.c2.h">快取命中輸入永久 $0 不計費</h4>
+                    <p data-next-i18n="ws.p3.c2.p">永久定價政策：兩款模型的快取命中輸入 tokens 均收 $0（對照官方仍須計費），命中越高帳單越低。</p>
+                    <code data-next-i18n="ws.p3.c2.foot">命中越多，均價越低</code>
                   </div>
                   <div class="cd-arch-step">
                     <span class="cd-arch-step__kicker" data-next-i18n="ws.p3.c3.tag">SPLIT</span>
                     <h4 data-next-i18n="ws.p3.c3.h">三項分帳，拒絕混包估算</h4>
-                    <p data-next-i18n="ws.p3.c3.p">每筆呼叫分開列出輸入未命中、快取命中與輸出 tokens，不藏倍率、不整包模糊扣費，方便開發者逐筆核算。</p>
+                    <p data-next-i18n="ws.p3.c3.p">每筆呼叫分開列出輸入未命中、快取命中（$0）與輸出 tokens，不藏倍率、不整包模糊扣費，方便逐筆核算。</p>
                     <code data-next-i18n="ws.p3.c3.foot">即時帳本逐筆核對</code>
                   </div>
                 </div>
@@ -553,7 +701,7 @@
           <div class="cd-wrap">
             <div class="cd-sec-meta">
               <span data-next-i18n="status.metaLeft">狀態與保障 / Telemetry</span>
-              <span class="cd-sec-meta__idx" data-next-i18n="status.metaRight">05 / 07</span>
+              <span class="cd-sec-meta__idx" data-next-i18n="status.metaRight">06 / 08</span>
             </div>
 
             <h2 class="cd-h2" style="margin-bottom:clamp(24px,3.5vw,44px)" data-next-i18n="status.h2" data-next-mode="html">真實探測與透明維運，<strong>隨時由您親自驗證。</strong></h2>
@@ -596,8 +744,8 @@
                     <ul class="cd-uptime-bar" id="homeDsBar" hidden></ul>
                     <p class="cd-status_empty" id="homeDsEmpty" data-next-i18n="status.empty">新視窗尚無樣本；點擊上方檢測即可寫入即時探測結果。</p>
                     <div class="cd-status-specs">
-                      <span>離峰 <strong data-cd-price="ours.offpeak.miss">$0.075</strong> / <strong data-cd-price="ours.offpeak.hit">$0.0015</strong> / <strong data-cd-price="ours.offpeak.out">$0.30</strong></span>
-                      <span>高峰 <strong data-cd-price="ours.peak.miss">$0.15</strong> / <strong data-cd-price="ours.peak.hit">$0.003</strong> / <strong data-cd-price="ours.peak.out">$0.60</strong></span>
+                      <span>離峰 <strong data-cd-price="ours.offpeak.miss">$0.075</strong> / <strong data-cd-price="ours.offpeak.hit">$0</strong> / <strong data-cd-price="ours.offpeak.out">$0.30</strong></span>
+                      <span>高峰 <strong data-cd-price="ours.peak.miss">$0.15</strong> / <strong data-cd-price="ours.peak.hit">$0</strong> / <strong data-cd-price="ours.peak.out">$0.60</strong></span>
                     </div>
                   </div>
 
@@ -618,7 +766,7 @@
                     <ul class="cd-uptime-bar" id="homeKmBar" hidden></ul>
                     <p class="cd-status_empty" id="homeKmEmpty" data-next-i18n="status.empty">新視窗尚無樣本；點擊上方檢測即可寫入即時探測結果。</p>
                     <div class="cd-status-specs">
-                      <span>全日固定 <strong data-cd-price="kimi.miss">$0.15</strong> / <strong data-cd-price="kimi.hit">$0.003</strong> / <strong data-cd-price="kimi.out">$0.60</strong></span>
+                      <span>全日固定 <strong data-cd-price="kimi.miss">$0.15</strong> / <strong data-cd-price="kimi.hit">$0</strong> / <strong data-cd-price="kimi.out">$0.60</strong></span>
                       <span>232K ctx · 32K out</span>
                     </div>
                   </div>
@@ -655,9 +803,9 @@
                   </div>
                   <div class="cd-guarantee-grid">
                     <div class="cd-guarantee-cell"><h3 data-next-i18n="status.g1h">兩行程式完成接入</h3><p data-next-i18n="status.g1p">OpenAI SDK / Cursor / Cline / OpenCode / WorkBuddy 相容，無須重寫業務邏輯。</p></div>
-                    <div class="cd-guarantee-cell"><h3 data-next-i18n="status.g2h">跨模型自動接手</h3><p data-next-i18n="status.g2p">主模型嚴重異常時，系統自動切換另一健康家族維持回覆，保護線上流程。</p></div>
-                    <div class="cd-guarantee-cell"><h3 data-next-i18n="status.g3h">長串流穩定不斷線</h3><p data-next-i18n="status.g3p">針對長時間編碼代理優化連線保活，大幅減少中途超時斷流。</p></div>
-                    <div class="cd-guarantee-cell"><h3 data-next-i18n="status.g4h">快取命中低至 1/50</h3><p data-next-i18n="status.g4p">前綴快取獨立計費，高命中代理工作流可同時疊加半價與快取雙重省費。</p></div>
+                    <div class="cd-guarantee-cell"><h3 data-next-i18n="status.g2h">獨立模型健康隔離</h3><p data-next-i18n="status.g2p">deepseek-v4.1-flash 與 kimi-k3.2-flash 各自分開監測與隔離保護，不混用、不暗中替換您的模型。</p></div>
+                    <div class="cd-guarantee-cell"><h3 data-next-i18n="status.g3h">長串流穩定不斷線</h3><p data-next-i18n="status.g3p">針對長時間編碼代理優化 10 秒級心跳保活，大幅減少中途超時斷流。</p></div>
+                    <div class="cd-guarantee-cell"><h3 data-next-i18n="status.g4h">快取命中永久 $0 免費</h3><p data-next-i18n="status.g4p">前綴快取命中輸入永久不計費（0×），疊加 DeepSeek 0.5× 官方五折大幅壓低代理工作流成本。</p></div>
                     <div class="cd-guarantee-cell"><h3 data-next-i18n="status.g5h">中國內地與海外皆便於付款</h3><p data-next-i18n="status.g5p">支援支付寶（OPCPay，10 Deep 起）、Stripe HKD（國際信用卡／微信支付），隨用隨扣不過期。</p></div>
                     <div class="cd-guarantee-cell"><h3 data-next-i18n="status.g6h">公開 90 日真實狀態頁</h3><p data-next-i18n="status.g6p">長期保留探測結果與延遲紀錄，不隱瞞波動、不刷假狀態。</p></div>
                   </div>
@@ -675,18 +823,18 @@
       </div>
     </div>
 
-    <!-- Section 06: DeepSelect Chrome Browser Extension Showcase -->
+    <!-- Section 07: DeepSelect Chrome Browser Extension Showcase -->
     <section class="cd-section" id="deepselect">
       <div class="cd-wrap">
         <div class="cd-sec-meta">
           <span data-next-i18n="ext.metaLeft">瀏覽器插件 / Extension</span>
-          <span class="cd-sec-meta__idx" data-next-i18n="ext.metaRight">06 / 07</span>
+          <span class="cd-sec-meta__idx" data-next-i18n="ext.metaRight">07 / 08</span>
         </div>
 
         <div class="cd-ext-grid">
           <div>
             <h2 class="cd-h2" data-next-i18n="ext.h2" data-next-mode="html">讀文件與論文不用切分頁，<strong>劃字即問、共用同一錢包。</strong></h2>
-            <p class="cd-lead" style="margin-top:16px" data-next-i18n="ext.lead">把半價 Flash 裝進 Chrome：選取網頁文字、程式碼或英文段落即可翻譯、拆解或追問，直接共用您既有的 CacheDeep sk- 金鑰與餘額，不需另購訂閱。</p>
+            <p class="cd-lead" style="margin-top:16px" data-next-i18n="ext.lead">把五折 Flash 裝進 Chrome：選取網頁文字、程式碼或英文段落即可翻譯、拆解或追問，直接共用您既有的 CacheDeep sk- 金鑰與餘額，不需另購訂閱。</p>
             <ol class="cd-ext-steps">
               <li><b>01</b><span data-next-i18n="ext.s1">安裝 DeepSelect Chrome 擴充插件。</span></li>
               <li><b>02</b><span data-next-i18n="ext.s2">貼上 CacheDeep 控制台核發的 Bearer sk- 金鑰。</span></li>
@@ -706,22 +854,22 @@
               </span>
               <span data-next-i18n="ext.mockTag">Chrome Extension · 2026</span>
             </div>
-            <div class="cd-ext-highlight" data-next-i18n="ext.mockSel">「prefix cache hit rate 如何影響長對話 API 成本？」</div>
+            <div class="cd-ext-highlight" data-next-i18n="ext.mockSel">「快取命中永久免費如何影響長對話 API 成本？」</div>
             <div class="cd-ext-reply">
               <strong>deepseek-v4.1-flash · CacheDeep</strong>
-              <span data-next-i18n="ext.mockAns">重複的前綴輸入命中快取後僅收未命中的 1/50 單價；以 deepseek-v4.1-flash 離峰為例，由 $0.075 降至 $0.0015 / 1M tokens。</span>
+              <span data-next-i18n="ext.mockAns">重複的前綴輸入命中快取後永久 $0 不計費；以 deepseek-v4.1-flash 離峰為例，未命中為 $0.075 / 1M，命中部分直接歸零。</span>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Section 07: Quickstart Code Slab & Buyer-Objection FAQ -->
+    <!-- Section 08: Quickstart Code Slab & Buyer-Objection FAQ -->
     <section class="cd-section" id="quickstart">
       <div class="cd-wrap">
         <div class="cd-sec-meta">
           <span data-next-i18n="qs.metaLeft">接入與問答 / Quickstart</span>
-          <span class="cd-sec-meta__idx" data-next-i18n="qs.metaRight">07 / 07</span>
+          <span class="cd-sec-meta__idx" data-next-i18n="qs.metaRight">08 / 08</span>
         </div>
 
         <h2 class="cd-h2" style="margin-bottom:28px" data-next-i18n="qs.h2" data-next-mode="html">三分鐘跑通第一筆呼叫，<strong>不用改寫現有架構。</strong></h2>
@@ -751,7 +899,7 @@ client = OpenAI(
 
 res = client.chat.completions.create(
     model=<span class="s" data-code-model-val>"deepseek-v4.1-flash"</span>,
-    messages=[{<span class="s">"role"</span>: <span class="s">"user"</span>, <span class="s">"content"</span>: <span class="s" data-next-i18n="code.prompt">"用三句話說明前綴快取如何省下 API 成本。"</span>}],
+    messages=[{<span class="s">"role"</span>: <span class="s">"user"</span>, <span class="s">"content"</span>: <span class="s" data-next-i18n="code.prompt">"用三句話說明快取命中永久免費如何省下 API 成本。"</span>}],
 )
 <span class="k">print</span>(res.choices[0].message.content)</pre>
             </div>
@@ -766,7 +914,7 @@ res = client.chat.completions.create(
 
 <span class="k">const</span> res = <span class="k">await</span> client.chat.completions.create({
   model: <span class="s" data-code-model-val>"deepseek-v4.1-flash"</span>,
-  messages: [{ role: <span class="s">"user"</span>, content: <span class="s" data-next-i18n="code.prompt">"用三句話說明前綴快取如何省下 API 成本。"</span> }],
+  messages: [{ role: <span class="s">"user"</span>, content: <span class="s" data-next-i18n="code.prompt">"用三句話說明快取命中永久免費如何省下 API 成本。"</span> }],
 });
 console.log(res.choices[0].message.content);</pre>
             </div>
@@ -789,24 +937,24 @@ console.log(res.choices[0].message.content);</pre>
 
         <div class="cd-faq">
           <div class="cd-faq-item">
-            <button class="cd-faq-q" type="button" aria-expanded="false" aria-controls="faq-a1"><span data-next-i18n="faq.q1">deepseek-v4.1-flash 高峰與離峰真的是官方一半價嗎？</span><span class="cd-faq-icon" aria-hidden="true">+</span></button>
-            <div class="cd-faq-a" id="faq-a1"><p data-next-i18n="faq.a1">是的。離峰為 $0.075 / $0.0015 / $0.30（官方 $0.15 / $0.003 / $0.60）；高峰為 $0.15 / $0.003 / $0.60（官方 $0.30 / $0.006 / $1.20），單位均為每 1M tokens。所有單價與目前時段即時同步於定價表。</p></div>
+            <button class="cd-faq-q" type="button" aria-expanded="false" aria-controls="faq-a1"><span data-next-i18n="faq.q1">deepseek-v4.1-flash 高峰與離峰真的是 0.5× 官方五折嗎？</span><span class="cd-faq-icon" aria-hidden="true">+</span></button>
+            <div class="cd-faq-a" id="faq-a1"><p data-next-i18n="faq.a1">是的。未命中與輸出均為官方五折：離峰 $0.075 / $0.30（官方 $0.15 / $0.60），高峰 $0.15 / $0.60（官方 $0.30 / $1.20）；快取命中輸入更享永久 $0 不計費（官方為 $0.003 / $0.006），單位均為每 1M tokens。</p></div>
           </div>
           <div class="cd-faq-item">
             <button class="cd-faq-q" type="button" aria-expanded="false" aria-controls="faq-a2"><span data-next-i18n="faq.q2">智慧分流會改寫我的提示詞或降低回答品質嗎？</span><span class="cd-faq-icon" aria-hidden="true">+</span></button>
-            <div class="cd-faq-a" id="faq-a2"><p data-next-i18n="faq.a2">不會改寫您的提示詞，也不會截斷上下文。系統僅依據最後一輪任務的複雜度與是否含圖像分配合適通道：輕量任務節省延遲與成本，複雜推理與長文本交由高階通道處理，失敗自動重試一次。</p></div>
+            <div class="cd-faq-a" id="faq-a2"><p data-next-i18n="faq.a2">不會改寫您的提示詞，也不會截斷上下文。系統僅依據最後一輪任務的複雜度與是否含圖像分配合適通道：輕量任務節省延遲與成本，複雜推理與長文本交由高階通道處理，遇異常自動重試一次。</p></div>
           </div>
           <div class="cd-faq-item">
-            <button class="cd-faq-q" type="button" aria-expanded="false" aria-controls="faq-a3"><span data-next-i18n="faq.q3">快取命中如何計費？怎樣把命中率拉高？</span><span class="cd-faq-icon" aria-hidden="true">+</span></button>
-            <div class="cd-faq-a" id="faq-a3"><p data-next-i18n="faq.a3">重複前綴命中快取後，輸入單價僅收未命中的 1/50（離峰由 $0.075 降至 $0.0015 / 1M）。將固定的 System Prompt、工具定義與參考資料置於訊息陣列最前方，即可穩定提升命中率。</p></div>
+            <button class="cd-faq-q" type="button" aria-expanded="false" aria-controls="faq-a3"><span data-next-i18n="faq.q3">快取命中永久 $0 免費嗎？怎樣把命中率拉高？</span><span class="cd-faq-icon" aria-hidden="true">+</span></button>
+            <div class="cd-faq-a" id="faq-a3"><p data-next-i18n="faq.a3">是的，這是長期永久定價政策。兩款公開模型的重複前綴命中快取後，該部分輸入 tokens 永久 $0 不計費。將固定的 System Prompt、工具定義與參考資料置於訊息陣列最前方，即可穩定提升命中率。</p></div>
           </div>
           <div class="cd-faq-item">
-            <button class="cd-faq-q" type="button" aria-expanded="false" aria-controls="faq-a4"><span data-next-i18n="faq.q4">DeepSeek ↔ Kimi 雙模型容災什麼時候會觸發？</span><span class="cd-faq-icon" aria-hidden="true">+</span></button>
-            <div class="cd-faq-a" id="faq-a4"><p data-next-i18n="faq.a4">平日不會隨意切換模型。僅在您指定的主模型家族出現連續逾時、5xx 或 429 嚴重異常並觸發隔離保護時，閘道才作為最後防線自動嘗試切換另一健康模型家族維持回覆。</p></div>
+            <button class="cd-faq-q" type="button" aria-expanded="false" aria-controls="faq-a4"><span data-next-i18n="faq.q4">兩款模型是各自獨立運作嗎？會被暗中替換嗎？</span><span class="cd-faq-icon" aria-hidden="true">+</span></button>
+            <div class="cd-faq-a" id="faq-a4"><p data-next-i18n="faq.a4">不會。deepseek-v4.1-flash 與 kimi-k3.2-flash 各自擁有獨立健康監測與線路隔離保護，不會混用或暗中替換成其他模型。即時延遲與近 90 日真實探測狀態皆可於狀態頁隨時查閱。</p></div>
           </div>
           <div class="cd-faq-item">
             <button class="cd-faq-q" type="button" aria-expanded="false" aria-controls="faq-a5"><span data-next-i18n="faq.q5">kimi-k3.2-flash 與 deepseek-v4.1-flash 怎麼選？有哪些限制？</span><span class="cd-faq-icon" aria-hidden="true">+</span></button>
-            <div class="cd-faq-a" id="faq-a5"><p data-next-i18n="faq.a5">日常開發與結構化輸出請選 deepseek-v4.1-flash（雙時段官方半價、支援圖像）。超長文件分析或想免除時段計算請選 kimi-k3.2-flash（全日固定 $0.15 / $0.003 / $0.60，232K 上下文 / 32K 輸出；但僅支援 /v1/chat/completions，拒絕 json_schema）。</p></div>
+            <div class="cd-faq-a" id="faq-a5"><p data-next-i18n="faq.a5">日常開發與結構化輸出請選 deepseek-v4.1-flash（雙時段 0.5× 官方五折、快取命中永久 $0、支援圖像）。超長文件分析或想免除時段計算請選 kimi-k3.2-flash（全日固定 $0.15 / $0 / $0.60，232K 上下文 / 32K 輸出；但僅支援 /v1/chat/completions，拒絕 json_schema）。</p></div>
           </div>
           <div class="cd-faq-item">
             <button class="cd-faq-q" type="button" aria-expanded="false" aria-controls="faq-a6"><span data-next-i18n="faq.q6">怎麼儲值 Deep？餘額會過期嗎？有哪些付款方式？</span><span class="cd-faq-icon" aria-hidden="true">+</span></button>
@@ -860,6 +1008,7 @@ console.log(res.choices[0].message.content);</pre>
       <a href="#top" class="is-active" aria-label="Hero"></a>
       <a href="#models" aria-label="Models"></a>
       <a href="#pricing" aria-label="Pricing"></a>
+      <a href="#network" aria-label="Network"></a>
       <a href="#architecture" aria-label="Architecture"></a>
       <a href="#status" aria-label="Status"></a>
       <a href="#deepselect" aria-label="DeepSelect"></a>
@@ -876,7 +1025,7 @@ console.log(res.choices[0].message.content);</pre>
     <div class="cd-clock" aria-live="polite">
       <span class="cd-clock__dot is-offpeak" id="cdClockDot" aria-hidden="true"></span>
       <span id="cdClockTime">HKT --:--</span>
-      <span class="cd-clock__mode" id="cdClockMode">離峰 · 0.5× 官方</span>
+      <span class="cd-clock__mode" id="cdClockMode">離峰 · 0.5× 官方五折</span>
     </div>
   </div>
 
@@ -901,7 +1050,7 @@ console.log(res.choices[0].message.content);</pre>
   <script src="/volt/vendor/ScrollTrigger.min.js?v=3.12.5" defer></script>
   <script type="module" src="/volt/site-announce.js?v=passes-01"></script>
   <script type="module" src="/volt/pricing-boot.js?v=passes-01"></script>
-  <script type="module" src="/volt/cd-next-shell.js?v=v7-01"></script>
-  <script type="module" src="/volt/cd-next-app.js?v=v7-01"></script>
+  <script type="module" src="/volt/cd-next-shell.js?v=v7-02"></script>
+  <script type="module" src="/volt/cd-next-app.js?v=v7-02"></script>
 </body>
 </html>

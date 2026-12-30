@@ -1,20 +1,20 @@
 /**
- * CacheDeep v7 — Authentic Lenis + GSAP ScrollTrigger 2-Stage Cinema Controller
- * Buyer-first flow with exact 2 .pin-spacer integrity:
+ * CacheDeep v7-02 — Authentic Lenis + GSAP ScrollTrigger 2-Stage Cinema Controller
+ * Buyer-first flow with exact 2 .pin-spacer integrity (01..08):
  *   - Stage 1 (#cdStageHeroModels): pinned 100svh, 01 Hero -> 02 Models 3D horizontal glide
- *   - Middle normal Lenis flow: 03 Pricing & Workload Estimator
- *   - Stage 2 (#cdStageArchStatus): pinned 100svh, 04 Architecture 3 chapters -> 05 Status & Support
- *   - Lower normal Lenis flow: 06 DeepSelect -> 07 Quickstart & FAQ -> Outro
+ *   - Middle normal Lenis flow: 03 Pricing & Workload Estimator -> 04 Network & 24H Streaming
+ *   - Stage 2 (#cdStageArchStatus): pinned 100svh, 05 Architecture 3 chapters -> 06 Status & Support
+ *   - Lower normal Lenis flow: 07 DeepSelect -> 08 Quickstart & FAQ -> Outro
  */
-import { copyToClipboard, dictFor, getLang } from "./cd-next-shell.js?v=v7-01";
+import { copyToClipboard, dictFor, getLang } from "./cd-next-shell.js?v=v7-02";
 
-const FALLBACK_RATES = {
+const DEFAULT_RATES = {
   "deepseek-v4.1-flash": {
     miss: 0.075,
-    hit: 0.0015,
+    hit: 0,
     out: 0.3,
     peakMiss: 0.15,
-    peakHit: 0.003,
+    peakHit: 0,
     peakOut: 0.6,
     offMiss: 0.15,
     offHit: 0.003,
@@ -22,17 +22,17 @@ const FALLBACK_RATES = {
   },
   "kimi-k3.2-flash": {
     miss: 0.15,
-    hit: 0.003,
+    hit: 0,
     out: 0.6,
   },
 };
 
 let liveRates = {
-  "deepseek-v4.1-flash": { ...FALLBACK_RATES["deepseek-v4.1-flash"] },
-  "kimi-k3.2-flash": { ...FALLBACK_RATES["kimi-k3.2-flash"] },
+  "deepseek-v4.1-flash": { ...DEFAULT_RATES["deepseek-v4.1-flash"] },
+  "kimi-k3.2-flash": { ...DEFAULT_RATES["kimi-k3.2-flash"] },
 };
 let activeWindow = "off_peak";
-let cacheHitFree = false;
+let cacheHitFree = true;
 
 function money(n, minFrac = 2, maxFrac = 4) {
   const x = Number(n);
@@ -77,21 +77,21 @@ function initTypewriter() {
   const byLocale = {
     "zh-Hant": [
       "OPENAI /V1 相容閘道",
-      "DEEPSEEK 雙時段官方半價",
+      "DEEPSEEK 0.5× 官方五折",
+      "快取命中永久 $0 免費",
       "KIMI 232K 全日固定價",
-      "快取命中僅 1/50 單價",
     ],
     "zh-Hans": [
       "OPENAI /V1 兼容网关",
-      "DEEPSEEK 双时段官方半价",
+      "DEEPSEEK 0.5× 官方五折",
+      "缓存命中永久 $0 免费",
       "KIMI 232K 全日固定价",
-      "缓存命中仅 1/50 单价",
     ],
     en: [
       "OPENAI /V1 COMPATIBLE",
-      "DEEPSEEK · HALF OFFICIAL",
+      "DEEPSEEK · 0.5× OFFICIAL",
+      "CACHE HITS FREE ($0) FOREVER",
       "KIMI · 232K FLAT RATE",
-      "CACHE HITS AT 1/50 RATE",
     ],
   };
   let phrases = byLocale[getLang()] || byLocale["zh-Hant"];
@@ -178,25 +178,26 @@ function ingestPricing(pricing) {
   const peak = std.peak || {};
   const offOff = pricing.official_off_peak || { input_miss: 0.15, input_cache_hit: 0.003, output: 0.6 };
   const peakOff = pricing.official_peak || { input_miss: 0.3, input_cache_hit: 0.006, output: 1.2 };
+  const hitFree = pricing.cache_hit_free !== false;
   liveRates["deepseek-v4.1-flash"] = {
     miss: Number(off.input_miss ?? 0.075),
-    hit: pricing.cache_hit_free ? 0 : Number(off.input_cache_hit ?? 0.0015),
+    hit: hitFree ? 0 : Number(off.input_cache_hit ?? 0),
     out: Number(off.output ?? 0.3),
     peakMiss: Number(peak.input_miss ?? 0.15),
-    peakHit: pricing.cache_hit_free ? 0 : Number(peak.input_cache_hit ?? 0.003),
+    peakHit: hitFree ? 0 : Number(peak.input_cache_hit ?? 0),
     peakOut: Number(peak.output ?? 0.6),
     offMiss: Number(offOff.input_miss ?? 0.15),
-    offHit: pricing.cache_hit_free ? 0 : Number(offOff.input_cache_hit ?? 0.003),
+    offHit: Number(offOff.input_cache_hit ?? 0.003),
     offOut: Number(offOff.output ?? 0.6),
   };
   const km = Array.isArray(pricing.models) ? pricing.models.find((m) => m?.model === "kimi-k3.2-flash") : null;
   liveRates["kimi-k3.2-flash"] = {
     miss: Number(km?.input_miss ?? peak.input_miss ?? 0.15),
-    hit: pricing.cache_hit_free ? 0 : Number(km?.input_cache_hit ?? peak.input_cache_hit ?? 0.003),
+    hit: hitFree ? 0 : Number(km?.input_cache_hit ?? 0),
     out: Number(km?.output ?? peak.output ?? 0.6),
   };
   activeWindow = pricing.active_window === "peak" ? "peak" : "off_peak";
-  cacheHitFree = Boolean(pricing.cache_hit_free);
+  cacheHitFree = hitFree;
 
   const ds = liveRates["deepseek-v4.1-flash"];
   const map = {
@@ -226,7 +227,7 @@ function ingestPricing(pricing) {
   updateCalculator();
 }
 
-async function fetchPricingFallback() {
+async function fetchPricingDirect() {
   try {
     const res = await fetch("/api/public/pricing", { cache: "no-cache" });
     if (!res.ok) return;
@@ -269,7 +270,11 @@ function updateCalculator() {
   const noteEl = document.getElementById("calc-note");
   if (subEl) subEl.innerHTML = isDs ? d["calc.subDs"] : d["calc.subKimi"];
   if (noteEl) noteEl.textContent = isDs ? d["calc.noteDs"] : d["calc.noteKimi"];
-  totalEl.innerHTML = `$${cost.toFixed(2)}<small>${d["calc.est"]} · ≈ ${deepEq.toFixed(1)} ${d["calc.deepUnit"]}</small>`;
+  const roundHalfUp = (val, digits) => {
+    const f = 10 ** digits;
+    return (Math.round((Number(val) + 1e-12) * f) / f).toFixed(digits);
+  };
+  totalEl.innerHTML = `$${roundHalfUp(cost, 2)}<small>${d["calc.est"]} · ≈ ${roundHalfUp(deepEq, 1)} ${d["calc.deepUnit"]}</small>`;
 
   if (cmpEl) {
     if (isDs && r.offMiss != null) {
@@ -279,8 +284,8 @@ function updateCalculator() {
       const offPct = offCost > 0 ? Math.round((offSaved / offCost) * 100) : 0;
       cmpEl.hidden = false;
       cmpEl.textContent = (d["calc.savedOfficial"] || "")
-        .replace("{official}", money(offCost, 2, 2))
-        .replace("{saved}", money(offSaved, 2, 2))
+        .replace("{official}", `$${roundHalfUp(offCost, 2)}`)
+        .replace("{saved}", `$${roundHalfUp(offSaved, 2)}`)
         .replace("{pct}", String(offPct));
     } else {
       cmpEl.hidden = true;
@@ -590,7 +595,7 @@ function initCinemaStages() {
   const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const desktop = window.innerWidth >= 960 && window.innerHeight >= 640;
 
-  // Fallback mobile / reduced-motion tab clicks
+  // Mobile / reduced-motion tab clicks
   if (!hasLib || reduce || !desktop || !stage1 || !stage2) {
     document.querySelectorAll(".cd-ws-tab").forEach((t, idx) => {
       t.addEventListener("click", () => {
@@ -706,7 +711,7 @@ function initCinemaStages() {
       anticipatePin: 1,
       onUpdate: (self) => {
         const p = self.progress;
-        updateRail(p < 0.48 ? 3 : 4);
+        updateRail(p < 0.48 ? 4 : 5);
         const archOn = p < 0.48;
         if (archLayer) archLayer.style.pointerEvents = archOn ? "auto" : "none";
         if (statusLayer) statusLayer.style.pointerEvents = archOn ? "none" : "auto";
@@ -779,16 +784,20 @@ function initCinemaStages() {
 
   // Rail updates for normal-flow sections
   const pricingSec = document.getElementById("pricing");
+  const netSec = document.getElementById("network");
   const extSec = document.getElementById("deepselect");
   const qsSec = document.getElementById("quickstart");
   if (pricingSec) {
     ScrollTrigger.create({ trigger: pricingSec, start: "top 45%", end: "bottom 45%", onEnter: () => updateRail(2), onEnterBack: () => updateRail(2) });
   }
+  if (netSec) {
+    ScrollTrigger.create({ trigger: netSec, start: "top 45%", end: "bottom 45%", onEnter: () => updateRail(3), onEnterBack: () => updateRail(3) });
+  }
   if (extSec) {
-    ScrollTrigger.create({ trigger: extSec, start: "top 45%", end: "bottom 45%", onEnter: () => updateRail(5), onEnterBack: () => updateRail(5) });
+    ScrollTrigger.create({ trigger: extSec, start: "top 45%", end: "bottom 45%", onEnter: () => updateRail(6), onEnterBack: () => updateRail(6) });
   }
   if (qsSec) {
-    ScrollTrigger.create({ trigger: qsSec, start: "top 45%", end: "bottom 45%", onEnter: () => updateRail(6), onEnterBack: () => updateRail(6) });
+    ScrollTrigger.create({ trigger: qsSec, start: "top 45%", end: "bottom 45%", onEnter: () => updateRail(7), onEnterBack: () => updateRail(7) });
   }
 
   document.querySelectorAll('a[href^="#"]').forEach((a) => {
@@ -841,4 +850,4 @@ initCinemaStages();
 document.addEventListener("cd:pricing", (ev) => {
   if (ev?.detail?.pricing) ingestPricing(ev.detail.pricing);
 });
-fetchPricingFallback();
+fetchPricingDirect();

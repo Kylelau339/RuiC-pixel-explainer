@@ -63,6 +63,9 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
+/* Guard against legacy overlay.css hiding html[data-cd-theme] */
+html[data-cd-theme] { display: block !important; pointer-events: auto !important; }
+
 body.cd-console-v6 {
   margin: 0;
   min-height: 100svh;
@@ -1066,4 +1069,258 @@ body.cd-console-v6 h4 {
 
 @media (prefers-reduced-motion: reduce) {
   .cd-c-btn { transition: none; }
+}
+
+/* ================================================================
+ * v7-03 Live Screenshot Polish — Override od-console.css / console.css collisions
+ * ================================================================ */
+body.cd-console-v6 .volt-page_shell,
+body.cd-console-v6 .volt-page_shell.cd-c-shell {
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 auto !important;
+  padding: 0 !important;
+  display: grid !important;
+  grid-template-rows: var(--cd-c-nav-h) 1fr !important;
+  background: var(--bg) !important;
+  color: var(--ink) !important;
+}
+
+body.cd-console-v6 .cd-c-topbar {
+  width: 100% !important;
+  padding-inline: max(20px, calc((100% - 1360px) / 2)) !important;
+  background: var(--bg) !important;
+  border-bottom: 1px solid var(--line) !important;
+}
+
+body.cd-console-v6 .cd-c-main {
+  max-width: min(1360px, calc(100% - 40px)) !important;
+  margin-inline: auto !important;
+}
+
+body.cd-console-v6 .cd-c-footer {
+  width: 100% !important;
+  padding-inline: max(20px, calc((100% - 1360px) / 2)) !important;
+}
+
+body.cd-console-v6 .cd-announce,
+body.cd-console-v6 .cd-promo-band {
+  max-width: min(1360px, calc(100% - 40px)) !important;
+  margin: 12px auto 0 !important;
+  border-radius: 0 !important;
+}
+
+/* Dark/Light readable text overrides (fixes legacy black-on-black) */
+body.cd-console-v6 .cd-brand,
+body.cd-console-v6 .cd-brand_text,
+body.cd-console-v6 .cd-c-head h1,
+body.cd-console-v6 .cd-console_hero h1,
+body.cd-console-v6 .cd-auth_panel h2,
+body.cd-console-v6 .cd-auth_panel h3,
+body.cd-console-v6 .cd-auth_panel label,
+body.cd-console-v6 .cd-auth_promo_title,
+body.cd-console-v6 h1,
+body.cd-console-v6 h2,
+body.cd-console-v6 h3 {
+  color: var(--ink) !important;
+}
+
+body.cd-console-v6 .cd-brand_accent,
+body.cd-console-v6 .cd-link {
+  color: var(--accent) !important;
+}
+
+body.cd-console-v6 .cd-auth_promo_body,
+body.cd-console-v6 .cd-auth_panel .volt-muted {
+  color: var(--ink-2) !important;
+}
+
+/* Centered auth shell — kill cream frame, pill radii, and clipped Turnstile height */
+body.cd-console-v6 .cd-console_hero {
+  width: 100% !important;
+  max-width: 980px !important;
+  margin: 28px auto 0 !important;
+  padding: 0 20px !important;
+  text-align: left !important;
+}
+
+body.cd-console-v6 .cd-auth {
+  width: 100% !important;
+  max-width: 980px !important;
+  margin: clamp(20px, 4vh, 44px) auto clamp(32px, 6vh, 64px) !important;
+  padding: 0 20px !important;
+  background: transparent !important;
+}
+
+body.cd-console-v6 .cd-auth_layout {
+  width: 100% !important;
+  border: 1px solid var(--line-strong) !important;
+  border-radius: 0 !important;
+  background: var(--bg-elev) !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+  align-items: stretch !important;
+}
+
+body.cd-console-v6 .cd-auth_promo {
+  background: var(--bg-panel) !important;
+  color: var(--ink) !important;
+  border-right: 1px solid var(--line) !important;
+  border-radius: 0 !important;
+  padding: 32px !important;
+}
+
+body.cd-console-v6 .cd-auth_stage {
+  background: var(--bg-elev) !important;
+  color: var(--ink) !important;
+  padding: 28px !important;
+  border-radius: 0 !important;
+  overflow: visible !important;
+  height: auto !important;
+  min-height: 0 !important;
+}
+
+body.cd-console-v6 .cd-auth_panels {
+  overflow: visible !important;
+  height: auto !important;
+  min-height: 0 !important;
+}
+
+body.cd-console-v6 .cd-auth_panel {
+  background: var(--bg-elev) !important;
+  color: var(--ink) !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  overflow: visible !important;
+  height: auto !important;
+}
+
+body.cd-console-v6 .cd-auth_panel:not(.is-active) {
+  display: none !important;
+}
+
+body.cd-console-v6 .cd-auth_panel.is-active {
+  display: block !important;
+  position: static !important;
+  transform: none !important;
+  opacity: 1 !important;
+  overflow: visible !important;
+  height: auto !important;
+}
+
+body.cd-console-v6 .volt-input,
+body.cd-console-v6 .volt-btn,
+body.cd-console-v6 button,
+body.cd-console-v6 .cd-pass-row input,
+body.cd-console-v6 .cd-captcha-kind,
+body.cd-console-v6 .cd-captcha-kind_btn {
+  border-radius: 0 !important;
+}
+
+body.cd-console-v6 .cd-pass-row {
+  display: flex !important;
+  align-items: stretch !important;
+  gap: 8px !important;
+}
+
+body.cd-console-v6 .cd-pass-row .volt-input {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+}
+
+body.cd-console-v6 .cd-eye,
+body.cd-console-v6 .cd-pass-eye {
+  background: var(--bg-panel) !important;
+  color: var(--ink) !important;
+  border: 1px solid var(--line-strong) !important;
+  border-radius: 0 !important;
+  padding: 0 12px !important;
+  min-height: 40px !important;
+  font-size: 12px !important;
+  cursor: pointer !important;
+  white-space: nowrap !important;
+}
+
+body.cd-console-v6 .cd-eye:hover,
+body.cd-console-v6 .cd-pass-eye:hover {
+  border-color: var(--accent) !important;
+  color: var(--accent) !important;
+}
+
+body.cd-console-v6 .cd-captcha-block {
+  margin: 12px 0 !important;
+  padding: 0 2px !important;
+  overflow: visible !important;
+  height: auto !important;
+}
+
+body.cd-console-v6 .cd-captcha-kind {
+  display: inline-flex !important;
+  border: 1px solid var(--line-strong) !important;
+  background: var(--bg-panel) !important;
+  margin-bottom: 10px !important;
+  padding: 0 !important;
+  gap: 0 !important;
+}
+
+body.cd-console-v6 .cd-captcha-kind_btn {
+  background: transparent !important;
+  color: var(--ink-2) !important;
+  border: 0 !important;
+  border-right: 1px solid var(--line) !important;
+  padding: 6px 12px !important;
+  font-size: 12px !important;
+  cursor: pointer !important;
+}
+
+body.cd-console-v6 .cd-captcha-kind_btn:last-child {
+  border-right: 0 !important;
+}
+
+body.cd-console-v6 .cd-captcha-kind_btn.is-active {
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+  font-weight: 600 !important;
+}
+
+body.cd-console-v6 .cd-captcha {
+  margin: 8px 0 4px !important;
+  padding: 0 2px !important;
+  min-height: 68px !important;
+  overflow: visible !important;
+  height: auto !important;
+}
+
+body.cd-console-v6 .cd-auth_links,
+body.cd-console-v6 .cd-auth_foot {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 16px !important;
+  margin-top: 16px !important;
+  padding-top: 4px !important;
+}
+
+body.cd-console-v6 .cd-link {
+  background: transparent !important;
+  border: 0 !important;
+  padding: 2px 0 !important;
+  text-decoration: underline !important;
+  text-underline-offset: 3px !important;
+  cursor: pointer !important;
+  font-size: 13px !important;
+}
+
+@media (max-width: 780px) {
+  body.cd-console-v6 .cd-auth_layout {
+    grid-template-columns: 1fr !important;
+  }
+  body.cd-console-v6 .cd-auth_promo {
+    border-right: 0 !important;
+    border-bottom: 1px solid var(--line) !important;
+    padding: 22px !important;
+  }
+  body.cd-console-v6 .cd-auth_stage {
+    padding: 20px !important;
+  }
 }

@@ -11,7 +11,8 @@ import { newApiBase } from "./newapi.js";
 export const PUBLIC_MODEL = "deepseek-v4.1-flash";
 export const KIMI_MODEL = "kimi-k3.2-flash";
 export const DEFAULT_DAYS = 90;
-const KIMI_DEGRADED_MS = 15_000;
+export const KIMI_DEGRADED_MS = 45_000;
+export const KIMI_TIMEOUT_MS = 60_000;
 const KIMI_INTERVAL_MS = 15 * 60 * 1000;
 const KIMI_RECHECK_MS = 60 * 1000;
 const KIMI_LIVE_MIN_AGE_MS = 5 * 60 * 1000;
@@ -156,7 +157,7 @@ export async function probeModelGateway(probeModel = PUBLIC_MODEL) {
           max_tokens: 64,
           stream: false,
         }),
-        signal: AbortSignal.timeout(isKimi ? 30000 : 20000),
+        signal: AbortSignal.timeout(isKimi ? KIMI_TIMEOUT_MS : 20000),
       });
       completionMs = Date.now() - cpStarted;
       const json = await res.json().catch(() => null);
@@ -226,10 +227,33 @@ export function pruneProbes(file, now = Date.now()) {
     if (d >= rawFrom) { recent.push(p); continue; }
     const key = `${p.model || ""}|${d}`;
     const prev = old.get(key);
-    const n = Number(p.samples) || 1;
+    const c = sampleCounts(p);
     old.set(key, prev
-      ? { ...prev, at: p.at, ms: p.ms, state: dayStateFromSamples([prev, p]), samples: prev.samples + n }
-      : { at: p.at, day: d, model: p.model, state: p.state, ms: p.ms, samples: n });
+      ? (() => {
+          const pc = sampleCounts(prev);
+          const merged = {
+            ...prev,
+            at: p.at,
+            ms: p.ms,
+            samples: pc.total + c.total,
+            ok_samples: pc.ok + c.ok,
+            degraded_samples: pc.degraded + c.degraded,
+            down_samples: pc.down + c.down,
+          };
+          merged.state = dayStateFromSamples([merged]);
+          return merged;
+        })()
+      : {
+          at: p.at,
+          day: d,
+          model: p.model,
+          state: p.state,
+          ms: p.ms,
+          samples: c.total || 1,
+          ok_samples: c.ok,
+          degraded_samples: c.degraded,
+          down_samples: c.down,
+        });
   }
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, [...old.values(), ...recent].map((p) => JSON.stringify(p) + "\n").join(""), "utf8");
@@ -279,20 +303,45 @@ export function readProbes(maxLines = 50_000, file = probesPath()) {
   return out;
 }
 
-const STATE_RANK = { none: 0, ok: 1, degraded: 2, down: 3 };
+function sampleCounts(s) {
+  const n = Math.max(1, Number(s?.samples) || 1);
+  if (s?.ok_samples != null || s?.degraded_samples != null || s?.down_samples != null) {
+    const ok = Math.max(0, Number(s.ok_samples) || 0);
+    const degraded = Math.max(0, Number(s.degraded_samples) || 0);
+    const down = Math.max(0, Number(s.down_samples) || 0);
+    const total = ok + degraded + down;
+    return { ok, degraded, down, total };
+  }
+  const st = s?.state || "none";
+  if (st === "ok") return { ok: n, degraded: 0, down: 0, total: n };
+  if (st === "degraded") return { ok: 0, degraded: n, down: 0, total: n };
+  if (st === "down") return { ok: 0, degraded: 0, down: n, total: n };
+  return { ok: 0, degraded: 0, down: 0, total: 0 };
+}
 
 /**
- * Worst state wins for a calendar day (DeepSeek-style day cell).
- * @param {Array<{state:string}>} samples
+ * Honest sample-weighted day classification:
+ * - "down" if >= 50% of samples are down (real outage)
+ * - "degraded" if >= 15% of samples are down or degraded (noticeable instability)
+ * - "ok" otherwise
+ * Handles both raw probe rows and aggregated summary rows (with `samples` / `*_samples`).
+ * @param {Array<{state:string, samples?:number, ok_samples?:number, degraded_samples?:number, down_samples?:number}>} samples
  */
 export function dayStateFromSamples(samples) {
   if (!samples.length) return "none";
-  let worst = "ok";
+  let degraded = 0;
+  let down = 0;
+  let total = 0;
   for (const s of samples) {
-    const st = s.state || "none";
-    if ((STATE_RANK[st] || 0) > (STATE_RANK[worst] || 0)) worst = st;
+    const c = sampleCounts(s);
+    degraded += c.degraded;
+    down += c.down;
+    total += c.total;
   }
-  return worst;
+  if (!total) return "none";
+  if (down / total >= 0.5) return "down";
+  if ((down + degraded) / total >= 0.15) return "degraded";
+  return "ok";
 }
 
 function listDayKeys(days, endMs = Date.now()) {
@@ -394,13 +443,17 @@ function buildModelHistory(model, probes, last, days) {
 
   const withData = segments.filter((s) => s.state !== "none");
   let uptimePct = null;
-  if (withData.length) {
-    let score = 0;
-    for (const s of withData) {
-      if (s.state === "ok") score += 1;
-      else if (s.state === "degraded") score += 0.5;
+  let weightedScore = 0;
+  let totalSamples = 0;
+  for (const date of keys) {
+    for (const s of byDay.get(date) || []) {
+      const c = sampleCounts(s);
+      weightedScore += c.ok + c.degraded * 0.5;
+      totalSamples += c.total;
     }
-    uptimePct = Math.round((score / withData.length) * 10000) / 100;
+  }
+  if (totalSamples > 0) {
+    uptimePct = Math.round((weightedScore / totalSamples) * 10000) / 100;
   }
 
   const today = segments[segments.length - 1];

@@ -134,8 +134,53 @@ try {
   const kept = status.readProbes(100, file);
   assert.equal(kept.length, 3);
   assert.equal(kept[0].samples, 2);
+  assert.equal(kept[0].ok_samples, 1);
+  assert.equal(kept[0].down_samples, 1);
   assert.equal(kept[0].state, "down");
   assert.equal(status.pruneProbes(file, now), false);
+
+  // v7-02: Kimi 45s degraded / 60s timeout + honest sample-weighted ratio classification
+  assert.equal(status.KIMI_DEGRADED_MS, 45_000);
+  assert.equal(status.KIMI_TIMEOUT_MS, 60_000);
+  assert.equal(status.classifySample({ gatewayOk: true, statusOk: true, completionOk: true, ms: 25_000, degradedMs: status.KIMI_DEGRADED_MS }), "ok");
+  assert.equal(status.classifySample({ gatewayOk: true, statusOk: true, completionOk: true, ms: 45_000, degradedMs: status.KIMI_DEGRADED_MS }), "degraded");
+
+  const mk = (state, count = 1) => Array.from({ length: count }, () => ({ state }));
+  assert.equal(status.dayStateFromSamples([...mk("ok", 86), ...mk("degraded", 1)]), "ok");
+  assert.equal(status.dayStateFromSamples([...mk("down", 1), ...mk("ok", 86)]), "ok");
+  assert.equal(status.dayStateFromSamples([...mk("ok", 49), ...mk("degraded", 6), ...mk("down", 3)]), "degraded");
+  assert.equal(status.dayStateFromSamples([...mk("ok", 55), ...mk("down", 3)]), "ok");
+  assert.equal(status.dayStateFromSamples([...mk("down", 2), ...mk("ok", 2)]), "down");
+  assert.equal(status.dayStateFromSamples([{ state: "ok", ok_samples: 86, degraded_samples: 1, down_samples: 0, samples: 87 }]), "ok");
+  assert.equal(status.dayStateFromSamples([{ state: "down", ok_samples: 1, degraded_samples: 0, down_samples: 1, samples: 2 }]), "down");
+
+  // Sample-weighted uptime_pct verification (real Kimi distribution: 1 ok/1 down, 86 ok/1 deg, 49 ok/6 deg/3 down)
+  // => (136 + 7 * 0.5) / 147 = 139.5 / 147 = 94.90%
+  const kimiLines = [];
+  const d0 = status.dayKey(now);
+  const d1 = status.dayKey(now - 864e5);
+  const d2 = status.dayKey(now - 2 * 864e5);
+  const push = (day, state, count, ms = 2500) => {
+    for (let i = 0; i < count; i++) {
+      kimiLines.push(JSON.stringify({ at: new Date(now).toISOString(), day, model: KIMI, state, ms }));
+    }
+  };
+  push(d2, "ok", 1);
+  push(d2, "down", 1);
+  push(d1, "ok", 86);
+  push(d1, "degraded", 1, 15185);
+  push(d0, "ok", 49);
+  push(d0, "degraded", 6, 20000);
+  push(d0, "down", 3, 30003);
+  fs.writeFileSync(path.join(dir, "probes-kimi.jsonl"), kimiLines.join("\n") + "\n");
+  // Force fresh history computation using a distinct days window (never cached earlier)
+  const wHist = status.buildHistory({ days: 10 });
+  const kHist = wHist.models.find((m) => m.model === KIMI);
+  assert.equal(kHist.uptime_pct, 94.9);
+  assert.equal(kHist.segments.find((s) => s.date === d2).state, "down");
+  assert.equal(kHist.segments.find((s) => s.date === d1).state, "ok");
+  assert.equal(kHist.segments.find((s) => s.date === d0).state, "degraded");
+
   assert.equal(status.readProbeIntervalMinutes(), 10);
   assert.equal(status.setProbeIntervalMinutes(60).interval_minutes, 60);
   assert.equal(status.buildHistory({ days: 7 }).interval_minutes, 60);

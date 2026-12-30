@@ -1553,7 +1553,22 @@ textarea {
   background: var(--accent-soft);
   color: var(--accent);
   font-size: 10px;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.cd-free-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 6px;
+  border: 1px solid var(--ok);
+  background: var(--ok-soft);
+  color: var(--ok);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  vertical-align: middle;
 }
 .cd-table-note {
   margin-top: 12px;
@@ -3455,8 +3470,231 @@ textarea {
   justify-content: flex-end;
 }
 
+/* =========================================================
+   Section 04 — Animated Mainland -> HK Edge & 24H Streaming Continuity
+   ========================================================= */
+.cd-net-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(18px, 2.5vw, 28px);
+}
+.cd-net-card {
+  border: 1px solid var(--line);
+  background: var(--bg-panel);
+  padding: clamp(22px, 2.6vw, 32px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  transition: border-color var(--dur-ui) var(--ease-out);
+}
+@media (hover: hover) {
+  .cd-net-card:hover {
+    border-color: var(--accent-border);
+  }
+}
+.cd-net-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.cd-net-kicker {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.cd-net-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  padding: 2px 8px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.cd-net-badge--ok {
+  border-color: var(--ok);
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.cd-net-card h3 {
+  font-family: var(--font-display);
+  font-size: clamp(1.2rem, 1.7vw, 1.55rem);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.cd-net-card p {
+  font-size: 14.5px;
+  color: var(--ink-2);
+  line-height: 1.62;
+}
+.cd-net-stage {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  padding: 12px;
+  margin-top: 4px;
+  overflow: hidden;
+}
+.cd-net-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.cd-net-svg text {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+.cd-net-relay {
+  stroke: var(--line-strong);
+  stroke-width: 1.25;
+  stroke-dasharray: 4 6;
+  fill: none;
+  opacity: 0.65;
+}
+.cd-net-path {
+  stroke: var(--accent-border);
+  stroke-width: 1.6;
+  fill: none;
+}
+.cd-net-path--hot {
+  stroke: var(--ok);
+  stroke-width: 2;
+}
+.cd-net-pkt {
+  fill: var(--accent);
+}
+.cd-net-pkt--ok {
+  fill: var(--ok);
+}
+.cd-net-node rect {
+  fill: var(--bg-panel);
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+.cd-net-node text {
+  fill: var(--ink);
+  font-size: 11px;
+}
+.cd-net-node-accent {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+  stroke-width: 1.6;
+}
+.cd-net-node-gw {
+  fill: var(--ok-soft);
+  stroke: var(--ok);
+  stroke-width: 1.6;
+}
+.cd-net-pulse {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: cdNetPulse 2.4s var(--ease-out) infinite;
+}
+@keyframes cdNetPulse {
+  0% { opacity: 0.7; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.26); }
+}
+.cd-net-lbl-accent {
+  fill: var(--accent);
+  font-weight: 600;
+}
+.cd-net-lbl-gw {
+  fill: var(--ink);
+  font-weight: 600;
+}
+.cd-net-lbl-sub {
+  fill: var(--ink-2);
+  font-size: 9px;
+}
+.cd-net-lbl-sub-ok {
+  fill: var(--ok);
+  font-size: 10px;
+  font-weight: 500;
+}
+.cd-net-lbl-muted {
+  fill: var(--ink-3);
+  font-size: 10px;
+}
+.cd-net-grid {
+  stroke: var(--line);
+  stroke-width: 1;
+  stroke-dasharray: 2 4;
+}
+.cd-net-wave-track {
+  stroke: var(--line-strong);
+  stroke-width: 2;
+  fill: none;
+}
+.cd-net-wave-dash {
+  stroke: var(--accent);
+  stroke-width: 2.2;
+  fill: none;
+  stroke-dasharray: 42 18;
+  animation: cdStreamDash 2.8s linear infinite;
+}
+@keyframes cdStreamDash {
+  to { stroke-dashoffset: -120; }
+}
+.cd-net-beacon-halo {
+  fill: var(--accent-soft);
+  stroke: var(--accent-border);
+  stroke-width: 1;
+}
+.cd-net-bar-track {
+  fill: var(--line);
+}
+.cd-net-bar-fill {
+  fill: var(--ok);
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: cdBarSweep 6s var(--ease-out) infinite;
+}
+@keyframes cdBarSweep {
+  0% { transform: scaleX(0.08); opacity: 0.7; }
+  75% { transform: scaleX(1); opacity: 1; }
+  100% { transform: scaleX(1); opacity: 0.55; }
+}
+.cd-net-chips {
+  margin-top: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 6px;
+}
+.cd-net-chips span {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-2);
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+@media (max-width: 959px) {
+  .cd-net-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cd-net-pulse,
+  .cd-net-wave-dash,
+  .cd-net-bar-fill {
+    animation: none !important;
+  }
+  .cd-net-svg animateMotion {
+    display: none;
+  }
+}
+
 /* Keep pricing & quickstart clear below Stage 2 */
 #pricing,
+#network,
 #quickstart {
   border-top: 1px solid var(--line);
 }

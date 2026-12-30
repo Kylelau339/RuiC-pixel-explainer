@@ -8,8 +8,8 @@
  *  - Live HKT clock + active pricing window indicator
  *  - Language sync (cooperates with overlay.js on /status/)
  */
-import { initMesh } from "./cd-next-mesh.js?v=v7-01";
-import { nextDict, nextLocales, nextDefaultLocale } from "./cd-next-dict.js?v=v7-01";
+import { initMesh } from "./cd-next-mesh.js?v=v7-02";
+import { nextDict, nextLocales, nextDefaultLocale } from "./cd-next-dict.js?v=v7-02";
 
 const THEME_KEY = "cachedeep-next-theme";
 const LANG_KEY = "cachedeep-lang";
@@ -183,7 +183,7 @@ function initMobileMenu() {
 }
 
 let activeWindow = "off_peak";
-function isPeakFallback(now) {
+function isPeakByClock(now) {
   const day = now.getUTCDay();
   if (day === 0 || day === 6) return false;
   const mins = now.getUTCHours() * 60 + now.getUTCMinutes();
@@ -206,7 +206,7 @@ function initClock() {
     });
     timeEl.textContent = `HKT ${hkt}`;
     const d = dictFor();
-    const peak = activeWindow ? activeWindow === "peak" : isPeakFallback(now);
+    const peak = activeWindow ? activeWindow === "peak" : isPeakByClock(now);
     if (modeEl) modeEl.textContent = peak ? d["clock.peak"] : d["clock.offpeak"];
     if (dotEl) dotEl.classList.toggle("is-offpeak", !peak);
   };

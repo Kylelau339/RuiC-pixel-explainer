@@ -42,16 +42,16 @@ import {
   bindInviteCode,
   fetchEmailPreferences,
   saveEmailPreferences,
-} from "./console-payments.js?v=v7-01";
+} from "./console-payments.js?v=v7-02";
 import {
   mountSavingsProofCard,
   mountUsageWorkbench,
-} from "./console-usage.js?v=v7-01";
+} from "./console-usage.js?v=v7-02";
 import {
   mountCheckinHeaderPill,
   mountCheckinStrip,
-} from "./console-checkin.js?v=v7-01";
-import { mountSupportPanel } from "./console-support.js?v=v7-01";
+} from "./console-checkin.js?v=v7-02";
+import { mountSupportPanel } from "./console-support.js?v=v7-02";
 import { pickPassResumeKey } from "./pass-resume.js?v=passes-01";
 import {
   clockOffset,
@@ -121,7 +121,7 @@ import {
 import { formatDeep, usdToDeep, deepToUsd } from "./currency.js?v=deep-01";
 import { t, getLang, onLangChange } from "./i18n.js?v=passes-01";
 import { bindInviteReferralPoster } from "./invite-referral-popup.js?v=api209d";
-import { stripeChargeHkd, STRIPE_FEE_DEFAULTS } from "./finance-constants.js?v=v7-01";
+import { stripeChargeHkd, STRIPE_FEE_DEFAULTS } from "./finance-constants.js?v=v7-02";
 
 const LIVE_REFRESH_MS = 8000;
 /** @type {ReturnType<typeof setInterval> | null} */

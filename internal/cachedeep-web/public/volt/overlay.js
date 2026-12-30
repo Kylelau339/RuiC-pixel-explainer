@@ -506,6 +506,7 @@ async function setTheme(_next, _originEl) {
 }
 
 function forceLightTheme() {
+  if (document.body?.classList?.contains("cd-console-v6")) return;
   const html = document.documentElement;
   localStorage.setItem(THEME_KEY, "light");
   html.dataset.theme = "light";
@@ -530,7 +531,7 @@ function wireNavTools() {
       true
     );
   });
-  const themeBtn = $("[data-cd-theme]");
+  const themeBtn = $("button[data-cd-theme], a[data-cd-theme], [role=button][data-cd-theme]");
   if (themeBtn && themeBtn.dataset.cdThemeWired !== "1") {
     themeBtn.dataset.cdThemeWired = "1";
     themeBtn.setAttribute("hidden", "");

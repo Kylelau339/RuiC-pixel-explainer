@@ -186,11 +186,10 @@ export function listOtherEmailOwnerIds(email, excludeUserId) {
  * Put `users.email` back after a confirm that could not be verified.
  * Restores the previously stored value as-is, including an empty address.
  * Writes only while the row still holds `expectedCurrentEmail`, so a later
- * successful change is left alone. A previous address is cleared only when
- * the pre-attempt owner list is known and another row claimed it afterward.
- * An unknown owner list restores the previous address instead of clearing it.
- * An address the account already shared, including with a soft-deleted row,
- * is restored.
+ * successful change is left alone. A previous address is cleared when the
+ * pre-attempt owner list is known and another row claimed it afterward, or
+ * when that owner list is unknown and another row already stores the address.
+ * A known pre-existing share, including with a soft-deleted row, is restored.
  * @param {string|number} userId
  * @param {unknown} previousEmail
  * @param {unknown} expectedCurrentEmail
@@ -250,7 +249,8 @@ export function restoreUserEmail(
       );
       const claimedLater =
         priorKnown && owners.some((ownerId) => !prior.has(ownerId));
-      if (claimedLater) nextEmail = "";
+      const unknownClash = !priorKnown && owners.length > 0;
+      if (claimedLater || unknownClash) nextEmail = "";
     }
 
     db.prepare("UPDATE users SET email = ? WHERE id = ?").run(nextEmail, id);

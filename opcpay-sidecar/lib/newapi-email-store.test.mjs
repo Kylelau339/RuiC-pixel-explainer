@@ -153,6 +153,13 @@ test("updateUserFields persists email when admin PUT drops it", async () => {
     assert.equal(saved.user?.email, "saved.now@example.test");
     assert.equal(readEmail(14), "saved.now@example.test");
 
+    const changed = await updateUserFields(14, {
+      email: "changed.now@example.test",
+    });
+    assert.equal(changed.ok, true);
+    assert.equal(changed.user?.email, "changed.now@example.test");
+    assert.equal(readEmail(14), "changed.now@example.test");
+
     process.env.CD_NEWAPI_DB_PATH = missingDbPath;
     const failed = await updateUserFields(14, {
       email: "other@example.test",
@@ -162,7 +169,7 @@ test("updateUserFields persists email when admin PUT drops it", async () => {
       failed.error === "email_not_saved" ||
         failed.error === "email_store_unavailable"
     );
-    assert.equal(readEmail(14), "saved.now@example.test");
+    assert.equal(readEmail(14), "changed.now@example.test");
 
     process.env.CD_NEWAPI_DB_PATH = dbPath;
     process.env.CD_TEST_STALE_EMAIL = "1";
@@ -171,7 +178,7 @@ test("updateUserFields persists email when admin PUT drops it", async () => {
     });
     assert.equal(stale.ok, false);
     assert.equal(stale.error, "email_not_saved");
-    assert.equal(readEmail(14), "saved.now@example.test");
+    assert.equal(readEmail(14), "changed.now@example.test");
   } finally {
     globalThis.fetch = originalFetch;
     process.env.CD_NEWAPI_DB_PATH = dbPath;
@@ -247,16 +254,30 @@ test("failed owner lookup does not look like an empty owner list", () => {
   }
 });
 
-test("restore keeps a shared email when prior owners are unknown", () => {
+test("unknown prior owners do not duplicate a reclaimed address", () => {
   const db = new DatabaseSync(dbPath);
-  db.prepare("UPDATE users SET email = ? WHERE id = ?").run("shared@example.test", 11);
-  db.prepare("UPDATE users SET email = ? WHERE id = ?").run("shared@example.test", 13);
+  db.prepare("UPDATE users SET email = ? WHERE id = ?").run("", 11);
+  db.prepare("UPDATE users SET email = ? WHERE id = ?").run("", 13);
+  db.prepare("UPDATE users SET email = ? WHERE id = ?").run("", 14);
+  db.close();
+  assert.equal(persistUserEmail(11, "released@example.test").ok, true);
+  assert.equal(persistUserEmail(11, "failed@example.test").ok, true);
+  assert.equal(persistUserEmail(14, "released@example.test").ok, true);
+  const restored = restoreUserEmail(11, "released@example.test", "failed@example.test");
+  assert.equal(restored.ok, false);
+  assert.equal(restored.error, "email_in_use");
+  assert.equal(readEmail(11), "");
+  assert.equal(readEmail(14), "released@example.test");
+});
+
+test("unknown prior owners restore a previous address nobody else holds", () => {
+  const db = new DatabaseSync(dbPath);
+  db.prepare("UPDATE users SET email = ? WHERE id = ?").run("kept@example.test", 11);
   db.close();
   assert.equal(persistUserEmail(11, "moved@example.test").ok, true);
-  const restored = restoreUserEmail(11, "shared@example.test", "moved@example.test");
+  const restored = restoreUserEmail(11, "kept@example.test", "moved@example.test");
   assert.equal(restored.ok, true);
-  assert.equal(readEmail(11), "shared@example.test");
-  assert.equal(readEmail(13), "shared@example.test");
+  assert.equal(readEmail(11), "kept@example.test");
 });
 
 test("unchanged long email does not block a profile save", async () => {

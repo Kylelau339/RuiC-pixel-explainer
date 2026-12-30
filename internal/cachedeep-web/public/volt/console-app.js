@@ -51,7 +51,7 @@ import {
 import {
   mountCheckinHeaderPill,
   mountCheckinStrip,
-} from "./console-checkin.js?v=v7-09";
+} from "./console-checkin.js?v=v7-10";
 import { mountSupportPanel } from "./console-support.js?v=v7-08e";
 import { pickPassResumeKey } from "./pass-resume.js?v=passes-01";
 import {
@@ -230,6 +230,7 @@ function ensureV6ModulesMounted(user) {
   if (stripEl) {
     checkinStripCtrl = mountCheckinStrip(stripEl, {
       mountCaptcha: mountTurnstile,
+      onGoSettings: () => setTab("settings"),
       onClaimed: async () => {
         try {
           await refreshFromApi();

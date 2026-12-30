@@ -215,7 +215,7 @@ export function mountCheckinHeaderPill(container, { onOpen, apiBase = "/api/pay/
  */
 export function mountCheckinStrip(
   container,
-  { apiBase = "/api/pay/checkin", onClaimed, mountCaptcha } = {}
+  { apiBase = "/api/pay/checkin", onClaimed, mountCaptcha, onGoSettings } = {}
 ) {
   if (!container) return { refresh: async () => {} };
   const state = {
@@ -375,14 +375,29 @@ export function mountCheckinStrip(
       );
     } else if (!st.eligible && st.ineligible_reason) {
       const reasonMap = {
+        checkin_disabled: "每日簽到目前暫停，請稍後再試。",
+        user_banned: "此帳號目前無法參與簽到，如有疑問請建立客服工單。",
+        user_not_found: "找不到帳號資料，請重新登入後再試。",
+        account_disabled: "帳號已停用，如有疑問請建立客服工單。",
+        unverified_email: "帳號尚未綁定有效的 Email，簽到需先綁定並驗證 Email。",
+        disposable_domain: "此 Email 網域無法參與簽到，請改用常見信箱。",
         no_activity: tr("errNoActivity"),
+        monthly_cap_reached: "本月簽到獎勵已達上限，下個月再繼續。",
+        budget_fused: "今日全站簽到額度已發放完畢，請明日再來。",
         device_cap: "此裝置今日已簽到過，請於明日 UTC+8 00:00 後再試。",
         ip_cap: "此網路今日簽到次數已達上限，請於明日再試。",
         subnet_cap: "此網段今日簽到次數已達上限，請於明日再試。",
-        month_cap: "本月簽到獎勵已達上限。",
-        daily_budget: "今日全站簽到額度已領完，請明日再試。",
       };
-      strip.appendChild(el("p", { class: "cd-ck-status", text: reasonMap[st.ineligible_reason] || st.ineligible_reason }));
+      const reasonText = reasonMap[st.ineligible_reason] || "目前暫不符合簽到資格，如有疑問請建立客服工單。";
+      const goSettings = st.ineligible_reason === "unverified_email" || st.ineligible_reason === "disposable_domain";
+      strip.appendChild(
+        el("div", { class: "cd-ck-status", style: "display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px" }, [
+          el("span", { text: reasonText }),
+          goSettings && onGoSettings
+            ? el("button", { type: "button", class: "cd-c-btn cd-c-btn--sm", text: "前往設定綁定 Email →", on: { click: () => onGoSettings() } })
+            : null,
+        ])
+      );
     }
 
     if (state.needCaptcha) {

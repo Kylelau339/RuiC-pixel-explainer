@@ -210,11 +210,28 @@ test("restore leaves a newer email and does not duplicate a reclaimed address", 
 
   assert.equal(persistUserEmail(14, "claimed@example.test").ok, true);
   assert.equal(persistUserEmail(11, "failed@example.test").ok, true);
-  const clash = restoreUserEmail(11, "claimed@example.test", "failed@example.test");
+  const clash = restoreUserEmail(11, "claimed@example.test", "failed@example.test", []);
   assert.equal(clash.ok, false);
   assert.equal(clash.error, "email_in_use");
   assert.equal(readEmail(11), "");
   assert.equal(readEmail(14), "claimed@example.test");
+});
+
+test("restore keeps an email the account already shared", () => {
+  const db = new DatabaseSync(dbPath);
+  db.prepare("UPDATE users SET email = ? WHERE id = ?").run("shared@example.test", 11);
+  db.prepare("UPDATE users SET email = ? WHERE id = ?").run("shared@example.test", 13);
+  db.close();
+  assert.equal(persistUserEmail(11, "moved@example.test").ok, true);
+  const restored = restoreUserEmail(
+    11,
+    "shared@example.test",
+    "moved@example.test",
+    [13]
+  );
+  assert.equal(restored.ok, true);
+  assert.equal(readEmail(11), "shared@example.test");
+  assert.equal(readEmail(13), "shared@example.test");
 });
 
 test("unchanged long email does not block a profile save", async () => {

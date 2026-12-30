@@ -5,6 +5,7 @@
 import { toNewApiUserId } from "./free-cards.js";
 import {
   normalizeAccountEmail,
+  listOtherEmailOwnerIds,
   persistUserEmail,
   readStoredUserEmail,
   restoreUserEmail,
@@ -280,6 +281,7 @@ export async function updateUserFields(userId, patch = {}) {
     if (emailChanging) {
       const snapshot = readStoredUserEmail(id);
       const previousEmail = snapshot.ok ? snapshot.email : currentEmail;
+      const priorOwnerIds = listOtherEmailOwnerIds(previousEmail, id);
       let storedEmail = normalizeAccountEmail(next?.email);
       if (storedEmail !== requestedEmail) {
         const persisted = persistUserEmail(id, requestedEmail);
@@ -293,11 +295,11 @@ export async function updateUserFields(userId, patch = {}) {
           next = await getUserById(id);
           storedEmail = normalizeAccountEmail(next?.email);
         } catch (e) {
-          restoreUserEmail(id, previousEmail, requestedEmail);
+          restoreUserEmail(id, previousEmail, requestedEmail, priorOwnerIds);
           throw e;
         }
         if (storedEmail !== requestedEmail) {
-          restoreUserEmail(id, previousEmail, requestedEmail);
+          restoreUserEmail(id, previousEmail, requestedEmail, priorOwnerIds);
           return { ok: false, error: "email_not_saved" };
         }
       }

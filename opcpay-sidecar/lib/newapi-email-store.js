@@ -150,17 +150,53 @@ export function readStoredUserEmail(userId) {
 }
 
 /**
+ * Other user ids that currently store this email, including soft-deleted rows.
+ * @param {unknown} email
+ * @param {string|number} excludeUserId
+ * @returns {number[]}
+ */
+export function listOtherEmailOwnerIds(email, excludeUserId) {
+  const normalized = normalizeAccountEmail(email);
+  const exclude = Number(excludeUserId);
+  if (!normalized) return [];
+  const file = newApiEmailDbPath();
+  let db;
+  try {
+    db = new DatabaseSync(file, { readOnly: true });
+    db.exec("PRAGMA busy_timeout = 5000");
+    const rows = db
+      .prepare(
+        `SELECT id FROM users
+         WHERE LOWER(email) = ? AND id != ?`
+      )
+      .all(normalized, exclude);
+    return rows.map((row) => Number(row.id)).filter((id) => id > 0);
+  } catch {
+    return [];
+  } finally {
+    closeDb(db);
+  }
+}
+
+/**
  * Put `users.email` back after a confirm that could not be verified.
  * Restores the previously stored value as-is, including an empty address.
  * Writes only while the row still holds `expectedCurrentEmail`, so a later
- * successful change is left alone. If the previous address is now owned by
- * another row, the failed attempt is cleared instead of duplicated.
+ * successful change is left alone. A previous address is cleared only when
+ * another row claimed it after this attempt started. An address the account
+ * already shared, including with a soft-deleted row, is restored.
  * @param {string|number} userId
  * @param {unknown} previousEmail
  * @param {unknown} expectedCurrentEmail
+ * @param {number[]} [priorOwnerIds]
  * @returns {{ ok: true, email: string, skipped?: boolean } | { ok: false, error: string }}
  */
-export function restoreUserEmail(userId, previousEmail, expectedCurrentEmail) {
+export function restoreUserEmail(
+  userId,
+  previousEmail,
+  expectedCurrentEmail,
+  priorOwnerIds = []
+) {
   const id = Number(userId);
   if (!(id > 0) || !Number.isInteger(id)) {
     return { ok: false, error: "invalid_user_id" };
@@ -195,14 +231,20 @@ export function restoreUserEmail(userId, previousEmail, expectedCurrentEmail) {
 
     let nextEmail = previous;
     if (previous) {
-      const clash = db
+      const owners = db
         .prepare(
           `SELECT id FROM users
-           WHERE LOWER(email) = ? AND id != ?
-           LIMIT 1`
+           WHERE LOWER(email) = ? AND id != ?`
         )
-        .get(previous, id);
-      if (clash) nextEmail = "";
+        .all(previous, id)
+        .map((row) => Number(row.id));
+      const prior = new Set(
+        (Array.isArray(priorOwnerIds) ? priorOwnerIds : []).map((ownerId) =>
+          Number(ownerId)
+        )
+      );
+      const claimedLater = owners.some((ownerId) => !prior.has(ownerId));
+      if (claimedLater) nextEmail = "";
     }
 
     db.prepare("UPDATE users SET email = ? WHERE id = ?").run(nextEmail, id);

@@ -227,6 +227,10 @@ export function applyPricingToDom(pricing, root = document) {
       pricing.models.find((m) => m?.model === "kimi-k3.2-flash")) ||
     oursPeak;
   const money = (n, d = 2) => `$${Number(n).toFixed(d)}`;
+  // Public sell price: cache hits stay $0 unless the feed explicitly turns that off.
+  // The listed hit rates remain on the payload for admin and official columns.
+  const hitFree = pricing.cache_hit_free !== false;
+  const sellHit = (amount, decimals) => (hitFree ? "$0" : money(amount, decimals));
   // Compact hero amounts: avoid $0.150 / $0.0030 when peak window is active.
   // Trim padding zeros only beyond minFrac (keep $0.30, drop $0.150).
   const moneyCompact = (n, minFrac = 2, maxFrac = 4) => {
@@ -251,13 +255,13 @@ export function applyPricingToDom(pricing, root = document) {
       "standard.out": money(std.output, 2),
       // Docs full breakdown
       "ours.peak.miss": money(oursPeak.input_miss, 2),
-      "ours.peak.hit": money(oursPeak.input_cache_hit, 3),
+      "ours.peak.hit": sellHit(oursPeak.input_cache_hit, 3),
       "ours.peak.out": money(oursPeak.output, 2),
       "ours.offpeak.miss": money(oursOff.input_miss, 3),
-      "ours.offpeak.hit": money(oursOff.input_cache_hit, 4),
+      "ours.offpeak.hit": sellHit(oursOff.input_cache_hit, 4),
       "ours.offpeak.out": money(oursOff.output, 2),
       "kimi.miss": money(kimi.input_miss, 2),
-      "kimi.hit": money(kimi.input_cache_hit, 3),
+      "kimi.hit": sellHit(kimi.input_cache_hit, 3),
       "kimi.out": money(kimi.output, 2),
       "peak.miss": money(peak.input_miss, 2),
       "peak.hit": money(peak.input_cache_hit, 3),

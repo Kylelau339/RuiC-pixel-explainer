@@ -279,15 +279,6 @@ export async function updateUserFields(userId, patch = {}) {
         }
         next = await getUserById(id);
         storedEmail = normalizeAccountEmail(next?.email);
-        // Admin GET can still omit email after a successful SQLite write.
-        if (
-          storedEmail !== requestedEmail &&
-          persisted.email === requestedEmail &&
-          next
-        ) {
-          next = { ...next, email: persisted.email };
-          storedEmail = requestedEmail;
-        }
       }
       if (storedEmail !== requestedEmail) {
         return { ok: false, error: "email_not_saved" };

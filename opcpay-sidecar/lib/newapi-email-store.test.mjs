@@ -121,13 +121,15 @@ test("updateUserFields persists email when admin PUT drops it", async () => {
       return jsonResponse({ success: true, data: { id: 14 } });
     }
     if (method === "GET" && /\/api\/user\/14(?:\?|$)/.test(href)) {
+      const email =
+        process.env.CD_TEST_STALE_EMAIL === "1" ? staleEmail : readEmail(14);
       return jsonResponse({
         success: true,
         data: {
           id: 14,
           username: "delta",
           display_name: "Delta",
-          email: staleEmail,
+          email,
           group: "default",
           quota: 0,
           status: 1,
@@ -157,9 +159,32 @@ test("updateUserFields persists email when admin PUT drops it", async () => {
         failed.error === "email_store_unavailable"
     );
     assert.equal(readEmail(14), "saved.now@example.test");
+
+    process.env.CD_NEWAPI_DB_PATH = dbPath;
+    process.env.CD_TEST_STALE_EMAIL = "1";
+    const stale = await updateUserFields(14, {
+      email: "still.stale@example.test",
+    });
+    assert.equal(stale.ok, false);
+    assert.equal(stale.error, "email_not_saved");
+    assert.equal(readEmail(14), "still.stale@example.test");
   } finally {
     globalThis.fetch = originalFetch;
     process.env.CD_NEWAPI_DB_PATH = dbPath;
+    delete process.env.CD_TEST_STALE_EMAIL;
+  }
+});
+
+test("read-only DB fails closed and leaves the stored email unchanged", () => {
+  const before = readEmail(11);
+  fs.chmodSync(dbPath, 0o444);
+  try {
+    const result = persistUserEmail(11, "readonly@example.test");
+    assert.equal(result.ok, false);
+    assert.equal(result.error, "email_not_saved");
+    assert.equal(readEmail(11), before);
+  } finally {
+    fs.chmodSync(dbPath, 0o644);
   }
 });
 

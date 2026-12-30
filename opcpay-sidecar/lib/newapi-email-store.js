@@ -82,6 +82,13 @@ export function persistUserEmail(userId, email) {
   try {
     db = new DatabaseSync(file);
     db.exec("PRAGMA busy_timeout = 5000");
+    db.exec("BEGIN IMMEDIATE");
+
+    const existing = db.prepare("SELECT id FROM users WHERE id = ?").get(id);
+    if (!existing) {
+      db.exec("ROLLBACK");
+      return { ok: false, error: "not_found" };
+    }
 
     const clash = db
       .prepare(
@@ -91,6 +98,7 @@ export function persistUserEmail(userId, email) {
       )
       .get(normalized, id);
     if (clash) {
+      db.exec("ROLLBACK");
       return { ok: false, error: "email_in_use" };
     }
 
@@ -99,10 +107,17 @@ export function persistUserEmail(userId, email) {
     const row = db.prepare("SELECT email FROM users WHERE id = ?").get(id);
     const stored = normalizeAccountEmail(row?.email);
     if (stored !== normalized) {
+      db.exec("ROLLBACK");
       return { ok: false, error: "email_not_saved" };
     }
+    db.exec("COMMIT");
     return { ok: true, email: stored };
   } catch {
+    try {
+      db?.exec("ROLLBACK");
+    } catch {
+      /* ignore */
+    }
     return { ok: false, error: "email_not_saved" };
   } finally {
     closeDb(db);

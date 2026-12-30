@@ -1271,7 +1271,7 @@ function layoutHeatmapWidth(mount, weekCount) {
   const cellGap = 3;
   const widthSource = weeksEl || scroll || mount;
   const avail = Math.max(0, widthSource.clientWidth || 0);
-  const cell = Math.max(11, Math.floor((avail - Math.max(0, weekCount - 1) * cellGap) / weekCount));
+  const cell = Math.max(11, Math.min(18, Math.floor((avail - Math.max(0, weekCount - 1) * cellGap) / weekCount)));
   mount.style.setProperty("--heat-cell", `${cell}px`);
 }
 

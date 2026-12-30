@@ -691,6 +691,7 @@ function snapIntroLogo() {
 
 /** One mid band — 01 cache / 02 model (+ CTAs); speed joins as beat 03. */
 function ensureMidSection(lang) {
+  if (document.body?.classList?.contains("cd-console-v7")) return;
   if ($(".cd-mid")) {
     // refresh copy only
     const dict = dictionaries[lang] || dictionaries[defaultLocale];
@@ -790,6 +791,7 @@ function probeSpeedLatency() {
 }
 
 function ensureSpeedSection(lang) {
+  if (document.body?.classList?.contains("cd-console-v7")) return;
   if ($(".cd-speed")) {
     fillSpeedCopy(lang);
     return;

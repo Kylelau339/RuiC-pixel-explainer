@@ -6,7 +6,7 @@
  * Auth panel mode is sticky: ?auth= only seeds once; goto/login never flips back.
  */
 
-import { t, onLangChange } from "./i18n.js?v=passes-01";
+import { t, onLangChange } from "./i18n.js?v=v7-04";
 
 /** Legacy placeholder — treated as non-live. */
 export const PLACEHOLDER_SITEKEY = "0x4AAAAAAA_CACHEDEEP_TURNSTILE_SITEKEY";

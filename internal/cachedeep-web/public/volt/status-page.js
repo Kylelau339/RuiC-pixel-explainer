@@ -1,7 +1,7 @@
 /**
  * CacheDeep /status/ — history + probe UI with 简/繁/EN via shared i18n.
  */
-import { t, getLang, onLangChange } from "./i18n.js?v=od-status-02";
+import { t, getLang, onLangChange } from "./i18n.js?v=v7-04";
 
 const KIMI_MODEL = "kimi-k3.2-flash";
 

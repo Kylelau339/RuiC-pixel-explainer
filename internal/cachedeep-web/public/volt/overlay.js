@@ -1,6 +1,6 @@
 import { BRAND, PRICING } from "./brand.js?v=api103-01";
-import { dictionaries, defaultLocale, locales } from "./dictionaries.js?v=kimi-03";
-import { getLang, LANG_KEY, persistLang } from "./i18n.js?v=passes-01";
+import { dictionaries, defaultLocale, locales } from "./dictionaries.js?v=v7-04";
+import { getLang, LANG_KEY, persistLang } from "./i18n.js?v=v7-04";
 import {
   deepStackWordmarkHtml,
   deepStackLoaderHtml,
@@ -508,6 +508,7 @@ async function setTheme(_next, _originEl) {
 function forceLightTheme() {
   if (document.body?.classList?.contains("cd-console-v6")) return;
   const html = document.documentElement;
+  html.removeAttribute("hidden");
   localStorage.setItem(THEME_KEY, "light");
   html.dataset.theme = "light";
   html.classList.remove("theme-dark");

@@ -6,6 +6,9 @@ import { toNewApiUserId } from "./free-cards.js";
 import {
   normalizeAccountEmail,
   persistUserEmail,
+  readStoredUserEmail,
+  restoreUserEmail,
+  validateAccountEmail,
 } from "./newapi-email-store.js";
 
 export const QUOTA_PER_USD = 500000;
@@ -268,6 +271,12 @@ export async function updateUserFields(userId, patch = {}) {
     const requestedEmail =
       patch.email != null ? normalizeAccountEmail(patch.email) : "";
     if (requestedEmail) {
+      const checked = validateAccountEmail(requestedEmail);
+      if (!checked.ok) return { ok: false, error: checked.error };
+      const snapshot = readStoredUserEmail(id);
+      const previousEmail = snapshot.ok
+        ? snapshot.email
+        : normalizeAccountEmail(user.email);
       let storedEmail = normalizeAccountEmail(next?.email);
       if (storedEmail !== requestedEmail) {
         const persisted = persistUserEmail(id, requestedEmail);
@@ -277,11 +286,17 @@ export async function updateUserFields(userId, patch = {}) {
             error: persisted.error || "email_not_saved",
           };
         }
-        next = await getUserById(id);
-        storedEmail = normalizeAccountEmail(next?.email);
-      }
-      if (storedEmail !== requestedEmail) {
-        return { ok: false, error: "email_not_saved" };
+        try {
+          next = await getUserById(id);
+          storedEmail = normalizeAccountEmail(next?.email);
+        } catch (e) {
+          restoreUserEmail(id, previousEmail);
+          throw e;
+        }
+        if (storedEmail !== requestedEmail) {
+          restoreUserEmail(id, previousEmail);
+          return { ok: false, error: "email_not_saved" };
+        }
       }
     }
     return { ok: true, user: publicUser(next) };

@@ -48,9 +48,8 @@ insertUser.run(
 insertUser.run(14, "delta", "Delta", "", "default", 0, 1, 1, null);
 seed.close();
 
-const { persistUserEmail, normalizeAccountEmail } = await import(
-  "./newapi-email-store.js"
-);
+const { persistUserEmail, normalizeAccountEmail, validateAccountEmail } =
+  await import("./newapi-email-store.js");
 const { updateUserFields } = await import("./newapi.js");
 
 function readEmail(id) {
@@ -167,12 +166,23 @@ test("updateUserFields persists email when admin PUT drops it", async () => {
     });
     assert.equal(stale.ok, false);
     assert.equal(stale.error, "email_not_saved");
-    assert.equal(readEmail(14), "still.stale@example.test");
+    assert.equal(readEmail(14), "saved.now@example.test");
   } finally {
     globalThis.fetch = originalFetch;
     process.env.CD_NEWAPI_DB_PATH = dbPath;
     delete process.env.CD_TEST_STALE_EMAIL;
   }
+});
+
+test("addresses longer than 50 characters are rejected", () => {
+  const longLocal = `${"a".repeat(40)}@example.test`;
+  assert.ok(longLocal.length > 50);
+  const checked = validateAccountEmail(longLocal);
+  assert.equal(checked.ok, false);
+  assert.equal(checked.error, "invalid_email");
+  const persisted = persistUserEmail(11, longLocal);
+  assert.equal(persisted.ok, false);
+  assert.equal(persisted.error, "invalid_email");
 });
 
 test("read-only DB fails closed and leaves the stored email unchanged", () => {

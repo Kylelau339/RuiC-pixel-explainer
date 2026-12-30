@@ -161,6 +161,7 @@ import { consoleAuthorized, isConsoleRoute } from "./lib/console-auth.js";
 import { normalizeConsoleModels, readConsoleModels, writeConsoleModels, normalizeConsoleTiers, readConsoleTiers, writeConsoleTiers } from "./lib/console-models.js";
 import { createRefund, fullyRefunded, readRefunds, updateRefund } from "./lib/refunds.js";
 import { allHolidayRanges, allMakeupWorkdays, coveredHolidayYears, extraHolidayYears, writeHolidayYear } from "./lib/cn-holidays.js";
+import { validateAccountEmail } from "./lib/newapi-email-store.js";
 import {
   hasNewApiAdmin,
   newApiBase,
@@ -1756,12 +1757,11 @@ async function handler(req, res) {
           });
         }
         const body = await readJson(req);
-        const email = String(body.email || body.to || "")
-          .trim()
-          .toLowerCase();
-        if (!email || !email.includes("@")) {
+        const checkedEmail = validateAccountEmail(body.email || body.to || "");
+        if (!checkedEmail.ok) {
           return send(req, res, 400, { ok: false, error: "invalid_email" });
         }
+        const email = checkedEmail.email;
         const currentEmail = String(self.email || "")
           .trim()
           .toLowerCase();
@@ -1843,9 +1843,11 @@ async function handler(req, res) {
           });
         }
         const body = await readJson(req);
-        const email = String(body.email || body.to || "")
-          .trim()
-          .toLowerCase();
+        const checkedEmail = validateAccountEmail(body.email || body.to || "");
+        if (!checkedEmail.ok) {
+          return send(req, res, 400, { ok: false, error: "invalid_email" });
+        }
+        const email = checkedEmail.email;
         const code = String(body.code || "").trim();
         const consumed = consumeEmailChangeChallenge({
           userId: Number(self.id),

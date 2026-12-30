@@ -281,9 +281,16 @@ export async function updateUserFields(userId, patch = {}) {
     if (emailChanging) {
       const snapshot = readStoredUserEmail(id);
       const previousEmail = snapshot.ok ? snapshot.email : currentEmail;
-      const priorOwnerIds = listOtherEmailOwnerIds(previousEmail, id);
       let storedEmail = normalizeAccountEmail(next?.email);
       if (storedEmail !== requestedEmail) {
+        const owners = listOtherEmailOwnerIds(previousEmail, id);
+        if (!owners.ok) {
+          return {
+            ok: false,
+            error: owners.error || "email_not_saved",
+          };
+        }
+        const priorOwnerIds = owners.ids;
         const persisted = persistUserEmail(id, requestedEmail);
         if (!persisted.ok) {
           return {

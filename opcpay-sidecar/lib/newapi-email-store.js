@@ -151,14 +151,15 @@ export function readStoredUserEmail(userId) {
 
 /**
  * Other user ids that currently store this email, including soft-deleted rows.
+ * A failed lookup is reported separately from an empty owner list.
  * @param {unknown} email
  * @param {string|number} excludeUserId
- * @returns {number[]}
+ * @returns {{ ok: true, ids: number[] } | { ok: false, error: string }}
  */
 export function listOtherEmailOwnerIds(email, excludeUserId) {
   const normalized = normalizeAccountEmail(email);
   const exclude = Number(excludeUserId);
-  if (!normalized) return [];
+  if (!normalized) return { ok: true, ids: [] };
   const file = newApiEmailDbPath();
   let db;
   try {
@@ -170,9 +171,12 @@ export function listOtherEmailOwnerIds(email, excludeUserId) {
          WHERE LOWER(email) = ? AND id != ?`
       )
       .all(normalized, exclude);
-    return rows.map((row) => Number(row.id)).filter((id) => id > 0);
+    return {
+      ok: true,
+      ids: rows.map((row) => Number(row.id)).filter((id) => id > 0),
+    };
   } catch {
-    return [];
+    return { ok: false, error: "email_store_unavailable" };
   } finally {
     closeDb(db);
   }
@@ -183,19 +187,21 @@ export function listOtherEmailOwnerIds(email, excludeUserId) {
  * Restores the previously stored value as-is, including an empty address.
  * Writes only while the row still holds `expectedCurrentEmail`, so a later
  * successful change is left alone. A previous address is cleared only when
- * another row claimed it after this attempt started. An address the account
- * already shared, including with a soft-deleted row, is restored.
+ * the pre-attempt owner list is known and another row claimed it afterward.
+ * An unknown owner list restores the previous address instead of clearing it.
+ * An address the account already shared, including with a soft-deleted row,
+ * is restored.
  * @param {string|number} userId
  * @param {unknown} previousEmail
  * @param {unknown} expectedCurrentEmail
- * @param {number[]} [priorOwnerIds]
+ * @param {number[]|null} [priorOwnerIds]
  * @returns {{ ok: true, email: string, skipped?: boolean } | { ok: false, error: string }}
  */
 export function restoreUserEmail(
   userId,
   previousEmail,
   expectedCurrentEmail,
-  priorOwnerIds = []
+  priorOwnerIds = null
 ) {
   const id = Number(userId);
   if (!(id > 0) || !Number.isInteger(id)) {
@@ -238,12 +244,12 @@ export function restoreUserEmail(
         )
         .all(previous, id)
         .map((row) => Number(row.id));
+      const priorKnown = Array.isArray(priorOwnerIds);
       const prior = new Set(
-        (Array.isArray(priorOwnerIds) ? priorOwnerIds : []).map((ownerId) =>
-          Number(ownerId)
-        )
+        priorKnown ? priorOwnerIds.map((ownerId) => Number(ownerId)) : []
       );
-      const claimedLater = owners.some((ownerId) => !prior.has(ownerId));
+      const claimedLater =
+        priorKnown && owners.some((ownerId) => !prior.has(ownerId));
       if (claimedLater) nextEmail = "";
     }
 

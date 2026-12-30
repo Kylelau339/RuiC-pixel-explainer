@@ -51,6 +51,7 @@ seed.close();
 const {
   persistUserEmail,
   restoreUserEmail,
+  listOtherEmailOwnerIds,
   normalizeAccountEmail,
   validateAccountEmail,
 } = await import("./newapi-email-store.js");
@@ -229,6 +230,30 @@ test("restore keeps an email the account already shared", () => {
     "moved@example.test",
     [13]
   );
+  assert.equal(restored.ok, true);
+  assert.equal(readEmail(11), "shared@example.test");
+  assert.equal(readEmail(13), "shared@example.test");
+});
+
+test("failed owner lookup does not look like an empty owner list", () => {
+  const previousPath = process.env.CD_NEWAPI_DB_PATH;
+  process.env.CD_NEWAPI_DB_PATH = missingDbPath;
+  try {
+    const lookup = listOtherEmailOwnerIds("shared@example.test", 11);
+    assert.equal(lookup.ok, false);
+    assert.equal(lookup.error, "email_store_unavailable");
+  } finally {
+    process.env.CD_NEWAPI_DB_PATH = previousPath;
+  }
+});
+
+test("restore keeps a shared email when prior owners are unknown", () => {
+  const db = new DatabaseSync(dbPath);
+  db.prepare("UPDATE users SET email = ? WHERE id = ?").run("shared@example.test", 11);
+  db.prepare("UPDATE users SET email = ? WHERE id = ?").run("shared@example.test", 13);
+  db.close();
+  assert.equal(persistUserEmail(11, "moved@example.test").ok, true);
+  const restored = restoreUserEmail(11, "shared@example.test", "moved@example.test");
   assert.equal(restored.ok, true);
   assert.equal(readEmail(11), "shared@example.test");
   assert.equal(readEmail(13), "shared@example.test");

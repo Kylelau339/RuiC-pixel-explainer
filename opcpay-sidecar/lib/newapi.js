@@ -247,6 +247,15 @@ export async function updateUserFields(userId, patch = {}) {
   };
   if (!body.username) return { ok: false, error: "username_required" };
 
+  const requestedEmail =
+    patch.email != null ? normalizeAccountEmail(patch.email) : "";
+  const currentEmail = normalizeAccountEmail(user.email);
+  const emailChanging = Boolean(requestedEmail) && requestedEmail !== currentEmail;
+  if (emailChanging) {
+    const checked = validateAccountEmail(requestedEmail);
+    if (!checked.ok) return { ok: false, error: checked.error };
+  }
+
   if (patch.quota_deep != null && patch.quota_deep !== "") {
     const deep = Number(patch.quota_deep);
     if (!Number.isFinite(deep) || deep < 0) {
@@ -268,15 +277,9 @@ export async function updateUserFields(userId, patch = {}) {
   try {
     await newApiAdminFetch("/api/user/", { method: "PUT", body });
     let next = await getUserById(id);
-    const requestedEmail =
-      patch.email != null ? normalizeAccountEmail(patch.email) : "";
-    if (requestedEmail) {
-      const checked = validateAccountEmail(requestedEmail);
-      if (!checked.ok) return { ok: false, error: checked.error };
+    if (emailChanging) {
       const snapshot = readStoredUserEmail(id);
-      const previousEmail = snapshot.ok
-        ? snapshot.email
-        : normalizeAccountEmail(user.email);
+      const previousEmail = snapshot.ok ? snapshot.email : currentEmail;
       let storedEmail = normalizeAccountEmail(next?.email);
       if (storedEmail !== requestedEmail) {
         const persisted = persistUserEmail(id, requestedEmail);
@@ -290,11 +293,11 @@ export async function updateUserFields(userId, patch = {}) {
           next = await getUserById(id);
           storedEmail = normalizeAccountEmail(next?.email);
         } catch (e) {
-          restoreUserEmail(id, previousEmail);
+          restoreUserEmail(id, previousEmail, requestedEmail);
           throw e;
         }
         if (storedEmail !== requestedEmail) {
-          restoreUserEmail(id, previousEmail);
+          restoreUserEmail(id, previousEmail, requestedEmail);
           return { ok: false, error: "email_not_saved" };
         }
       }

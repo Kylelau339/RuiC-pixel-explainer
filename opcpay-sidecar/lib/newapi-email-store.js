@@ -151,20 +151,22 @@ export function readStoredUserEmail(userId) {
 
 /**
  * Put `users.email` back after a confirm that could not be verified.
- * Empty previous email is allowed so a failed first bind does not stick.
+ * Restores the previously stored value as-is, including an empty address.
+ * Writes only while the row still holds `expectedCurrentEmail`, so a later
+ * successful change is left alone. If the previous address is now owned by
+ * another row, the failed attempt is cleared instead of duplicated.
  * @param {string|number} userId
  * @param {unknown} previousEmail
- * @returns {{ ok: true, email: string } | { ok: false, error: string }}
+ * @param {unknown} expectedCurrentEmail
+ * @returns {{ ok: true, email: string, skipped?: boolean } | { ok: false, error: string }}
  */
-export function restoreUserEmail(userId, previousEmail) {
+export function restoreUserEmail(userId, previousEmail, expectedCurrentEmail) {
   const id = Number(userId);
   if (!(id > 0) || !Number.isInteger(id)) {
     return { ok: false, error: "invalid_user_id" };
   }
-  const normalized = normalizeAccountEmail(previousEmail);
-  if (normalized && (normalized.length > EMAIL_MAX_LEN || !normalized.includes("@"))) {
-    return { ok: false, error: "invalid_email" };
-  }
+  const previous = normalizeAccountEmail(previousEmail);
+  const expected = normalizeAccountEmail(expectedCurrentEmail);
 
   const file = newApiEmailDbPath();
   try {
@@ -180,19 +182,40 @@ export function restoreUserEmail(userId, previousEmail) {
     db = new DatabaseSync(file);
     db.exec("PRAGMA busy_timeout = 5000");
     db.exec("BEGIN IMMEDIATE");
-    const existing = db.prepare("SELECT id FROM users WHERE id = ?").get(id);
+    const existing = db.prepare("SELECT email FROM users WHERE id = ?").get(id);
     if (!existing) {
       db.exec("ROLLBACK");
       return { ok: false, error: "not_found" };
     }
-    db.prepare("UPDATE users SET email = ? WHERE id = ?").run(normalized, id);
+    const current = normalizeAccountEmail(existing.email);
+    if (expected && current !== expected) {
+      db.exec("COMMIT");
+      return { ok: true, email: current, skipped: true };
+    }
+
+    let nextEmail = previous;
+    if (previous) {
+      const clash = db
+        .prepare(
+          `SELECT id FROM users
+           WHERE LOWER(email) = ? AND id != ?
+           LIMIT 1`
+        )
+        .get(previous, id);
+      if (clash) nextEmail = "";
+    }
+
+    db.prepare("UPDATE users SET email = ? WHERE id = ?").run(nextEmail, id);
     const row = db.prepare("SELECT email FROM users WHERE id = ?").get(id);
     const stored = normalizeAccountEmail(row?.email);
-    if (stored !== normalized) {
+    if (stored !== nextEmail) {
       db.exec("ROLLBACK");
       return { ok: false, error: "email_not_saved" };
     }
     db.exec("COMMIT");
+    if (nextEmail !== previous) {
+      return { ok: false, error: "email_in_use" };
+    }
     return { ok: true, email: stored };
   } catch {
     try {

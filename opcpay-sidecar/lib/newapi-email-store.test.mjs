@@ -48,8 +48,12 @@ insertUser.run(
 insertUser.run(14, "delta", "Delta", "", "default", 0, 1, 1, null);
 seed.close();
 
-const { persistUserEmail, normalizeAccountEmail, validateAccountEmail } =
-  await import("./newapi-email-store.js");
+const {
+  persistUserEmail,
+  restoreUserEmail,
+  normalizeAccountEmail,
+  validateAccountEmail,
+} = await import("./newapi-email-store.js");
 const { updateUserFields } = await import("./newapi.js");
 
 function readEmail(id) {
@@ -183,6 +187,78 @@ test("addresses longer than 50 characters are rejected", () => {
   const persisted = persistUserEmail(11, longLocal);
   assert.equal(persisted.ok, false);
   assert.equal(persisted.error, "invalid_email");
+});
+
+test("restore writes back a previously stored long address", () => {
+  const longEmail = `${"b".repeat(40)}@example.test`;
+  assert.ok(longEmail.length > 50);
+  const db = new DatabaseSync(dbPath);
+  db.prepare("UPDATE users SET email = ? WHERE id = ?").run(longEmail, 11);
+  db.close();
+  assert.equal(persistUserEmail(11, "short@example.test").ok, true);
+  const restored = restoreUserEmail(11, longEmail, "short@example.test");
+  assert.equal(restored.ok, true);
+  assert.equal(readEmail(11), longEmail);
+});
+
+test("restore leaves a newer email and does not duplicate a reclaimed address", () => {
+  assert.equal(persistUserEmail(11, "newer@example.test").ok, true);
+  const skipped = restoreUserEmail(11, "older@example.test", "short@example.test");
+  assert.equal(skipped.ok, true);
+  assert.equal(skipped.skipped, true);
+  assert.equal(readEmail(11), "newer@example.test");
+
+  assert.equal(persistUserEmail(14, "claimed@example.test").ok, true);
+  assert.equal(persistUserEmail(11, "failed@example.test").ok, true);
+  const clash = restoreUserEmail(11, "claimed@example.test", "failed@example.test");
+  assert.equal(clash.ok, false);
+  assert.equal(clash.error, "email_in_use");
+  assert.equal(readEmail(11), "");
+  assert.equal(readEmail(14), "claimed@example.test");
+});
+
+test("unchanged long email does not block a profile save", async () => {
+  const longEmail = `${"c".repeat(40)}@example.test`;
+  const db = new DatabaseSync(dbPath);
+  db.prepare("UPDATE users SET email = ? WHERE id = ?").run(longEmail, 14);
+  db.close();
+  const originalFetch = globalThis.fetch;
+  let putCount = 0;
+  globalThis.fetch = async (url, opts = {}) => {
+    const href = String(url);
+    const method = String(opts.method || "GET").toUpperCase();
+    if (method === "PUT" && href.includes("/api/user")) {
+      putCount += 1;
+      return jsonResponse({ success: true, data: { id: 14 } });
+    }
+    if (method === "GET" && /\/api\/user\/14(?:\?|$)/.test(href)) {
+      return jsonResponse({
+        success: true,
+        data: {
+          id: 14,
+          username: "delta",
+          display_name: "Delta",
+          email: longEmail,
+          group: "default",
+          quota: 0,
+          status: 1,
+          role: 1,
+        },
+      });
+    }
+    return jsonResponse({ success: false, message: "unexpected" }, 500);
+  };
+  try {
+    const saved = await updateUserFields(14, {
+      email: longEmail,
+      display_name: "Delta",
+    });
+    assert.equal(saved.ok, true);
+    assert.equal(putCount, 1);
+    assert.equal(readEmail(14), longEmail);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test("read-only DB fails closed and leaves the stored email unchanged", () => {

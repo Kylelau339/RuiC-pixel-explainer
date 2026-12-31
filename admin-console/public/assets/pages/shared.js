@@ -80,8 +80,8 @@ export const logPill = (t) => pill(...(LOG_TYPE[t] || [String(t), ""]));
 export const CHANNEL = { active: ["啟用中", "ok"], disabled: ["已停用", ""], auto_disabled: ["自動停用", "bad"], none: ["未綁定渠道", ""] };
 export const channelPill = (s) => pill(...(CHANNEL[s] || [s, ""]));
 
-export const ROUTE = { flash: "完整路由", eco: "Eco 路由", model: "獨立模型" };
-export const routePill = (r) => (r ? pill(ROUTE[r] || r, r === "eco" ? "accent" : r === "model" ? "info" : "") : h("span", { class: "faint" }, "—"));
+export const ROUTE = { flash: "完整路由", eco: "Eco 路由", unknown: "Eco 未知", model: "獨立模型" };
+export const routePill = (r) => (r ? pill(ROUTE[r] || r, r === "eco" ? "accent" : r === "unknown" ? "warn" : r === "model" ? "info" : "") : h("span", { class: "faint" }, "—"));
 
 export const MODEL_STATUS = { draft: ["草稿", ""], testing: ["測試通過", "info"], publishing: ["上線中", "warn"], published: ["已上線", "ok"], external: ["已上線", "ok"], pending: ["尚未部署", ""], retired: ["已下線", ""], deleted: ["已刪除", ""] };
 export const modelPill = (s) => pill(...(MODEL_STATUS[s] || [s, ""]));

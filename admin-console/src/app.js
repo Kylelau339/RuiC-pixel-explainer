@@ -887,7 +887,7 @@ export function createApp(cfg) {
   });
   get("/logs/export", ({ q }) => {
     const { items } = ledger.logs({ ...logFilter(q), limit: 10000 });
-    return { file: { name: `logs-${dayKey(Date.now() / 1000)}.csv`, type: "text/csv; charset=utf-8", body: csv([["時間", "at"], ["類型", "type"], ["客戶 ID", "userId"], ["客戶", "username"], ["金鑰", "token"], ["金鑰 ID", "tokenId"], ["模型", "model"], ["上游模型", "upstreamModel"], ["渠道", "channel"], ["群組", "group"], ["Deep", "deep"], ["輸入", "prompt"], ["快取", "cache"], ["輸出", "completion"], ["秒", "seconds"], ["首字毫秒", "ttftMs"], ["IP", "ip"], ["請求 ID", "requestId"], ["上游請求 ID", "upstreamRequestId"], ["內容", "content"]], items) } };
+    return { file: { name: `logs-${dayKey(Date.now() / 1000)}.csv`, type: "text/csv; charset=utf-8", body: csv([["時間", "at"], ["類型", "type"], ["客戶 ID", "userId"], ["客戶", "username"], ["金鑰", "token"], ["金鑰 ID", "tokenId"], ["模型", "model"], ["上游模型", (r) => r.ecoUse === "eco" ? "Eco 路由" : (r.upstreamModel || "")], ["Eco 使用", (r) => r.ecoUse === "eco" ? "是" : r.ecoUse === "full" ? "否" : r.ecoUse === "unknown" ? "未知" : ""], ["省下計劃額度", (r) => r.planCreditSaved == null ? "" : r.planCreditSaved], ["渠道", "channel"], ["群組", "group"], ["Deep", "deep"], ["輸入", "prompt"], ["快取", "cache"], ["輸出", "completion"], ["秒", "seconds"], ["首字毫秒", "ttftMs"], ["IP", "ip"], ["請求 ID", "requestId"], ["上游請求 ID", "upstreamRequestId"], ["內容", "content"]], items) } };
   }, { role: "operator", audit: "logs.export" });
   get("/tokens", ({ q }) => {
     const pg = page(q);

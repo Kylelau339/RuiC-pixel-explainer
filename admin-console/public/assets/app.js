@@ -1,6 +1,6 @@
-import { api, banner, btn, copy, errorBox, h, icon, mount, qs, skeleton, state, toast } from "./ui.js";
-import { ROLE } from "./pages/shared.js";
-import { qrSvg } from "./qr.js";
+import { api, banner, btn, copy, errorBox, h, icon, mount, qs, skeleton, state, toast } from "./ui.js?v=eco-log-01";
+import { ROLE } from "./pages/shared.js?v=eco-log-01";
+import { qrSvg } from "./qr.js?v=eco-log-01";
 
 const PAGES = [
   { group: "營運" },
@@ -406,7 +406,7 @@ async function route() {
       if (!soft) mount(ui.content, skeleton(2));
       const y = window.scrollY;
       try {
-        mod ||= await import(`./pages/${page.page || page.id}.js`);
+        mod ||= await import(`./pages/${page.page || page.id}.js?v=eco-log-01`);
         state.background = Boolean(background);
         let run;
         try { run = mod.default(ctx); } finally { state.background = false; }

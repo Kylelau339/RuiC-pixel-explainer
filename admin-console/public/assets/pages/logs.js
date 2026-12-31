@@ -1,5 +1,5 @@
-import { RANGES, btn, can, card, compact, copy, dec, dialog, download, formDialog, h, int, kpi, kv, latencyClass, listView, mount, qs, search, select, table, time, timeSec, toLocalInput, toneClass } from "../ui.js";
-import { LOG_TYPE, customerLink, logPill, mono, routePill, sub } from "./shared.js";
+import { RANGES, btn, can, card, compact, copy, dec, dialog, download, formDialog, h, int, kpi, kv, latencyClass, listView, mount, qs, search, select, table, time, timeSec, toLocalInput, toneClass } from "../ui.js?v=eco-log-01";
+import { LOG_TYPE, customerLink, logPill, mono, routePill, sub } from "./shared.js?v=eco-log-01";
 
 const chName = (l, channels = []) => {
   if (!l.channel) return "—";
@@ -13,7 +13,12 @@ export function logDrawer(l, channels = []) {
   dialog(`日誌 #${l.id}`, h("div", { class: "stack" },
     card("請求", kv([
       ["時間", `${timeSec(l.at)} HKT`], ["類型", logPill(l.type)], ["客戶", customerLink(l.userId, l.username)], ["金鑰", l.token ? `${l.token}${l.tokenId ? `（#${l.tokenId}）` : ""}` : "—"],
-      ["模型", mono(l.publicModel || l.model || "—")], ["上游模型", mono(l.upstreamModel || "—")], ["路由", routePill(l.route)],
+      ["模型", mono(l.publicModel || l.model || "—")], ["上游模型", mono(l.ecoUse === "eco" ? "Eco 路由" : (l.upstreamModel || "—"))], ["路由", routePill(l.route)],
+      l.ecoUse === "eco" && ["Eco 使用", "是"],
+      l.ecoUse === "full" && ["Eco 使用", "否"],
+      l.ecoUse === "unknown" && ["Eco 使用", "未知。無法與路由紀錄穩妥對上，故不推定。"],
+      l.ecoUse === "eco" && ["省下計劃額度", l.planCreditSaved == null ? "未知" : `${dec(l.planCreditSaved, 6)}`],
+      l.ecoUse === "eco" && l.planMultipliers && ["比較基準", `同一牌價 × 完整路由 ${l.planMultipliers.full}×，對照 Eco ${l.planMultipliers.eco}×。此為 OpenDesign 計劃額度，不是 Deep。`],
       ["渠道", l.channel ? `#${l.channel} ${chName(l, channels)}` : "—"],
       l.tries?.length > 1 && ["重試經過", l.tries.map((c) => `#${c}`).join(" → ")],
       l.streamError && ["串流中斷", h("span", { class: "neg" }, l.streamError)], ["群組", l.group || "—"], ["IP", l.ip || "—"],
@@ -23,6 +28,7 @@ export function logDrawer(l, channels = []) {
     l.type === 2 ? card("用量與計費", kv([
       ["輸入 tokens", int(l.prompt)], ["快取命中", int(l.cache)], ["輸出 tokens", int(l.completion)],
       ["計費", `${dec(l.deep, 4)} Deep`], ["其中快取", `${dec(l.cacheDeep, 4)} Deep`],
+      ["客戶扣費說明", "Deep 是客戶扣費，不是 Eco 省下的額度。"],
       ["耗時", `${l.seconds} 秒`], ["首字延遲", l.ttftMs == null ? "—" : `${int(l.ttftMs)} ms`], ["串流", l.stream ? "是" : "否"],
       l.ratios && ["倍率", `模型 ${l.ratios.model} · 輸出 ${l.ratios.completion} · 快取 ${l.ratios.cache} · 群組 ${l.ratios.group}`],
     ])) : null,
@@ -35,8 +41,9 @@ export const logCols = (channels = [], withUser = true) => [
   { t: "時間", cls: "nowrap", f: (l) => timeSec(l.at) },
   { t: "類型", f: (l) => logPill(l.type) },
   withUser && { t: "客戶", f: (l) => [customerLink(l.userId, l.username), sub(l.token)] },
-  { t: "模型", f: (l) => (l.model ? [h("span", { class: "mono" }, l.publicModel || l.model), l.upstreamModel && l.upstreamModel !== l.publicModel ? sub(`→ ${l.upstreamModel}`) : null] : "—") },
-  { t: "路由", hide: true, f: (l) => routePill(l.route) },
+  { t: "模型", f: (l) => (l.model ? [h("span", { class: "mono" }, l.publicModel || l.model), l.ecoUse === "eco" ? sub("Eco 路由") : l.upstreamModel && l.upstreamModel !== l.publicModel ? sub(`→ ${l.upstreamModel}`) : null] : "—") },
+  { t: "路由", f: (l) => routePill(l.route) },
+  { t: "省下計劃額度", r: true, f: (l) => (l.ecoUse === "eco" ? (l.planCreditSaved == null ? "未知" : dec(l.planCreditSaved, 6)) : "—") },
   { t: "渠道", hide: true, f: (l) => [chName(l, channels), l.tries?.length > 1 ? sub(`重試 ${l.tries.length - 1} 次`) : null] },
   { t: "輸入 / 輸出", r: true, f: (l) => (l.type === 2 ? [`${int(l.prompt)} / ${int(l.completion)}`, l.cache ? sub(`快取 ${int(l.cache)}`) : null] : "—") },
   { t: "Deep", r: true, f: (l) => (l.deep ? dec(l.deep, 4) : "—") },

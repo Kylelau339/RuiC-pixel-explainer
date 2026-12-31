@@ -1,5 +1,5 @@
 import { act, api, btn, can, card, compact, dec, deep, delta, download, formDialog, h, int, kpi, kv, mount, pct, pill, qs, rangeLabel, search, signed, table, time, toast, usd } from "../ui.js";
-import { logsHref } from "./logs.js";
+import { logsHref } from "./logs.js?v=eco-log-01";
 import { customerLink, modelFinanceTable, mono, otherFaces, railName, rangeTool, series, sub } from "./shared.js";
 
 export default async function (ctx) {

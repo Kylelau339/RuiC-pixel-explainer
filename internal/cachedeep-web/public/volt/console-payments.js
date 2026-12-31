@@ -4,7 +4,7 @@
  */
 
 import { deepToUsd, formatDeep } from "./currency.js?v=deep-01";
-import { t } from "./i18n.js?v=v7-11";
+import { t } from "./i18n.js?v=v7-18";
 import {
   ensureAccessToken,
   loadApiSession,

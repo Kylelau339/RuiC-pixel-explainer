@@ -43,7 +43,7 @@ import {
   bindInviteCode,
   fetchEmailPreferences,
   saveEmailPreferences,
-} from "./console-payments.js?v=v7-13";
+} from "./console-payments.js?v=v7-18";
 import {
   mountSavingsProofCard,
   mountRecentCallsCard,
@@ -81,7 +81,7 @@ import {
   sendAuthMail,
   startResendCountdown,
   otpCooldownSec,
-} from "./console-auth.js?v=motion-shell-01";
+} from "./console-auth.js?v=v7-18";
 import {
   bootAccountMotion,
   pulseFeedback,
@@ -127,7 +127,7 @@ import {
   publicFacingModelName,
 } from "./console-api.js?v=passes-01";
 import { formatDeep, usdToDeep, deepToUsd } from "./currency.js?v=deep-01";
-import { t, getLang, onLangChange } from "./i18n.js?v=v7-15";
+import { t, getLang, onLangChange } from "./i18n.js?v=v7-18";
 import { stripeChargeHkd, stripeChargeCny, STRIPE_FEE_DEFAULTS } from "./finance-constants.js?v=v7-11";
 
 const LIVE_REFRESH_MS = 8000;

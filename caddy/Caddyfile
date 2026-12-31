@@ -53,8 +53,13 @@
 }
 
 cachedeep.com, www.cachedeep.com {
-	@static not path /api/*
-	encode @static gzip zstd
+	# Origin gzip makes Cloudflare serve gzip even when the browser also accepts br.
+	# Leave CSS/JS uncompressed here so the edge can choose brotli; gzip-only clients still get gzip from Cloudflare.
+	@originEncode {
+		not path /api/*
+		not path *.js *.mjs *.css *.map *.json *.svg *.txt *.xml
+	}
+	encode @originEncode gzip zstd
 
 	header {
 		# Browser security headers (orange-cloud @/www). CSP enforced (GTM + Turnstile; API-216).
@@ -184,6 +189,25 @@ cachedeep.com, www.cachedeep.com {
 		root * /srv
 		header Cache-Control "no-store"
 		try_files {path} /admin/index.html
+		file_server
+	}
+
+	@stampedAsset {
+		path *.js *.mjs *.css *.map *.json *.webp *.png *.jpg *.jpeg *.gif *.svg *.ico *.woff *.woff2 *.ttf *.mp4 *.webm *.txt *.xml
+		query v=*
+	}
+	handle @stampedAsset {
+		root * /srv
+		# Query stamps are cache-busting hints, not unique file versions: origin still
+		# serves the current body for every ?v=. Keep a longer cache than 5 minutes,
+		# but allow revalidation and do not cache misses.
+		header Cache-Control "no-store"
+		header Cache-Control "public, max-age=86400, must-revalidate" {
+			match status 2xx
+		}
+		header Cache-Control "public, max-age=86400, must-revalidate" {
+			match status 304
+		}
 		file_server
 	}
 

@@ -1,8 +1,13 @@
 /* Compact 3-row hairline community preview strip on the homepage (cm-pub-01) */
 .cd-home-cm {
+  position: relative;
+  z-index: 1;
   margin-top: 64px;
-  padding-top: 32px;
+  padding: 28px 24px 8px;
   border-top: 1px solid var(--line);
+  background: var(--bg-card-tint);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
 }
 
 .cd-home-cm__head {

@@ -63,7 +63,8 @@ export function safeHref(raw) {
 }
 
 /** Render inline markdown tokens safely: `code`, **bold**, *italic*, [label](https://...), bare https URLs. */
-function renderInline(text) {
+function renderInline(text, depth = 0) {
+  if (depth > 2) return document.createTextNode(String(text ?? ""));
   const frag = document.createDocumentFragment();
   const re = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(\[[^\]\n]+\]\((https:\/\/[^\s)]+)\))|(https:\/\/[^\s<>()[\]"']+)/g;
   let last = 0;
@@ -73,9 +74,9 @@ function renderInline(text) {
     if (m[1]) {
       frag.append(el("code", { class: "cd-md-code" }, m[1].slice(1, -1)));
     } else if (m[2]) {
-      frag.append(el("strong", {}, m[2].slice(2, -2)));
+      frag.append(el("strong", {}, renderInline(m[2].slice(2, -2), depth + 1)));
     } else if (m[3]) {
-      frag.append(el("em", {}, m[3].slice(1, -1)));
+      frag.append(el("em", {}, renderInline(m[3].slice(1, -1), depth + 1)));
     } else if (m[4]) {
       const label = m[4].slice(1, m[4].indexOf("]("));
       const href = safeHref(m[5]);

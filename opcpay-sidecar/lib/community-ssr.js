@@ -20,7 +20,7 @@ import { cleanText, escapeXml, safeLink, stripInvisible } from "./safe-content.j
 import { plainExcerpt } from "./community-routes.js";
 
 const DEFAULT_ORIGIN = "https://cachedeep.com";
-const DEFAULT_ASSET_V = "cm-pub-01";
+const DEFAULT_ASSET_V = "cm-pub-02";
 const MIN_INDEXABLE_BODY_LEN = 40;
 const PAGE_SIZE = 20;
 
@@ -125,7 +125,8 @@ function renderAnchor(href, label) {
 }
 
 /** Escape-first inline Markdown renderer: `code`, **bold**, *italic*, [label](https://...), bare https URLs. */
-function renderInlineHtml(text) {
+function renderInlineHtml(text, depth = 0) {
+  if (depth > 2) return escapeHtml(text);
   const src = String(text ?? "");
   const re =
     /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(\[[^\]\n]+\]\(((?:https:\/\/[^\s)]+)|(?:\/(?![/\\])[^\s)]*))\))|(https:\/\/[^\s<>()[\]"']+)/g;
@@ -137,9 +138,9 @@ function renderInlineHtml(text) {
     if (m[1]) {
       out += `<code class="cd-md-code">${escapeHtml(m[1].slice(1, -1))}</code>`;
     } else if (m[2]) {
-      out += `<strong>${escapeHtml(m[2].slice(2, -2))}</strong>`;
+      out += `<strong>${renderInlineHtml(m[2].slice(2, -2), depth + 1)}</strong>`;
     } else if (m[3]) {
-      out += `<em>${escapeHtml(m[3].slice(1, -1))}</em>`;
+      out += `<em>${renderInlineHtml(m[3].slice(1, -1), depth + 1)}</em>`;
     } else if (m[4]) {
       const label = m[4].slice(1, m[4].indexOf("]("));
       out += renderAnchor(m[5], label);

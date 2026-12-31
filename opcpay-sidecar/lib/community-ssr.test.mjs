@@ -49,7 +49,7 @@ test("renderMarkdownHtml escapes XSS, blocks unsafe URLs, enforces ugc nofollow,
     "",
     "| 模型 | 離峰 | 高峰 |",
     "| :--- | ---: | ---: |",
-    "| `deepseek-v4.1-flash` | $0.075 | $0.15 |",
+    "| `deepseek-v4.1-flash` | **`$0`（永久免費）** | $0.15 |",
     "",
     '<script>alert("xss")</script> ![img](https://evil.test/a.png)',
     "[SafeDoc](/docs/#cache) [Ext](https://github.com/org/repo) [Bad](javascript:alert(1))",
@@ -59,6 +59,7 @@ test("renderMarkdownHtml escapes XSS, blocks unsafe URLs, enforces ugc nofollow,
   assert.match(html, /<table class="cd-md-table">/);
   assert.match(html, /<th scope="col" style="text-align:right">離峰<\/th>/);
   assert.match(html, /<code class="cd-md-code">deepseek-v4\.1-flash<\/code>/);
+  assert.match(html, /<strong><code class="cd-md-code">\$0<\/code>（永久免費）<\/strong>/);
   assert.doesNotMatch(html, /<script>/i);
   assert.match(html, /&lt;script&gt;alert\(&quot;xss&quot;\)&lt;\/script&gt;/);
   assert.doesNotMatch(html, /<img\b/i);

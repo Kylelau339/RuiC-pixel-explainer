@@ -10,12 +10,12 @@ import {
   headlineFor,
   applyPricingToDom,
   PRICING_HEADLINE,
-} from "./pricing-feed.js?v=kimi-01";
+} from "./pricing-feed.js?v=hitfree-01";
 import {
   fetchSiteConfig,
   applyPromoPricing,
   renderPromoCopy,
-} from "./site-announce.js?v=v7-05";
+} from "./site-announce.js?v=live-20261231";
 
 function mergeIntoBrand(pricing) {
   const mapped = toBrandPricing(pricing);

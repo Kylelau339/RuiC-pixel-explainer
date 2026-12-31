@@ -3,7 +3,7 @@
  * Prefer this module over editing brand.js when a sibling owns overlay/dictionaries.
  * Fallback: last-known (localStorage) → embedded snapshot matching brand.js defaults.
  *
- * API-103: half official both windows. Landing uses active-window compact amounts;
+ * API-304: off-peak 0.25× / peak 0.5× official peak. Landing uses active-window compact amounts;
  * docs table uses peak/off-peak + official peak/off-peak columns.
  */
 
@@ -11,9 +11,9 @@ const STORAGE_KEY = "cd_pricing_last_known_v3";
 const DEFAULT_URLS = ["/api/public/pricing", "/volt/pricing.json"];
 
 export const PRICING_HEADLINE = {
-  "zh-Hant": "官方一半價。快取命中價格再低。",
-  "zh-Hans": "官方一半价。缓存命中价格再低。",
-  en: "About half official. Cache hits even lower.",
+  "zh-Hant": "離峰 0.25× 官方高峰價。快取命中價格再低。",
+  "zh-Hans": "离峰 0.25× 官方高峰价。缓存命中价格再低。",
+  en: "Off-peak 0.25× official peak. Cache hits even lower.",
 };
 
 /** Static fallback — used only if fetch + storage fail. Active = off-peak half. */
@@ -227,6 +227,10 @@ export function applyPricingToDom(pricing, root = document) {
       pricing.models.find((m) => m?.model === "kimi-k3.2-flash")) ||
     oursPeak;
   const money = (n, d = 2) => `$${Number(n).toFixed(d)}`;
+  // Public sell price: cache hits stay $0 unless the feed explicitly turns that off.
+  // The listed hit rates remain on the payload for admin and official columns.
+  const hitFree = pricing.cache_hit_free !== false;
+  const sellHit = (amount, decimals) => (hitFree ? "$0" : money(amount, decimals));
   // Compact hero amounts: avoid $0.150 / $0.0030 when peak window is active.
   // Trim padding zeros only beyond minFrac (keep $0.30, drop $0.150).
   const moneyCompact = (n, minFrac = 2, maxFrac = 4) => {
@@ -251,13 +255,13 @@ export function applyPricingToDom(pricing, root = document) {
       "standard.out": money(std.output, 2),
       // Docs full breakdown
       "ours.peak.miss": money(oursPeak.input_miss, 2),
-      "ours.peak.hit": money(oursPeak.input_cache_hit, 3),
+      "ours.peak.hit": sellHit(oursPeak.input_cache_hit, 3),
       "ours.peak.out": money(oursPeak.output, 2),
       "ours.offpeak.miss": money(oursOff.input_miss, 3),
-      "ours.offpeak.hit": money(oursOff.input_cache_hit, 4),
+      "ours.offpeak.hit": sellHit(oursOff.input_cache_hit, 4),
       "ours.offpeak.out": money(oursOff.output, 2),
       "kimi.miss": money(kimi.input_miss, 2),
-      "kimi.hit": money(kimi.input_cache_hit, 3),
+      "kimi.hit": sellHit(kimi.input_cache_hit, 3),
       "kimi.out": money(kimi.output, 2),
       "peak.miss": money(peak.input_miss, 2),
       "peak.hit": money(peak.input_cache_hit, 3),

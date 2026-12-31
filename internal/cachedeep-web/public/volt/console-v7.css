@@ -3086,9 +3086,10 @@ section.cd-panel { margin-bottom: 8px; }
     display: block;
     z-index: 70;
   }
-  /* Enter animation fill leaves translate on .cd-v7-app, which traps the rail
-     under the backdrop. Clear it while the drawer is open so rail taps land. */
-  body.is-rail-open .cd-v7-app {
+  /* The enter animation fills with translate, which traps the fixed rail under
+     the backdrop. Keep that animation off on phone widths so opening or closing
+     the drawer cannot restart it and trap the rail again. */
+  #appView .cd-v7-app {
     animation: none !important;
     translate: none !important;
     transform: none !important;

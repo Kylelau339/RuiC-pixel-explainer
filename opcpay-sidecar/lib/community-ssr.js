@@ -327,7 +327,7 @@ function buildLayout({
     ? `\n  <script type="application/ld+json">${safeJsonLd(jsonLd)}</script>`
     : "";
   return `<!DOCTYPE html>
-<html lang="zh-Hant" data-brand="CacheDeep" data-stamp="${escapeHtml(assetVersion)}" data-cd-theme="dark" data-cd-page="community">
+<html lang="zh-Hant" data-brand="CacheDeep" data-stamp="${escapeHtml(assetVersion)}" data-cd-theme="dark" data-cd-page="community" data-cd-lang-owner="community">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />

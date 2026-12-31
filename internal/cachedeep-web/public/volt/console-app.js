@@ -2260,6 +2260,8 @@ function setOpcStatus(text, show = true) {
   if (el) {
     el.hidden = !show;
     el.textContent = text || "";
+    if (text && text === t("rt.pay.modal.creating")) el.dataset.payCreating = "1";
+    else delete el.dataset.payCreating;
   }
   const modalStatus = document.getElementById("payModalStatus");
   if (modalStatus) {
@@ -2415,19 +2417,26 @@ function payCheckoutStillOpen(seq) {
   );
 }
 
+function payStatusStillCreating(el) {
+  if (!el) return false;
+  if (el.dataset.payCreating === "1") return true;
+  return ["en", "zh-Hant", "zh-Hans"].some(
+    (lang) => el.textContent === t("rt.pay.modal.creating", undefined, lang)
+  );
+}
+
 /** Clear a closed checkout's page status. Never touch an open payment modal. */
 function clearClosedPayCheckoutStatus(kind) {
-  const creating = t("rt.pay.modal.creating");
   if (kind === "pass") {
     const el = document.getElementById("passPayStatus");
-    if (el && el.textContent === creating) setPassStatus("", false);
+    if (payStatusStillCreating(el)) setPassStatus("", false);
     return;
   }
   const el = document.getElementById("opcPayStatus");
-  if (el && el.textContent === creating) {
-    el.hidden = true;
-    el.textContent = "";
-  }
+  if (!payStatusStillCreating(el)) return;
+  el.hidden = true;
+  el.textContent = "";
+  delete el.dataset.payCreating;
 }
 
 function closePayModal() {
@@ -2892,6 +2901,8 @@ function setPassStatus(text, show = true) {
   if (!el) return;
   el.hidden = !show || !text;
   el.textContent = text || "";
+  if (text && text === t("rt.pay.modal.creating")) el.dataset.payCreating = "1";
+  else delete el.dataset.payCreating;
 }
 
 let passPocket = null;

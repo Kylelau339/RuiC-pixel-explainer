@@ -76,7 +76,7 @@ const COPY = {
     colSaved: "較官方省下",
     colLat: "延遲",
     latSec: "{n} 秒",
-    freeZero: "$0",
+    freeZero: "免費 $0",
     empty: "此篩選範圍暫無用量紀錄。",
     loading: "載入用量數據中…",
     loadErr: "無法讀取用量明細，請稍後再試。",
@@ -167,7 +167,7 @@ const COPY = {
     colSaved: "较官方省下",
     colLat: "延迟",
     latSec: "{n} 秒",
-    freeZero: "$0",
+    freeZero: "免费 $0",
     empty: "此筛选范围暂无用量记录。",
     loading: "加载用量数据中…",
     loadErr: "无法读取用量明细，请稍后再试。",
@@ -258,7 +258,7 @@ const COPY = {
     colSaved: "Saved",
     colLat: "Latency",
     latSec: "{n}s",
-    freeZero: "$0",
+    freeZero: "$0 free",
     empty: "No usage records for this filter.",
     loading: "Loading usage…",
     loadErr: "Could not load usage details. Please try again.",
@@ -1012,6 +1012,16 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
     ]);
   };
 
+  const buildHitFreeCell = (hitTok, isFree) => {
+    const hasHit = hitTok > 0;
+    return el("td", { class: `is-num is-hit-col${hasHit ? " has-hit" : ""}` }, [
+      el("span", { class: "cd-usg-hitcell" }, [
+        el("span", { class: hasHit ? "cd-usg-hitval" : "cd-usg-hitzero", text: hasHit ? fmtInt(hitTok) : "0" }),
+        isFree && hasHit ? el("span", { class: "cd-usg-free-pill", text: tr("freeZero") }) : null,
+      ]),
+    ]);
+  };
+
   const buildAggTable = (rows, firstLabel, firstKey) => {
     if (!rows?.length) return el("div", { class: "cd-usg-empty", text: tr("empty") });
     const thead = el("thead", {}, [
@@ -1019,7 +1029,7 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
         el("th", { text: firstLabel }),
         el("th", { class: "is-num", text: tr("colReqs") }),
         el("th", { class: "is-num", text: tr("colBillTok") }),
-        el("th", { class: "is-num", text: tr("colHitFree") }),
+        el("th", { class: "is-num is-hit-col", text: tr("colHitFree") }),
         el("th", { class: "is-num", text: tr("colTotal") }),
         el("th", { class: "is-num", text: tr("colSaved") }),
         el("th", { class: "is-num", text: tr("colLat") }),
@@ -1034,11 +1044,8 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
           el("td", {}, [el("code", { class: "cd-mono-num", text: String(r[firstKey] || "—") })]),
           el("td", { class: "is-num", text: fmtInt(r.requests) }),
           el("td", { class: "is-num", text: `${fmtTokCompact(r.miss_tokens)} / ${fmtTokCompact(r.out_tokens)}` }),
-          el("td", { class: "is-num" }, [
-            el("span", { class: hitTok > 0 ? "cd-usg-hitval" : "", text: fmtInt(hitTok) }),
-            isFree && hitTok > 0 ? el("span", { class: "cd-usg-free-txt", text: tr("freeZero") }) : null,
-          ]),
-          el("td", { class: "is-num", style: "font-weight:600", text: fmtUnit(r.billed_usd, state.unit) }),
+          buildHitFreeCell(hitTok, isFree),
+          el("td", { class: "is-num", style: "font-weight:650", text: fmtUnit(r.billed_usd, state.unit) }),
           el("td", { class: "is-num" }, [
             el("span", { class: Number(r.saved_vs_official_usd || 0) > 0 ? "cd-usg-saved-txt" : "", text: fmtUnit(r.saved_vs_official_usd, state.unit) }),
           ]),
@@ -1058,7 +1065,7 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
         el("th", { text: tr("colWhen") }),
         el("th", { text: tr("colModel") }),
         el("th", { class: "is-num", text: tr("colBillTok") }),
-        el("th", { class: "is-num", text: tr("colHitFree") }),
+        el("th", { class: "is-num is-hit-col", text: tr("colHitFree") }),
         el("th", { class: "is-num", text: tr("colTotal") }),
         el("th", { class: "is-num", text: tr("colSaved") }),
         el("th", { class: "is-num", text: tr("colLat") }),
@@ -1078,11 +1085,8 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
           el("td", { class: "cd-mono-num", text: fmtWhen(r.when) }),
           el("td", {}, [el("code", { class: "cd-mono-num", text: r.model || "—" })]),
           el("td", { class: "is-num", text: `${fmtTokCompact(r.miss_tokens)} / ${fmtTokCompact(r.out_tokens)}` }),
-          el("td", { class: "is-num" }, [
-            el("span", { class: hitTok > 0 ? "cd-usg-hitval" : "", text: fmtInt(hitTok) }),
-            isFree && hitTok > 0 ? el("span", { class: "cd-usg-free-txt", text: tr("freeZero") }) : null,
-          ]),
-          el("td", { class: "is-num", style: "font-weight:600", text: fmtUnit(r.total_usd, state.unit) }),
+          buildHitFreeCell(hitTok, isFree),
+          el("td", { class: "is-num", style: "font-weight:650", text: fmtUnit(r.total_usd, state.unit) }),
           el("td", { class: "is-num" }, [
             el("span", { class: Number(r.saved_vs_official_usd || 0) > 0 ? "cd-usg-saved-txt" : "", text: fmtUnit(r.saved_vs_official_usd, state.unit) }),
           ]),

@@ -3,6 +3,14 @@
  * Requires CD_NEWAPI_ADMIN_TOKEN (never logged).
  */
 import { toNewApiUserId } from "./free-cards.js";
+import {
+  normalizeAccountEmail,
+  listOtherEmailOwnerIds,
+  persistUserEmail,
+  readStoredUserEmail,
+  restoreUserEmail,
+  validateAccountEmail,
+} from "./newapi-email-store.js";
 
 export const QUOTA_PER_USD = 500000;
 /** 1 Deep = 0.1 USD ledger → 50_000 quota points. */
@@ -240,6 +248,15 @@ export async function updateUserFields(userId, patch = {}) {
   };
   if (!body.username) return { ok: false, error: "username_required" };
 
+  const requestedEmail =
+    patch.email != null ? normalizeAccountEmail(patch.email) : "";
+  const currentEmail = normalizeAccountEmail(user.email);
+  const emailChanging = Boolean(requestedEmail) && requestedEmail !== currentEmail;
+  if (emailChanging) {
+    const checked = validateAccountEmail(requestedEmail);
+    if (!checked.ok) return { ok: false, error: checked.error };
+  }
+
   if (patch.quota_deep != null && patch.quota_deep !== "") {
     const deep = Number(patch.quota_deep);
     if (!Number.isFinite(deep) || deep < 0) {
@@ -260,7 +277,34 @@ export async function updateUserFields(userId, patch = {}) {
 
   try {
     await newApiAdminFetch("/api/user/", { method: "PUT", body });
-    const next = await getUserById(id);
+    let next = await getUserById(id);
+    if (emailChanging) {
+      const snapshot = readStoredUserEmail(id);
+      const previousEmail = snapshot.ok ? snapshot.email : currentEmail;
+      let storedEmail = normalizeAccountEmail(next?.email);
+      if (storedEmail !== requestedEmail) {
+        const owners = listOtherEmailOwnerIds(previousEmail, id);
+        const priorOwnerIds = owners.ok ? owners.ids : null;
+        const persisted = persistUserEmail(id, requestedEmail);
+        if (!persisted.ok) {
+          return {
+            ok: false,
+            error: persisted.error || "email_not_saved",
+          };
+        }
+        try {
+          next = await getUserById(id);
+          storedEmail = normalizeAccountEmail(next?.email);
+        } catch (e) {
+          restoreUserEmail(id, previousEmail, requestedEmail, priorOwnerIds);
+          throw e;
+        }
+        if (storedEmail !== requestedEmail) {
+          restoreUserEmail(id, previousEmail, requestedEmail, priorOwnerIds);
+          return { ok: false, error: "email_not_saved" };
+        }
+      }
+    }
     return { ok: true, user: publicUser(next) };
   } catch (e) {
     return {

@@ -28,10 +28,11 @@ const VISION_ASK_RE =
 /**
  * Long task: last user turn only, same chars/4 estimate as ComplexityScore.
  * The input signal saturates at 4000 tokens but contributes at most 33 points,
- * so a long plain last turn stays under T_simple 75. 2000 estimated tokens
- * (about 8000 characters) is the long-task cutoff.
+ * so a long plain last turn stays under T_simple. API-311 raises the long-task
+ * cutoff from 2000 to 8000 estimated tokens (about 32000 characters) so ordinary
+ * long turns stay on Eco. A clearly long last user turn still leaves Eco.
  */
-export const LONG_TASK_LAST_USER_TOKENS = 2000;
+export const LONG_TASK_LAST_USER_TOKENS = 8000;
 
 /**
  * @param {unknown} content

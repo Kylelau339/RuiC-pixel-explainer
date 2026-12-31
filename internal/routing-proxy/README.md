@@ -4,11 +4,13 @@ Sits in front of New API `/v1` on `api.cachedeep.com`.
 
 | Client model | Pool | Upstream model id |
 |--------------|------|-------------------|
-| `deepseek-v4.1-flash` (first public) | `text_simple` / `vision` | `deepseek-v4.1-flash-eco` |
-| same | `text_full`, or last user turn ≥ 2000 estimated tokens | `deepseek-v4.1-flash` (New API maps to `deepseek-v4.1-flash-1214`) |
+| `deepseek-v4.1-flash` (first public) | `text_simple` / `vision`, and ordinary text with last-user score &lt; 90 | `deepseek-v4.1-flash-eco` |
+| same | clearly hard text (`score >= 90`), or last user turn ≥ 8000 estimated tokens | `deepseek-v4.1-flash` (New API maps to `deepseek-v4.1-flash-1214`) |
 | `kimi-k3.2-flash` (second public) | `kimi` | `kimi-k3.2-flash` (New API maps to `kimi-k3.2-flash-eco`) |
 
-Eco channel maps must leave `deepseek-v4.1-flash-eco` unmapped. If the Eco call fails, the proxy retries once as `deepseek-v4.1-flash` and restores the client's output limit. A positive Eco `max_tokens` below 1024 is raised to 1024 on the Eco upstream call only. Completions `prompt`, Responses `input`, and `/v1/messages` image blocks are scored with the same last-user rule. Pass settlement records the upstream model that was actually sent.
+Eco channel maps must leave `deepseek-v4.1-flash-eco` unmapped. If the Eco call fails, the proxy retries as `deepseek-v4.1-flash` and restores the client's output limit. A positive Eco `max_tokens` below 1024 is raised to 1024 on the Eco upstream call only. Completions `prompt`, Responses `input`, and `/v1/messages` image blocks are scored with the same last-user rule. Pass settlement records the upstream model that was actually sent.
+
+DeepSeek ↔ Kimi is the last gateway. The proxy retries the requested provider first (DeepSeek Eco, then 1214; or Kimi). It switches providers only after that provider is exhausted by a hard failure such as 502/503/504, no available channel, upstream account/wallet death, or a connection error after retries. A mild error, a 429, or a Cloudflare 520–524 timeout does not switch providers.
 
 - Direct `*-eco` calls → 400
 - `GET /v1/models` strips eco and `-1214` ids and lists DeepSeek before Kimi

@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { tokenDb } from "./token-db.mjs";
-import { canFallbackToDeepSeek, canFallbackToKimi, createCrossBreaker } from "../lib/cross-fallback.js";
+import { canFallbackToDeepSeek, canFallbackToKimi, createCrossBreaker, providerExhaustedForCrossFallback, sameProviderRetriesExhausted } from "../lib/cross-fallback.js";
 
 test("canFallbackToKimi enforces compatibility guards", () => {
   const base = { messages: [{ role: "user", content: "hello" }] };
@@ -53,6 +53,20 @@ test("createCrossBreaker trips, cools down, and resets independently", () => {
   assert.deepEqual(canFallbackToDeepSeek({ enabled: true, targetOpen: false }), { ok: true });
 });
 
+test("cross-provider switch waits for hard provider exhaustion", () => {
+  assert.equal(providerExhaustedForCrossFallback({ status: 503, retryableStatus: true }), true);
+  assert.equal(providerExhaustedForCrossFallback({ status: 402, accountUnusable: true }), true);
+  assert.equal(providerExhaustedForCrossFallback({ connectionError: true }), true);
+  assert.equal(providerExhaustedForCrossFallback({ status: 429 }), false);
+  assert.equal(providerExhaustedForCrossFallback({ status: 400 }), false);
+  assert.equal(providerExhaustedForCrossFallback({ status: 524, cfTimeout: true }), false);
+  assert.equal(providerExhaustedForCrossFallback({ status: 500, transient5xx: false }), false);
+  assert.equal(providerExhaustedForCrossFallback({ status: 403, customerError: true }), false);
+  assert.equal(sameProviderRetriesExhausted(1, 1), false);
+  assert.equal(sameProviderRetriesExhausted(2, 1), true);
+  assert.equal(sameProviderRetriesExhausted(1, 0), true);
+});
+
 async function startFixture(upstreamHandler) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cd-cross-fb-"));
   const runtimeDir = path.join(tmp, "runtime");
@@ -63,7 +77,9 @@ async function startFixture(upstreamHandler) {
     version: 1,
     revision: "init",
     settings: {
-      upstream_retries: 0,
+      upstream_retries: 1,
+      upstream_retry_ms: 50,
+      no_channel_retry_ms: 100,
       cross_model_fallback_enabled: true,
       cross_model_breaker_failures: 2,
       cross_model_breaker_cooldown_ms: 60_000,
@@ -89,7 +105,9 @@ async function startFixture(upstreamHandler) {
       CD_ROUTE_MIX_DIR: tmp,
       CD_ROUTE_MIX_JSONL: "1",
       CD_ROUTING_RUNTIME_PATH: path.join(runtimeDir, "config.json"),
-      CD_UPSTREAM_RETRIES: "0",
+      CD_UPSTREAM_RETRIES: "1",
+      CD_UPSTREAM_RETRY_MS: "50",
+      CD_NO_CHANNEL_RETRY_MS: "100",
       CD_PASS_ENABLED: "0",
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -136,6 +154,28 @@ test("DeepSeek <-> Kimi last-resort failover, scrubbing, breaker, and reset work
         res.writeHead(503, { "content-type": "application/json" });
         return res.end(JSON.stringify({ error: { message: "No available channel", type: "new_api_error" } }));
       }
+      if (mode === "mild_429" && (body.model?.startsWith("deepseek-") || body.model?.startsWith("kimi-"))) {
+        res.writeHead(429, { "content-type": "application/json" });
+        return res.end(JSON.stringify({ error: { message: "rate limited", type: "rate_limit_error" } }));
+      }
+      if (mode === "cf_524" && body.model?.startsWith("deepseek-")) {
+        res.writeHead(524, { "content-type": "application/json" });
+        return res.end(JSON.stringify({ error: { message: "A timeout occurred", type: "cf_error" } }));
+      }
+      if (mode === "ds_retry_ok" && body.model?.startsWith("deepseek-")) {
+        const dsCalls = seen.filter((x) => String(x.model || "").startsWith("deepseek-")).length;
+        if (dsCalls === 1) {
+          res.writeHead(503, { "content-type": "application/json" });
+          return res.end(JSON.stringify({ error: { message: "No available channel", type: "new_api_error" } }));
+        }
+      }
+      if (mode === "kimi_retry_ok" && body.model?.startsWith("kimi-")) {
+        const kimiCalls = seen.filter((x) => String(x.model || "").startsWith("kimi-")).length;
+        if (kimiCalls === 1) {
+          res.writeHead(503, { "content-type": "application/json" });
+          return res.end(JSON.stringify({ error: { message: "No available channel", type: "new_api_error" } }));
+        }
+      }
       if (mode === "cust_quota") {
         res.writeHead(403, { "content-type": "application/json" });
         return res.end(JSON.stringify({ error: { message: "insufficient user quota", code: "insufficient_user_quota" } }));
@@ -158,24 +198,61 @@ test("DeepSeek <-> Kimi last-resort failover, scrubbing, breaker, and reset work
         body: JSON.stringify(body),
       });
 
-    // 1. DeepSeek down -> Kimi fallback, model scrubbed back to deepseek-v4.1-flash
+    // 1. DeepSeek down -> retry DeepSeek (Eco then 1214) before Kimi, model scrubbed back
     seen.length = 0;
     const r1 = await chat({ model: "deepseek-v4.1-flash", messages: [{ role: "user", content: "hi" }] });
     assert.equal(r1.status, 200);
     const j1 = await r1.json();
     assert.equal(j1.model, "deepseek-v4.1-flash");
-    assert.ok(seen.some((x) => x.model === "kimi-k3.2-flash"), "expected fallback to kimi-k3.2-flash");
+    const firstKimi = seen.findIndex((x) => x.model === "kimi-k3.2-flash");
+    assert.ok(firstKimi > 0, "expected fallback to kimi-k3.2-flash only after DeepSeek");
+    const dsBeforeKimi = seen.slice(0, firstKimi);
+    assert.ok(dsBeforeKimi.every((x) => String(x.model || "").startsWith("deepseek-")), "DeepSeek must be retried before Kimi");
+    assert.ok(dsBeforeKimi.filter((x) => x.model === "deepseek-v4.1-flash-eco").length >= 2, "Eco must be retried before leaving DeepSeek");
+    assert.ok(dsBeforeKimi.some((x) => x.model === "deepseek-v4.1-flash"), "1214 path must be tried before Kimi");
+    assert.ok(!JSON.stringify(j1).includes("deepseek-v4.1-flash-eco"));
 
-    // 2. Kimi down -> DeepSeek 1214 fallback, restores original max_tokens > 32k, model scrubbed back to kimi-k3.2-flash
+    // 1b. A DeepSeek retry that recovers stays on DeepSeek
+    mode = "ds_retry_ok";
+    seen.length = 0;
+    const r1b = await chat({ model: "deepseek-v4.1-flash", messages: [{ role: "user", content: "hi" }] });
+    assert.equal(r1b.status, 200);
+    assert.equal(seen.some((x) => x.model === "kimi-k3.2-flash"), false);
+    assert.ok(seen.filter((x) => String(x.model || "").startsWith("deepseek-")).length >= 2);
+
+    // 1c. Mild DeepSeek errors do not switch to Kimi
+    mode = "mild_429";
+    seen.length = 0;
+    const r1c = await chat({ model: "deepseek-v4.1-flash", messages: [{ role: "user", content: "hi" }] });
+    assert.equal(r1c.status, 429);
+    assert.equal(seen.some((x) => x.model === "kimi-k3.2-flash"), false);
+
+    mode = "cf_524";
+    seen.length = 0;
+    const r1d = await chat({ model: "deepseek-v4.1-flash", messages: [{ role: "user", content: "hi" }] });
+    assert.equal(r1d.status, 503);
+    assert.equal(seen.some((x) => x.model === "kimi-k3.2-flash"), false);
+
+    // 2. Kimi down -> retry Kimi before DeepSeek 1214 fallback, restores original max_tokens > 32k
     mode = "kimi_down";
     seen.length = 0;
     const r2 = await chat({ model: "kimi-k3.2-flash", max_tokens: 40_000, messages: [{ role: "user", content: "hi" }] });
     assert.equal(r2.status, 200);
     const j2 = await r2.json();
     assert.equal(j2.model, "kimi-k3.2-flash");
-    const dsCall = seen.find((x) => x.model === "deepseek-v4.1-flash");
-    assert.ok(dsCall, "expected fallback to deepseek-v4.1-flash");
+    const firstDs = seen.findIndex((x) => x.model === "deepseek-v4.1-flash");
+    assert.ok(firstDs > 0, "expected fallback to deepseek-v4.1-flash only after Kimi");
+    assert.ok(seen.slice(0, firstDs).every((x) => x.model === "kimi-k3.2-flash"), "Kimi must be retried before DeepSeek");
+    assert.ok(seen.slice(0, firstDs).length >= 2, "Kimi retries must run before DeepSeek");
+    const dsCall = seen[firstDs];
     assert.equal(dsCall.max_tokens, 40_000, "expected original max_tokens restored on Kimi -> DeepSeek");
+
+    mode = "kimi_retry_ok";
+    seen.length = 0;
+    const r2b = await chat({ model: "kimi-k3.2-flash", messages: [{ role: "user", content: "hi" }] });
+    assert.equal(r2b.status, 200);
+    assert.equal(seen.some((x) => String(x.model || "").startsWith("deepseek-")), false);
+    assert.ok(seen.filter((x) => x.model === "kimi-k3.2-flash").length >= 2);
 
     // 3. Customer insufficient_quota never triggers cross-model fallback
     mode = "cust_quota";
@@ -190,7 +267,10 @@ test("DeepSeek <-> Kimi last-resort failover, scrubbing, breaker, and reset work
     const r4 = await chat({ model: "deepseek-v4.1-flash", messages: [{ role: "user", content: "hi" }] });
     assert.equal(r4.status, 503);
     const kimiTries = seen.filter((x) => x.model === "kimi-k3.2-flash").length;
-    assert.equal(kimiTries, 1, "must attempt Kimi at most once");
+    assert.ok(kimiTries >= 1, "must attempt Kimi after DeepSeek is exhausted");
+    assert.ok(kimiTries <= 2, "must not bounce back into another Kimi hop");
+    const lastKimi = seen.map((x) => x.model).lastIndexOf("kimi-k3.2-flash");
+    assert.equal(seen.slice(lastKimi + 1).some((x) => String(x.model || "").startsWith("deepseek-")), false);
 
     // 5. Route-mix records fallback reasons properly
     const mix = await (await fetch(`${fx.base}/route-mix?range=24h`)).json();

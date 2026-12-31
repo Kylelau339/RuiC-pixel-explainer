@@ -130,14 +130,26 @@ test("long last-user turns leave the simple pool", () => {
   const near = "Analyze, compare, and refactor this service.\n```js\nexport function route(req) { return {\"ok\": true, \"path\": req}; }\n```\nTraceback (most recent call last):\n  File \"app.py\", line 9, in <module>\n" + "plain words ".repeat(420);
   assert.equal(decidePool(payloadForScore({ input: near })).pool, "text_simple");
   const limited = decidePool(payloadForScore({ input: near, max_output_tokens: 2000 }));
-  assert.equal(limited.pool, "text_full");
+  assert.equal(limited.pool, "text_simple");
   assert.ok(limited.score >= 75);
+  assert.ok(limited.score < 90);
+  const ordinaryLong = decidePool({ messages: [{ role: "user", content: "word ".repeat(1600) }] });
+  assert.equal(ordinaryLong.pool, "text_simple");
+  const hard = decidePool({
+    messages: [{
+      role: "user",
+      content: `Analyze, compare, and refactor this service. Write a detailed report and implement a complete solution.\n\`\`\`js\nexport function route(req) { return {"ok": true, "path": req}; }\n\`\`\`\nTraceback (most recent call last):\n  File "app.py", line 9, in <module>\n    raise RuntimeError("boom")\n${" context".repeat(1400)}`,
+    }],
+    max_tokens: 2000,
+  });
+  assert.equal(hard.pool, "text_full");
+  assert.ok(hard.score >= 90);
   const visionAsk = decidePool(payloadForScore({ input: longText, instructions: "Can you see images?" }));
   assert.equal(visionAsk.pool, "vision");
   assert.equal(visionAsk.reason, "vision_capability_ask");
 });
 
-test("easy text, images, complex, long, and Kimi pick the approved upstream", async () => {
+test("ordinary DeepSeek text stays eco, a clearly hard case can leave eco, and Kimi stays public", async () => {
   const easy = await chat(FLASH, { max_tokens: 64 });
   assert.equal(easy.res.status, 200);
   assert.equal(seen[0].model, ECO);
@@ -151,14 +163,27 @@ test("easy text, images, complex, long, and Kimi pick the approved upstream", as
   assert.equal(seen[0].model, ECO);
   assert.equal(JSON.parse(image.text).model, FLASH);
 
-  const complex = await chat(FLASH, {
+  const ordinary = await chat(FLASH, {
     messages: [{ role: "user", content: `Analyze, compare, and refactor this service. Write a detailed report and implement a complete solution.\n\`\`\`js\nexport function route(req) { return {"ok": true, "path": req}; }\n\`\`\`\nTraceback (most recent call last):\n  File "app.py", line 9, in <module>\n    raise RuntimeError("boom")\n${" context".repeat(700)}` }],
   });
+  assert.equal(seen[0].model, ECO);
+  assert.equal(JSON.parse(ordinary.text).model, FLASH);
+  assert.ok(!ordinary.text.includes(ECO));
+
+  const hard = await chat(FLASH, {
+    max_tokens: 2000,
+    messages: [{ role: "user", content: `Analyze, compare, and refactor this service. Write a detailed report and implement a complete solution.\n\`\`\`js\nexport function route(req) { return {"ok": true, "path": req}; }\n\`\`\`\nTraceback (most recent call last):\n  File "app.py", line 9, in <module>\n    raise RuntimeError("boom")\n${" context".repeat(1400)}` }],
+  });
   assert.equal(seen[0].model, FLASH);
-  assert.equal(JSON.parse(complex.text).model, FLASH);
+  assert.equal(JSON.parse(hard.text).model, FLASH);
+
+  const ordinaryLong = await chat(FLASH, {
+    messages: [{ role: "user", content: `${"plain note ".repeat(900)} Reply with ok.` }],
+  });
+  assert.equal(seen[0].model, ECO);
 
   const long = await chat(FLASH, {
-    messages: [{ role: "user", content: `${"plain note ".repeat(900)} Reply with ok.` }],
+    messages: [{ role: "user", content: `${"plain note ".repeat(3200)} Reply with ok.` }],
   });
   assert.equal(seen[0].model, FLASH);
 
@@ -199,7 +224,7 @@ test("Responses input and Messages images use the same upstream choice", async (
   const near = "Analyze, compare, and refactor this service.\n```js\nexport function route(req) { return {\"ok\": true, \"path\": req}; }\n```\nTraceback (most recent call last):\n  File \"app.py\", line 9, in <module>\n" + "plain words ".repeat(420);
   const limited = await post("/v1/responses", { model: FLASH, input: near, max_output_tokens: 2000 });
   assert.equal(limited.res.status, 200);
-  assert.equal(seen[0].model, FLASH);
+  assert.equal(seen[0].model, ECO);
   assert.equal(seen[0].max_output_tokens, 2000);
 
   const visionAsk = await post("/v1/responses", { model: FLASH, input: longText, instructions: "Can you see images?" });

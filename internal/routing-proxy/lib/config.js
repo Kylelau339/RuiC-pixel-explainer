@@ -16,8 +16,9 @@ export const DEFAULT_WEIGHTS = Object.freeze({
 /** @type {{ enable_heuristic: boolean, T_simple: number, sticky_ttl_seconds: number, weights: typeof DEFAULT_WEIGHTS }} */
 export const routingConfig = {
   enable_heuristic: true,
-  // API-146: 65 → 75 (last-user scorer + flip residual mid scores; see ship note)
-  T_simple: 75,
+  // API-146 raised 65 → 75. API-311 raises 75 → 90 so ordinary DeepSeek text
+  // stays on Eco; only a near-ceiling ComplexityScore leaves Eco for 1214.
+  T_simple: 90,
   sticky_ttl_seconds: 3600,
   weights: { ...DEFAULT_WEIGHTS },
 };

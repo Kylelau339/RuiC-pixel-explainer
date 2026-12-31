@@ -40,8 +40,13 @@
 }
 
 cachedeep.com, www.cachedeep.com {
-	@static not path /api/*
-	encode @static gzip zstd
+	# Origin gzip makes Cloudflare serve gzip even when the browser also accepts br.
+	# Leave CSS/JS uncompressed here so the edge can choose brotli; gzip-only clients still get gzip from Cloudflare.
+	@originEncode {
+		not path /api/*
+		not path *.js *.mjs *.css *.map *.json *.svg *.txt *.xml
+	}
+	encode @originEncode gzip zstd
 
 	header {
 		# Browser security headers (orange-cloud @/www). CSP enforced (GTM + Turnstile; API-216).
@@ -123,6 +128,16 @@ cachedeep.com, www.cachedeep.com {
 		reverse_proxy 127.0.0.1:3001 {
 			import cd_upstream_client_ip
 		}
+	}
+
+	@stampedAsset {
+		path *.js *.mjs *.css *.map *.json *.webp *.png *.jpg *.jpeg *.gif *.svg *.ico *.woff *.woff2 *.ttf *.mp4 *.webm *.txt *.xml
+		query v=*
+	}
+	handle @stampedAsset {
+		root * /srv
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
 	}
 
 	@staticAsset path *.js *.mjs *.css *.map *.json *.webp *.png *.jpg *.jpeg *.gif *.svg *.ico *.woff *.woff2 *.ttf *.mp4 *.webm *.txt *.xml

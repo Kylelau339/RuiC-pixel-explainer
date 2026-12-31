@@ -3856,6 +3856,7 @@ function renderCredits(user, { hydrate = true } = {}) {
     }, { quiet: true });
     const fresh = userRecord(ensureSeed(load()));
     if (!fresh || document.getElementById("appView")?.hidden) return;
+    const bindCard = document.getElementById("billingInviteBindCard");
     if (bindCard) {
       bindCard.hidden = inviteBoundDismissed || paidCumulativeFromOrders(fresh.orders) > 0;
     }

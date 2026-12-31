@@ -109,6 +109,7 @@ html {
   scroll-padding-top: calc(var(--nav-h) + 12px);
   scroll-padding-bottom: 60px;
   -webkit-text-size-adjust: 100%;
+  overflow-x: clip;
 }
 
 body.cd-next {
@@ -353,6 +354,7 @@ textarea {
   display: flex;
   align-items: center;
   gap: 22px;
+  min-width: 0;
 }
 .cd-nav__links {
   display: flex;
@@ -422,6 +424,11 @@ textarea {
 }
 .cd-nav__promo.is-on {
   display: inline-flex;
+}
+.cd-nav__promo mark {
+  font: inherit;
+  color: inherit;
+  background: transparent;
 }
 
 /* Tactile vertical theme rocker switch */
@@ -632,7 +639,11 @@ textarea {
 .cd-menu-overlay {
   position: fixed;
   inset: 0;
-  z-index: 250;
+  z-index: 280;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100dvh;
   background: var(--bg);
   display: flex;
   flex-direction: column;
@@ -641,6 +652,10 @@ textarea {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   transition: opacity 240ms var(--ease-out), visibility 240ms var(--ease-out);
 }
 .cd-menu-overlay.is-open {
@@ -1495,11 +1510,17 @@ textarea {
   gap: clamp(20px, 3vw, 38px);
   align-items: start;
 }
+.cd-pricing-layout > * {
+  min-width: 0;
+  max-width: 100%;
+}
 
 .cd-table-wrap {
   border: 1px solid var(--line);
   background: var(--bg-panel);
   overflow-x: auto;
+  max-width: 100%;
+  min-width: 0;
 }
 .cd-table {
   width: 100%;
@@ -1655,6 +1676,8 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 20px;
+  min-width: 0;
+  max-width: 100%;
 }
 .cd-calc__head {
   display: flex;
@@ -2420,6 +2443,19 @@ textarea {
   }
   .cd-menu-btn {
     display: inline-flex;
+    flex-shrink: 0;
+  }
+  .cd-nav__promo.is-on {
+    min-width: 0;
+    max-width: calc(100vw - 11.5rem);
+    overflow: hidden;
+    flex-shrink: 1;
+  }
+  .cd-nav__promo.is-on,
+  .cd-nav__promo.is-on * {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .cd-hero-grid {
     grid-template-columns: 1fr;
@@ -2495,6 +2531,27 @@ textarea {
   }
   .cd-clock__mode {
     display: none;
+  }
+}
+
+@media (max-height: 520px) {
+  .cd-menu-overlay {
+    justify-content: flex-start;
+    gap: 12px;
+    padding-top: 12px;
+    padding-bottom: 16px;
+  }
+  .cd-menu-overlay__links {
+    margin-block: 0;
+    gap: 2px;
+  }
+  .cd-menu-overlay__links a {
+    font-size: clamp(1.2rem, 4.6vh, 1.7rem);
+    line-height: 1.2;
+    padding: 5px 0;
+  }
+  .cd-menu-overlay__foot {
+    padding-top: 12px;
   }
 }
 
@@ -2835,7 +2892,22 @@ textarea {
   }
   .cd-drop-card {
     flex: 0 0 86%;
+    min-width: 0;
+    max-width: 86%;
     scroll-snap-align: start;
+  }
+  .cd-drop-card__top {
+    flex-wrap: wrap;
+  }
+  .cd-endpoint-box {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .cd-endpoint-box code {
+    min-width: 0;
+  }
+  .cd-copy-mini {
+    flex-shrink: 0;
   }
 }
 
@@ -2959,6 +3031,8 @@ textarea {
   gap: clamp(28px, 4vw, 64px);
   align-items: start;
   padding-block: clamp(28px, 4vw, 56px) 110px;
+  min-width: 0;
+  max-width: 100%;
 }
 .cd-docs-toc {
   position: sticky;
@@ -3048,6 +3122,8 @@ textarea {
   background: #0d100f;
   color: #e6e6e2;
   overflow-x: auto;
+  max-width: 100%;
+  min-width: 0;
 }
 .cd-docs-code-box pre {
   padding: 18px 80px 18px 18px;
@@ -3142,6 +3218,7 @@ textarea {
   font-size: 14px;
   line-height: 1.65;
   max-width: 78ch;
+  overflow-wrap: anywhere;
 }
 .cd-docs-actions {
   display: flex;
@@ -3167,7 +3244,9 @@ textarea {
   color: var(--ink-3);
 }
 .cd-docs-copy-row__val {
+  display: block;
   min-width: 0;
+  max-width: 100%;
   overflow-x: auto;
   white-space: nowrap;
   background: transparent !important;
@@ -3243,7 +3322,17 @@ textarea {
 }
 @media (max-width: 960px) {
   .cd-docs-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cd-docs-main,
+  .cd-docs-section,
+  .cd-docs-toc {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .cd-docs-section code {
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
   .cd-docs-toc {
     position: relative;

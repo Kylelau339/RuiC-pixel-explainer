@@ -47,12 +47,13 @@ import {
   mountSavingsProofCard,
   mountRecentCallsCard,
   mountUsageWorkbench,
-} from "./console-usage.js?v=v7-08c";
+} from "./console-usage.js?v=hitfree-04";
 import {
   mountCheckinHeaderPill,
   mountCheckinStrip,
-} from "./console-checkin.js?v=v7-10";
-import { mountSupportPanel } from "./console-support.js?v=v7-08e";
+} from "./console-checkin.js?v=acct-motion-01";
+import { mountSupportPanel } from "./console-support.js?v=v7-sup-merge-01";
+import { mountCommunityPanel } from "./console-community.js?v=cm-05";
 import { pickPassResumeKey } from "./pass-resume.js?v=passes-01";
 import {
   clockOffset,
@@ -79,7 +80,12 @@ import {
   sendAuthMail,
   startResendCountdown,
   otpCooldownSec,
-} from "./console-auth.js?v=v7-05";
+} from "./console-auth.js?v=motion-shell-01";
+import {
+  bootAccountMotion,
+  pulseFeedback,
+  prefersReducedMotion,
+} from "./console-account-motion.js?v=acct-motion-02";
 import {
   loadApiSession,
   clearApiSession,
@@ -120,8 +126,7 @@ import {
   publicFacingModelName,
 } from "./console-api.js?v=passes-01";
 import { formatDeep, usdToDeep, deepToUsd } from "./currency.js?v=deep-01";
-import { t, getLang, onLangChange } from "./i18n.js?v=v7-08c";
-import { bindInviteReferralPoster } from "./invite-referral-popup.js?v=api209d";
+import { t, getLang, onLangChange } from "./i18n.js?v=live-20261231";
 import { stripeChargeHkd, STRIPE_FEE_DEFAULTS } from "./finance-constants.js?v=v7-02";
 
 const LIVE_REFRESH_MS = 8000;
@@ -175,7 +180,7 @@ function applyCooldownToButton(btn, retryAfterSec, label) {
 const STORE = "cachedeep-console-v4";
 const MODEL = API_MODEL || "deepseek-v4.1-flash";
 const BASE_URL = LLM_BASE;
-const TABS = ["dash", "quick", "tokens", "usage", "credits", "invite", "support", "settings"];
+const TABS = ["dash", "quick", "tokens", "usage", "credits", "invite", "community", "support", "settings"];
 
 let mountedForUserId = null;
 let checkinPillCtrl = null;
@@ -184,6 +189,9 @@ let savingsProofCtrl = null;
 let recentCallsCtrl = null;
 let usageWorkbenchCtrl = null;
 let supportCtrl = null;
+let communityCtrl = null;
+let communityGuestCtrl = null;
+let guestCommunityForceAuth = false;
 let v7ChromeWired = false;
 let emailPrefsLoadedFor = null;
 let inviteBoundDismissed = false;
@@ -191,8 +199,20 @@ let inviteBoundDismissed = false;
 let stripeFeeCfg = null;
 let lastRevealedQuickKey = "";
 
+function hashTabName(name) {
+  return String(name || "")
+    .replace(/^#/, "")
+    .split("/")[0]
+    .toLowerCase();
+}
+
+function isCommunityHash(name = location.hash) {
+  const raw = String(name || "").replace(/^#/, "").toLowerCase();
+  return raw === "community" || raw.startsWith("community/") || /^t-\d+$/.test(raw);
+}
+
 function normalizeTab(name) {
-  const n = String(name || "").toLowerCase();
+  const n = hashTabName(name);
   if (n === "billing") return "credits";
   return TABS.includes(n) ? n : "dash";
 }
@@ -201,12 +221,14 @@ function teardownV6Modules() {
   try { checkinPillCtrl?.destroy?.(); } catch { /* ignore */ }
   try { checkinStripCtrl?.destroy?.(); } catch { /* ignore */ }
   try { supportCtrl?.destroy?.(); } catch { /* ignore */ }
+  try { communityCtrl?.destroy?.(); } catch { /* ignore */ }
   checkinPillCtrl = null;
   checkinStripCtrl = null;
   savingsProofCtrl = null;
   recentCallsCtrl = null;
   usageWorkbenchCtrl = null;
   supportCtrl = null;
+  communityCtrl = null;
   mountedForUserId = null;
   emailPrefsLoadedFor = null;
   lastRevealedQuickKey = "";
@@ -280,6 +302,13 @@ function ensureV6ModulesMounted(user) {
         badge.hidden = !(n > 0);
         badge.textContent = n > 99 ? "99+" : String(n);
       },
+    });
+  }
+  const communityEl = document.getElementById("communityPanelMount");
+  if (communityEl) {
+    communityCtrl = mountCommunityPanel(communityEl, {
+      signedIn: true,
+      onNeedLogin: () => {},
     });
   }
 }
@@ -742,8 +771,9 @@ function flashRedeem(msg, kind = "") {
     if (kind === "ok") el.classList.add("is-ok");
     else if (kind === "err") el.classList.add("is-err");
     else if (kind === "pending") el.classList.add("is-pending");
+    if (msg) pulseFeedback(el);
     try {
-      el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      el.scrollIntoView({ block: "nearest", behavior: prefersReducedMotion() ? "auto" : "smooth" });
     } catch {
       /* ignore */
     }
@@ -1269,10 +1299,11 @@ function layoutHeatmapWidth(mount, weekCount) {
   mount.dataset.heatWeeks = String(weekCount);
   const weeksEl = mount.querySelector(".cd-heatmap_weeks");
   const scroll = mount.closest(".cd-heatmap_scroll") || mount.parentElement;
-  const cellGap = 5;
+  const gapRaw = getComputedStyle(mount).getPropertyValue("--heat-gap").trim();
+  const cellGap = Number.parseFloat(gapRaw) || 5;
   const widthSource = weeksEl || scroll || mount;
   const avail = Math.max(0, widthSource.clientWidth || 0);
-  const cell = Math.max(16, Math.min(20, Math.floor((avail - Math.max(0, weekCount - 1) * cellGap) / weekCount)));
+  const cell = Math.max(6, (avail - Math.max(0, weekCount - 1) * cellGap) / weekCount);
   mount.style.setProperty("--heat-cell", `${cell}px`);
 }
 
@@ -1591,7 +1622,15 @@ function setTab(name, { animate = true } = {}) {
     if (isAct) activeLabel = (btn.querySelector("span")?.textContent || btn.textContent || "").trim();
   });
   const titleEl = document.getElementById("topbarPageTitle");
-  if (titleEl && activeLabel) titleEl.textContent = activeLabel;
+  if (titleEl && activeLabel) {
+    const titleChanged = titleEl.textContent !== activeLabel;
+    titleEl.textContent = activeLabel;
+    titleEl.classList.remove("is-entering");
+    if (animate && titleChanged) {
+      void titleEl.offsetWidth;
+      titleEl.classList.add("is-entering");
+    }
+  }
   document.body.classList.remove("is-rail-open");
   document.querySelectorAll("[data-console-panel]").forEach((panel) => {
     const match = panel.getAttribute("data-console-panel") === tab;
@@ -1604,7 +1643,9 @@ function setTab(name, { animate = true } = {}) {
     }
   });
   try {
-    history.replaceState(null, "", `#${tab}`);
+    const current = String(location.hash || "").replace(/^#/, "");
+    const keepCommunity = tab === "community" && current.startsWith("community/");
+    history.replaceState(null, "", keepCommunity ? `#${current}` : `#${tab}`);
   } catch {
     /* ignore */
   }
@@ -1617,6 +1658,9 @@ function setTab(name, { animate = true } = {}) {
   }
   if (tab === "support" && loadApiSession()) {
     void supportCtrl?.refresh?.();
+  }
+  if (tab === "community") {
+    void communityCtrl?.openFromHash?.();
   }
 }
 
@@ -1881,11 +1925,13 @@ function keysListSignature(keys) {
 function renderTokens(user, { stagger = false } = {}) {
   const keyList = document.getElementById("keyList");
   const keyEmpty = document.getElementById("keyEmpty");
+  const keyListHead = document.getElementById("keyListHead");
   if (!keyList) return;
   const keys = (user.keys || []).filter((k) => k.status !== "deleted");
   const sig = `${getLang()}|${keysListSignature(keys)}`;
   if (!keys.length) {
     if (keyEmpty) keyEmpty.hidden = false;
+    if (keyListHead) keyListHead.hidden = true;
     keyList.hidden = true;
     keyList.innerHTML = "";
     keyList.dataset.keysSig = "";
@@ -1893,6 +1939,7 @@ function renderTokens(user, { stagger = false } = {}) {
     return;
   }
   if (keyEmpty) keyEmpty.hidden = true;
+  if (keyListHead) keyListHead.hidden = false;
   keyList.hidden = false;
   // Avoid wiping cards (and restarting opacity:0 stagger) when nothing changed.
   if (keyList.dataset.keysSig === sig && keyList.children.length === keys.length) {
@@ -1903,30 +1950,39 @@ function renderTokens(user, { stagger = false } = {}) {
   keyList.classList.toggle("is-enter", Boolean(stagger && firstPaint));
   keyList.innerHTML = "";
   keys.forEach((k) => {
-    const row = document.createElement("div");
-    row.className = "token-row token-row--full";
+    const row = document.createElement("article");
+    const inactive = k.status !== "active";
+    row.className = `token-row token-row--full${inactive ? " is-inactive" : ""}`;
     const usedUsd = Number(k.usedUsd ?? 0);
     const hasCap = k.unlimited === false && Number(k.quotaUsd) > 0;
     const pct = hasCap ? Math.min(100, Math.round((usedUsd / Number(k.quotaUsd)) * 100)) : 0;
-    // DOM order: identity → key → actions → meta (with quota meter bar).
+    const quotaText = k.unlimited === false ? fmtMoney(Number(k.quotaUsd) || 0) : limitLabel(k.quotaUsd);
+    const statusKey = ["active", "disabled", "expired", "exhausted"].includes(k.status) ? k.status : "disabled";
+    // DOM order: identity → secret/copy → quota → manage actions.
     row.innerHTML = `
-      <div class="token-identity">
-        <strong>${escapeHtml(k.name)}</strong>
-        <div class="volt-muted">${t(`rt.token.status.${k.status}`)}</div>
+      <div class="token-head">
+        <strong class="token-name">${escapeHtml(k.name)}</strong>
+        <span class="token-status token-status--${statusKey}">${t(`rt.token.status.${statusKey}`)}</span>
       </div>
-      <code class="token-key" title="${escapeHtml(k.token)}">${maskKey(k.token)}</code>
-      <div class="token-actions">
+      <div class="token-secret">
+        <code class="token-key" title="${escapeHtml(k.token)}">${maskKey(k.token)}</code>
         <button class="volt-btn is-ghost" type="button" data-copy-key="${k.id}">${t("common.copy")}</button>
-        <button class="volt-btn is-ghost" type="button" data-edit-key="${k.id}">${t("rt.token.edit")}</button>
-        <button class="volt-btn is-ghost token-act-danger" type="button" data-disable="${k.id}" ${k.status !== "active" ? "disabled" : ""}>
-          ${k.status === "active" ? t("rt.token.disable") : t(`rt.token.status.${k.status}`)}
-        </button>
-        <button class="volt-btn is-ghost token-act-danger" type="button" data-delete-key="${k.id}">${t("rt.token.delete")}</button>
       </div>
       <div class="token-meta" aria-label="${t("rt.token.meta")}">
-        <span class="token-chip">${t("rt.token.quotaChip", { v: k.unlimited === false ? fmtMoney(Number(k.quotaUsd) || 0) : limitLabel(k.quotaUsd) })}</span>
-        <span class="token-chip">${t("rt.token.usedChip", { v: fmtMoney(usedUsd) })}</span>
-        ${hasCap ? `<div class="token-meter${pct >= 80 ? " is-high" : ""}" title="${pct}%"><i style="width:${pct}%"></i></div>` : ""}
+        <div class="token-stat">
+          <span class="token-stat_label">${t("rt.token.quotaLabel")}</span>
+          <strong class="token-stat_val">${quotaText}</strong>
+        </div>
+        <div class="token-stat">
+          <span class="token-stat_label">${t("rt.token.usedLabel")}</span>
+          <strong class="token-stat_val">${fmtMoney(usedUsd)}</strong>
+        </div>
+        ${hasCap ? `<div class="token-meter${pct >= 80 ? " is-high" : ""}" title="${pct}%" aria-hidden="true"><i style="width:${pct}%"></i></div>` : ""}
+      </div>
+      <div class="token-actions">
+        <button class="volt-btn is-ghost" type="button" data-edit-key="${k.id}">${t("rt.token.edit")}</button>
+        <button class="volt-btn is-ghost" type="button" data-disable="${k.id}" ${inactive ? "disabled" : ""}>${t("rt.token.disable")}</button>
+        <button class="volt-btn is-ghost token-act-danger" type="button" data-delete-key="${k.id}">${t("rt.token.delete")}</button>
       </div>`;
     keyList.appendChild(row);
   });
@@ -1970,8 +2026,10 @@ function resetKeyForm() {
   setLimitMode("quota", "custom");
   const submit = document.getElementById("keyFormSubmit");
   const cancel = document.getElementById("keyFormCancel");
+  const title = document.getElementById("keyFormTitle");
   if (submit) submit.textContent = t("rt.token.create");
   if (cancel) cancel.hidden = true;
+  if (title) title.textContent = t("console.keys.createTitle");
 }
 
 function fillKeyForm(key) {
@@ -1983,8 +2041,10 @@ function fillKeyForm(key) {
   if (!unlimited) document.getElementById("keyQuota").value = quota > 0 ? String(usdToDeep(quota)) : "";
   const submit = document.getElementById("keyFormSubmit");
   const cancel = document.getElementById("keyFormCancel");
+  const title = document.getElementById("keyFormTitle");
   if (submit) submit.textContent = t("rt.token.save");
   if (cancel) cancel.hidden = false;
+  if (title) title.textContent = t("console.keys.editTitle");
   document.getElementById("keyForm")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
@@ -2216,23 +2276,78 @@ function qrImageSrc(payload) {
   }
 }
 
+/** @type {WeakMap<Element, number>} */
+const modalMotionTimers = new WeakMap();
+
+function revealConsoleModal(modal) {
+  if (!modal) return;
+  const pending = modalMotionTimers.get(modal);
+  if (pending) {
+    window.clearTimeout(pending);
+    modalMotionTimers.delete(modal);
+  }
+  modal.hidden = false;
+  modal.classList.remove("is-leaving");
+  modal.classList.add("is-open");
+  modal.classList.remove("is-entering");
+  void modal.offsetWidth;
+  modal.classList.add("is-entering");
+  const ms = prefersReducedMotion() ? 180 : 380;
+  modalMotionTimers.set(
+    modal,
+    window.setTimeout(() => {
+      modal.classList.remove("is-entering");
+      modalMotionTimers.delete(modal);
+    }, ms)
+  );
+}
+
+function concealConsoleModal(modal, afterHide) {
+  if (!modal) {
+    afterHide?.();
+    return;
+  }
+  if (modal.hidden && !modal.classList.contains("is-leaving")) {
+    afterHide?.();
+    return;
+  }
+  const pending = modalMotionTimers.get(modal);
+  if (pending) {
+    window.clearTimeout(pending);
+    modalMotionTimers.delete(modal);
+  }
+  modal.classList.remove("is-entering", "is-open");
+  const finish = () => {
+    modal.classList.remove("is-leaving");
+    modal.hidden = true;
+    modalMotionTimers.delete(modal);
+    afterHide?.();
+  };
+  modal.classList.add("is-leaving");
+  modalMotionTimers.set(
+    modal,
+    window.setTimeout(finish, prefersReducedMotion() ? 160 : 200)
+  );
+}
+
 function closePayModal() {
   const modal = document.getElementById("payModal");
   if (!modal) return;
-  modal.hidden = true;
-  const img = document.getElementById("payModalQrImg");
-  const frame = document.getElementById("payModalQrFrame");
-  const fallback = document.getElementById("payModalQrFallback");
-  if (img) {
-    img.hidden = true;
-    img.removeAttribute("src");
-  }
-  if (frame) {
-    frame.hidden = true;
-    frame.removeAttribute("src");
-  }
-  if (fallback) fallback.hidden = true;
-  activePayEntry = null;
+  concealConsoleModal(modal, () => {
+    const img = document.getElementById("payModalQrImg");
+    const frame = document.getElementById("payModalQrFrame");
+    const fallback = document.getElementById("payModalQrFallback");
+    if (img) {
+      img.hidden = true;
+      img.removeAttribute("src");
+    }
+    if (frame) {
+      frame.hidden = true;
+      frame.removeAttribute("src");
+    }
+    if (fallback) fallback.hidden = true;
+    activePayEntry = null;
+  });
 }
 
 /**
@@ -2308,7 +2423,7 @@ function openPayModal(purchase) {
     openHttps.hidden = !resolved.httpsUrl;
   }
 
-  modal.hidden = false;
+  revealConsoleModal(modal);
 
   // Mobile: also attempt app deep-link without navigating this tab away.
   if (resolved.openedApp && resolved.deepLink) {
@@ -2361,10 +2476,150 @@ function selectPayRail(rail) {
   syncPayMethodStep();
 }
 
+let creditsOfferMotion = 0;
+let creditsOfferAnimating = false;
+
+function creditsPrefersReducedMotion() {
+  try {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  } catch {
+    return false;
+  }
+}
+
+function settleCreditsOfferPanel(el, show) {
+  if (!el) return;
+  el.classList.remove("is-offer-enter", "is-offer-leave");
+  el.hidden = !show;
+}
+
+function animateCreditsOfferPanels(showDeep, showPass) {
+  const gen = ++creditsOfferMotion;
+  creditsOfferAnimating = true;
+  const deepFlow = document.getElementById("creditsDeepFlow");
+  const passPanel = document.getElementById("passPanel");
+  const panels = [
+    { el: deepFlow, show: showDeep },
+    { el: passPanel, show: showPass },
+  ];
+  const leaving = panels.filter(({ el, show }) => el && !el.hidden && !show).map(({ el }) => el);
+  const entering = panels.filter(({ el, show }) => el && show && (el.hidden || el.classList.contains("is-offer-leave"))).map(({ el }) => el);
+
+  const enterNext = () => {
+    if (gen !== creditsOfferMotion) return;
+    leaving.forEach((el) => settleCreditsOfferPanel(el, false));
+    if (!entering.length) {
+      creditsOfferAnimating = false;
+      return;
+    }
+    let entered = 0;
+    entering.forEach((el) => {
+      el.hidden = false;
+      el.classList.remove("is-offer-leave");
+      void el.offsetWidth;
+      el.classList.add("is-offer-enter");
+      let settled = false;
+      const done = (ev) => {
+        if (ev && ev.target !== el) return;
+        if (settled || gen !== creditsOfferMotion) return;
+        settled = true;
+        el.classList.remove("is-offer-enter");
+        entered += 1;
+        if (entered >= entering.length) creditsOfferAnimating = false;
+      };
+      el.addEventListener("animationend", done);
+      window.setTimeout(() => done(), 280);
+    });
+  };
+
+  if (!leaving.length) {
+    enterNext();
+    return;
+  }
+  let left = 0;
+  leaving.forEach((el) => {
+    el.classList.remove("is-offer-enter");
+    el.classList.add("is-offer-leave");
+    let settled = false;
+    const done = (ev) => {
+      if (ev && ev.target !== el) return;
+      if (settled || gen !== creditsOfferMotion) return;
+      settled = true;
+      left += 1;
+      if (left >= leaving.length) enterNext();
+    };
+    el.addEventListener("animationend", done);
+    window.setTimeout(() => done(), 220);
+  });
+}
+
+function syncCreditsOffer(opts = {}) {
+  const animate = Boolean(opts.animate);
+  const choice = document.getElementById("creditsOfferChoice");
+  const deepFlow = document.getElementById("creditsDeepFlow");
+  const passPanel = document.getElementById("passPanel");
+  const passChoice = document.getElementById("creditsChoicePass");
+  const billingBlock = document.getElementById("passBillingBlock");
+  if (passChoice) passChoice.hidden = !passesEnabled;
+  if (billingBlock) billingBlock.hidden = !passesEnabled;
+  if (!passesEnabled && selectedOffer === "pass") selectedOffer = "deep";
+  // Keep the two offer cards on screen so Deep 包 ↔ 日卡 can switch in place.
+  if (choice) choice.hidden = false;
+  const showDeep = selectedOffer === "deep";
+  const showPass = selectedOffer === "pass" && passesEnabled;
+  const bindCard = document.getElementById("billingInviteBindCard");
+  if (bindCard && !selectedOffer) bindCard.hidden = true;
+  document.querySelectorAll("[data-offer]").forEach((el) => {
+    const on = el.getAttribute("data-offer") === selectedOffer;
+    el.classList.toggle("is-selected", on);
+    el.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  if (animate && !creditsPrefersReducedMotion()) {
+    animateCreditsOfferPanels(showDeep, showPass);
+    return;
+  }
+  if (creditsOfferAnimating && !animate) return;
+  creditsOfferAnimating = false;
+  creditsOfferMotion += 1;
+  settleCreditsOfferPanel(deepFlow, showDeep);
+  settleCreditsOfferPanel(passPanel, showPass);
+}
+
+function syncInviteBindCard() {
+  const bindCard = document.getElementById("billingInviteBindCard");
+  if (!bindCard) return;
+  const user = userRecord(ensureSeed(load()));
+  bindCard.hidden = !selectedOffer || !user || inviteBoundDismissed || paidCumulativeFromOrders(user.orders) > 0;
+}
+
+function selectOffer(kind) {
+  if (kind === "pass" && !passesEnabled) return;
+  if (kind !== "deep" && kind !== "pass") return;
+  if (selectedOffer === kind) return;
+  selectedOffer = kind;
+  syncCreditsOffer({ animate: true });
+  syncInviteBindCard();
+  if (kind === "deep") {
+    paintOpcPackTiles();
+    syncPayMethodStep();
+  } else {
+    paintPassPacks();
+    syncPassBuyBtn();
+  }
+}
+
+function resetOfferChoice() {
+  if (!selectedOffer) return;
+  selectedOffer = "";
+  syncCreditsOffer({ animate: true });
+  syncInviteBindCard();
+}
+
 function syncPayMethodStep() {
   const step = document.getElementById("payMethodStep");
   const summary = document.getElementById("payPackSummary");
   const continueBtn = document.getElementById("payContinueBtn");
+  const picked = document.getElementById("payPickedLine");
   const pack = opcLivePacks.find((p) => p.skuId === selectedPackSku);
   syncStripeRailUi();
   if (!step) return;
@@ -2373,14 +2628,15 @@ function syncPayMethodStep() {
   if (!pack) {
     if (summary) {
       summary.textContent = selectedPayRail === "stripe"
-        ? "已選 Stripe HKD（信用卡／微信支付，最低 30 Deep）。請選擇上方額度包。"
-        : "已選支付寶 CNY（OPCPay，10 Deep 起）。請選擇上方額度包。";
+        ? t("console.credits.stripePackLead")
+        : t("console.credits.alipayPackLead");
     }
+    if (picked) picked.textContent = t("console.credits.pickPackCta");
     if (continueBtn) {
       continueBtn.disabled = true;
-      continueBtn.textContent = selectedPayRail === "stripe" ? "請選擇 Deep 包" : "請選擇 Deep 包";
+      continueBtn.textContent = t("console.credits.pickPackCta");
     }
-    document.querySelectorAll(".cd-pack-tile").forEach((el) => {
+    document.querySelectorAll("[data-opc-sku]").forEach((el) => {
       el.classList.remove("is-selected");
       el.setAttribute("aria-selected", "false");
     });
@@ -2394,6 +2650,9 @@ function syncPayMethodStep() {
         ? t("rt.pay.selected.hkd", { deep: formatDeep(usd, { digits: 0 }), hkd: chargeHkd.toFixed(2) })
         : t("rt.pay.selected.cny", { deep: formatDeep(usd, { digits: 0 }), cny: pack.cny });
   }
+  if (picked) {
+    picked.textContent = t("console.credits.selected") + " " + formatDeep(usd, { digits: 0 });
+  }
   if (continueBtn) {
     continueBtn.disabled = false;
     continueBtn.textContent =
@@ -2401,7 +2660,7 @@ function syncPayMethodStep() {
         ? t("rt.pay.go.stripe", { hkd: chargeHkd.toFixed(2) })
         : t("rt.pay.go.alipay", { cny: pack.cny });
   }
-  document.querySelectorAll(".cd-pack-tile").forEach((el) => {
+  document.querySelectorAll("[data-opc-sku]").forEach((el) => {
     const on = el.getAttribute("data-opc-sku") === selectedPackSku;
     el.classList.toggle("is-selected", on);
     el.setAttribute("aria-selected", on ? "true" : "false");
@@ -2502,6 +2761,8 @@ function paintOpcPackTiles() {
 
 let passLivePacks = [];
 let selectedPassSku = null;
+let selectedOffer = "";
+let passesEnabled = true;
 let passPollTimer = null;
 let passPollKey = null;
 
@@ -2521,34 +2782,162 @@ function passKindLabel(kind) {
   return t(`console.pass.kind.${["day", "week", "month"].includes(kind) ? kind : "day"}`);
 }
 
+function finitePassNumber(value) {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function publicPassModelId(value) {
+  const model = String(value || "").trim();
+  if (!model || /eco|kimi/i.test(model) || model.includes("/") || model.includes("\\")) return "";
+  return model;
+}
+
+function passLimits(pack) {
+  return {
+    model: publicPassModelId(pack?.model),
+    concurrency: finitePassNumber(pack?.concurrency),
+    tokS: finitePassNumber(pack?.tokS),
+    softUsd: finitePassNumber(pack?.softUsd),
+    softTokS: finitePassNumber(pack?.softTokS),
+    hardUsd: finitePassNumber(pack?.hardUsd),
+    maxInput: finitePassNumber(pack?.maxInput),
+    ecoConcurrency: finitePassNumber(pack?.ecoConcurrency),
+    ecoTokS: finitePassNumber(pack?.ecoTokS),
+    throttleUsd: finitePassNumber(pack?.throttleUsd),
+  };
+}
+
+function passHasServerLimits(pack) {
+  const limits = passLimits(pack);
+  return Boolean(limits.model && limits.concurrency && limits.tokS && limits.maxInput && limits.hardUsd);
+}
+
+function passIsFast(pack) {
+  return pack?.planId === "day_fast" || /高速/.test(pack?.name || "");
+}
+
+function passIsDeepSeekDay(pack) {
+  if (pack?.kind && pack.kind !== "day") return false;
+  if (/kimi/i.test(`${pack?.model || ""} ${pack?.name || ""} ${pack?.planId || ""}`)) return false;
+  return pack?.planId === "day_std" || pack?.planId === "day_fast" || /deepseek/i.test(pack?.model || "");
+}
+
+function formatPassCny(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return String(value ?? "");
+  return Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0$/, "").replace(/\.$/, "");
+}
+
+function formatPassCount(value) {
+  return Number(value).toLocaleString("en-US");
+}
+
+function passSpecLines(pack) {
+  const limits = passLimits(pack);
+  const lines = [];
+  if (limits.model) lines.push(t("console.pass.spec.model", { model: limits.model }));
+  if (pack.windowMs) lines.push(t("console.pass.spec.window", { window: formatDuration(pack.windowMs, t) }));
+  if (limits.concurrency) lines.push(t("console.pass.spec.concurrency", { n: formatPassCount(limits.concurrency) }));
+  if (limits.tokS) lines.push(t("console.pass.spec.speed", { n: formatPassCount(limits.tokS) }));
+  if (limits.softUsd && limits.softTokS && !passIsFast(pack)) {
+    lines.push(t("console.pass.spec.speedLater", { usd: limits.softUsd, n: formatPassCount(limits.softTokS) }));
+  }
+  if (passIsFast(pack) && limits.softUsd && limits.ecoConcurrency && limits.ecoTokS) {
+    lines.push(
+      t("console.pass.spec.fastDrop", {
+        usd: limits.softUsd,
+        concurrency: formatPassCount(limits.ecoConcurrency),
+        speed: formatPassCount(limits.ecoTokS),
+      })
+    );
+  }
+  if (passIsFast(pack) && limits.throttleUsd && limits.softTokS) {
+    lines.push(t("console.pass.spec.throttle", { usd: limits.throttleUsd, n: formatPassCount(limits.softTokS) }));
+  }
+  if (limits.maxInput) lines.push(t("console.pass.spec.maxInput", { n: formatPassCount(limits.maxInput) }));
+  if (limits.hardUsd) lines.push(t("console.pass.spec.hardCap", { usd: limits.hardUsd }));
+  lines.push(t("console.pass.spec.kimi"));
+  return lines;
+}
+
+function passSellName(pack) {
+  return passIsFast(pack) ? t("console.pass.fastName") : t("console.pass.stdName");
+}
+
+function syncPassChoicePrice() {
+  const priceEl = document.getElementById("creditsChoicePassPrice");
+  if (!priceEl) return;
+  const prices = passLivePacks.map((p) => Number(p.cny)).filter((n) => n > 0);
+  if (!prices.length) {
+    priceEl.textContent = t("console.credits.choicePassPrice");
+    return;
+  }
+  priceEl.textContent = t("console.credits.choicePassFrom", { cny: formatPassCny(Math.min(...prices)) });
+}
+
+function syncPassBuyBtn() {
+  const buyBtn = document.getElementById("passBuyBtn");
+  const picked = document.getElementById("passPickedLine");
+  const pack = passLivePacks.find((p) => p.skuId === selectedPassSku);
+  document.querySelectorAll("[data-pass-sku]").forEach((el) => {
+    const on = el.getAttribute("data-pass-sku") === selectedPassSku;
+    el.classList.toggle("is-selected", on);
+    el.setAttribute("aria-selected", on ? "true" : "false");
+  });
+  if (!pack) {
+    if (picked) picked.textContent = t("console.pass.pick");
+    if (buyBtn) {
+      buyBtn.disabled = true;
+      buyBtn.textContent = t("console.pass.pick");
+    }
+    return;
+  }
+  const selectedText = t("console.pass.selected", { name: passSellName(pack), cny: formatPassCny(pack.cny) });
+  if (picked) picked.textContent = selectedText;
+  if (buyBtn) {
+    buyBtn.disabled = false;
+    buyBtn.textContent = t("console.pass.buyFor", { cny: formatPassCny(pack.cny) });
+  }
+}
+
 function paintPassPacks() {
   const box = document.getElementById("passPackages");
   if (!box) return;
   box.innerHTML = "";
   if (!passLivePacks.length) {
     box.innerHTML = `<span class="volt-muted">${t("console.pass.empty")}</span>`;
+    syncPassBuyBtn();
+    syncPassChoicePrice();
     return;
+  }
+  if (!selectedPassSku || !passLivePacks.some((p) => p.skuId === selectedPassSku)) {
+    const cheapest = [...passLivePacks].sort((a, b) => Number(a.cny) - Number(b.cny))[0];
+    selectedPassSku = cheapest?.skuId || null;
   }
   passLivePacks.forEach((pack) => {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "cd-pack-tile";
+    btn.className = "cd-pass-tile";
     btn.dataset.passSku = pack.skuId;
     btn.setAttribute("role", "option");
     btn.setAttribute("aria-selected", selectedPassSku === pack.skuId ? "true" : "false");
     if (selectedPassSku === pack.skuId) btn.classList.add("is-selected");
-    const hint = [
-      pack.windowMs ? formatDuration(pack.windowMs, t) : "",
-      t("console.pass.countOne"),
-      pack.channel || "",
-    ].filter(Boolean).join(" · ");
+    if (!passIsFast(pack)) btn.classList.add("is-featured");
+    const badge = passIsFast(pack) ? t("console.pass.fastBadge") : t("console.pass.stdBadge");
+    const specs = passSpecLines(pack)
+      .map((line) => `<li>${escapeHtml(line)}</li>`)
+      .join("");
     btn.innerHTML = `
-      <span class="cd-pack-tile_badge">${escapeHtml(passKindLabel(pack.kind))}</span>
-      <strong>${escapeHtml(pack.name)}</strong>
-      <em class="cd-pack-tile_price">¥${escapeHtml(String(pack.cny))}</em>
-      <span class="cd-pack-tile_hint">${escapeHtml(hint)}</span>`;
+      <span class="cd-pass-tile_badge">${escapeHtml(badge)}</span>
+      <strong>${escapeHtml(passSellName(pack))}</strong>
+      <em class="cd-pass-tile_price">¥${escapeHtml(formatPassCny(pack.cny))}</em>
+      <ul class="cd-pass-tile_specs">${specs}</ul>
+      <span class="cd-pack-tile_picked">${escapeHtml(t("console.credits.selected"))}</span>`;
     box.appendChild(btn);
   });
+  syncPassBuyBtn();
+  syncPassChoicePrice();
 }
 
 function passWhen(iso) {
@@ -2697,8 +3086,8 @@ async function refreshPassPanel(user) {
   try {
     const status = await fetchPassStatus();
     // While passes are switched off, customers see no pass section at all.
-    const panel = document.getElementById("passPanel");
-    if (panel) panel.hidden = !status?.enabled;
+    passesEnabled = Boolean(status?.enabled);
+    syncCreditsOffer();
     if (!status?.enabled) {
       statusLine.hidden = false;
       statusLine.textContent = t("console.pass.disabled");
@@ -2709,21 +3098,35 @@ async function refreshPassPanel(user) {
     }
     await bindPaySession(user);
     const product = await fetchPassProduct();
-    passLivePacks = (product.product?.charging_options || []).map((opt) => ({
-      skuId: opt.sku_id,
-      name: opt.display_name || opt.sku_id,
-      cny: opt.price,
-      channel: opt.channel || "",
-      kind: opt.kind,
-      windowMs: opt.window_ms,
-    }));
+    passLivePacks = (product.product?.charging_options || [])
+      .map((opt) => ({
+        skuId: opt.sku_id,
+        name: opt.display_name || opt.sku_id,
+        cny: opt.price,
+        channel: opt.channel || "",
+        kind: opt.kind,
+        windowMs: opt.window_ms,
+        planId: opt.plan_id || "",
+        model: opt.model || "",
+        concurrency: opt.concurrency,
+        tokS: opt.tok_s,
+        softUsd: opt.soft_usd,
+        softTokS: opt.soft_tok_s,
+        hardUsd: opt.hard_usd,
+        maxInput: opt.max_input,
+        ecoConcurrency: opt.eco_concurrency,
+        ecoTokS: opt.eco_tok_s,
+        throttleUsd: opt.throttle_usd,
+      }))
+      .filter((pack) => passIsDeepSeekDay(pack) && passHasServerLimits(pack));
     if (selectedPassSku && !passLivePacks.some((p) => p.skuId === selectedPassSku)) {
       selectedPassSku = null;
     }
     paintPassPacks();
     statusLine.hidden = Boolean(product.sellable);
     statusLine.textContent = product.sellable ? "" : t("console.pass.empty");
-    if (buyBtn) buyBtn.disabled = !selectedPassSku || !product.sellable;
+    syncPassBuyBtn();
+    if (buyBtn && !product.sellable) buyBtn.disabled = true;
     const pending = await fetchPassPending();
     const open = Array.isArray(pending?.pending) ? pending.pending : [];
     let savedKey = "";
@@ -3265,10 +3668,8 @@ function renderCredits(user, { hydrate = true } = {}) {
   document.getElementById("creditsBalance").textContent = fmtMoney(user.balance);
   document.getElementById("creditsSpent").textContent = fmtMoney(user.usedLifetime);
   paintOrdersBody(user.orders);
-  const bindCard = document.getElementById("billingInviteBindCard");
-  if (bindCard) {
-    bindCard.hidden = inviteBoundDismissed || paidCumulativeFromOrders(user.orders) > 0;
-  }
+  syncCreditsOffer();
+  syncInviteBindCard();
   if (!hydrate) return;
   void refreshOpcPacks(user);
   void refreshPassPanel(user);
@@ -3318,6 +3719,20 @@ function inviteConsoleUrl(code) {
   return `${origin}/console/?invite=${encodeURIComponent(trimmed)}`;
 }
 
+function paintInviteLadder() {
+  const ladder = document.getElementById("inviteLadder");
+  if (!ladder) return;
+  const syncing = INVITE_SUMMARY.sync_state === "syncing" || INVITE_SUMMARY.loading;
+  const count = Number(INVITE_SUMMARY.success_count) || 0;
+  const nextNeed = [3, 5, 10].find((need) => count < need) || 0;
+  ladder.querySelectorAll("[data-invite-tier]").forEach((el) => {
+    const need = Number(el.getAttribute("data-invite-tier"));
+    const reached = !syncing && count >= need;
+    el.classList.toggle("is-reached", reached);
+    el.classList.toggle("is-next", !syncing && !reached && need === nextNeed);
+  });
+}
+
 /** Paint Invite panel from INVITE_SUMMARY — exactly three business slots + statuses. */
 function renderInvitePanel() {
   const slots = document.getElementById("inviteSlots");
@@ -3358,6 +3773,7 @@ function renderInvitePanel() {
     if (emptyHint) emptyHint.hidden = true;
     if (statusBar) statusBar.hidden = true;
     if (errorBar) errorBar.hidden = true;
+    paintInviteLadder();
     return;
   }
 
@@ -3367,6 +3783,7 @@ function renderInvitePanel() {
     if (errorBar) errorBar.hidden = false;
     const errText = document.getElementById("inviteErrorText");
     if (errText) errText.textContent = t("console.invite.loadFail");
+    paintInviteLadder();
     return;
   }
 
@@ -3435,6 +3852,7 @@ function renderInvitePanel() {
     }
   }
   if (emptyHint) emptyHint.hidden = Boolean(linkUsable);
+  paintInviteLadder();
 }
 
 /** @deprecated Use renderInvitePanel — kept name for paint() call sites. */
@@ -3497,12 +3915,13 @@ function openEmailChangeModal() {
     sent.hidden = true;
     sent.textContent = "";
   }
-  modal.hidden = false;
+  revealConsoleModal(modal);
+  neu?.focus?.();
 }
 
 function closeEmailChangeModal() {
   const modal = document.getElementById("emailChangeModal");
-  if (modal) modal.hidden = true;
+  concealConsoleModal(modal);
   pendingEmailChange = null;
 }
 
@@ -3597,8 +4016,17 @@ function render() {
   if (!user) {
     document.body.classList.remove("is-authed");
     document.body.classList.add("is-guest");
-    authView.hidden = false;
+    const guestCommunity = isCommunityHash() && !guestCommunityForceAuth;
+    document.body.classList.toggle("is-guest-community", guestCommunity);
+    const guestView = document.getElementById("communityGuestView");
+    authView.hidden = guestCommunity;
     appView.hidden = true;
+    appView.classList.remove("is-entering");
+    if (guestView) guestView.hidden = !guestCommunity;
+    const hero = document.getElementById("consoleHero");
+    if (hero) hero.hidden = guestCommunity;
+    if (guestCommunity) mountGuestCommunity();
+    else teardownGuestCommunity();
     sessionChip.hidden = true;
     sessionChip.classList.remove("is-hiding");
     logoutBtn.hidden = true;
@@ -3617,11 +4045,24 @@ function render() {
     return;
   }
 
+  guestCommunityForceAuth = false;
   document.body.classList.add("is-authed");
   document.body.classList.remove("is-guest");
+  document.body.classList.remove("is-guest-community");
+  const guestViewAuthed = document.getElementById("communityGuestView");
+  if (guestViewAuthed) guestViewAuthed.hidden = true;
+  teardownGuestCommunity();
+  const heroAuthed = document.getElementById("consoleHero");
+  if (heroAuthed) heroAuthed.hidden = false;
   wireV7Chrome();
   authView.hidden = true;
+  const enteringApp = Boolean(appView?.hidden);
   appView.hidden = false;
+  if (enteringApp && appView) {
+    appView.classList.remove("is-entering");
+    void appView.offsetWidth;
+    appView.classList.add("is-entering");
+  }
   logoutBtn.hidden = false;
   const displayName = String(user.username || user.email || "").trim();
   if (userBar && userNameEl) {
@@ -3652,6 +4093,32 @@ function render() {
   const hash = normalizeTab((location.hash || "").replace("#", ""));
   // Never re-trigger panel enter animation on routine paints.
   if (location.hash) setTab(hash, { animate: false });
+}
+
+function teardownGuestCommunity() {
+  try { communityGuestCtrl?.destroy?.(); } catch { /* ignore */ }
+  communityGuestCtrl = null;
+}
+
+function mountGuestCommunity() {
+  const mount = document.getElementById("communityGuestMount");
+  if (!mount) return;
+  if (communityGuestCtrl) {
+    void communityGuestCtrl.openFromHash?.();
+    return;
+  }
+  communityGuestCtrl = mountCommunityPanel(mount, {
+    signedIn: false,
+    onNeedLogin: () => {
+      guestCommunityForceAuth = true;
+      render();
+      try {
+        history.replaceState(null, "", "/console/?auth=login#community");
+      } catch {
+        /* ignore */
+      }
+    },
+  });
 }
 
 /**
@@ -3695,11 +4162,22 @@ async function maybeGrantInviteReward(_invitee, _state) {
 }
 
 function bind() {
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      document.body.classList.add("cd-shell-motion-ready");
+    });
+  });
   document.querySelectorAll("[data-console-tab]").forEach((btn) => {
     btn.addEventListener("click", () => setTab(btn.getAttribute("data-console-tab")));
   });
-  // API-209c: Invite page inline N°07 poster (locale-matched; not a modal).
-  bindInviteReferralPoster();
+  window.addEventListener("hashchange", () => {
+    if (document.body.classList.contains("is-authed")) {
+      setTab((location.hash || "").replace("#", ""), { animate: false });
+      return;
+    }
+    render();
+  });
+  document.querySelectorAll("[data-cd-invite-poster], #cdInvitePosterZoom").forEach((el) => el.remove());
 
   document.getElementById("signupForm").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -4329,7 +4807,10 @@ function bind() {
         document.documentElement.setAttribute("data-cd-theme", now);
         try { localStorage.setItem("cachedeep-next-theme", now); } catch { /* ignore */ }
         syncRockers(now);
-        requestAnimationFrame(() => document.documentElement.classList.remove("cd-theme-switching"));
+        void document.documentElement.offsetHeight;
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => document.documentElement.classList.remove("cd-theme-switching"));
+        });
       });
     });
   }
@@ -4548,13 +5029,23 @@ function bind() {
     hideSessionStatusChip();
   });
 
+  document.querySelectorAll("[data-offer]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      selectOffer(btn.getAttribute("data-offer"));
+    });
+  });
+  document.querySelectorAll("[data-offer-reset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      resetOfferChoice();
+    });
+  });
+
   document.getElementById("passPackages")?.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-pass-sku]");
     if (!btn) return;
     selectedPassSku = btn.getAttribute("data-pass-sku");
     paintPassPacks();
-    const buyBtn = document.getElementById("passBuyBtn");
-    if (buyBtn) buyBtn.disabled = !selectedPassSku;
+    syncPassBuyBtn();
   });
 
   document.getElementById("passBuyBtn")?.addEventListener("click", async () => {
@@ -4771,6 +5262,10 @@ function bind() {
     try {
       await navigator.clipboard.writeText(link);
       flash(t("rt.flash.invite.copied"));
+      if (btn) {
+        btn.classList.add("is-copied");
+        window.setTimeout(() => btn.classList.remove("is-copied"), prefersReducedMotion() ? 0 : 900);
+      }
     } catch {
       flash(t("rt.flash.invite.copyFail"));
       // Leave link visible in the mono-out for manual select.
@@ -4833,6 +5328,7 @@ function bind() {
   });
 
   bindSettingsPasswordMeter();
+  bootAccountMotion();
 
   document.getElementById("changeEmailBtn")?.addEventListener("click", () => {
     if (!loadApiSession()) {

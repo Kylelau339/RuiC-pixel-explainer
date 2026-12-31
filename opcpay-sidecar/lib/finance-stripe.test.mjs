@@ -38,14 +38,14 @@ test("default stripe fee config matches HK worst-case intl card spec", () => {
   assert.equal(cfg.invoicePctRate, 0.004);
   assert.equal(cfg.invoiceCapHkd, 15.6);
   assert.equal(cfg.hkdPerUsd, 7.8);
-  assert.equal(cfg.minStripeDeep, 30);
+  assert.equal(cfg.minStripeDeep, 0);
   assert.equal(cfg.mode, "gross_up_intl_card");
-  assert.deepEqual(DEFAULT_STRIPE_FEE_CONFIG.minStripeDeep, 30);
+  assert.deepEqual(DEFAULT_STRIPE_FEE_CONFIG.minStripeDeep, 0);
 });
 
-test("net >= baseHkd for packs 30/50/100/500 across HK card, intl card, and WeChat + Invoice PDF", () => {
+test("net >= baseHkd for all packs 10/30/50/100/500 across HK card, intl card, and WeChat + Invoice PDF", () => {
   const cfg = getStripeFeeConfig();
-  for (const deep of [30, 50, 100, 500]) {
+  for (const deep of [10, 30, 50, 100, 500]) {
     const baseHkd = roundMoney(deep * 0.1 * cfg.hkdPerUsd);
     const gross = computeStripeChargeHkd(deep, cfg);
     assert.equal(gross, stripeChargeHkd(deep));
@@ -90,21 +90,34 @@ test("saveStripeFeeConfig persists, reloads, and rejects bad values", () => {
   assert.equal(getStripeFeeConfig().cardFixedHkd, 2.5);
   assert.ok(fs.existsSync(cfgFile));
   // Restore defaults for subsequent tests
-  saveStripeFeeConfig({ minStripeDeep: 30, cardFixedHkd: 2.35 });
+  saveStripeFeeConfig({ minStripeDeep: 0, cardFixedHkd: 2.35 });
 });
 
-test("pack_10 blocked when minStripeDeep=30; publicStripeStatus hides pack_10 and fee formulas", async () => {
+test("all 5 packs supported by default (minStripeDeep=0); pack_10 blocked only when raised", async () => {
+  const pubAll = publicStripeStatus();
+  assert.equal(pubAll.min_stripe_deep, 0);
+  assert.deepEqual(pubAll.packs.map((p) => p.deep), [10, 30, 50, 100, 500]);
+  for (const p of DEEP_PACKS) {
+    assert.ok(fe.stripeChargeCny(p.deep, p.cny) > p.cny, `stripeChargeCny should add fee for ${p.deep} Deep`);
+  }
+  const serialized = JSON.stringify(pubAll);
+  assert.doesNotMatch(serialized, /hkd_per_usd|hkdPerUsd|1\.03|3% cover|USD face|gross_up/i);
+
   const pack10 = DEEP_PACKS.find((p) => p.deep === 10);
+  const mockOk = { checkout: { sessions: { create: async () => ({ id: "cs_ok_10", url: "https://checkout.stripe.com/ok10" }) } } };
+  const ok10 = await createCheckoutSession({ userId: "cd_uid_1", pack: pack10, stripeClient: mockOk });
+  assert.equal(ok10.hkd, computeStripeChargeHkd(10));
+
+  saveStripeFeeConfig({ minStripeDeep: 30 });
   const mockStripe = { checkout: { sessions: { create: async () => ({ id: "cs_never" }) } } };
   await assert.rejects(
     () => createCheckoutSession({ userId: "cd_uid_1", pack: pack10, stripeClient: mockStripe }),
     (err) => err.status === 400 && err.code === "pack_not_supported_on_stripe"
   );
-  const pub = publicStripeStatus();
-  assert.equal(pub.min_stripe_deep, 30);
-  assert.deepEqual(pub.packs.map((p) => p.deep), [30, 50, 100, 500]);
-  const serialized = JSON.stringify(pub);
-  assert.doesNotMatch(serialized, /1\.03|7\.8|3% cover|USD face|gross_up/i);
+  const pubRestricted = publicStripeStatus();
+  assert.equal(pubRestricted.min_stripe_deep, 30);
+  assert.deepEqual(pubRestricted.packs.map((p) => p.deep), [30, 50, 100, 500]);
+  saveStripeFeeConfig({ minStripeDeep: 0 });
 });
 
 test("createCheckoutSession scrubs description, enables customer/tax/invoice, handles fallbacks cleanly", async () => {

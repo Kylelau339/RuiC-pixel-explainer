@@ -110,10 +110,9 @@ test("a purchase key keeps its rail, SKU, and owner", async () => {
 });
 
 test("transaction queries settle only OPCPay purchases and are throttled", async () => {
-  const blocked10 = await call("/api/pay/stripe/checkout", { body: { idempotency_key: "blocked10", deep: 10 } });
-  assert.equal(blocked10.status, 400);
-  assert.equal(blocked10.json.error, "pack_not_supported_on_stripe");
-  assert.equal(intent(7, "blocked10"), undefined);
+  const allow10 = await call("/api/pay/stripe/checkout", { body: { idempotency_key: "allow10", deep: 10 } });
+  assert.equal(allow10.status, 200);
+  assert.equal(intent(7, "allow10").deep, 10);
 
   assert.equal((await call("/api/pay/stripe/checkout", { body: { idempotency_key: "paidS", deep: 30 } })).status, 200);
   assert.equal((await call("/api/pay/transaction/query", { body: { idempotency_key: "paidS" } })).status, 409);

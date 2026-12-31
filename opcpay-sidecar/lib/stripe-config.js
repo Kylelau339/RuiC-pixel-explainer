@@ -34,7 +34,7 @@ export const DEFAULT_STRIPE_FEE_CONFIG = Object.freeze({
   invoicePctRate: 0.004,
   invoiceCapHkd: 15.6, // $2 USD cap at 7.8 HKD/USD
   hkdPerUsd: 7.8,
-  minStripeDeep: 30, // Exclude pack_10 from Stripe; keep 10 Deep -> ¥7.8 on OPCPay only
+  minStripeDeep: 0, // Allow all 5 packs (10–500 Deep) on Stripe with gross-up fee included
   mode: "gross_up_intl_card",
   legacyMarkup: 1.03,
 });

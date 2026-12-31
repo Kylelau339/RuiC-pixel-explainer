@@ -181,9 +181,9 @@ export const SEEDED_TEMPLATES = Object.freeze([
     category: "lifecycle",
     subject_tpl: "您的 CacheDeep 儲值尚未完成",
     text_tpl:
-      "您好 {{username}}，\n\n我們注意到您剛才開啟的儲值訂單尚未完成付款。如已付款，系統通常會於數分鐘內自動入帳，請勿重複下單。\n若您中途遇到付款疑問，可返回控制台繼續結帳（支援支付寶 OPCPay 與 Stripe HKD 信用卡／微信支付）。\n\n小提醒：全員首次付費累計滿 50 Deep，系統額外贈送 10 Deep。\n\n前往控制台儲值頁：\n{{billing_url}}",
+      "您好 {{username}}，\n\n我們注意到您剛才開啟的儲值訂單尚未完成付款。如已付款，系統通常會於數分鐘內自動入帳，請勿重複下單。\n若您中途遇到付款疑問，可返回控制台繼續結帳（支援支付寶 OPCPay 與 Stripe 信用卡／微信支付）。\n\n小提醒：全員首次付費累計滿 50 Deep，系統額外贈送 10 Deep。\n\n前往控制台儲值頁：\n{{billing_url}}",
     html_tpl:
-      "<p>您好 {{username}}，</p><p>我們注意到您剛才開啟的儲值訂單尚未完成付款。如您已完成付款，系統會在數分鐘內自動入帳，請勿重複下單。</p><p>若需繼續結帳，可返回控制台（支援支付寶 OPCPay 與 Stripe HKD 信用卡／微信支付）。全員首次付費累計滿 50 Deep，系統另贈 <strong>10 Deep</strong>。</p><p><a href=\"{{billing_url}}\">前往控制台儲值頁</a></p>",
+      "<p>您好 {{username}}，</p><p>我們注意到您剛才開啟的儲值訂單尚未完成付款。如您已完成付款，系統會在數分鐘內自動入帳，請勿重複下單。</p><p>若需繼續結帳，可返回控制台（支援支付寶 OPCPay 與 Stripe 信用卡／微信支付）。全員首次付費累計滿 50 Deep，系統另贈 <strong>10 Deep</strong>。</p><p><a href=\"{{billing_url}}\">前往控制台儲值頁</a></p>",
   },
   {
     id: "checkout_abandon:zh-Hans:1",
@@ -192,9 +192,9 @@ export const SEEDED_TEMPLATES = Object.freeze([
     category: "lifecycle",
     subject_tpl: "您的 CacheDeep 充值尚未完成",
     text_tpl:
-      "您好 {{username}}，\n\n我们注意到您刚才发起的充值订单尚未完成付款。如已付款，系统通常会在数分钟内自动入账，请勿重复下单。\n若您中途遇到付款疑问，可返回控制台继续结账（支持支付宝 OPCPay 与 Stripe HKD 信用卡／微信支付）。\n\n小提示：全员首次付费累计满 50 Deep，系统额外赠送 10 Deep。\n\n前往控制台充值页：\n{{billing_url}}",
+      "您好 {{username}}，\n\n我们注意到您刚才发起的充值订单尚未完成付款。如已付款，系统通常会在数分钟内自动入账，请勿重复下单。\n若您中途遇到付款疑问，可返回控制台继续结账（支持支付宝 OPCPay 与 Stripe 信用卡／微信支付）。\n\n小提示：全员首次付费累计满 50 Deep，系统额外赠送 10 Deep。\n\n前往控制台充值页：\n{{billing_url}}",
     html_tpl:
-      "<p>您好 {{username}}，</p><p>我们注意到您刚才发起的充值订单尚未完成付款。如您已完成付款，系统会在数分钟内自动入账，请勿重复下单。</p><p>若需继续结账，可返回控制台（支持支付宝 OPCPay 与 Stripe HKD 信用卡／微信支付）。全员首次付费累计满 50 Deep，系统另赠 <strong>10 Deep</strong>。</p><p><a href=\"{{billing_url}}\">前往控制台充值页</a></p>",
+      "<p>您好 {{username}}，</p><p>我们注意到您刚才发起的充值订单尚未完成付款。如您已完成付款，系统会在数分钟内自动入账，请勿重复下单。</p><p>若需继续结账，可返回控制台（支持支付宝 OPCPay 与 Stripe 信用卡／微信支付）。全员首次付费累计满 50 Deep，系统另赠 <strong>10 Deep</strong>。</p><p><a href=\"{{billing_url}}\">前往控制台充值页</a></p>",
   },
   {
     id: "checkout_abandon:en:1",
@@ -203,9 +203,9 @@ export const SEEDED_TEMPLATES = Object.freeze([
     category: "lifecycle",
     subject_tpl: "Your CacheDeep top-up wasn't completed",
     text_tpl:
-      "Hi {{username}},\n\nIt looks like your recent top-up checkout wasn't finished. If you already completed payment, your balance updates automatically within minutes — please do not pay twice.\n\nIf you want to resume checkout, head back to your console (Alipay via OPCPay, or card & WeChat Pay via Stripe HKD). Note: first-time cumulative top-ups of 50+ Deep receive +10 bonus Deep.\n\nResume in console:\n{{billing_url}}",
+      "Hi {{username}},\n\nIt looks like your recent top-up checkout wasn't finished. If you already completed payment, your balance updates automatically within minutes — please do not pay twice.\n\nIf you want to resume checkout, head back to your console (Alipay via OPCPay, or card & WeChat Pay via Stripe). Note: first-time cumulative top-ups of 50+ Deep receive +10 bonus Deep.\n\nResume in console:\n{{billing_url}}",
     html_tpl:
-      "<p>Hi {{username}},</p><p>It looks like your recent top-up checkout wasn't finished. If you already paid, your balance updates automatically — please do not pay twice.</p><p>Resume anytime in your console (Alipay/OPCPay or Stripe HKD card/WeChat Pay). First-time cumulative top-ups of 50+ Deep receive <strong>+10 bonus Deep</strong>.</p><p><a href=\"{{billing_url}}\">Open Billing in Console</a></p>",
+      "<p>Hi {{username}},</p><p>It looks like your recent top-up checkout wasn't finished. If you already paid, your balance updates automatically — please do not pay twice.</p><p>Resume anytime in your console (Alipay/OPCPay or Stripe card/WeChat Pay). First-time cumulative top-ups of 50+ Deep receive <strong>+10 bonus Deep</strong>.</p><p><a href=\"{{billing_url}}\">Open Billing in Console</a></p>",
   },
 
   // --- ticket_reply (transactional — bypasses marketing opt-out) ---

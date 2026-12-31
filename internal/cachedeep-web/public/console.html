@@ -33,7 +33,7 @@
     <link rel="icon" href="/favicon.svg?v=cd-b1" type="image/svg+xml" />
     <!-- v7 Single Unified Stylesheet (replaces legacy console.css / od-console.css / site-announce.css / cd-next.css / console-v6.css) -->
     <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-02" />
-    <link rel="stylesheet" href="/volt/console-v7.css?v=v7-19" />
+    <link rel="stylesheet" href="/volt/console-v7.css?v=v7-23" />
     <link rel="stylesheet" href="/volt/console-community.css?v=cm-08" />
     <link rel="stylesheet" href="/volt/console-motion-shell.css?v=motion-shell-02" />
     <link rel="stylesheet" href="/volt/console-motion-controls.css?v=ctl-motion-01" />
@@ -53,7 +53,7 @@
     <script type="module" src="/volt/overlay.js?v=v7-18"></script>
     <script type="module" src="/volt/inbox-badge.js?v=no-lna-01"></script>
     <script type="module" src="/volt/copy-blocks.js?v=api141-02"></script>
-    <script type="module" src="/volt/console-app.js?v=v7-23"></script>
+    <script type="module" src="/volt/console-app.js?v=v7-27"></script>
     <script type="module" src="/volt/console-motion-controls.js?v=ctl-motion-01"></script>
     <script type="module" src="/volt/console-motion-usage.js?v=mu-04"></script>
   </head>
@@ -1060,6 +1060,10 @@
           <button class="volt-btn is-ghost cd-pay-modal_close" type="button" id="payModalClose" aria-label="關閉" data-i18n="rt.pay.modal.close">關閉</button>
         </header>
         <p class="volt-muted" id="payModalSummary">請掃碼完成付款。</p>
+        <div class="cd-pay-modal_loading" id="payModalLoading" hidden role="status" aria-live="polite">
+          <span class="cd-pay-modal_spinner" aria-hidden="true"></span>
+          <p id="payModalLoadingText" data-i18n="rt.pay.modal.creating">正在建立付款…</p>
+        </div>
         <div class="cd-pay-modal_qr" id="payModalQrWrap">
           <img id="payModalQrImg" alt="支付寶付款二維碼" width="220" height="220" hidden />
           <iframe id="payModalQrFrame" title="支付寶付款頁" hidden></iframe>

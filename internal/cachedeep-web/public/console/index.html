@@ -33,13 +33,13 @@
     <link rel="icon" href="/favicon.svg?v=cd-b1" type="image/svg+xml" />
     <!-- v7 Single Unified Stylesheet (replaces legacy console.css / od-console.css / site-announce.css / cd-next.css / console-v6.css) -->
     <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-02" />
-    <link rel="stylesheet" href="/volt/console-v7.css?v=v7-16" />
-    <link rel="stylesheet" href="/volt/console-community.css?v=cm-05" />
+    <link rel="stylesheet" href="/volt/console-v7.css?v=v7-23" />
+    <link rel="stylesheet" href="/volt/console-community.css?v=cm-08" />
     <link rel="stylesheet" href="/volt/console-motion-shell.css?v=motion-shell-02" />
     <link rel="stylesheet" href="/volt/console-motion-controls.css?v=ctl-motion-01" />
     <link rel="stylesheet" href="/volt/console-motion-usage.css?v=mu-04" />
     <link rel="stylesheet" href="/volt/console-account-motion.css?v=invite-rd-01" />
-    <link rel="stylesheet" href="/volt/console-invite.css?v=invite-rd-02" />
+    <link rel="stylesheet" href="/volt/console-invite.css?v=inv-v2-01" />
     <script>
       try {
         document.documentElement.removeAttribute("hidden");
@@ -53,7 +53,7 @@
     <script type="module" src="/volt/overlay.js?v=v7-18"></script>
     <script type="module" src="/volt/inbox-badge.js?v=no-lna-01"></script>
     <script type="module" src="/volt/copy-blocks.js?v=api141-02"></script>
-    <script type="module" src="/volt/console-app.js?v=v7-18"></script>
+    <script type="module" src="/volt/console-app.js?v=v7-27"></script>
     <script type="module" src="/volt/console-motion-controls.js?v=ctl-motion-01"></script>
     <script type="module" src="/volt/console-motion-usage.js?v=mu-04"></script>
   </head>
@@ -133,8 +133,8 @@
                 </div>
                 <div class="cd-captcha-block" data-captcha-block>
                   <div class="cd-captcha-kind" data-captcha-kind role="group" aria-label="驗證方式">
-                    <button type="button" class="cd-captcha-kind_btn" data-captcha-kind-opt="turnstile" aria-pressed="false">Cloudflare 驗證</button>
                     <button type="button" class="cd-captcha-kind_btn" data-captcha-kind-opt="puzzle" aria-pressed="false">拼圖</button>
+                    <button type="button" class="cd-captcha-kind_btn" data-captcha-kind-opt="turnstile" aria-pressed="false">Cloudflare 驗證</button>
                   </div>
                   <div class="cd-captcha" data-captcha="login"></div>
                 </div>
@@ -189,8 +189,8 @@
                 </div>
                 <div class="cd-captcha-block" data-captcha-block>
                   <div class="cd-captcha-kind" data-captcha-kind role="group" aria-label="驗證方式">
-                    <button type="button" class="cd-captcha-kind_btn" data-captcha-kind-opt="turnstile" aria-pressed="false">Cloudflare 驗證</button>
                     <button type="button" class="cd-captcha-kind_btn" data-captcha-kind-opt="puzzle" aria-pressed="false">拼圖</button>
+                    <button type="button" class="cd-captcha-kind_btn" data-captcha-kind-opt="turnstile" aria-pressed="false">Cloudflare 驗證</button>
                   </div>
                   <div class="cd-captcha" data-captcha="signup"></div>
                 </div>
@@ -213,8 +213,8 @@
                 </div>
                 <div class="cd-captcha-block" data-captcha-block>
                   <div class="cd-captcha-kind" data-captcha-kind role="group" aria-label="驗證方式">
-                    <button type="button" class="cd-captcha-kind_btn" data-captcha-kind-opt="turnstile" aria-pressed="false">Cloudflare 驗證</button>
                     <button type="button" class="cd-captcha-kind_btn" data-captcha-kind-opt="puzzle" aria-pressed="false">拼圖</button>
+                    <button type="button" class="cd-captcha-kind_btn" data-captcha-kind-opt="turnstile" aria-pressed="false">Cloudflare 驗證</button>
                   </div>
                   <div class="cd-captcha" data-captcha="forgot"></div>
                 </div>
@@ -438,6 +438,9 @@
                   <div id="checkinStripMount"></div>
                   <div id="dashRecentCallsMount"></div>
                 </div>
+
+                <!-- Row 5: Compact Invite Rewards widget -->
+                <div id="overviewInviteMount"></div>
               </section>
 
               <!-- 2. Zero-Doc Quick Start (#quick) -->
@@ -879,63 +882,7 @@
 
               <!-- 6. Invite (#invite) -->
               <section class="cd-panel cd-invite" data-console-panel="invite" hidden>
-                <div class="cd-c-panel-head">
-                  <div>
-                    <p class="cd-c-kicker" data-i18n="console.kicker.invite">推薦</p>
-                    <h2 data-i18n="console.inviteTitle">邀請好友</h2>
-                  </div>
-                </div>
-                <p class="volt-muted cd-invite_lead" id="invitePromiseBody" data-i18n="console.invite.ladderLead">
-                  好友首次儲值滿 30 Deep，雙方各獲 5 Deep；累計 3／5／10 人另有階梯獎勵。
-                </p>
-                <div class="cd-invite_status" id="inviteStatusBar" aria-live="polite" hidden></div>
-                <div class="cd-invite_error" id="inviteErrorBar" hidden>
-                  <p class="volt-muted" id="inviteErrorText" data-i18n="console.invite.loadFail">載入失敗，請重試</p>
-                  <button class="volt-btn is-ghost" type="button" id="inviteRetryBtn" data-i18n="console.invite.retry">重試</button>
-                </div>
-                <div class="cd-invite_board" id="inviteSlots" data-invite-state="loading">
-                  <div class="cd-invite_share" data-invite-slot="link">
-                    <div class="cd-invite_share-copy">
-                      <p class="cd-invite_kicker" data-i18n="console.invite.shareKicker">分享連結</p>
-                      <h3 data-i18n="console.invite.shareTitle">把邀請連結傳給好友</h3>
-                      <p class="cd-invite_share-hint" data-i18n="console.invite.shareHint">複製連結並傳給好友。好友須於首次付費儲值前完成綁定。</p>
-                    </div>
-                    <span class="cd-invite_slot-label" data-i18n="console.invite.linkLabel">邀請連結</span>
-                    <div class="cd-mono-out cd-invite_link" id="inviteLinkOut" tabindex="0">—</div>
-                    <p class="volt-muted cd-invite_empty" id="inviteEmptyHint" hidden data-i18n="console.invite.emptyHint">連結尚未產生，請重新整理或聯絡客服。</p>
-                    <button class="volt-btn cd-invite_cta" type="button" id="copyInviteBtn" disabled aria-disabled="true" data-i18n="console.invite">複製邀請連結</button>
-                  </div>
-                  <div class="cd-invite_stats">
-                    <div class="cd-invite_slot" data-invite-slot="success">
-                      <span class="cd-invite_slot-label" data-i18n="console.invite.successLabel">已成功人數</span>
-                      <strong class="cd-invite_slot-value" id="inviteSuccessCount">—</strong>
-                    </div>
-                    <div class="cd-invite_slot" data-invite-slot="next">
-                      <span class="cd-invite_slot-label" data-i18n="console.invite.nextLabel">下一階還差幾人</span>
-                      <strong class="cd-invite_slot-value" id="inviteNextRemaining">—</strong>
-                    </div>
-                  </div>
-                  <section class="cd-invite_ladder" id="inviteLadder" aria-labelledby="inviteLadderTitle">
-                    <div class="cd-invite_ladder-head">
-                      <h3 id="inviteLadderTitle" data-i18n="console.invite.ladderTitle">階梯獎勵</h3>
-                      <p data-i18n="console.invite.ladderNote">階梯與每位好友的 5 Deep 可疊加；每一階只發放一次。</p>
-                    </div>
-                    <ol class="cd-invite_tiers">
-                      <li class="cd-invite_tier" data-invite-tier="3">
-                        <span class="cd-invite_tier-count" data-i18n="console.invite.tierCount3">成功 3 人</span>
-                        <strong class="cd-invite_tier-reward" data-i18n="console.invite.tierReward3">加贈 10 Deep</strong>
-                      </li>
-                      <li class="cd-invite_tier" data-invite-tier="5">
-                        <span class="cd-invite_tier-count" data-i18n="console.invite.tierCount5">成功 5 人</span>
-                        <strong class="cd-invite_tier-reward" data-i18n="console.invite.tierReward5">加贈 20 Deep</strong>
-                      </li>
-                      <li class="cd-invite_tier" data-invite-tier="10">
-                        <span class="cd-invite_tier-count" data-i18n="console.invite.tierCount10">成功 10 人</span>
-                        <strong class="cd-invite_tier-reward" data-i18n="console.invite.tierReward10">加贈 50 Deep</strong>
-                      </li>
-                    </ol>
-                  </section>
-                </div>
+                <div id="invitePanelMount"></div>
               </section>
 
               <!-- 7. Community (#community) -->
@@ -1113,6 +1060,10 @@
           <button class="volt-btn is-ghost cd-pay-modal_close" type="button" id="payModalClose" aria-label="關閉" data-i18n="rt.pay.modal.close">關閉</button>
         </header>
         <p class="volt-muted" id="payModalSummary">請掃碼完成付款。</p>
+        <div class="cd-pay-modal_loading" id="payModalLoading" hidden role="status" aria-live="polite">
+          <span class="cd-pay-modal_spinner" aria-hidden="true"></span>
+          <p id="payModalLoadingText" data-i18n="rt.pay.modal.creating">正在建立付款…</p>
+        </div>
         <div class="cd-pay-modal_qr" id="payModalQrWrap">
           <img id="payModalQrImg" alt="支付寶付款二維碼" width="220" height="220" hidden />
           <iframe id="payModalQrFrame" title="支付寶付款頁" hidden></iframe>

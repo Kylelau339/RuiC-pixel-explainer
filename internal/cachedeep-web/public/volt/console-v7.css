@@ -3173,7 +3173,8 @@ section.cd-panel { margin-bottom: 8px; }
     padding-inline: 8px;
     font-size: 13px;
   }
-  .cd-usg-filters .cd-seg {
+  .cd-usg-filters .cd-seg,
+  .cd-usg-filters .cd-usg-seg {
     display: flex;
     flex-wrap: wrap;
     max-width: 100%;

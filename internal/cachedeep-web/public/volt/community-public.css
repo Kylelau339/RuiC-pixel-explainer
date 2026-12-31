@@ -841,8 +841,7 @@ body.cd-cm-public-body .cd-nav {
 }
 
 @media (max-width: 720px) {
-  body.cd-cm-public-body .cd-nav__right .cd-rocker,
-  body.cd-cm-public-body .cd-nav__right .cd-nav__cta {
+  body.cd-cm-public-body .cd-nav__right .cd-rocker {
     display: inline-flex;
   }
 

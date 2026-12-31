@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /admin/
+Disallow: /admin
+
+# Public crawl maps (static pages + dynamic community forum threads)
+Sitemap: https://cachedeep.com/sitemap.xml
+
+# AI answer engines — entity facts also at /llms.txt and /ai.txt

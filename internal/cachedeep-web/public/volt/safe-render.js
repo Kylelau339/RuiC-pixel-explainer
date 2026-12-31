@@ -101,9 +101,30 @@ function renderInline(text) {
   return frag;
 }
 
+function splitTableCells(line) {
+  let s = String(line || "").trim();
+  if (s.startsWith("|")) s = s.slice(1);
+  if (s.endsWith("|")) s = s.slice(0, -1);
+  return s.split("|").map((c) => c.trim());
+}
+
+function isTableSeparator(line) {
+  const t = String(line || "").trim();
+  if (!t.includes("|") || !t.includes("-")) return false;
+  const cells = splitTableCells(t);
+  return cells.length >= 2 && cells.every((c) => /^:?-{2,}:?$/.test(c.trim()));
+}
+
+function tableAlign(sepCell) {
+  const t = String(sepCell || "").trim();
+  if (t.startsWith(":") && t.endsWith(":")) return "center";
+  if (t.endsWith(":")) return "right";
+  return "left";
+}
+
 /**
  * Pure-DOM constrained Markdown block renderer.
- * Supports headings (##/###), fenced code blocks, blockquotes, unordered/ordered lists, paragraphs.
+ * Supports headings (##/###), fenced code blocks, blockquotes, unordered/ordered lists, GFM tables, paragraphs.
  * Images and raw HTML tags are rendered strictly as escaped plain text.
  */
 export function renderMarkdown(md) {
@@ -134,6 +155,39 @@ export function renderMarkdown(md) {
           el("pre", { class: "cd-md-pre" }, el("code", {}, codeLines.join("\n")))
         )
       );
+      continue;
+    }
+    if (line.includes("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
+      const headCells = splitTableCells(line);
+      const sepCells = splitTableCells(lines[i + 1]);
+      const aligns = headCells.map((_, idx) => tableAlign(sepCells[idx]));
+      const thead = el(
+        "thead",
+        {},
+        el(
+          "tr",
+          {},
+          headCells.map((c, idx) =>
+            el("th", { scope: "col", style: aligns[idx] !== "left" ? { textAlign: aligns[idx] } : null }, renderInline(c))
+          )
+        )
+      );
+      i += 2;
+      const bodyRows = [];
+      while (i < lines.length && lines[i].trim() && lines[i].includes("|")) {
+        const cells = splitTableCells(lines[i]);
+        bodyRows.push(
+          el(
+            "tr",
+            {},
+            headCells.map((_, idx) =>
+              el("td", { style: aligns[idx] !== "left" ? { textAlign: aligns[idx] } : null }, renderInline(cells[idx] || ""))
+            )
+          )
+        );
+        i += 1;
+      }
+      root.append(el("div", { class: "cd-md-table-wrap" }, el("table", { class: "cd-md-table" }, thead, el("tbody", {}, bodyRows))));
       continue;
     }
     const hMatch = /^(#{1,4})\s+(.+)$/.exec(line);
@@ -175,6 +229,7 @@ export function renderMarkdown(md) {
       i < lines.length &&
       lines[i].trim() &&
       !lines[i].trim().startsWith("```") &&
+      !(lines[i].includes("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1])) &&
       !/^#{1,4}\s+/.test(lines[i]) &&
       !/^\s*>\s?/.test(lines[i]) &&
       !/^\s*[-*+]\s+/.test(lines[i]) &&

@@ -1,6 +1,7 @@
 # API-217: only trust CF-Connecting-IP when peer is a Cloudflare edge.
 # Stock Caddy has static ip_source only — ranges from https://www.cloudflare.com/ips-v4|v6 (2026-11-28).
 {
+	admin unix//config/caddy-admin.sock|0600
 	servers {
 		trusted_proxies static \
 			173.245.48.0/20 \
@@ -27,6 +28,11 @@
 			2c0f:f248::/32
 		client_ip_headers CF-Connecting-IP X-Forwarded-For
 		trusted_proxies_strict
+		timeouts {
+			read_header 10s
+			read_body 90s
+			idle 2m
+		}
 	}
 }
 
@@ -37,6 +43,13 @@
 	header_up X-Real-IP {client_ip}
 	header_up X-Forwarded-For {client_ip}
 	header_up CF-Connecting-IP {client_ip}
+}
+
+# Caps the request body of a route. Stock Caddy has no rate limiter; the routing proxy and sidecar limit per client IP.
+(cd_body) {
+	request_body {
+		max_size {args[0]}
+	}
 }
 
 cachedeep.com, www.cachedeep.com {
@@ -54,80 +67,200 @@ cachedeep.com, www.cachedeep.com {
 		X-Frame-Options SAMEORIGIN
 		X-Content-Type-Options nosniff
 		Referrer-Policy "strict-origin-when-cross-origin"
-		Content-Security-Policy "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://challenges.cloudflare.com https://www.googletagmanager.com https://www.google-analytics.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https://api.cachedeep.com https://challenges.cloudflare.com https://www.google-analytics.com https://www.googletagmanager.com; frame-src 'self' https://challenges.cloudflare.com https://www.googletagmanager.com; worker-src 'self' blob:"
+		Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; frame-ancestors 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com https://www.googletagmanager.com https://www.google-analytics.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https://api.cachedeep.com https://challenges.cloudflare.com https://www.google-analytics.com https://www.googletagmanager.com; frame-src 'self' https://challenges.cloudflare.com https://www.googletagmanager.com; worker-src 'self' blob:"
 	}
 
 	handle /api/pay* {
+		@inviteWrite {
+			path /api/pay/invite-program*
+			not method GET HEAD OPTIONS
+		}
+		respond @inviteWrite 404
+		import cd_body 256KiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
 	handle /api/stripe* {
+		import cd_body 2MiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
 	handle /api/site-config* {
+		@readOnly not method GET HEAD OPTIONS
+		respond @readOnly 404
+		import cd_body 256KiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
 	handle /api/public* {
+		import cd_body 256KiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
 	handle /api/pricing* {
+		@readOnly not method GET HEAD OPTIONS
+		respond @readOnly 404
+		import cd_body 256KiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
 	handle /api/providers* {
-		reverse_proxy 127.0.0.1:8790 {
-			import cd_upstream_client_ip
-		}
+		respond 404
 	}
 	handle /api/status-history* {
+		import cd_body 256KiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
 	handle /api/auth* {
+		import cd_body 256KiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
 	handle /api/admin-gate* {
-		reverse_proxy 127.0.0.1:8790 {
-			import cd_upstream_client_ip
-		}
+		respond 404
 	}
 	handle /api/admin* {
+		respond 404
+	}
+	handle /volt/admin* {
+		respond 404
+	}
+	handle /api/pay/admin* {
+		respond 404
+	}
+	handle /api/support-agent* {
+		respond 404
+	}
+	handle /mcp* {
+		respond 404
+	}
+	handle /api/support* {
+		import cd_body 8MiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
+	handle /api/community* {
+		import cd_body 64KiB
+		reverse_proxy 127.0.0.1:8790 {
+			import cd_upstream_client_ip
+		}
+	}
+	handle /api/changelog* {
+		import cd_body 128KiB
+		reverse_proxy 127.0.0.1:8790 {
+			import cd_upstream_client_ip
+		}
+	}
+	handle /changelog/rss.xml {
+		reverse_proxy 127.0.0.1:8790 {
+			import cd_upstream_client_ip
+		}
+	}
+	handle /changelog/feed.json {
+		reverse_proxy 127.0.0.1:8790 {
+			import cd_upstream_client_ip
+		}
+	}
+	handle /community {
+		reverse_proxy 127.0.0.1:8790 {
+			import cd_upstream_client_ip
+		}
+	}
+	handle /community/rss.xml {
+		reverse_proxy 127.0.0.1:8790 {
+			import cd_upstream_client_ip
+		}
+	}
+	handle /community/* {
+		reverse_proxy 127.0.0.1:8790 {
+			import cd_upstream_client_ip
+		}
+	}
+	handle /sitemap-community.xml {
+		reverse_proxy 127.0.0.1:8790 {
+			import cd_upstream_client_ip
+		}
+	}
+	handle /api/email* {
+		import cd_body 512KiB
+		reverse_proxy 127.0.0.1:8790 {
+			import cd_upstream_client_ip
+		}
+	}
+	handle /api/ext/trial/revoke* {
+		respond 404
+	}
 	handle /api/ext* {
+		import cd_body 16MiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
 	handle /api/verification* {
+		import cd_body 256KiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
 	handle /api/reset_password* {
+		import cd_body 256KiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
 
-	@newapi path /api/user* /api/token* /api/verify* /api/status /api/log/* /api/data/*
-	handle @newapi {
-		reverse_proxy 127.0.0.1:3001 {
+	# API-220: login-gate group ratios via sidecar (before broad /api/user*)
+	handle /api/user/groups* {
+		import cd_body 256KiB
+		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
+	}
+
+	# API-188: stock New API register must hit sidecar denylist (not :3001)
+	handle /api/user/register* {
+		import cd_body 256KiB
+		reverse_proxy 127.0.0.1:8790 {
+			import cd_upstream_client_ip
+		}
+	}
+
+	@newapi path /api/user/login /api/user/login/* /api/user/auth/* /api/user/self /api/user/self/groups /api/user/aff /api/user/reset /api/user/topup /api/user/sessions /api/user/sessions/* /api/user/models /api/token* /api/verify* /api/status /api/log/self /api/log/self/stat /api/log/self/search /api/log/token /api/data/self
+	handle @newapi {
+		@adminTopup {
+			path /api/user/topup
+			not method POST OPTIONS
+		}
+		respond @adminTopup 404
+		import cd_body 2MiB
+		# API-220: strip version / request-id headers externally
+		reverse_proxy 127.0.0.1:3001 {
+			import cd_upstream_client_ip
+			header_down -X-New-Api-Version
+			header_down -X-Oneapi-Request-Id
+			header_down -X-One-Api-Request-Id
+			header_down -X-Request-Id
+		}
+	}
+
+	# Legacy console bookmark.
+	handle /console.html {
+		redir * /console/?{query} 302
+	}
+
+	# API-242t: Admin HTML always revalidates so Ops detectors stamp cannot stick on api243d stub.
+	@adminConsole path /admin /admin/* /admin.html
+	handle @adminConsole {
+		respond 404
 	}
 
 	@stampedAsset {
@@ -156,10 +289,29 @@ cachedeep.com, www.cachedeep.com {
 		file_server
 	}
 
+	handle / {
+		root * /srv
+		file_server
+	}
+
 	handle {
 		root * /srv
-		try_files {path} {path}/ /index.html
+		try_files {path} {path}/ {path}.html =404
 		file_server
+	}
+
+	handle_errors 404 {
+		@missingPage not path /api/* *.js *.mjs *.css *.map *.json *.webp *.png *.jpg *.jpeg *.gif *.svg *.ico *.woff *.woff2 *.ttf *.mp4 *.webm *.txt *.xml
+		handle @missingPage {
+			root * /srv
+			rewrite * /404.html
+			file_server {
+				status 404
+			}
+		}
+		handle {
+			respond 404
+		}
 	}
 }
 
@@ -183,19 +335,34 @@ api.cachedeep.com {
 		respond 204
 	}
 
+	handle /pay/admin* {
+		respond 404
+	}
+	handle /ext/trial/revoke* {
+		respond 404
+	}
 	handle /pay* {
+		@inviteWrite {
+			path /pay/invite-program*
+			not method GET HEAD OPTIONS
+		}
+		respond @inviteWrite 404
+		import cd_body 256KiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
 	handle /ext* {
+		import cd_body 16MiB
 		reverse_proxy 127.0.0.1:8790 {
 			import cd_upstream_client_ip
 		}
 	}
 
 	handle /v1* {
+		import cd_body 32MiB
 		reverse_proxy 127.0.0.1:8788 {
+			import cd_upstream_client_ip
 			flush_interval -1
 			header_down -Access-Control-Allow-Origin
 			header_down -Access-Control-Allow-Credentials
@@ -224,14 +391,36 @@ api.cachedeep.com {
 		}
 	}
 
+	# New API builds password reset links from ServerAddress, which is this host.
+	handle /user/reset {
+		redir * https://cachedeep.com/user/reset/?{query} 302
+	}
+
 	handle /api/verification* {
 		respond "Use https://cachedeep.com/api/auth/send-verification" 403
 	}
 	handle /api/reset_password* {
 		respond "Use https://cachedeep.com/api/auth/send-reset" 403
 	}
+	handle /api/user/register* {
+		respond "Use https://cachedeep.com/api/auth/register" 403
+	}
 
-	handle /api* {
+	handle /api/user/groups* {
+		import cd_body 256KiB
+		reverse_proxy 127.0.0.1:8790 {
+			import cd_upstream_client_ip
+		}
+	}
+
+	@clientApi path /api/user/login /api/user/login/* /api/user/auth/* /api/user/self /api/user/self/groups /api/user/aff /api/user/reset /api/user/topup /api/user/sessions /api/user/sessions/* /api/user/models /api/token /api/token/* /api/verify /api/verify/* /api/status /api/log/self /api/log/self/stat /api/log/self/search /api/log/token /api/data/self /api/usage/token*
+	handle @clientApi {
+		@adminTopup {
+			path /api/user/topup
+			not method POST OPTIONS
+		}
+		respond @adminTopup 404
+		import cd_body 8MiB
 		reverse_proxy 127.0.0.1:3001 {
 			import cd_upstream_client_ip
 			header_down -Access-Control-Allow-Origin
@@ -240,6 +429,10 @@ api.cachedeep.com {
 			header_down -Access-Control-Allow-Methods
 			header_down -Access-Control-Expose-Headers
 			header_down -Access-Control-Max-Age
+			header_down -X-New-Api-Version
+			header_down -X-Oneapi-Request-Id
+			header_down -X-One-Api-Request-Id
+			header_down -X-Request-Id
 			transport http {
 				read_timeout 5m
 				write_timeout 5m
@@ -250,5 +443,23 @@ api.cachedeep.com {
 
 	handle {
 		respond "CacheDeep API edge — use /v1. Admin UI is not public." 403
+	}
+}
+# Serves the console on its own hostname so scripts on cachedeep.com cannot reach it.
+# Point admin.cachedeep.com at the VPS and set CD_ADMIN_HOST=admin.cachedeep.com
+# and CD_ADMIN_PUBLIC_URL=https://admin.cachedeep.com/admin.
+admin.cachedeep.com {
+	header Strict-Transport-Security "max-age=15552000"
+	redir / /admin/ 308
+	handle /admin* {
+		request_body {
+			max_size 8MiB
+		}
+		reverse_proxy 127.0.0.1:8795 {
+			import cd_upstream_client_ip
+		}
+	}
+	handle {
+		respond 404
 	}
 }

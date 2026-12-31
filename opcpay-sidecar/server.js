@@ -83,6 +83,7 @@ import { createEmailEngine } from "./lib/email-worker.js";
 import { createSupportHandler } from "./lib/support-routes.js";
 import { openCommunityDb } from "./lib/community-db.js";
 import { createCommunityService } from "./lib/community-routes.js";
+import { createCommunitySsr } from "./lib/community-ssr.js";
 import { createChangelogService } from "./lib/changelog-routes.js";
 import {
   startSettleRecover,
@@ -1036,6 +1037,17 @@ function getCommunitySvc() {
   return _communitySvc;
 }
 
+let _communitySsr = null;
+function getCommunitySsr() {
+  if (!_communitySsr) {
+    _communitySsr = createCommunitySsr({
+      db: getCommunityDb(),
+      publicOrigin: "https://cachedeep.com",
+    });
+  }
+  return _communitySsr;
+}
+
 let _changelogSvc = null;
 function getChangelogSvc() {
   if (_changelogSvc) return _changelogSvc;
@@ -1248,6 +1260,15 @@ async function handler(req, res) {
 
   // --- Support ticket-chat (/api/support*, /api/pay/admin/tickets*, /admin/tickets*, /api/support-agent*) ---
   if (await getSupportHandler().handle(req, res, url)) return;
+
+  // --- Public Community SSR, Sitemap & RSS (/community*, /sitemap-community.xml) ---
+  if (
+    rawPath === "/community" ||
+    rawPath.startsWith("/community/") ||
+    rawPath === "/sitemap-community.xml"
+  ) {
+    if (getCommunitySsr().handleSsr(req, res, rawPath, url)) return;
+  }
 
   // --- Public Community Forum (/api/community*) ---
   if (rawPath.startsWith("/api/community")) {

@@ -6,7 +6,7 @@
  *   - Stage 2 (#cdStageArchStatus): pinned 100svh, 05 Architecture 3 chapters -> 06 Status & Support
  *   - Lower normal Lenis flow: 07 DeepSelect -> 08 Quickstart & FAQ -> Outro
  */
-import { copyToClipboard, dictFor, getLang } from "./cd-next-shell.js?v=v7-11";
+import { copyToClipboard, dictFor, getLang } from "./cd-next-shell.js?v=cm-pub-01";
 
 const DEFAULT_RATES = {
   "deepseek-v4.1-flash": {
@@ -836,6 +836,65 @@ function initCinemaStages() {
   window.addEventListener("load", () => ScrollTrigger.refresh());
 }
 
+function initHomeCommunityPreview() {
+  const listEl = document.getElementById("homeCmList");
+  if (!listEl) return;
+  let cachedItems = null;
+
+  const paintRows = () => {
+    if (!Array.isArray(cachedItems) || !cachedItems.length) return;
+    const d = dictFor();
+    const frag = document.createDocumentFragment();
+    for (const t of cachedItems.slice(0, 3)) {
+      const a = document.createElement("a");
+      a.className = "cd-home-cm__row";
+      a.href = `/community/t/${Number(t.id)}`;
+
+      const left = document.createElement("span");
+      const titleLine = document.createElement("span");
+      titleLine.className = "cd-home-cm__row-title";
+      if (t.pinned) {
+        const pin = document.createElement("span");
+        pin.className = "cd-home-cm__pin";
+        pin.textContent = d["home.cm.pin"] || "置頂";
+        titleLine.append(pin);
+      }
+      titleLine.append(document.createTextNode(String(t.title || "")));
+
+      const exc = document.createElement("span");
+      exc.className = "cd-home-cm__row-excerpt";
+      exc.textContent = String(t.excerpt || "");
+      left.append(titleLine, exc);
+
+      const meta = document.createElement("span");
+      meta.className = "cd-home-cm__row-meta";
+      const author = document.createElement("span");
+      author.textContent = `@${String(t.author?.handle || "dev")}`;
+      const replies = document.createElement("span");
+      replies.textContent = `${Number(t.reply_count || 0)} ${d["home.cm.replies"] || "回覆"}`;
+      meta.append(author, replies);
+
+      a.append(left, meta);
+      frag.append(a);
+    }
+    listEl.replaceChildren(frag);
+  };
+
+  fetch("/api/community/threads?limit=3&sort=active", { headers: { Accept: "application/json" } })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((data) => {
+      if (data && Array.isArray(data.items) && data.items.length) {
+        cachedItems = data.items;
+        paintRows();
+      }
+    })
+    .catch(() => {
+      /* keep graceful static link fallback */
+    });
+
+  document.addEventListener("cd:next-lang", paintRows);
+}
+
 // Boot
 initPreloader();
 initTypewriter();
@@ -845,6 +904,7 @@ initCalculator();
 initCodeAndCopy();
 initFaq();
 initHomeStatus();
+initHomeCommunityPreview();
 initCinemaStages();
 
 document.addEventListener("cd:pricing", (ev) => {

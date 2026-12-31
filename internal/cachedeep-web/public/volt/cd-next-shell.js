@@ -9,7 +9,7 @@
  *  - Language sync (cooperates with overlay.js on /status/)
  */
 import { initMesh } from "./cd-next-mesh.js?v=v7-02";
-import { nextDict, nextLocales, nextDefaultLocale } from "./cd-next-dict.js?v=v7-11";
+import { nextDict, nextLocales, nextDefaultLocale } from "./cd-next-dict.js?v=cm-pub-01";
 
 const THEME_KEY = "cachedeep-next-theme";
 const LANG_KEY = "cachedeep-lang";

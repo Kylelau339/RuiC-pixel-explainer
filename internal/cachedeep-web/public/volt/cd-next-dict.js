@@ -25,6 +25,7 @@ const zhHant = {
   "nav.pricing": "定價",
   "nav.status": "狀態",
   "nav.docs": "文件",
+  "nav.community": "討論區",
   "nav.console": "免費試用",
   "nav.menu": "選單",
   "nav.close": "關閉",
@@ -377,6 +378,14 @@ const zhHant = {
   "status.fo.body": "本頁顯示兩款獨立模型的最近一次真實上游探測與近 90 日可用性紀錄；可隨時點擊「立即檢查」獲取最新延遲與回應狀態。",
   "status.fo.pricing": "查看完整定價 →",
   "status.fo.docs": "快速開始文件 →",
+
+  // Homepage Community Preview Strip
+  "home.cm.kicker": "COMMUNITY / 公開討論區",
+  "home.cm.title": "最新開發者討論",
+  "home.cm.sub": "免登入即可唯讀瀏覽實測數據、工具接入技巧與快取命中心得。",
+  "home.cm.viewAll": "瀏覽所有討論",
+  "home.cm.pin": "置頂",
+  "home.cm.replies": "回覆",
 };
 
 const zhHans = {
@@ -394,6 +403,7 @@ const zhHans = {
   "nav.pricing": "定价",
   "nav.status": "状态",
   "nav.docs": "文档",
+  "nav.community": "讨论区",
   "nav.console": "免费试用",
   "nav.menu": "菜单",
   "nav.close": "关闭",
@@ -735,6 +745,13 @@ const zhHans = {
   "status.fo.body": "本页显示两款独立模型的最近一次真实上游探测与近 90 日可用性记录；可随时点击“立即检查”获取最新延迟与响应状态。",
   "status.fo.pricing": "查看完整定价 →",
   "status.fo.docs": "快速开始文档 →",
+
+  "home.cm.kicker": "COMMUNITY / 公开讨论区",
+  "home.cm.title": "最新开发者讨论",
+  "home.cm.sub": "免登录即可只读浏览实测数据、工具接入技巧与缓存命中心得。",
+  "home.cm.viewAll": "浏览所有讨论",
+  "home.cm.pin": "置顶",
+  "home.cm.replies": "回复",
 };
 
 const en = {
@@ -752,6 +769,7 @@ const en = {
   "nav.pricing": "Pricing",
   "nav.status": "Status",
   "nav.docs": "Docs",
+  "nav.community": "Community",
   "nav.console": "Try Free",
   "nav.menu": "Menu",
   "nav.close": "Close",
@@ -1093,6 +1111,13 @@ const en = {
   "status.fo.body": "Displays the latest real upstream probe and 90-day uptime history for both independent models. Click Run Check anytime for fresh latency and status.",
   "status.fo.pricing": "Full pricing →",
   "status.fo.docs": "Quickstart docs →",
+
+  "home.cm.kicker": "COMMUNITY / PUBLIC READ-ONLY",
+  "home.cm.title": "Latest Developer Discussions",
+  "home.cm.sub": "Browse benchmarks, setup templates, and $0 cache-hit tips without signing in.",
+  "home.cm.viewAll": "Browse all threads",
+  "home.cm.pin": "Pinned",
+  "home.cm.replies": "replies",
 };
 
 export const nextDict = {

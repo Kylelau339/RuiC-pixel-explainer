@@ -90,7 +90,7 @@ function publicAuthor(row) {
 }
 
 /** Convert markdown body to clean plain-text preview for list cards (no raw **, `, ###, tables). */
-function plainExcerpt(md, max = 160) {
+export function plainExcerpt(md, max = 160) {
   let s = stripInvisible(md || "");
   s = s.replace(/```[\s\S]*?```/g, " ");
   const noTable = s.replace(/^\s*\|.*\|\s*$/gm, " ");

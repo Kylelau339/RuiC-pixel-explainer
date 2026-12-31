@@ -750,6 +750,39 @@
   text-underline-offset: 2px;
 }
 
+.cd-cm .cd-md-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border-top: 1px solid var(--cm-line-strong);
+  border-bottom: 1px solid var(--cm-line-strong);
+}
+
+.cd-cm .cd-md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.cd-cm .cd-md-table th,
+.cd-cm .cd-md-table td {
+  padding: 9px 12px;
+  text-align: start;
+  border-bottom: 1px solid var(--cm-line);
+  white-space: nowrap;
+}
+
+.cd-cm .cd-md-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.cd-cm .cd-md-table th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
 .cd-cm .cd-bench-card {
   display: grid;
   gap: 8px;

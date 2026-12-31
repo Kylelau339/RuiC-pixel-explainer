@@ -57,6 +57,7 @@
   <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-02" />
   <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
   <link rel="stylesheet" href="/volt/cd-next.css?v=v7-09r" />
+  <link rel="stylesheet" href="/volt/home-community.css?v=cm-pub-01" />
   <link rel="stylesheet" href="/volt/kimi-launch-popup.css?v=v7-09r" />
   <script>
     try {
@@ -101,6 +102,7 @@
           <li><a class="cd-nav__link" href="/pricing/" data-next-i18n="nav.pricing">定價</a></li>
           <li><a class="cd-nav__link" href="/status/" data-next-i18n="nav.status">狀態</a></li>
           <li><a class="cd-nav__link" href="/docs/" data-next-i18n="nav.docs">文件</a></li>
+          <li><a class="cd-nav__link" href="/community/" data-next-i18n="nav.community">討論區</a></li>
         </ul>
         <span class="cd-nav__promo" data-cd-promo-hitfree hidden></span>
         <span class="cd-nav__divider" aria-hidden="true"></span>
@@ -843,7 +845,7 @@
                     <p data-next-i18n="status.supportLive">售後聯繫：<a href="mailto:CacheDeep@outlook.com">CacheDeep@outlook.com</a>（附發生時間、模型名稱與錯誤碼即可協助排查）。</p>
                     <p hidden data-feature-pending="ticket-chat" data-next-i18n="status.supportTicketPending">控制台工單對話：遇到金鑰、計費或延遲問題，登入後直接建立工單追蹤進度，無需轉跳外部社群。</p>
                     <p hidden data-feature-pending="changelog" data-next-i18n="status.changelogPending">更新日誌 / Changelog：模型調整、價格變動與故障修復公開留痕，支援訂閱通知。</p>
-                    <p hidden data-feature-pending="community" data-next-i18n="status.communityPending">開發者討論區：瀏覽真實使用者的快取命中率、延遲實測與工具配置經驗（嚴禁廣告與詐騙）。</p>
+                    <p><a class="cd-text-link" href="/community/" data-next-i18n="status.communityPending">開發者討論區：瀏覽真實使用者的快取命中率、延遲實測與工具配置經驗（嚴禁廣告與詐騙）。</a></p>
                   </div>
                 </div>
               </div>
@@ -1016,6 +1018,43 @@ console.log(res.choices[0].message.content);</pre>
             </div>
           </div>
         </div>
+
+        <aside class="cd-home-cm" aria-labelledby="homeCmHeading">
+          <div class="cd-home-cm__head">
+            <div>
+              <span class="cd-home-cm__kicker" data-next-i18n="home.cm.kicker">COMMUNITY / 公開討論區</span>
+              <h3 class="cd-home-cm__title" id="homeCmHeading" data-next-i18n="home.cm.title">最新開發者討論</h3>
+              <p class="cd-home-cm__sub" data-next-i18n="home.cm.sub">免登入即可唯讀瀏覽實測數據、工具接入技巧與快取命中心得。</p>
+            </div>
+            <a class="cd-btn cd-btn--ghost cd-btn--sm" href="/community/">
+              <span data-next-i18n="home.cm.viewAll">瀏覽所有討論</span>
+              <span class="cd-btn__arrow" aria-hidden="true">→</span>
+            </a>
+          </div>
+          <div class="cd-home-cm__list" id="homeCmList">
+            <a class="cd-home-cm__row" href="/community/t/1">
+              <span>
+                <span class="cd-home-cm__row-title"><span class="cd-home-cm__pin" data-next-i18n="home.cm.pin">置頂</span>【官方】歡迎來到 CacheDeep 開發者社群（版規與交流指南）</span>
+                <span class="cd-home-cm__row-excerpt">歡迎加入 CacheDeep 開發者社群：實測基準、使用技巧與功能許願交流空間。</span>
+              </span>
+              <span class="cd-home-cm__row-meta">@CacheDeepOfficial</span>
+            </a>
+            <a class="cd-home-cm__row" href="/community/t/2">
+              <span>
+                <span class="cd-home-cm__row-title"><span class="cd-home-cm__pin" data-next-i18n="home.cm.pin">置頂</span>【官方教學】OpenCode / Cline / Roo Code / Cherry Studio 接入範本與高快取命中技巧</span>
+                <span class="cd-home-cm__row-excerpt">替換 Base URL、API Key 與模型名稱即可接入主流開發工具。</span>
+              </span>
+              <span class="cd-home-cm__row-meta">@CacheDeepOfficial</span>
+            </a>
+            <a class="cd-home-cm__row" href="/community/t/3">
+              <span>
+                <span class="cd-home-cm__row-title">【官方說明】deepseek-v4.1-flash 與 kimi-k3.2-flash 怎麼選？計費與速度差異全公開</span>
+                <span class="cd-home-cm__row-excerpt">單價對照、時段規則與實際特性一次列清楚，快取命中輸入永久 $0。</span>
+              </span>
+              <span class="cd-home-cm__row-meta">@CacheDeepOfficial</span>
+            </a>
+          </div>
+        </aside>
       </div>
     </section>
   </main>
@@ -1094,8 +1133,8 @@ console.log(res.choices[0].message.content);</pre>
   <script src="/volt/vendor/ScrollTrigger.min.js?v=3.12.5" defer></script>
   <script type="module" src="/volt/site-announce.js?v=live-20261231"></script>
   <script type="module" src="/volt/pricing-boot.js?v=v7-08"></script>
-  <script type="module" src="/volt/cd-next-shell.js?v=v7-11"></script>
-  <script type="module" src="/volt/cd-next-app.js?v=stamp-align-01"></script>
+  <script type="module" src="/volt/cd-next-shell.js?v=cm-pub-01"></script>
+  <script type="module" src="/volt/cd-next-app.js?v=cm-pub-01"></script>
   <script type="module" src="/volt/kimi-launch-popup.js?v=v7-08"></script>
 </body>
 </html>

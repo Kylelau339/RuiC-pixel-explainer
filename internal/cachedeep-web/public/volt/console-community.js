@@ -3,7 +3,7 @@
  * Mounts inside /console/#community (and guest /console/#community browse).
  * XSS: zero innerHTML with user/server strings — safe-render.js DOM builders only.
  */
-import { el, renderBenchCard, renderMarkdown } from "./safe-render.js?v=cm-02";
+import { el, renderBenchCard, renderMarkdown } from "./safe-render.js?v=cm-03";
 import { getLang } from "./i18n.js?v=v7-08c";
 
 const SECRET_RE =

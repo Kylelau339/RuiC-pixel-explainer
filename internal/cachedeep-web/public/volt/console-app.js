@@ -126,7 +126,7 @@ import {
   publicFacingModelName,
 } from "./console-api.js?v=passes-01";
 import { formatDeep, usdToDeep, deepToUsd } from "./currency.js?v=deep-01";
-import { t, getLang, onLangChange } from "./i18n.js?v=v7-11";
+import { t, getLang, onLangChange } from "./i18n.js?v=v7-12";
 import { stripeChargeHkd, stripeChargeCny, STRIPE_FEE_DEFAULTS } from "./finance-constants.js?v=v7-11";
 
 const LIVE_REFRESH_MS = 8000;
@@ -2476,89 +2476,7 @@ function selectPayRail(rail) {
   syncPayMethodStep();
 }
 
-let creditsOfferMotion = 0;
-let creditsOfferAnimating = false;
-let creditsOfferTargetDeep = false;
-let creditsOfferTargetPass = false;
-
-function creditsPrefersReducedMotion() {
-  try {
-    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  } catch {
-    return false;
-  }
-}
-
-function settleCreditsOfferPanel(el, show) {
-  if (!el) return;
-  el.classList.remove("is-offer-enter", "is-offer-leave");
-  el.hidden = !show;
-}
-
-function animateCreditsOfferPanels(showDeep, showPass) {
-  const gen = ++creditsOfferMotion;
-  creditsOfferAnimating = true;
-  creditsOfferTargetDeep = showDeep;
-  creditsOfferTargetPass = showPass;
-  const deepFlow = document.getElementById("creditsDeepFlow");
-  const passPanel = document.getElementById("passPanel");
-  const panels = [
-    { el: deepFlow, show: showDeep },
-    { el: passPanel, show: showPass },
-  ];
-  const leaving = panels.filter(({ el, show }) => el && !el.hidden && !show).map(({ el }) => el);
-  const entering = panels.filter(({ el, show }) => el && show && (el.hidden || el.classList.contains("is-offer-leave"))).map(({ el }) => el);
-
-  const enterNext = () => {
-    if (gen !== creditsOfferMotion) return;
-    leaving.forEach((el) => settleCreditsOfferPanel(el, false));
-    if (!entering.length) {
-      creditsOfferAnimating = false;
-      return;
-    }
-    let entered = 0;
-    entering.forEach((el) => {
-      el.hidden = false;
-      el.classList.remove("is-offer-leave");
-      void el.offsetWidth;
-      el.classList.add("is-offer-enter");
-      let settled = false;
-      const done = (ev) => {
-        if (ev && ev.target !== el) return;
-        if (settled || gen !== creditsOfferMotion) return;
-        settled = true;
-        el.classList.remove("is-offer-enter");
-        entered += 1;
-        if (entered >= entering.length) creditsOfferAnimating = false;
-      };
-      el.addEventListener("animationend", done);
-      window.setTimeout(() => done(), 280);
-    });
-  };
-
-  if (!leaving.length) {
-    enterNext();
-    return;
-  }
-  let left = 0;
-  leaving.forEach((el) => {
-    el.classList.remove("is-offer-enter");
-    el.classList.add("is-offer-leave");
-    let settled = false;
-    const done = (ev) => {
-      if (ev && ev.target !== el) return;
-      if (settled || gen !== creditsOfferMotion) return;
-      settled = true;
-      left += 1;
-      if (left >= leaving.length) enterNext();
-    };
-    el.addEventListener("animationend", done);
-    window.setTimeout(() => done(), 220);
-  });
-}
-
-function syncCreditsOffer(opts = {}) {
-  const animate = Boolean(opts.animate);
+function syncCreditsOffer() {
   const choice = document.getElementById("creditsOfferChoice");
   const deepFlow = document.getElementById("creditsDeepFlow");
   const passPanel = document.getElementById("passPanel");
@@ -2567,10 +2485,9 @@ function syncCreditsOffer(opts = {}) {
   if (passChoice) passChoice.hidden = !passesEnabled;
   if (billingBlock) billingBlock.hidden = !passesEnabled;
   if (!passesEnabled && selectedOffer === "pass") selectedOffer = "deep";
-  // Keep the two offer cards on screen so Deep 包 ↔ 日卡 can switch in place.
-  if (choice) choice.hidden = false;
-  const showDeep = selectedOffer === "deep";
-  const showPass = selectedOffer === "pass" && passesEnabled;
+  if (choice) choice.hidden = Boolean(selectedOffer);
+  if (deepFlow) deepFlow.hidden = selectedOffer !== "deep";
+  if (passPanel) passPanel.hidden = selectedOffer !== "pass" || !passesEnabled;
   const bindCard = document.getElementById("billingInviteBindCard");
   if (bindCard && !selectedOffer) bindCard.hidden = true;
   document.querySelectorAll("[data-offer]").forEach((el) => {
@@ -2578,22 +2495,6 @@ function syncCreditsOffer(opts = {}) {
     el.classList.toggle("is-selected", on);
     el.setAttribute("aria-pressed", on ? "true" : "false");
   });
-  if (animate && !creditsPrefersReducedMotion()) {
-    animateCreditsOfferPanels(showDeep, showPass);
-    return;
-  }
-  if (
-    creditsOfferAnimating &&
-    !animate &&
-    creditsOfferTargetDeep === showDeep &&
-    creditsOfferTargetPass === showPass
-  ) return;
-  creditsOfferAnimating = false;
-  creditsOfferMotion += 1;
-  creditsOfferTargetDeep = showDeep;
-  creditsOfferTargetPass = showPass;
-  settleCreditsOfferPanel(deepFlow, showDeep);
-  settleCreditsOfferPanel(passPanel, showPass);
 }
 
 function syncInviteBindCard() {
@@ -2606,9 +2507,8 @@ function syncInviteBindCard() {
 function selectOffer(kind) {
   if (kind === "pass" && !passesEnabled) return;
   if (kind !== "deep" && kind !== "pass") return;
-  if (selectedOffer === kind) return;
   selectedOffer = kind;
-  syncCreditsOffer({ animate: true });
+  syncCreditsOffer();
   syncInviteBindCard();
   if (kind === "deep") {
     paintOpcPackTiles();
@@ -2620,9 +2520,8 @@ function selectOffer(kind) {
 }
 
 function resetOfferChoice() {
-  if (!selectedOffer) return;
   selectedOffer = "";
-  syncCreditsOffer({ animate: true });
+  syncCreditsOffer();
   syncInviteBindCard();
 }
 
@@ -2843,30 +2742,48 @@ function formatPassCount(value) {
   return Number(value).toLocaleString("en-US");
 }
 
+function passUsdToCny(usd) {
+  const n = Number(usd);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.round(n * 7.2);
+}
+
+function passUsdToDeepPeak(usd) {
+  const n = Number(usd);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  // 1 Deep = $0.10 ledger USD; CacheDeep peak is 0.5× official → $1 official = 5 Deep at peak.
+  return Math.round(n * 5);
+}
+
 function passSpecLines(pack) {
   const limits = passLimits(pack);
   const lines = [];
-  if (limits.model) lines.push(t("console.pass.spec.model", { model: limits.model }));
+  if (limits.hardUsd) {
+    const hardCny = passUsdToCny(limits.hardUsd);
+    const ratio = Number(pack?.cny) > 0 ? Math.max(1, Math.round(hardCny / Number(pack.cny))) : 0;
+    const deepEq = passUsdToDeepPeak(limits.hardUsd);
+    lines.push(t("console.pass.spec.hardCap", { cny: formatPassCount(hardCny), ratio, deep: formatPassCount(deepEq) }));
+  }
   if (pack.windowMs) lines.push(t("console.pass.spec.window", { window: formatDuration(pack.windowMs, t) }));
   if (limits.concurrency) lines.push(t("console.pass.spec.concurrency", { n: formatPassCount(limits.concurrency) }));
   if (limits.tokS) lines.push(t("console.pass.spec.speed", { n: formatPassCount(limits.tokS) }));
   if (limits.softUsd && limits.softTokS && !passIsFast(pack)) {
-    lines.push(t("console.pass.spec.speedLater", { usd: limits.softUsd, n: formatPassCount(limits.softTokS) }));
+    lines.push(t("console.pass.spec.speedLater", { cny: formatPassCount(passUsdToCny(limits.softUsd)), n: formatPassCount(limits.softTokS) }));
   }
   if (passIsFast(pack) && limits.softUsd && limits.ecoConcurrency && limits.ecoTokS) {
     lines.push(
       t("console.pass.spec.fastDrop", {
-        usd: limits.softUsd,
+        cny: formatPassCount(passUsdToCny(limits.softUsd)),
         concurrency: formatPassCount(limits.ecoConcurrency),
         speed: formatPassCount(limits.ecoTokS),
       })
     );
   }
   if (passIsFast(pack) && limits.throttleUsd && limits.softTokS) {
-    lines.push(t("console.pass.spec.throttle", { usd: limits.throttleUsd, n: formatPassCount(limits.softTokS) }));
+    lines.push(t("console.pass.spec.throttle", { cny: formatPassCount(passUsdToCny(limits.throttleUsd)), n: formatPassCount(limits.softTokS) }));
   }
   if (limits.maxInput) lines.push(t("console.pass.spec.maxInput", { n: formatPassCount(limits.maxInput) }));
-  if (limits.hardUsd) lines.push(t("console.pass.spec.hardCap", { usd: limits.hardUsd }));
+  if (limits.model) lines.push(t("console.pass.spec.model", { model: limits.model }));
   lines.push(t("console.pass.spec.kimi"));
   return lines;
 }
@@ -3697,7 +3614,9 @@ function renderCredits(user, { hydrate = true } = {}) {
     }, { quiet: true });
     const fresh = userRecord(ensureSeed(load()));
     if (!fresh || document.getElementById("appView")?.hidden) return;
-    syncInviteBindCard();
+    if (bindCard) {
+      bindCard.hidden = inviteBoundDismissed || paidCumulativeFromOrders(fresh.orders) > 0;
+    }
     if (ordersTableSignature(fresh.orders) === before) return;
     paintOrdersBody(fresh.orders);
   });

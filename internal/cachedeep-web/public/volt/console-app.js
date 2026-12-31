@@ -81,7 +81,7 @@ import {
   sendAuthMail,
   startResendCountdown,
   otpCooldownSec,
-} from "./console-auth.js?v=v7-18";
+} from "./console-auth.js?v=v7-19";
 import {
   bootAccountMotion,
   pulseFeedback,

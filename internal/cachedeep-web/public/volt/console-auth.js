@@ -6,7 +6,7 @@
  * Auth panel mode is sticky: ?auth= only seeds once; goto/login never flips back.
  */
 
-import { t, onLangChange } from "./i18n.js?v=v7-18";
+import { t, onLangChange } from "./i18n.js?v=v7-19";
 
 /** Legacy placeholder — treated as non-live. */
 export const PLACEHOLDER_SITEKEY = "0x4AAAAAAA_CACHEDEEP_TURNSTILE_SITEKEY";
@@ -158,7 +158,9 @@ function captchaKinds(cfg) {
   const kinds = Array.isArray(cfg?.captchaKinds) ? cfg.captchaKinds.map(normalizeCaptchaKind).filter(Boolean) : [];
   if (kinds.length) return kinds;
   const fromCfg = normalizeCaptchaKind(cfg?.defaultCaptchaKind || cfg?.captchaMode);
-  return [fromCfg || (cfg?.mainlandChina ? "puzzle" : "turnstile")];
+  if (fromCfg) return fromCfg === "puzzle" ? ["puzzle", "turnstile"] : [fromCfg, "puzzle"];
+  // Default to self-hosted puzzle + optional Turnstile so auth never stalls if config fails.
+  return ["puzzle", "turnstile"];
 }
 
 /** The server lists the allowed kinds; a saved choice applies only when it is one of them. */
@@ -244,6 +246,32 @@ function loadTurnstileScript() {
   return turnstileScriptPromise;
 }
 
+function switchBlockToPuzzle(el) {
+  const block = el?.closest?.("[data-captcha-block]");
+  writeCaptchaKindPref("puzzle");
+  if (block) paintCaptchaKindToggle(block, "puzzle");
+  void mountCaptchaKind(el, "puzzle");
+}
+
+function showTurnstileFallbackHint(el, msgKey = "auth.captcha.timeoutHint") {
+  if (!el || el.dataset.captchaKind !== "turnstile" || el.dataset.token) return;
+  let note = el.querySelector(".cd-turnstile-timeout");
+  if (!note) {
+    note = document.createElement("div");
+    note.className = "cd-turnstile-timeout";
+    note.setAttribute("role", "status");
+    const span = document.createElement("span");
+    span.textContent = t(msgKey) + " ";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "cd-link";
+    btn.textContent = t("auth.captcha.timeoutBtn");
+    btn.addEventListener("click", () => switchBlockToPuzzle(el));
+    note.append(span, btn);
+    el.appendChild(note);
+  }
+}
+
 function mountLoadError(el) {
   el.innerHTML = "";
   el.dataset.captchaMode = "error";
@@ -262,7 +290,13 @@ function mountLoadError(el) {
     retry.disabled = true;
     mountTurnstileWidget(el).catch(() => mountLoadError(el));
   });
-  box.append(msg, retry);
+  const sep = document.createTextNode(" · ");
+  const alt = document.createElement("button");
+  alt.type = "button";
+  alt.className = "cd-link";
+  alt.textContent = t("auth.captcha.timeoutBtn");
+  alt.addEventListener("click", () => switchBlockToPuzzle(el));
+  box.append(msg, retry, sep, alt);
   el.appendChild(box);
 }
 
@@ -301,8 +335,8 @@ function ensureCaptchaKindToggle(block) {
   kindRow.setAttribute("role", "group");
   kindRow.setAttribute("aria-label", t("auth.captcha.kind"));
   kindRow.innerHTML = `
-    <button type="button" class="cd-captcha-kind_btn" data-captcha-kind-opt="turnstile" aria-pressed="false">${t("auth.captcha.turnstile")}</button>
-    <button type="button" class="cd-captcha-kind_btn" data-captcha-kind-opt="puzzle" aria-pressed="false">${t("auth.captcha.puzzle")}</button>`;
+    <button type="button" class="cd-captcha-kind_btn" data-captcha-kind-opt="puzzle" aria-pressed="false">${t("auth.captcha.puzzle")}</button>
+    <button type="button" class="cd-captcha-kind_btn" data-captcha-kind-opt="turnstile" aria-pressed="false">${t("auth.captcha.turnstile")}</button>`;
   const host = block.querySelector("[data-captcha]");
   block.insertBefore(kindRow, host || null);
   return kindRow;
@@ -319,6 +353,8 @@ function paintCaptchaKindToggle(block, kind) {
 
 async function mountTurnstileWidget(el) {
   const sitekey = resolveSitekey();
+  const gen = String((Number(el.dataset.turnstileGen) || 0) + 1);
+  el.dataset.turnstileGen = gen;
   el.dataset.sitekey = sitekey;
   el.dataset.captchaKind = "turnstile";
   el.dataset.slideTicket = "";
@@ -328,13 +364,25 @@ async function mountTurnstileWidget(el) {
     return;
   }
 
+  let settled = false;
+  const timer = window.setTimeout(() => {
+    if (!settled && el.dataset.turnstileGen === gen && el.dataset.captchaKind === "turnstile" && !el.dataset.token) {
+      showTurnstileFallbackHint(el, "auth.captcha.timeoutHint");
+    }
+  }, 6000);
+
   try {
     await loadTurnstileScript();
   } catch {
-    if (el.dataset.captchaKind === "turnstile") mountLoadError(el);
+    settled = true;
+    window.clearTimeout(timer);
+    if (el.dataset.captchaKind === "turnstile" && el.dataset.turnstileGen === gen) mountLoadError(el);
     return;
   }
-  if (el.dataset.captchaKind !== "turnstile") return;
+  if (el.dataset.captchaKind !== "turnstile" || el.dataset.turnstileGen !== gen) {
+    window.clearTimeout(timer);
+    return;
+  }
 
   el.innerHTML = "";
   el.dataset.captchaMode = "turnstile";
@@ -348,24 +396,31 @@ async function mountTurnstileWidget(el) {
     theme: "light",
     appearance: "always",
     callback: (token) => {
+      settled = true;
+      window.clearTimeout(timer);
       el.dataset.token = token || "";
+      el.querySelector(".cd-turnstile-timeout")?.remove();
     },
     "expired-callback": () => {
       el.dataset.token = "";
     },
     "error-callback": () => {
+      settled = true;
+      window.clearTimeout(timer);
       el.dataset.token = "";
+      showTurnstileFallbackHint(el, "auth.captcha.loadFail");
     },
   });
   el.dataset.widgetId = String(widgetId);
 }
 
 async function mountPuzzleWidget(el) {
+  el.dataset.turnstileGen = String((Number(el.dataset.turnstileGen) || 0) + 1);
   el.dataset.captchaKind = "puzzle";
   el.dataset.token = "";
   el.dataset.widgetId = "";
   try {
-    const { mountSlideCaptcha } = await import("./slide-captcha.js?v=api224-slide-01");
+    const { mountSlideCaptcha } = await import("./slide-captcha.js?v=v7-19");
     await mountSlideCaptcha(el);
     el.dataset.captchaKind = "puzzle";
   } catch {

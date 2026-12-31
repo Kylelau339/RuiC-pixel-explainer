@@ -112,11 +112,11 @@ export const AUTH_RATE = {
     windowSec: Number(process.env.CD_AUTH_REGISTER_IP_WINDOW_SEC || 3600),
   },
   slideChallengeIp: {
-    max: Number(process.env.CD_AUTH_SLIDE_IP_MAX || 40),
+    max: Number(process.env.CD_AUTH_SLIDE_IP_MAX || 20),
     windowSec: Number(process.env.CD_AUTH_SLIDE_IP_WINDOW_SEC || 600),
   },
   slideVerifyIp: {
-    max: Number(process.env.CD_AUTH_SLIDE_VERIFY_IP_MAX || 60),
+    max: Number(process.env.CD_AUTH_SLIDE_VERIFY_IP_MAX || 30),
     windowSec: Number(process.env.CD_AUTH_SLIDE_VERIFY_IP_WINDOW_SEC || 600),
   },
   /** Cached public reads such as status history and the payment catalog. */

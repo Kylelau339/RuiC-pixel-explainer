@@ -583,9 +583,17 @@ function ordersForUser(userId) {
   return listOrders().filter((o) => aliases.has(String(o.userId || "")));
 }
 
-/** Captcha kinds this caller may use. The slide puzzle is offered only where Turnstile is unreliable. */
+/**
+ * Captcha kinds this caller may use.
+ * Default: offer both ["puzzle", "turnstile"] globally so Mainland China,
+ * proxy/VPN, and Turnstile-blocked users can always verify with zero external dependency.
+ * Set CD_CAPTCHA_CN_ONLY=1 to restrict the slide puzzle back to CF CN IPs only.
+ */
 function captchaKindsForRequest(req) {
-  return captchaModeForRequest(req) === "slide" ? ["puzzle", "turnstile"] : ["turnstile"];
+  if (process.env.CD_CAPTCHA_CN_ONLY === "1") {
+    return captchaModeForRequest(req) === "slide" ? ["puzzle", "turnstile"] : ["turnstile"];
+  }
+  return ["puzzle", "turnstile"];
 }
 
 /**
@@ -1502,22 +1510,24 @@ async function handler(req, res) {
     try {
       if (req.method === "GET" && (aPath === "/config" || aPath === "/")) {
         const country = countryFromRequest(req);
-        const mode = captchaModeForRequest(req);
+        const kinds = captchaKindsForRequest(req);
+        const puzzleOk = kinds.includes("puzzle");
+        const mode = puzzleOk ? "slide" : "turnstile";
         const sitekey = TURNSTILE_SITEKEY;
         const turnstileLive = isLiveSitekey(sitekey);
-        // Always expose sitekey when live — UI may flip from puzzle → Turnstile on CN.
+        // Offer both self-hosted slide puzzle (default, works in CN & behind proxies) and Turnstile.
         return send(req, res, 200, {
           ok: true,
           country: country || null,
           mainlandChina: isMainlandChina(country),
           captchaMode: mode,
-          defaultCaptchaKind: mode === "slide" ? "puzzle" : "turnstile",
-          captchaSelectable: mode === "slide",
-          captchaKinds: captchaKindsForRequest(req),
+          defaultCaptchaKind: puzzleOk ? "puzzle" : "turnstile",
+          captchaSelectable: kinds.length > 1,
+          captchaKinds: kinds,
           turnstileSitekey: turnstileLive ? sitekey : null,
           turnstileLive,
-          slideAvailable: mode === "slide",
-          puzzleAvailable: mode === "slide",
+          slideAvailable: puzzleOk,
+          puzzleAvailable: puzzleOk,
           otpCooldownSec: OTP_COOLDOWN_SEC,
           resendLive: Boolean(process.env.RESEND_API_KEY),
           mock: !turnstileLive || !process.env.TURNSTILE_SECRET_KEY,

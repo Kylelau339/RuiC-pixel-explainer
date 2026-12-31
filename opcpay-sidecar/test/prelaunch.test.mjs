@@ -166,9 +166,14 @@ test("public reads are cached and rate limited", async () => {
 
 test("the server chooses the captcha", async () => {
   const spoofed = await call("/api/auth/config", { headers: { "cf-ipcountry": "CN", "x-cd-country": "CN", "x-cd-remote-ip": "203.0.113.5" } });
-  assert.deepEqual(spoofed.json.captchaKinds, ["turnstile"]);
-  assert.equal((await call("/api/auth/slide/challenge", { body: {} })).status, 403);
+  // Spoofed headers still cannot fake country/mainlandChina; both methods remain selectable globally.
+  assert.equal(spoofed.json.mainlandChina, false);
+  assert.deepEqual(spoofed.json.captchaKinds, ["puzzle", "turnstile"]);
+  assert.equal(spoofed.json.defaultCaptchaKind, "puzzle");
+  assert.equal(spoofed.json.slideAvailable, true);
+  assert.equal((await call("/api/auth/slide/challenge", { body: {} })).status, 200);
   const cn = await call("/api/auth/config", { headers: { "cf-ipcountry": "CN", "x-cd-remote-ip": "173.245.48.1" } });
+  assert.equal(cn.json.mainlandChina, true);
   assert.deepEqual(cn.json.captchaKinds, ["puzzle", "turnstile"]);
 });
 

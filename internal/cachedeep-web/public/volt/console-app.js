@@ -127,7 +127,7 @@ import {
   publicFacingModelName,
 } from "./console-api.js?v=passes-01";
 import { formatDeep, usdToDeep, deepToUsd } from "./currency.js?v=deep-01";
-import { t, getLang, onLangChange } from "./i18n.js?v=v7-14";
+import { t, getLang, onLangChange } from "./i18n.js?v=v7-15";
 import { stripeChargeHkd, stripeChargeCny, STRIPE_FEE_DEFAULTS } from "./finance-constants.js?v=v7-11";
 
 const LIVE_REFRESH_MS = 8000;
@@ -2852,11 +2852,11 @@ function passUsdToCny(usd) {
   return Math.round(n * 7.2);
 }
 
-function passUsdToDeepOffPeak(usd) {
+function passUsdToOfficialDeep(usd) {
   const n = Number(usd);
   if (!Number.isFinite(n) || n <= 0) return 0;
-  // 1 Deep = $0.10 ledger USD; pass caps count official peak USD, and CacheDeep off-peak is 0.25× official peak → $1 = 2.5 Deep off-peak.
-  return Math.round(n * 2.5 * 10) / 10;
+  // 1 Deep = $0.10 ledger USD → $25 = 250 Deep, $40 = 400 Deep (matches pass-savings.js cap_deep).
+  return Math.round(n * 10);
 }
 
 function passSpecLines(pack) {
@@ -2865,8 +2865,8 @@ function passSpecLines(pack) {
   if (limits.hardUsd) {
     const hardCny = passUsdToCny(limits.hardUsd);
     const ratio = Number(pack?.cny) > 0 ? Math.max(1, Math.round(hardCny / Number(pack.cny))) : 0;
-    const deepEq = passUsdToDeepOffPeak(limits.hardUsd);
-    lines.push(t("console.pass.spec.hardCap", { cny: formatPassCount(hardCny), ratio, deep: Number.isInteger(deepEq) ? formatPassCount(deepEq) : deepEq.toFixed(1) }));
+    const deepEq = passUsdToOfficialDeep(limits.hardUsd);
+    lines.push(t("console.pass.spec.hardCap", { cny: formatPassCount(hardCny), ratio, deep: formatPassCount(deepEq) }));
   }
   if (pack.windowMs) lines.push(t("console.pass.spec.window", { window: formatDuration(pack.windowMs, t) }));
   if (limits.concurrency) lines.push(t("console.pass.spec.concurrency", { n: formatPassCount(limits.concurrency) }));

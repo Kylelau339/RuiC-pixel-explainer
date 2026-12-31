@@ -40,6 +40,7 @@
     <link rel="stylesheet" href="/volt/console-motion-usage.css?v=mu-04" />
     <link rel="stylesheet" href="/volt/console-account-motion.css?v=invite-rd-01" />
     <link rel="stylesheet" href="/volt/console-invite.css?v=inv-v2-01" />
+    <link rel="stylesheet" href="/volt/console-usage.css?v=usg-v2-01" />
     <script>
       try {
         document.documentElement.removeAttribute("hidden");
@@ -53,7 +54,7 @@
     <script type="module" src="/volt/overlay.js?v=v7-18"></script>
     <script type="module" src="/volt/inbox-badge.js?v=no-lna-01"></script>
     <script type="module" src="/volt/copy-blocks.js?v=api141-02"></script>
-    <script type="module" src="/volt/console-app.js?v=v7-27"></script>
+    <script type="module" src="/volt/console-app.js?v=v7-28"></script>
     <script type="module" src="/volt/console-motion-controls.js?v=ctl-motion-01"></script>
     <script type="module" src="/volt/console-motion-usage.js?v=mu-04"></script>
   </head>
@@ -670,14 +671,8 @@
                 </div>
               </section>
 
-              <!-- 4. Usage & Cost Proof (#usage) — includes Activity Heatmap (Choice 2A) -->
+              <!-- 4. Usage & Cost Proof (#usage) — includes Activity Heatmap -->
               <section class="cd-panel" data-console-panel="usage" hidden>
-                <div class="cd-c-panel-head">
-                  <div>
-                    <p class="cd-c-kicker" data-i18n="console.kicker.usage">用量與費用</p>
-                    <h2 data-i18n="console.usageTitle">數據看板</h2>
-                  </div>
-                </div>
                 <div id="usageWorkbenchMount"></div>
                 <figure class="cd-heatmap" id="contribHeatmapFig">
                   <figcaption>

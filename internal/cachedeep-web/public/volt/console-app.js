@@ -52,7 +52,7 @@ import {
   mountSavingsProofCard,
   mountRecentCallsCard,
   mountUsageWorkbench,
-} from "./console-usage.js?v=hitfree-04";
+} from "./console-usage.js?v=usg-v2-01";
 import {
   mountCheckinHeaderPill,
   mountCheckinStrip,

@@ -205,6 +205,9 @@ cachedeep.com, www.cachedeep.com {
 		header Cache-Control "public, max-age=86400, must-revalidate" {
 			match status 2xx
 		}
+		header Cache-Control "public, max-age=86400, must-revalidate" {
+			match status 304
+		}
 		file_server
 	}
 

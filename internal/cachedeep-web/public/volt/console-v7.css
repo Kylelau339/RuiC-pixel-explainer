@@ -1334,6 +1334,9 @@ body.is-authed #consoleHero { display: none; }
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.9fr);
   gap: 12px;
 }
+.cd-proof-hero:has(> :only-child) {
+  grid-template-columns: 1fr;
+}
 .cd-proof-card--compact .cd-proof-hero {
   grid-template-columns: 1fr;
 }

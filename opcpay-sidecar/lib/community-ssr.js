@@ -342,14 +342,14 @@ function buildLayout({
   <meta property="og:title" content="${escapeHtml(title)}" />
   <meta property="og:description" content="${escapeHtml(description)}" />
   <meta property="og:url" content="${escapeHtml(canonical)}" />
-  <meta property="og:image" content="${escapeHtml(`${origin}/og.jpg?v=api103`)}" />
+  <meta property="og:image" content="${escapeHtml(`${origin}/og.jpg?v=cd-b2`)}" />
   <meta property="og:locale" content="zh_Hant" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${escapeHtml(title)}" />
   <meta name="twitter:description" content="${escapeHtml(description)}" />
-  <meta name="twitter:image" content="${escapeHtml(`${origin}/og.jpg?v=api103`)}" />${ldScript}
-  <link rel="icon" href="/favicon.svg?v=cd-b1" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <meta name="twitter:image" content="${escapeHtml(`${origin}/og.jpg?v=cd-b2`)}" />${ldScript}
+  <link rel="icon" href="/favicon.svg?v=cd-b2" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=cd-b2" />
   <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-02" />
   <link rel="stylesheet" href="/volt/cd-next.css?v=v7-09r" />
   <link rel="stylesheet" href="/volt/community-public.css?v=${escapeHtml(assetVersion)}" />

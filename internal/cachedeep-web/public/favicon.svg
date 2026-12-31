@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="CacheDeep">
+  <title>CacheDeep</title>
+  <rect width="512" height="512" rx="96" fill="#0b0d0c"/>
+  <rect x="8" y="8" width="496" height="496" rx="88" fill="none" stroke="#f2f2ef" stroke-opacity="0.14" stroke-width="6"/>
+  <g transform="translate(56 156) scale(10)">
+    <path d="M4 16L10 4H19L17 8H12.5L10.5 12H15L13 16H4Z" fill="#f2f2ef"/>
+    <path d="M22 4H33L36 10L30 16H19L22 4ZM25.2 8L24.2 12H28.3L31 10L29.5 8H25.2Z" fill="#ed6f5c"/>
+  </g>
+</svg>

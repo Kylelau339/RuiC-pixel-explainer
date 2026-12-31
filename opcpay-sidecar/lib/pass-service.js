@@ -9,6 +9,11 @@ import {
   windowMsFromOption,
 } from "./pass-config.js";
 import { appendOrder } from "./store.js";
+import { readInviteProgram, REWARD_REBATE_COMMISSION } from "./invite-program.js";
+import { recordCommissionForOrder } from "./invite-commission.js";
+import { getRelation } from "./invite-ladder.js";
+import { resolveInviterId } from "./newapi.js";
+import { toNewApiUserId } from "./free-cards.js";
 import { opcpayFee, roundMoney } from "./finance.js";
 import {
   appendPassEvent,
@@ -374,6 +379,13 @@ function consumeConfirmed(consumption, amount) {
   );
 }
 
+/** Customer-facing model id only. Internal eco ids and config paths stay off the product response. */
+function publicPassModel(config) {
+  const model = String(config?.models?.public || "").trim();
+  if (!model || /eco/i.test(model) || model.includes("/") || model.includes("\\")) return null;
+  return model;
+}
+
 /** Live OPCPay options that are mapped to a published plan. Names and prices stay live. */
 export function offeredPassOptions(product, config = readPassEngineConfig()) {
   return (product?.charging_options || []).flatMap((opt) => {
@@ -381,13 +393,32 @@ export function offeredPassOptions(product, config = readPassEngineConfig()) {
     if (!plan || !(Number(opt.price) > 0)) return [];
     return [
       {
-        ...opt,
+        sku_id: opt.sku_id,
+        display_name: opt.display_name,
+        price: opt.price,
+        billing_mode: opt.billing_mode,
+        quota_unit: opt.quota_unit,
+        quota_amount: opt.quota_amount,
+        currency: opt.currency,
+        entitlement_rule: opt.entitlement_rule,
+        duration_period: opt.duration_period,
+        duration_hours: opt.duration_hours,
         plan_id: plan.id,
         kind: plan.kind,
         window: plan.window,
         window_ms: planWindowMs(plan.window) || opt.window_ms,
         channel: planChannel(plan),
         cards: 1,
+        model: publicPassModel(config),
+        concurrency: plan.concurrency ?? null,
+        tok_s: plan.tok_s ?? null,
+        soft_usd: plan.soft_usd ?? null,
+        soft_tok_s: plan.soft_tok_s ?? null,
+        hard_usd: plan.hard_usd ?? null,
+        max_input: plan.max_input ?? null,
+        eco_concurrency: plan.eco_concurrency ?? null,
+        eco_tok_s: plan.eco_tok_s ?? null,
+        throttle_usd: plan.throttle_usd ?? null,
       },
     ];
   });
@@ -788,6 +819,41 @@ export function createPassService({
       });
     }
     issuePassCards(saved);
+    // Invite recurring commission on paid Day Card / pass purchases (never blocks issuance)
+    if (!existing?.paidAt && Number(gross) > 0) {
+      try {
+        const program = readInviteProgram();
+        if (program.activeType === REWARD_REBATE_COMMISSION && program.rebateIncludePasses !== false) {
+          const inviteeApiId = toNewApiUserId(userId);
+          if (inviteeApiId) {
+            const rel = getRelation(inviteeApiId);
+            let inviterId =
+              rel && (rel.status === "active" || rel.status === "bound")
+                ? toNewApiUserId(rel.inviter_id)
+                : null;
+            if (!inviterId) {
+              const resolved = await resolveInviterId(inviteeApiId);
+              if (typeof resolved === "string" || typeof resolved === "number") {
+                inviterId = toNewApiUserId(resolved);
+              }
+            }
+            if (inviterId && inviterId !== inviteeApiId) {
+              recordCommissionForOrder({
+                inviterId,
+                inviteeId: inviteeApiId,
+                orderId: passFinanceOrderId(userId, idempotencyKey),
+                sourceKind: "pass",
+                grossCny: roundMoney(gross),
+                boundAt: rel?.created_at || rel?.bound_at || null,
+                program,
+              });
+            }
+          }
+        }
+      } catch {
+        /* never fail pass settlement */
+      }
+    }
     return saved;
   }
 

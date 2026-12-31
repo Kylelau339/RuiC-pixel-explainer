@@ -8,7 +8,9 @@ import { buildFinanceOrder, deepFromChargingOption, stripeChargeHkd } from "./fi
 import { grantOnFirstTopup, toNewApiUserId } from "./free-cards.js";
 import { resolveInviterId } from "./newapi.js";
 import { grantFirstTopupBonus } from "./first-topup-bonus.js";
-import { readInviteProgram } from "./invite-program.js";
+import { readInviteProgram, REWARD_REBATE_COMMISSION } from "./invite-program.js";
+import { recordCommissionForOrder } from "./invite-commission.js";
+import { getRelation } from "./invite-ladder.js";
 import {
   grantInviteLadderOnSettle,
   fencedPaidSkuNewApiCredit,
@@ -883,29 +885,69 @@ export async function settlePaid(ctx) {
           inviter_id: String(inviterUserId),
         });
       }
-      inviteGrant = grantOnFirstTopup({
-        inviteeUserId: apiUserId,
-        inviterUserId,
-        cumulativeDeep: paidAfterDeep,
-        paidBeforeDeep,
-        paidAfterDeep,
-        requireCross: true,
-        deepThisTopup: deep,
-        program,
-      });
-      inviteLadder = await grantInviteLadderOnSettle({
-        inviteeUserId: apiUserId,
-        inviterUserId,
-        paidBeforeDeep,
-        paidAfterDeep,
-        orderId: order?.id || orderIdPreview,
-        program,
-        confirmedOrganic: false,
-      });
-      inviteeBonus = inviteLadder?.inviteeGrant || inviteLadder;
-      if (inviteLadder) {
-        inviteLadder.crossing_outbox_id = crossingOutbox?.id || null;
-        inviteLadder.inviter_source = picked.source || null;
+      if (program.activeType === REWARD_REBATE_COMMISSION) {
+        const rel = getRelation(apiUserId);
+        const comm = recordCommissionForOrder({
+          inviterId: inviterUserId,
+          inviteeId: apiUserId,
+          orderId: order?.id || orderIdPreview,
+          sourceKind: "topup",
+          baseDeep: Number(deep),
+          boundAt: rel?.created_at || rel?.bound_at || null,
+          program,
+        });
+        markCrossingOutboxDone(apiUserId, order?.id || orderIdPreview);
+        inviteGrant = {
+          ok: Boolean(comm?.ok),
+          mode: REWARD_REBATE_COMMISSION,
+          commission: comm?.commission || null,
+          already: Boolean(comm?.already),
+          skipped: Boolean(comm?.skipped),
+          reason: comm?.reason || null,
+        };
+        inviteLadder = {
+          ok: Boolean(comm?.ok),
+          mode: REWARD_REBATE_COMMISSION,
+          commission: comm?.commission || null,
+          crossing_outbox_id: crossingOutbox?.id || null,
+          inviter_source: picked.source || null,
+        };
+        if (Number(program.rebateInviteeBonusDeep) > 0) {
+          const { grantInviteeFirstTopupReward } = await import("./invitee-topup-reward.js");
+          inviteeBonus = await grantInviteeFirstTopupReward({
+            inviteeUserId: apiUserId,
+            inviterUserId,
+            paidBeforeDeep,
+            paidAfterDeep,
+            deep: Number(program.rebateInviteeBonusDeep),
+            program,
+          });
+        }
+      } else {
+        inviteGrant = grantOnFirstTopup({
+          inviteeUserId: apiUserId,
+          inviterUserId,
+          cumulativeDeep: paidAfterDeep,
+          paidBeforeDeep,
+          paidAfterDeep,
+          requireCross: true,
+          deepThisTopup: deep,
+          program,
+        });
+        inviteLadder = await grantInviteLadderOnSettle({
+          inviteeUserId: apiUserId,
+          inviterUserId,
+          paidBeforeDeep,
+          paidAfterDeep,
+          orderId: order?.id || orderIdPreview,
+          program,
+          confirmedOrganic: false,
+        });
+        inviteeBonus = inviteLadder?.inviteeGrant || inviteLadder;
+        if (inviteLadder) {
+          inviteLadder.crossing_outbox_id = crossingOutbox?.id || null;
+          inviteLadder.inviter_source = picked.source || null;
+        }
       }
     }
   }

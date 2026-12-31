@@ -976,6 +976,7 @@ export function createApp(cfg) {
       signupInvites: Object.entries(signup?.invites || {}).map(([code, v]) => ({ code: hide(code), deep: v.deep, note: v.note || "" })),
       invite: {
         program: ledger.conf("invite-program.json", null),
+        commissions: await gateway.sidecar("/api/pay/admin/invite/commissions?limit=60").catch(() => null),
         codes: Object.keys(ladder.codes || {}).length,
         relations: relations.map((r) => ({ ...r, inviter: idx.get(r.inviterId)?.username || "", invitee: idx.get(r.inviteeId)?.username || "" })),
         rewards: (ladder.ledger || []).slice(0, 50).map((r) => ({ id: r.id, userId: userIdOf(r.user_id), username: idx.get(userIdOf(r.user_id))?.username || "", deep: num(r.amount_deep), reason: r.reason || "", status: r.status || "", at: r.created_at })),
@@ -1061,12 +1062,17 @@ export function createApp(cfg) {
   del("/signup-invites/:code", ({ params }) => gateway.sidecar(`/api/pay/admin/signup-invites/${encodeURIComponent(params.code)}`, { method: "DELETE" }), live("signup_invite.delete", owner()));
   put("/invite-program", ({ body }) => {
     const p = {};
-    for (const k of ["rewardsEnabled", "organicFirstTopupBonusEnabled", "inviteLadderUiEnabled"]) if (k in body) p[k] = Boolean(body[k]);
+    for (const k of ["rewardsEnabled", "organicFirstTopupBonusEnabled", "inviteLadderUiEnabled", "rebateIncludePasses"]) if (k in body) p[k] = Boolean(body[k]);
     for (const k of ["perFriendInviterDeep", "perFriendInviteeDeep", "firstTopupBonusDeep", "dailySuccessCapPerInviter", "unusedExpiresDays", "activeWindowDays"]) if (body[k] != null && body[k] !== "") p[k] = amount(body[k], { min: 1, max: 1000, label: k });
-    if (body.grayscalePercent != null && body.grayscalePercent !== "") p.grayscalePercent = amount(body.grayscalePercent, { min: 0, max: 100, label: "灰度比例" });
-    if (body.rebatePercent != null && body.rebatePercent !== "") p.rebatePercent = amount(body.rebatePercent, { min: 0, max: 100, label: "回饋比例" });
+    if (body.grayscalePercent != null && body.grayscalePercent !== "") p.grayscalePercent = amount(body.grayscalePercent, { min: 0, max: 100, label: "開放比例" });
+    if (body.rebatePercent != null && body.rebatePercent !== "") p.rebatePercent = amount(body.rebatePercent, { min: 0, max: 50, label: "返傭比例" });
+    if (body.rebateMinClaimDeep != null && body.rebateMinClaimDeep !== "") p.rebateMinClaimDeep = amount(body.rebateMinClaimDeep, { min: 0.01, max: 1000, label: "最低轉入 Deep" });
+    if (body.rebateHoldHours != null && body.rebateHoldHours !== "") p.rebateHoldHours = amount(body.rebateHoldHours, { min: 0, max: 720, label: "結算冷卻小時" });
+    if (body.rebateCapPerInviteeDeep != null && body.rebateCapPerInviteeDeep !== "") p.rebateCapPerInviteeDeep = amount(body.rebateCapPerInviteeDeep, { min: 0, max: 100000, label: "單人上限 Deep" });
+    if (body.rebateDurationDays != null && body.rebateDurationDays !== "") p.rebateDurationDays = amount(body.rebateDurationDays, { min: 0, max: 3650, label: "有效天數" });
+    if (body.rebateInviteeBonusDeep != null && body.rebateInviteeBonusDeep !== "") p.rebateInviteeBonusDeep = amount(body.rebateInviteeBonusDeep, { min: 0, max: 1000, label: "受邀人首充獎勵" });
     if (body.activeType != null) {
-      if (!["cache_hit_free_3d", "rebate_5"].includes(body.activeType)) throw bad("invalid_type", "獎勵類型無效");
+      if (!["rebate_commission", "cache_hit_free_3d", "rebate_5"].includes(body.activeType)) throw bad("invalid_type", "獎勵類型無效");
       p.activeType = body.activeType;
     }
     if (body.tiers) {
@@ -1076,6 +1082,11 @@ export function createApp(cfg) {
     if (p.perFriendInviteeDeep) p.inviteeBonusDeep = p.perFriendInviteeDeep;
     return gateway.sidecar("/api/pay/invite-program", { method: "PUT", body: { program: p } });
   }, live("invite_program.update", owner({ before: () => ledger.conf("invite-program.json", {}) })));
+  post("/invite/commissions/:id/reverse", ({ params, body }) =>
+    gateway.sidecar(`/api/pay/admin/invite/commissions/${encodeURIComponent(params.id)}/reverse`, {
+      method: "POST",
+      body: { reason: str(body?.reason || "admin_reverse", 120) },
+    }), live("invite_commission.reverse", owner()));
 
   // ---------- notifications ----------
   get("/notifications", () => ({ items: notify.list(200), rules: notify.rules(), target: notify.target(), unread: notify.unread(), broadcasts: notify.broadcasts(), groups: Object.keys(ledger.optionMap("GroupRatio")) }));

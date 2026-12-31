@@ -20,7 +20,7 @@ import { cleanText, escapeXml, safeLink, stripInvisible } from "./safe-content.j
 import { plainExcerpt } from "./community-routes.js";
 
 const DEFAULT_ORIGIN = "https://cachedeep.com";
-const DEFAULT_ASSET_V = "cm-pub-03";
+const DEFAULT_ASSET_V = "cm-pub-04";
 const MIN_INDEXABLE_BODY_LEN = 40;
 const PAGE_SIZE = 20;
 

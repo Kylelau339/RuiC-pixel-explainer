@@ -1,0 +1,305 @@
+/* CacheDeep console — control interaction motion only.
+ * Hover / press / focus / selected states for buttons, inputs, tabs, chips,
+ * toggles, and copy buttons. Does not animate shell, page, or panel layout.
+ */
+
+body.cd-console-v7 {
+  --cd-ctl-ease: cubic-bezier(0.2, 0, 0, 1);
+  --cd-ctl-fast: 120ms;
+  --cd-ctl-press: 150ms;
+  --cd-ctl-state: 160ms;
+}
+
+html.cd-theme-switching *,
+html.cd-theme-switching *::before,
+html.cd-theme-switching *::after {
+  transition: none !important;
+}
+
+/* ---------- Shared pressable controls ---------- */
+
+body.cd-console-v7 .cd-c-btn,
+body.cd-console-v7 .volt-btn,
+body.cd-console-v7 .cd-copy-btn,
+body.cd-console-v7 .cd-eye,
+body.cd-console-v7 .cd-pass-eye,
+body.cd-console-v7 .cd-rail-toggle,
+body.cd-console-v7 .cd-rocker,
+body.cd-console-v7 .cd-announce_dismiss,
+body.cd-console-v7 .cd-lang-switch button,
+body.cd-console-v7 .cd-seg button,
+body.cd-console-v7 .cd-toggle_opt,
+body.cd-console-v7 .cd-captcha-kind_btn,
+body.cd-console-v7 .cd-usg-tabs button,
+body.cd-console-v7 .cd-chart_legend-btn,
+body.cd-console-v7 .cd-v7-rail button[data-console-tab],
+body.cd-console-v7 .cd-pay-rail,
+body.cd-console-v7 .cd-pack-tile,
+body.cd-console-v7 .cd-sup-item,
+body.cd-console-v7 a.cd-badge,
+body.cd-console-v7 .cd-link {
+  transition-property: background-color, border-color, color, box-shadow, opacity, filter, scale;
+  transition-duration: var(--cd-ctl-state), var(--cd-ctl-state), var(--cd-ctl-state), var(--cd-ctl-state), var(--cd-ctl-state), var(--cd-ctl-state), var(--cd-ctl-press);
+  transition-timing-function: var(--cd-ctl-ease);
+}
+
+body.cd-console-v7 .cd-c-btn:not(:disabled):active,
+body.cd-console-v7 .volt-btn:not(:disabled):active,
+body.cd-console-v7 .cd-copy-btn:not(:disabled):active,
+body.cd-console-v7 .cd-eye:not(:disabled):active,
+body.cd-console-v7 .cd-pass-eye:not(:disabled):active,
+body.cd-console-v7 .cd-rail-toggle:not(:disabled):active,
+body.cd-console-v7 .cd-rocker:not(:disabled):active,
+body.cd-console-v7 .cd-announce_dismiss:not(:disabled):active,
+body.cd-console-v7 .cd-lang-switch button:not(:disabled):active,
+body.cd-console-v7 .cd-seg button:not(:disabled):active,
+body.cd-console-v7 .cd-toggle_opt:not(:disabled):active,
+body.cd-console-v7 .cd-captcha-kind_btn:not(:disabled):active,
+body.cd-console-v7 .cd-usg-tabs button:not(:disabled):active,
+body.cd-console-v7 .cd-pay-rail:not(:disabled):active,
+body.cd-console-v7 .cd-pack-tile:not(:disabled):active {
+  scale: 0.96;
+}
+
+body.cd-console-v7 .cd-c-btn:disabled,
+body.cd-console-v7 .volt-btn:disabled,
+body.cd-console-v7 .cd-copy-btn:disabled,
+body.cd-console-v7 .cd-pay-rail:disabled,
+body.cd-console-v7 .cd-pack-tile:disabled {
+  scale: 1;
+}
+
+/* ---------- Hover refinements (pointer devices) ---------- */
+
+@media (hover: hover) {
+  body.cd-console-v7 .cd-c-btn:hover:not(:disabled),
+  body.cd-console-v7 .volt-btn.is-ghost:hover:not(:disabled),
+  body.cd-console-v7 .cd-copy-btn:hover:not(:disabled),
+  body.cd-console-v7 .cd-eye:hover:not(:disabled),
+  body.cd-console-v7 .cd-pass-eye:hover:not(:disabled),
+  body.cd-console-v7 .cd-rail-toggle:hover:not(:disabled),
+  body.cd-console-v7 .cd-rocker:hover:not(:disabled) {
+    border-color: var(--accent-border);
+    box-shadow: 0 0 0 1px var(--accent-soft);
+  }
+
+  body.cd-console-v7 .cd-c-btn--primary:hover:not(:disabled),
+  body.cd-console-v7 .volt-btn:not(.is-ghost):not(.cd-pass-eye):not(.cd-pay-modal_close):hover:not(:disabled) {
+    filter: brightness(1.08);
+    box-shadow: 0 0 0 1px var(--accent-border);
+  }
+
+  body.cd-console-v7 .cd-lang-switch button:hover:not(.is-active):not([aria-pressed="true"]),
+  body.cd-console-v7 .cd-seg button:hover:not(.is-active),
+  body.cd-console-v7 .cd-toggle_opt:hover:not(.is-active),
+  body.cd-console-v7 .cd-captcha-kind_btn:hover:not(.is-active):not([aria-pressed="true"]) {
+    background: var(--bg-subtle);
+    color: var(--ink);
+  }
+
+  body.cd-console-v7 .cd-usg-tabs button:hover:not(.is-active) {
+    border-color: var(--line-strong);
+    color: var(--ink);
+    background: var(--bg-subtle);
+  }
+
+  body.cd-console-v7 .cd-v7-rail button[data-console-tab]:hover:not(.is-active) {
+    background: var(--bg-subtle);
+    color: var(--ink);
+  }
+
+  body.cd-console-v7 .cd-chart_legend-btn:hover {
+    color: var(--ink);
+  }
+
+  body.cd-console-v7 .cd-pay-rail:hover:not(:disabled):not(.is-selected),
+  body.cd-console-v7 .cd-pack-tile:hover:not(:disabled):not(.is-selected) {
+    border-color: var(--line-strong);
+    background: var(--bg-elev);
+  }
+
+  body.cd-console-v7 .cd-sup-item:hover:not(.is-active) {
+    background: var(--bg-subtle);
+  }
+
+  body.cd-console-v7 a.cd-badge:hover {
+    border-color: var(--ok);
+    filter: brightness(1.06);
+  }
+
+  body.cd-console-v7 .cd-link:hover {
+    text-underline-offset: 5px;
+    filter: brightness(1.08);
+  }
+
+  body.cd-console-v7 .cd-pref-row:hover {
+    color: var(--ink);
+  }
+}
+
+/* ---------- Inputs / selects / textareas ---------- */
+
+body.cd-console-v7 .cd-c-input,
+body.cd-console-v7 .cd-c-select,
+body.cd-console-v7 .cd-c-textarea,
+body.cd-console-v7 .volt-input {
+  transition-property: border-color, box-shadow, background-color, color;
+  transition-duration: var(--cd-ctl-state);
+  transition-timing-function: var(--cd-ctl-ease);
+}
+
+body.cd-console-v7 .cd-c-input:hover:not(:focus):not(:disabled),
+body.cd-console-v7 .cd-c-select:hover:not(:focus):not(:disabled),
+body.cd-console-v7 .cd-c-textarea:hover:not(:focus):not(:disabled),
+body.cd-console-v7 .volt-input:hover:not(:focus):not(:disabled):not(.is-readonly) {
+  border-color: var(--ink-3);
+}
+
+body.cd-console-v7 .cd-c-input:focus,
+body.cd-console-v7 .cd-c-select:focus,
+body.cd-console-v7 .cd-c-textarea:focus,
+body.cd-console-v7 .volt-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* ---------- Tabs, chips, segmented toggles ---------- */
+
+body.cd-console-v7 .cd-v7-rail button[data-console-tab]::before {
+  transition-property: opacity, transform;
+  transition-duration: var(--cd-ctl-state);
+  transition-timing-function: var(--cd-ctl-ease);
+}
+
+body.cd-console-v7 .cd-v7-rail button[data-console-tab]:not(.is-active)::before {
+  content: "";
+  position: absolute;
+  left: 8px;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  background: var(--accent);
+  border-radius: 999px;
+  opacity: 0;
+  transform: scaleY(0.4);
+}
+
+body.cd-console-v7 .cd-v7-rail button[data-console-tab].is-active::before {
+  opacity: 1;
+  transform: scaleY(1);
+}
+
+body.cd-console-v7 .cd-badge,
+body.cd-console-v7 .token-chip,
+body.cd-console-v7 .cd-lat-chip,
+body.cd-console-v7 .cd-c-userchip,
+body.cd-console-v7 .cd-usage-latency {
+  transition-property: background-color, border-color, color, box-shadow;
+  transition-duration: var(--cd-ctl-state);
+  transition-timing-function: var(--cd-ctl-ease);
+}
+
+body.cd-console-v7 .cd-toggle_opt.is-active,
+body.cd-console-v7 .cd-lang-switch button.is-active,
+body.cd-console-v7 .cd-lang-switch button[aria-pressed="true"],
+body.cd-console-v7 .cd-seg button.is-active,
+body.cd-console-v7 .cd-captcha-kind_btn.is-active,
+body.cd-console-v7 .cd-captcha-kind_btn[aria-pressed="true"],
+body.cd-console-v7 .cd-usg-tabs button.is-active,
+body.cd-console-v7 .cd-v7-rail button[data-console-tab].is-active {
+  transition-duration: var(--cd-ctl-state);
+}
+
+body.cd-console-v7 .cd-chart_legend-btn:not(.is-active) {
+  opacity: 0.55;
+}
+
+body.cd-console-v7 .cd-chart_legend-btn.is-active {
+  opacity: 1;
+}
+
+/* ---------- Checkboxes ---------- */
+
+body.cd-console-v7 .cd-pref-row {
+  transition-property: color;
+  transition-duration: var(--cd-ctl-fast);
+  transition-timing-function: var(--cd-ctl-ease);
+}
+
+body.cd-console-v7 .cd-pref-row input[type="checkbox"] {
+  transition-property: background-color, border-color, box-shadow, scale;
+  transition-duration: var(--cd-ctl-state);
+  transition-timing-function: var(--cd-ctl-ease);
+}
+
+body.cd-console-v7 .cd-pref-row input[type="checkbox"]:active {
+  scale: 0.96;
+}
+
+/* ---------- Copy success ---------- */
+
+body.cd-console-v7 .cd-copy-btn.is-copied,
+body.cd-console-v7 [data-copy-btn].is-copied,
+body.cd-console-v7 [data-copy-key].is-copied,
+body.cd-console-v7 #copyInviteBtn.is-copied,
+body.cd-console-v7 #payModalCopy.is-copied {
+  border-color: var(--ok);
+  color: var(--ok);
+  background: var(--ok-soft);
+}
+
+/* ---------- Focus ring ---------- */
+
+body.cd-console-v7 :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  transition-property: outline-offset, outline-color;
+  transition-duration: var(--cd-ctl-fast);
+  transition-timing-function: var(--cd-ctl-ease);
+}
+
+/* ---------- Reduced motion ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  body.cd-console-v7 .cd-c-btn,
+  body.cd-console-v7 .volt-btn,
+  body.cd-console-v7 .cd-copy-btn,
+  body.cd-console-v7 .cd-eye,
+  body.cd-console-v7 .cd-pass-eye,
+  body.cd-console-v7 .cd-rail-toggle,
+  body.cd-console-v7 .cd-rocker,
+  body.cd-console-v7 .cd-announce_dismiss,
+  body.cd-console-v7 .cd-lang-switch button,
+  body.cd-console-v7 .cd-seg button,
+  body.cd-console-v7 .cd-toggle_opt,
+  body.cd-console-v7 .cd-captcha-kind_btn,
+  body.cd-console-v7 .cd-usg-tabs button,
+  body.cd-console-v7 .cd-chart_legend-btn,
+  body.cd-console-v7 .cd-v7-rail button[data-console-tab],
+  body.cd-console-v7 .cd-v7-rail button[data-console-tab]::before,
+  body.cd-console-v7 .cd-pay-rail,
+  body.cd-console-v7 .cd-pack-tile,
+  body.cd-console-v7 .cd-sup-item,
+  body.cd-console-v7 a.cd-badge,
+  body.cd-console-v7 .cd-link,
+  body.cd-console-v7 .cd-c-input,
+  body.cd-console-v7 .cd-c-select,
+  body.cd-console-v7 .cd-c-textarea,
+  body.cd-console-v7 .volt-input,
+  body.cd-console-v7 .cd-badge,
+  body.cd-console-v7 .token-chip,
+  body.cd-console-v7 .cd-lat-chip,
+  body.cd-console-v7 .cd-c-userchip,
+  body.cd-console-v7 .cd-usage-latency,
+  body.cd-console-v7 .cd-pref-row,
+  body.cd-console-v7 .cd-pref-row input[type="checkbox"],
+  body.cd-console-v7 :focus-visible {
+    transition: none !important;
+    scale: 1 !important;
+  }
+
+  body.cd-console-v7 .cd-v7-rail button[data-console-tab]:not(.is-active)::before,
+  body.cd-console-v7 .cd-v7-rail button[data-console-tab].is-active::before {
+    transform: none;
+  }
+}

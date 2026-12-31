@@ -1,0 +1,221 @@
+/* CacheDeep console motion — overview, quick start, API keys, usage board.
+ * Scoped to those four panels. Shell, rail, and other tabs stay untouched.
+ * Full motion only under prefers-reduced-motion: no-preference.
+ */
+
+:root {
+  --cd-mu-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --cd-mu-panel: 280ms;
+  --cd-mu-card: 240ms;
+  --cd-mu-fast: 160ms;
+}
+
+html.cd-mu-theme-lock [data-console-panel="dash"] *,
+html.cd-mu-theme-lock [data-console-panel="quick"] *,
+html.cd-mu-theme-lock [data-console-panel="tokens"] *,
+html.cd-mu-theme-lock [data-console-panel="usage"] * {
+  transition: none !important;
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-console-panel="dash"].cd-mu-panel-in,
+  [data-console-panel="quick"].cd-mu-panel-in,
+  [data-console-panel="tokens"].cd-mu-panel-in,
+  [data-console-panel="usage"].cd-mu-panel-in {
+    animation: cdMuPanelIn var(--cd-mu-panel) var(--cd-mu-ease) backwards;
+  }
+
+  [data-console-panel="dash"] .cd-mu-card-in,
+  [data-console-panel="quick"] .cd-mu-card-in,
+  [data-console-panel="tokens"] .cd-mu-card-in,
+  [data-console-panel="usage"] .cd-mu-card-in {
+    animation: cdMuCardIn var(--cd-mu-card) var(--cd-mu-ease) backwards;
+    animation-delay: calc(var(--cd-mu-i, 0) * 36ms);
+  }
+
+  [data-console-panel="dash"] .cd-mu-swap-in,
+  [data-console-panel="quick"] .cd-mu-swap-in,
+  [data-console-panel="usage"] .cd-mu-swap-in {
+    animation: cdMuSwapIn 200ms var(--cd-mu-ease) backwards;
+  }
+
+  [data-console-panel="usage"] .cd-mu-table-in {
+    animation: cdMuSwapIn 180ms var(--cd-mu-ease) backwards;
+  }
+
+  [data-console-panel="dash"] .cd-c-kpi,
+  [data-console-panel="dash"] .cd-v7-chart-card,
+  [data-console-panel="dash"] .cd-proof-card,
+  [data-console-panel="dash"] .cd-c-card,
+  [data-console-panel="quick"] .cd-onb-card,
+  [data-console-panel="quick"] .cd-c-card,
+  [data-console-panel="tokens"] .cd-keys_composer,
+  [data-console-panel="tokens"] .cd-keys_empty,
+  [data-console-panel="tokens"] .token-row,
+  [data-console-panel="usage"] .cd-proof-card,
+  [data-console-panel="usage"] .cd-usg-chart,
+  [data-console-panel="usage"] .cd-heatmap,
+  [data-console-panel="usage"] .cd-table-wrap {
+    transition:
+      transform var(--cd-mu-fast) var(--cd-mu-ease),
+      border-color var(--cd-mu-fast) var(--cd-mu-ease),
+      box-shadow var(--cd-mu-fast) var(--cd-mu-ease);
+  }
+
+  [data-console-panel="dash"] .cd-c-kpi:hover,
+  [data-console-panel="quick"] .cd-onb-card:hover,
+  [data-console-panel="tokens"] .token-row:hover {
+    transform: translateY(-2px);
+    border-color: var(--line-strong);
+  }
+
+  [data-console-panel="dash"] .cd-seg button,
+  [data-console-panel="quick"] .cd-seg button,
+  [data-console-panel="quick"] .cd-usg-tabs button,
+  [data-console-panel="usage"] .cd-seg button,
+  [data-console-panel="usage"] .cd-usg-tabs button,
+  [data-console-panel="usage"] .cd-c-select,
+  [data-console-panel="usage"] .cd-c-input,
+  [data-console-panel="tokens"] .cd-toggle_opt {
+    transition:
+      background-color 140ms var(--cd-mu-ease),
+      border-color 140ms var(--cd-mu-ease),
+      color 140ms var(--cd-mu-ease);
+  }
+
+  [data-console-panel="dash"] .cd-c-table tbody tr td,
+  [data-console-panel="quick"] .cd-c-table tbody tr td,
+  [data-console-panel="usage"] .cd-c-table tbody tr td {
+    transition: background-color 140ms var(--cd-mu-ease);
+  }
+
+  [data-console-panel="tokens"] .cd-keys_list.is-enter .token-row,
+  [data-console-panel="tokens"] .cd-keys_list.cd-mu-stagger .token-row {
+    animation: cdMuCardIn 260ms var(--cd-mu-ease) backwards;
+  }
+  [data-console-panel="tokens"] .cd-keys_list.is-enter .token-row:nth-child(1),
+  [data-console-panel="tokens"] .cd-keys_list.cd-mu-stagger .token-row:nth-child(1) { animation-delay: 0ms; }
+  [data-console-panel="tokens"] .cd-keys_list.is-enter .token-row:nth-child(2),
+  [data-console-panel="tokens"] .cd-keys_list.cd-mu-stagger .token-row:nth-child(2) { animation-delay: 40ms; }
+  [data-console-panel="tokens"] .cd-keys_list.is-enter .token-row:nth-child(3),
+  [data-console-panel="tokens"] .cd-keys_list.cd-mu-stagger .token-row:nth-child(3) { animation-delay: 80ms; }
+  [data-console-panel="tokens"] .cd-keys_list.is-enter .token-row:nth-child(4),
+  [data-console-panel="tokens"] .cd-keys_list.cd-mu-stagger .token-row:nth-child(4) { animation-delay: 120ms; }
+  [data-console-panel="tokens"] .cd-keys_list.is-enter .token-row:nth-child(n + 5),
+  [data-console-panel="tokens"] .cd-keys_list.cd-mu-stagger .token-row:nth-child(n + 5) { animation-delay: 160ms; }
+
+  [data-console-panel="tokens"] .token-meter > i {
+    transition: width 420ms var(--cd-mu-ease);
+  }
+
+  [data-console-panel="tokens"] .cd-limit-field_amount {
+    transition: opacity 180ms var(--cd-mu-ease), transform 180ms var(--cd-mu-ease);
+  }
+  [data-console-panel="tokens"] .cd-limit-field.is-unlimited .cd-limit-field_amount {
+    opacity: 0.45;
+    transform: translateY(2px);
+  }
+
+  [data-console-panel="usage"] .cd-heatmap_cell:not(.is-out) {
+    transition:
+      transform 140ms var(--cd-mu-ease),
+      outline-color 140ms var(--cd-mu-ease),
+      filter 140ms var(--cd-mu-ease);
+  }
+  [data-console-panel="usage"] .cd-heatmap_cell:not(.is-out):hover,
+  [data-console-panel="usage"] .cd-heatmap_cell.is-active {
+    transform: scale(1.12);
+    z-index: 1;
+  }
+
+  [data-console-panel="usage"] .cd-heatmap.cd-mu-heat-in .cd-heatmap_cell:not(.is-out) {
+    animation: cdMuHeatIn 280ms var(--cd-mu-ease) backwards;
+    animation-delay: calc(var(--cd-mu-heat-i, 0) * 6ms);
+  }
+
+  [data-console-panel="usage"] .cd-usg-chart.cd-mu-chart-in .cd-usg-bar > div {
+    transform-origin: bottom center;
+    animation: cdMuBarRise 420ms var(--cd-mu-ease) backwards;
+  }
+  [data-console-panel="usage"] .cd-usg-chart.cd-mu-chart-in .cd-usg-bar:nth-child(odd) > div {
+    animation-delay: 20ms;
+  }
+
+  [data-console-panel="dash"] .cd-chart_tooltip:not([hidden]) {
+    animation: cdMuSwapIn 140ms var(--cd-mu-ease) backwards;
+  }
+
+  [data-console-panel="quick"] [data-quick-snippet-panel].cd-mu-swap-in .cd-snippet,
+  [data-console-panel="quick"] [data-quick-snippet-panel].cd-mu-swap-in .cd-copy-row {
+    animation: cdMuSwapIn 200ms var(--cd-mu-ease) backwards;
+  }
+}
+
+@keyframes cdMuPanelIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes cdMuCardIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes cdMuSwapIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes cdMuHeatIn {
+  from {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes cdMuBarRise {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-console-panel="dash"],
+  [data-console-panel="quick"],
+  [data-console-panel="tokens"],
+  [data-console-panel="usage"],
+  [data-console-panel="dash"] *,
+  [data-console-panel="quick"] *,
+  [data-console-panel="tokens"] *,
+  [data-console-panel="usage"] * {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

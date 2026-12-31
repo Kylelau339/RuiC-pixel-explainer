@@ -47,15 +47,15 @@ import {
 import {
   renderOverviewInviteCard,
   createInvitePageController,
-} from "./console-invite.js?v=inv-v2-01";
-import { mountUsageWorkbench, mountSavingsProofCard, mountRecentCallsCard } from "./console-usage.js?v=usg-v2-02";
+} from "./console-invite.js?v=inv-v2-02";
+import { mountUsageWorkbench, mountSavingsProofCard, mountRecentCallsCard } from "./console-usage.js?v=usg-v2-04";
 import {
   mountCheckinHeaderPill,
   mountCheckinStrip,
 } from "./console-checkin.js?v=acct-motion-01";
 import { mountSupportPanel } from "./console-support.js?v=v7-sup-merge-01";
-import { mountCommunityPanel } from "./console-community.js?v=cm-10";
-import { mountKeysWorkbench } from "./console-keys.js?v=keys-v2-02";
+import { mountCommunityPanel } from "./console-community.js?v=cm-11";
+import { mountKeysWorkbench } from "./console-keys.js?v=keys-v2-03";
 import { pickPassResumeKey } from "./pass-resume.js?v=passes-01";
 import {
   clockOffset,

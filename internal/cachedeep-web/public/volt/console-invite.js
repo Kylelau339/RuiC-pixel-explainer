@@ -270,6 +270,43 @@ function statusMeta(st) {
   }
 }
 
+function svgIcon(paths, size = 14) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("width", String(size));
+  svg.setAttribute("height", String(size));
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.6");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of paths) {
+    const p = document.createElementNS(ns, "path");
+    p.setAttribute("d", d);
+    svg.appendChild(p);
+  }
+  return svg;
+}
+
+function makeCopyIconStack() {
+  const copyIco = svgIcon(["M5.5 5.5h7v8h-7z", "M3.5 10.5v-7h7"], 13);
+  copyIco.classList.add("cd-k-ico-copy");
+  const checkIco = svgIcon(["M3 8.5l3 3 7-7"], 13);
+  checkIco.classList.add("cd-k-ico-check");
+  return el("span", { class: "cd-k-iconstack", "aria-hidden": "true" }, copyIco, checkIco);
+}
+
+function makeCopyBtn(opts, labelText) {
+  return el(
+    "button",
+    opts,
+    makeCopyIconStack(),
+    el("span", { class: "cd-inv-copy-label" }, labelText)
+  );
+}
+
 async function copyText(text, btn, onFlash) {
   const L = t();
   if (!text) {
@@ -279,11 +316,16 @@ async function copyText(text, btn, onFlash) {
   try {
     await navigator.clipboard.writeText(text);
     if (btn) {
-      const prev = btn.textContent;
-      btn.textContent = L.copied;
-      window.setTimeout(() => {
-        btn.textContent = prev;
-      }, 1800);
+      const labelEl = btn.querySelector(".cd-inv-copy-label");
+      btn.classList.add("is-copied");
+      if (labelEl) labelEl.textContent = L.copied;
+      else btn.textContent = L.copied;
+      window.clearTimeout(btn._invCopyTimer);
+      btn._invCopyTimer = window.setTimeout(() => {
+        btn.classList.remove("is-copied");
+        if (labelEl) labelEl.textContent = t().copyBtn;
+        else btn.textContent = t().copyBtn;
+      }, 1500);
     }
     onFlash?.(L.copied);
   } catch {
@@ -420,6 +462,34 @@ export function createInvitePageController(root, opts = {}) {
   let lastSummary = {};
   let claiming = false;
   let disabled = false;
+  let hasEnteredInv = false;
+  let prevTabMetric = null;
+
+  function syncTabIndicator() {
+    const activeTab = root.querySelector(".cd-inv-tab.is-on");
+    const tabInd = root.querySelector(".cd-inv-tabs .cd-rm-tab-ind");
+    if (!activeTab || !tabInd) return;
+    const nextMetric = { x: activeTab.offsetLeft, w: activeTab.offsetWidth };
+    if (prevTabMetric && (prevTabMetric.x !== nextMetric.x || prevTabMetric.w !== nextMetric.w)) {
+      tabInd.style.transition = "none";
+      tabInd.style.transform = `translateX(${prevTabMetric.x}px) scaleX(${prevTabMetric.w / 100})`;
+      void tabInd.offsetWidth;
+      tabInd.style.transition = "";
+    }
+    tabInd.style.transform = `translateX(${nextMetric.x}px) scaleX(${nextMetric.w / 100})`;
+    prevTabMetric = nextMetric;
+  }
+
+  function paintRecords() {
+    if (!root) return;
+    const existing = root.querySelector(".cd-inv-records");
+    if (!existing) {
+      paint();
+      return;
+    }
+    existing.replaceWith(recordsNode(readSummary(lastSummary)));
+    syncTabIndicator();
+  }
 
   const onRefresh = typeof opts.onRefresh === "function" ? opts.onRefresh : () => {};
   const onClaimed = typeof opts.onClaimed === "function" ? opts.onClaimed : () => {};
@@ -429,32 +499,31 @@ export function createInvitePageController(root, opts = {}) {
     if (tab === "ledger" && (force || (!ledger.loaded && !ledger.loading))) {
       ledger.loading = true;
       ledger.error = null;
-      paint();
+      paintRecords();
       try {
         const res = await fetchInviteLedger(30, 0);
         ledger = { items: Array.isArray(res.items) ? res.items : [], total: Number(res.total || 0), loading: false, loaded: true, error: null };
       } catch (e) {
         ledger = { items: [], total: 0, loading: false, loaded: false, error: e.message || t().loadFail };
       }
-      paint();
+      paintRecords();
     } else if (tab === "friends" && (force || (!friends.loaded && !friends.loading))) {
       friends.loading = true;
       friends.error = null;
-      paint();
+      paintRecords();
       try {
         const res = await fetchInviteFriends(30, 0);
         friends = { items: Array.isArray(res.items) ? res.items : [], total: Number(res.total || 0), loading: false, loaded: true, error: null };
       } catch (e) {
         friends = { items: [], total: 0, loading: false, loaded: false, error: e.message || t().loadFail };
       }
-      paint();
+      paintRecords();
     }
   }
 
   function recordsNode(s) {
     const L = t();
-    const copyAction = el(
-      "button",
+    const copyAction = makeCopyBtn(
       {
         type: "button",
         class: "cd-inv-btn cd-inv-btn--sm",
@@ -568,7 +637,7 @@ export function createInvitePageController(root, opts = {}) {
       { class: "cd-inv-records" },
       el(
         "div",
-        { class: "cd-inv-tabs", role: "tablist" },
+        { class: "cd-inv-tabs has-ind", role: "tablist" },
         el(
           "button",
           {
@@ -578,7 +647,7 @@ export function createInvitePageController(root, opts = {}) {
             class: `cd-inv-tab${tab === "ledger" ? " is-on" : ""}`,
             onclick: () => {
               tab = "ledger";
-              paint();
+              paintRecords();
               ensureTabData();
             },
           },
@@ -593,12 +662,13 @@ export function createInvitePageController(root, opts = {}) {
             class: `cd-inv-tab${tab === "friends" ? " is-on" : ""}`,
             onclick: () => {
               tab = "friends";
-              paint();
+              paintRecords();
               ensureTabData();
             },
           },
           L.tabFriends
-        )
+        ),
+        el("span", { class: "cd-rm-tab-ind", "aria-hidden": "true" })
       ),
       content
     );
@@ -731,8 +801,7 @@ export function createInvitePageController(root, opts = {}) {
           { class: "cd-inv-link", id: "inviteLinkOut", tabindex: "0" },
           s.loading ? L.loading : s.linkUsable ? s.link : L.linkMissing
         ),
-        el(
-          "button",
+        makeCopyBtn(
           {
             type: "button",
             id: "copyInviteBtn",
@@ -754,10 +823,13 @@ export function createInvitePageController(root, opts = {}) {
       el("li", { class: "cd-inv-step" }, el("span", { class: "cd-inv-step__num" }, "3"), el("div", {}, el("strong", {}, L.step3t), L.step3d))
     );
 
+    const isFirstEnter = !hasEnteredInv && root.offsetParent !== null;
+    if (isFirstEnter) hasEnteredInv = true;
+
     root.replaceChildren(
       el(
         "div",
-        { class: "cd-inv" },
+        { class: `cd-inv${isFirstEnter ? " is-inv-enter" : ""}` },
         head,
         banner ? el("p", { class: `cd-inv-banner cd-inv-banner--${banner.kind}` }, banner.text) : null,
         strip,
@@ -766,6 +838,8 @@ export function createInvitePageController(root, opts = {}) {
         recordsNode(s)
       )
     );
+
+    syncTabIndicator();
   }
 
   return {
@@ -775,6 +849,13 @@ export function createInvitePageController(root, opts = {}) {
       paint();
     },
     loadRecords(force = false) {
+      if (!hasEnteredInv && root && root.offsetParent !== null) {
+        const wrap = root.querySelector(".cd-inv");
+        if (wrap) {
+          wrap.classList.add("is-inv-enter");
+          hasEnteredInv = true;
+        }
+      }
       return ensureTabData(force);
     },
   };

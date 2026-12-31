@@ -446,6 +446,8 @@ export function mountKeysWorkbench(container, deps = {}) {
   let busyId = null;
   let copiedId = null;
   let copyTimer = null;
+  let hasPaintedRows = false;
+  let menuCloseTimer = null;
 
   const root = el("div", { class: "cd-keys-v2" });
   const dialog = el("dialog", { class: "cd-k-dialog" });
@@ -453,9 +455,20 @@ export function mountKeysWorkbench(container, deps = {}) {
 
   const d = () => getDict(getLang);
 
-  const closeMenus = () => {
+  const closeMenus = (immediate = false) => {
     openMenuId = null;
-    root.querySelectorAll(".cd-k-menu").forEach((m) => { m.hidden = true; });
+    clearTimeout(menuCloseTimer);
+    const menus = [...root.querySelectorAll(".cd-k-menu:not([hidden])")];
+    if (!menus.length) return;
+    if (immediate) {
+      menus.forEach((m) => { m.classList.remove("is-closing"); m.hidden = true; });
+      return;
+    }
+    menus.forEach((m) => m.classList.add("is-closing"));
+    root.querySelectorAll('[aria-expanded="true"]').forEach((b) => b.setAttribute("aria-expanded", "false"));
+    menuCloseTimer = setTimeout(() => {
+      menus.forEach((m) => { m.classList.remove("is-closing"); m.hidden = true; });
+    }, 150);
   };
 
   const onDocClick = (ev) => {
@@ -960,6 +973,12 @@ export function mountKeysWorkbench(container, deps = {}) {
         const shownKey = isRevealed ? revealedKeys.get(id) : maskKeyShort(k.token);
         const isCopied = copiedId === id;
 
+        const copyIcoCopy = svgIcon(ICONS.copy, 13);
+        copyIcoCopy.classList.add("cd-k-ico-copy");
+        const copyIcoCheck = svgIcon(ICONS.check, 13);
+        copyIcoCheck.classList.add("cd-k-ico-check");
+        const copyStack = el("span", { class: "cd-k-iconstack", "aria-hidden": "true" }, copyIcoCopy, copyIcoCheck);
+
         const copyBtn = el("button", {
           type: "button",
           class: `cd-k-iconbtn${isCopied ? " is-ok" : ""}`,
@@ -985,7 +1004,7 @@ export function mountKeysWorkbench(container, deps = {}) {
               flash(err?.message || labels.errGeneric);
             }
           },
-        }, svgIcon(isCopied ? ICONS.check : ICONS.copy, 13), isCopied ? labels.copied : labels.copy);
+        }, copyStack, isCopied ? labels.copied : labels.copy);
 
         const eyeBtn = el("button", {
           type: "button",
@@ -1073,7 +1092,7 @@ export function mountKeysWorkbench(container, deps = {}) {
             onclick: (ev) => {
               ev.stopPropagation();
               const next = openMenuId === id ? null : id;
-              closeMenus();
+              closeMenus(true);
               openMenuId = next;
               menu.hidden = next !== id;
               ev.currentTarget.setAttribute("aria-expanded", String(next === id));
@@ -1123,7 +1142,13 @@ export function mountKeysWorkbench(container, deps = {}) {
         );
       }
 
-      body = el("div", { class: "cd-k-tablewrap" }, el("table", { class: "cd-k-table" }, thead, tbody));
+      const isFirstRows = !hasPaintedRows;
+      hasPaintedRows = true;
+      const tbl = el("table", { class: `cd-k-table${isFirstRows ? " is-first-paint" : ""}` }, thead, tbody);
+      if (isFirstRows) {
+        setTimeout(() => tbl.classList.remove("is-first-paint"), 480);
+      }
+      body = el("div", { class: "cd-k-tablewrap" }, tbl);
     }
 
     root.replaceChildren(...[head, bar, body].filter(Boolean));
@@ -1138,6 +1163,7 @@ export function mountKeysWorkbench(container, deps = {}) {
     },
     destroy() {
       clearTimeout(copyTimer);
+      clearTimeout(menuCloseTimer);
       revealedKeys.clear();
       visibleIds.clear();
       document.removeEventListener("click", onDocClick);

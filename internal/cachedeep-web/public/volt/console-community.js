@@ -384,6 +384,7 @@ export function mountCommunityPanel(root, opts = {}) {
   const signedInHint = Boolean(opts.signedIn);
   const onNeedLogin = typeof opts.onNeedLogin === "function" ? opts.onNeedLogin : () => {};
   let disposed = false;
+  let lastViewKey = "";
   let searchTimer = null;
   const state = {
     meta: { categories: [], read_only: false, rewards_enabled: false, counts: { threads: 0, replies: 0 } },
@@ -1512,6 +1513,13 @@ export function mountCommunityPanel(root, opts = {}) {
           )
         : body;
 
+    const viewKey = `${state.mode}|${state.thread?.id || ""}`;
+    const viewChanged = viewKey !== lastViewKey;
+    lastViewKey = viewKey;
+    if (viewChanged && mainNode?.classList) {
+      mainNode.classList.add("is-view-enter");
+      setTimeout(() => mainNode.classList.remove("is-view-enter"), 280);
+    }
     shell.replaceChildren(...[head, ...banners, mainNode, redeemCard()].filter(Boolean));
   }
 

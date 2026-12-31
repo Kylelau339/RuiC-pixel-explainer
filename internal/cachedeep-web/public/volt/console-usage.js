@@ -663,8 +663,11 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
     document.body.appendChild(tipEl);
   }
   container.replaceChildren(root);
+  let lastChartKey = "";
+  let prevTabMetric = null;
 
   const hideTip = () => {
+    tipEl.classList.remove("is-vis");
     tipEl.hidden = true;
   };
 
@@ -690,6 +693,7 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
     }
     tipEl.replaceChildren(...rows);
     tipEl.hidden = false;
+    requestAnimationFrame(() => tipEl.classList.add("is-vis"));
     const rect = ev.currentTarget.getBoundingClientRect();
     const tw = tipEl.offsetWidth || 200;
     const th = tipEl.offsetHeight || 120;
@@ -986,7 +990,11 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
           el("span", {}, [el("i", { class: "is-tok-miss" }), tr("missTok")]),
         ]);
 
-    return el("section", { class: "cd-usg-chart" }, [
+    const chartKey = `${state.range}|${state.model}|${state.token_id}|${state.chartMode}|${state.unit}`;
+    const shouldAnimateChart = chartKey !== lastChartKey;
+    lastChartKey = chartKey;
+
+    const chartSec = el("section", { class: `cd-usg-chart${shouldAnimateChart ? " is-chart-enter" : ""}` }, [
       el("div", { class: "cd-usg-chart__head" }, [
         el("h3", { class: "cd-usg-chart__title", text: isCost ? tr("chartCostTitle") : tr("chartHitTitle") }),
         el("div", { class: "cd-usg-chart__controls" }, [legend, modeSeg]),
@@ -1010,6 +1018,10 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
         ]),
       ]),
     ]);
+    if (shouldAnimateChart) {
+      setTimeout(() => chartSec.classList.remove("is-chart-enter"), 460);
+    }
+    return chartSec;
   };
 
   const buildHitFreeCell = (hitTok, isFree) => {
@@ -1201,7 +1213,7 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
       if (chart) root.appendChild(chart);
     }
 
-    const tabs = el("div", { class: "cd-usg-tabs-v2", role: "tablist" });
+    const tabs = el("div", { class: "cd-usg-tabs-v2 has-ind", role: "tablist" });
     for (const [id, label] of [
       ["day", tr("tabDay")],
       ["model", tr("tabModel")],
@@ -1227,6 +1239,8 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
         })
       );
     }
+    const tabInd = el("span", { class: "cd-rm-tab-ind", "aria-hidden": "true" });
+    tabs.appendChild(tabInd);
 
     const records = el("section", { class: "cd-usg-records" }, [tabs]);
     if (state.tab === "day") records.appendChild(buildAggTable(state.summary?.by_day, tr("colDay"), "day"));
@@ -1234,6 +1248,20 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
     else if (state.tab === "key") records.appendChild(buildAggTable(state.summary?.by_key, tr("colKey"), "token_name"));
     else records.appendChild(buildRequestsTable());
     root.appendChild(records);
+
+    // Position sliding underline smoothly from previous active tab metric.
+    const activeBtn = tabs.querySelector("button.is-on");
+    if (activeBtn) {
+      const nextMetric = { x: activeBtn.offsetLeft, w: activeBtn.offsetWidth };
+      if (prevTabMetric && (prevTabMetric.x !== nextMetric.x || prevTabMetric.w !== nextMetric.w)) {
+        tabInd.style.transition = "none";
+        tabInd.style.transform = `translateX(${prevTabMetric.x}px) scaleX(${prevTabMetric.w / 100})`;
+        void tabInd.offsetWidth;
+        tabInd.style.transition = "";
+      }
+      tabInd.style.transform = `translateX(${nextMetric.x}px) scaleX(${nextMetric.w / 100})`;
+      prevTabMetric = nextMetric;
+    }
   };
 
   void loadAll();

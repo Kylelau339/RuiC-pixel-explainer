@@ -1,0 +1,1143 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-brand="CacheDeep" data-cd-theme="dark" data-stamp="v7-08c">
+  <head><!-- Google Tag Manager -->
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-M3LJ8TJK"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<!-- End Google Tag Manager -->
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CacheDeep · 控制台｜金鑰、用量、簽到與 Deep 儲值</title>
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="description" content="CacheDeep 控制台：註冊與登入、建立 API 金鑰、查看逐筆用量與較官方節省驗證、每日簽到、客服工單與 Deep 儲值（支付寶 OPCPay／Stripe）。公開模型 deepseek-v4.1-flash、kimi-k3.2-flash。" />
+    <link rel="canonical" href="https://cachedeep.com/console/" />
+    <link rel="alternate" hreflang="zh-Hant" href="https://cachedeep.com/console/" />
+    <link rel="alternate" hreflang="x-default" href="https://cachedeep.com/console/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="CacheDeep" />
+    <meta property="og:title" content="CacheDeep · 控制台｜金鑰、用量與 Deep 儲值" />
+    <meta property="og:description" content="CacheDeep 控制台：OpenAI 相容 Base URL https://api.cachedeep.com/v1，公開模型 deepseek-v4.1-flash、kimi-k3.2-flash。" />
+    <meta property="og:url" content="https://cachedeep.com/console/" />
+    <meta property="og:image" content="https://cachedeep.com/og.jpg?v=api103" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:locale" content="zh_Hant" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="CacheDeep · 控制台｜金鑰、用量與 Deep 儲值" />
+    <meta name="twitter:description" content="CacheDeep 控制台：OpenAI 相容 Base URL https://api.cachedeep.com/v1，公開模型 deepseek-v4.1-flash、kimi-k3.2-flash。" />
+    <meta name="twitter:image" content="https://cachedeep.com/og.jpg?v=api103" />
+    <link rel="icon" href="/favicon.svg?v=cd-b1" type="image/svg+xml" />
+    <!-- v7 Single Unified Stylesheet (replaces legacy console.css / od-console.css / site-announce.css / cd-next.css / console-v6.css) -->
+    <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-02" />
+    <link rel="stylesheet" href="/volt/console-v7.css?v=v7-16" />
+    <link rel="stylesheet" href="/volt/console-community.css?v=cm-05" />
+    <link rel="stylesheet" href="/volt/console-motion-shell.css?v=motion-shell-02" />
+    <link rel="stylesheet" href="/volt/console-motion-controls.css?v=ctl-motion-01" />
+    <link rel="stylesheet" href="/volt/console-motion-usage.css?v=mu-04" />
+    <link rel="stylesheet" href="/volt/console-account-motion.css?v=invite-rd-01" />
+    <link rel="stylesheet" href="/volt/console-invite.css?v=invite-rd-02" />
+    <script>
+      try {
+        document.documentElement.removeAttribute("hidden");
+        var t = localStorage.getItem("cachedeep-next-theme");
+        if (t === "light" || t === "dark") document.documentElement.setAttribute("data-cd-theme", t);
+        document.addEventListener("DOMContentLoaded", function () {
+          document.documentElement.removeAttribute("hidden");
+        });
+      } catch (e) {}
+    </script>
+    <script type="module" src="/volt/overlay.js?v=live-20261231"></script>
+    <script type="module" src="/volt/inbox-badge.js?v=no-lna-01"></script>
+    <script type="module" src="/volt/copy-blocks.js?v=api141-02"></script>
+    <script type="module" src="/volt/console-app.js?v=v7-17"></script>
+    <script type="module" src="/volt/console-motion-controls.js?v=ctl-motion-01"></script>
+    <script type="module" src="/volt/console-motion-usage.js?v=mu-04"></script>
+  </head>
+  <body class="cd-console cd-console-v6 cd-console-v7 is-guest"><!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-M3LJ8TJK" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+
+    <div class="cd-v7-shell">
+      <!-- Guest-only Topbar (clean marketing return nav) -->
+      <header class="cd-v7-guestbar">
+        <div style="display:flex;align-items:center;gap:24px;min-width:0">
+          <a class="cd-brand" href="/" aria-label="CacheDeep">
+            <svg viewBox="0 0 40 20" fill="none" width="30" height="15" aria-hidden="true">
+              <path d="M4 16L10 4H19L17 8H12.5L10.5 12H15L13 16H4Z" fill="currentColor" />
+              <path d="M22 4H33L36 10L30 16H19L22 4ZM25.2 8L24.2 12H28.3L31 10L29.5 8H25.2Z" fill="var(--accent)" />
+            </svg>
+            <span>CacheDeep</span>
+          </a>
+          <nav class="cd-console_navlinks" aria-label="Primary">
+            <a href="/" data-i18n="docs.link.home">首頁</a>
+            <a href="/pricing/">定價</a>
+            <a href="/status/" data-i18n="docs.link.status">狀態</a>
+            <a href="/docs/" data-i18n="docs.nav">文件</a>
+          </nav>
+        </div>
+        <div class="cd-v7-topbar_right">
+          <a class="cd-badge cd-badge--ok" id="consoleHitFreeBadgeGuest" href="/docs/#cache">快取命中永久 $0</a>
+          <div class="cd-lang-switch" role="group" aria-label="Language">
+            <button type="button" class="volt-lang_opt" data-cd-lang="zh-Hant">繁</button>
+            <button type="button" class="volt-lang_opt" data-cd-lang="zh-Hans">简</button>
+            <button type="button" class="volt-lang_opt" data-cd-lang="en">EN</button>
+          </div>
+          <button type="button" class="cd-rocker" role="switch" aria-checked="false" data-cd-theme-toggle aria-label="Toggle dark or light theme">
+            <span class="cd-rocker__thumb"></span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Logged-out: Auth View -->
+      <header class="cd-console_hero" id="consoleHero">
+        <p class="cd-c-kicker">CacheDeep 控制台</p>
+        <h1 data-i18n="console.title">控制台</h1>
+        <p id="consoleLead" data-i18n="console.lead">註冊、登入、建立金鑰、查看餘額與逐筆用量。</p>
+      </header>
+
+      <div id="authView" class="cd-auth">
+        <div class="cd-auth_layout">
+          <aside class="cd-auth_promo" id="authPromo" aria-live="polite">
+            <div class="cd-auth_promo_mark" aria-hidden="true"></div>
+            <p class="cd-auth_promo_kicker" data-promo-kicker>永久政策</p>
+            <h2 class="cd-auth_promo_title" data-promo-title>快取命中永久 $0</h2>
+            <p class="cd-auth_promo_body" data-promo-body>DeepSeek 離峰為官方高峰價 0.25×、高峰為 0.5×，重複前綴快取命中輸入永久 $0 不計費。註冊免綁卡贈送 3 Deep 實測，餘額永久不過期。</p>
+            <div class="cd-auth_promo_dots" aria-hidden="true">
+              <span data-promo-dot class="is-active"></span>
+              <span data-promo-dot></span>
+              <span data-promo-dot></span>
+              <span data-promo-dot></span>
+            </div>
+          </aside>
+
+          <div class="cd-auth_stage">
+            <div class="cd-auth_panels">
+              <!-- Login -->
+              <form id="loginForm" class="cd-auth_panel is-active" data-auth-panel="login" autocomplete="on" method="post">
+                <h2 data-i18n="console.login">登入</h2>
+                <p class="volt-muted" data-i18n="auth.ui.loginLead">使用使用者名稱登入 CacheDeep。</p>
+                <div class="volt-field">
+                  <label for="loginUser" data-i18n="console.username">使用者名稱</label>
+                  <input class="volt-input" id="loginUser" name="username" type="text" required autocomplete="username" />
+                </div>
+                <div class="volt-field">
+                  <label for="loginPass" data-i18n="console.password">密碼</label>
+                  <div class="cd-pass-row">
+                    <input class="volt-input" id="loginPass" type="password" required autocomplete="current-password" />
+                    <button type="button" class="cd-eye" data-toggle-pass="loginPass" aria-pressed="false">顯示</button>
+                  </div>
+                </div>
+                <div class="cd-captcha-block" data-captcha-block>
+                  <div class="cd-captcha-kind" data-captcha-kind role="group" aria-label="驗證方式">
+                    <button type="button" class="cd-captcha-kind_btn" data-captcha-kind-opt="turnstile" aria-pressed="false">Cloudflare 驗證</button>
+                    <button type="button" class="cd-captcha-kind_btn" data-captcha-kind-opt="puzzle" aria-pressed="false">拼圖</button>
+                  </div>
+                  <div class="cd-captcha" data-captcha="login"></div>
+                </div>
+                <div class="volt-actions">
+                  <button class="volt-btn" type="submit" data-i18n="console.signIn">登入</button>
+                </div>
+                <p class="cd-auth_links">
+                  <button type="button" class="cd-link" data-auth-goto="signup" data-i18n="console.createAccount">建立帳號</button>
+                  <button type="button" class="cd-link" data-auth-goto="forgot" data-i18n="console.forgot">忘記密碼？</button>
+                </p>
+                <p class="volt-muted cd-auth_error" id="authError" hidden></p>
+              </form>
+
+              <!-- Sign up -->
+              <form id="signupForm" class="cd-auth_panel" data-auth-panel="signup" autocomplete="on" method="post">
+                <h2 data-i18n="console.register">註冊</h2>
+                <p class="volt-muted" data-i18n="auth.ui.signupLead">驗證 Email 後即可完成註冊並領取試用 3 Deep。</p>
+                <div class="volt-field">
+                  <label for="signupEmail" data-i18n="console.email">Email</label>
+                  <input class="volt-input" id="signupEmail" type="email" required autocomplete="email" />
+                </div>
+                <div class="volt-field">
+                  <label for="signupUser" data-i18n="console.username">使用者名稱</label>
+                  <input class="volt-input" id="signupUser" type="text" required minlength="3" maxlength="20" autocomplete="username" spellcheck="false" />
+                  <p class="volt-muted cd-username-status" id="signupUserStatus" aria-live="polite" hidden></p>
+                </div>
+                <div class="volt-field">
+                  <label for="signupPass" data-i18n="console.password">密碼</label>
+                  <div class="cd-pass-row">
+                    <input class="volt-input" id="signupPass" type="password" required minlength="8" autocomplete="new-password" />
+                    <button type="button" class="cd-eye" data-toggle-pass="signupPass" aria-pressed="false">顯示</button>
+                  </div>
+                  <div class="cd-pass-strength is-weak" id="passStrength" aria-live="polite">
+                    <div class="cd-pass-strength_bars">
+                      <span data-strength-bar></span><span data-strength-bar></span><span data-strength-bar></span>
+                    </div>
+                    <span data-strength-label>弱</span>
+                    <span class="volt-muted" data-i18n="auth.ui.strengthHint">至少 8 個字元；加入大寫與符號更安全</span>
+                  </div>
+                </div>
+                <div class="volt-field">
+                  <label for="signupPass2" data-i18n="auth.ui.confirm">確認密碼</label>
+                  <div class="cd-pass-row">
+                    <input class="volt-input" id="signupPass2" type="password" required minlength="8" autocomplete="new-password" />
+                    <button type="button" class="cd-eye" data-toggle-pass="signupPass2" aria-pressed="false">顯示</button>
+                  </div>
+                </div>
+                <div class="volt-field">
+                  <label for="signupReferral" data-i18n="console.referral">推介碼</label>
+                  <input class="volt-input" id="signupReferral" type="text" autocomplete="off" spellcheck="false" placeholder="選填" data-i18n-placeholder="console.referralOptional" />
+                  <span class="volt-muted" style="font-size:13px" data-i18n="console.referralHint">選填。有邀請碼可填入；空白亦可註冊。</span>
+                </div>
+                <div class="cd-captcha-block" data-captcha-block>
+                  <div class="cd-captcha-kind" data-captcha-kind role="group" aria-label="驗證方式">
+                    <button type="button" class="cd-captcha-kind_btn" data-captcha-kind-opt="turnstile" aria-pressed="false">Cloudflare 驗證</button>
+                    <button type="button" class="cd-captcha-kind_btn" data-captcha-kind-opt="puzzle" aria-pressed="false">拼圖</button>
+                  </div>
+                  <div class="cd-captcha" data-captcha="signup"></div>
+                </div>
+                <div class="volt-actions">
+                  <button class="volt-btn" type="submit" data-i18n="console.createAccount">建立帳號</button>
+                </div>
+                <p class="cd-auth_links">
+                  <button type="button" class="cd-link" data-auth-goto="login" data-i18n="auth.ui.haveAccount">已有帳號？登入</button>
+                </p>
+                <p class="volt-muted cd-auth_error" id="signupError" hidden></p>
+              </form>
+
+              <!-- Forgot -->
+              <form id="forgotForm" class="cd-auth_panel" data-auth-panel="forgot" method="post">
+                <h2 data-i18n="auth.ui.forgotTitle">忘記密碼</h2>
+                <p class="volt-muted" data-i18n="auth.ui.forgotLead">輸入 Email，我們會寄送重設連結。</p>
+                <div class="volt-field">
+                  <label for="forgotEmail" data-i18n="console.email">Email</label>
+                  <input class="volt-input" id="forgotEmail" type="email" required autocomplete="email" />
+                </div>
+                <div class="cd-captcha-block" data-captcha-block>
+                  <div class="cd-captcha-kind" data-captcha-kind role="group" aria-label="驗證方式">
+                    <button type="button" class="cd-captcha-kind_btn" data-captcha-kind-opt="turnstile" aria-pressed="false">Cloudflare 驗證</button>
+                    <button type="button" class="cd-captcha-kind_btn" data-captcha-kind-opt="puzzle" aria-pressed="false">拼圖</button>
+                  </div>
+                  <div class="cd-captcha" data-captcha="forgot"></div>
+                </div>
+                <div class="volt-actions">
+                  <button class="volt-btn" type="submit" data-i18n="auth.ui.sendReset">寄送重設信</button>
+                </div>
+                <p class="cd-auth_links">
+                  <button type="button" class="cd-link" data-auth-goto="login" data-i18n="auth.ui.back">返回登入</button>
+                </p>
+                <p class="volt-muted cd-auth_error" id="forgotError" hidden></p>
+                <p class="volt-muted" id="forgotOk" hidden></p>
+              </form>
+
+              <!-- Verify email -->
+              <form id="verifyForm" class="cd-auth_panel" data-auth-panel="verify" method="post">
+                <h2 data-i18n="auth.ui.verifyTitle">驗證 Email</h2>
+                <p class="volt-muted"><span data-i18n="auth.ui.verifyLead">我們已寄出驗證碼到</span> <strong id="verifyEmailOut"></strong><span data-i18n="auth.ui.verifyTail">。請至信箱查收後填入下方完成註冊。</span></p>
+                <div class="volt-field">
+                  <label for="verifyCode" data-i18n="auth.ui.code">驗證碼</label>
+                  <input class="volt-input" id="verifyCode" type="text" inputmode="text" pattern="[A-Za-z0-9]{6}" maxlength="6" minlength="6" required autocomplete="one-time-code" autocapitalize="off" spellcheck="false" />
+                </div>
+                <p class="volt-muted" id="verifyMockHint" hidden></p>
+                <div class="volt-actions">
+                  <button class="volt-btn" type="submit" data-i18n="auth.ui.verify">確認驗證</button>
+                  <button class="volt-btn is-ghost" type="button" id="resendVerifyBtn" data-i18n="auth.resend">重寄驗證信</button>
+                </div>
+                <p class="cd-auth_links">
+                  <button type="button" class="cd-link" data-auth-goto="login" data-i18n="auth.ui.back">返回登入</button>
+                </p>
+                <p class="volt-muted cd-auth_error" id="verifyError" hidden></p>
+              </form>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Logged-in App Workspace -->
+      <div id="appView" hidden>
+        <div class="cd-rail-backdrop" id="railBackdrop" aria-hidden="true"></div>
+        <div class="cd-v7-app">
+          <!-- Left Sidebar: Grouped into 3 Clear Sections -->
+          <aside class="cd-v7-rail cd-console_tabs" aria-label="控制台分區" data-i18n="console.tabs.aria" data-i18n-mode="aria-label">
+            <div class="cd-v7-rail__brand">
+              <a class="cd-brand" href="/" aria-label="CacheDeep">
+                <svg viewBox="0 0 40 20" fill="none" width="28" height="14" aria-hidden="true">
+                  <path d="M4 16L10 4H19L17 8H12.5L10.5 12H15L13 16H4Z" fill="currentColor" />
+                  <path d="M22 4H33L36 10L30 16H19L22 4ZM25.2 8L24.2 12H28.3L31 10L29.5 8H25.2Z" fill="var(--accent)" />
+                </svg>
+                <span>CacheDeep</span>
+              </a>
+            </div>
+
+            <div class="cd-v7-rail__group">
+              <div class="cd-v7-rail__label">開始與開發</div>
+              <button type="button" data-console-tab="dash" class="is-active"><span data-i18n="console.dash">總覽</span></button>
+              <button type="button" data-console-tab="quick"><span data-i18n="console.quick">快速開始</span></button>
+              <button type="button" data-console-tab="tokens"><span data-i18n="console.tokensTitle">API 金鑰</span></button>
+            </div>
+
+            <div class="cd-v7-rail__group">
+              <div class="cd-v7-rail__label">用量與帳單</div>
+              <button type="button" data-console-tab="usage"><span data-i18n="console.usageTitle">數據看板</span></button>
+              <button type="button" data-console-tab="credits"><span data-i18n="console.tab.credits">餘額與儲值</span></button>
+              <button type="button" data-console-tab="invite"><span data-i18n="console.tab.invite">邀請</span></button>
+            </div>
+
+            <div class="cd-v7-rail__group">
+              <div class="cd-v7-rail__label">支援與帳戶</div>
+              <button type="button" data-console-tab="community"><span>討論區</span></button>
+              <button type="button" data-console-tab="support">
+                <span>客服工單</span>
+                <span class="cd-badge cd-badge--accent" id="supportUnreadBadge" hidden>0</span>
+              </button>
+              <button type="button" data-console-tab="settings"><span data-i18n="console.tab.settings">帳號設定</span></button>
+            </div>
+
+            <div class="cd-v7-rail__ext">
+              <a href="/docs/">API 文件 ↗</a>
+              <a href="/status/">服務狀態 ↗</a>
+              <a href="/changelog/">更新日誌 ↗</a>
+              <a href="/">首頁 ↗</a>
+              <a href="/pricing/">定價 ↗</a>
+            </div>
+          </aside>
+
+          <!-- Right Workspace Column -->
+          <div class="cd-v7-workspace">
+            <header class="cd-v7-topbar">
+              <div class="cd-v7-topbar_left">
+                <button type="button" class="cd-rail-toggle" id="railToggleBtn" aria-label="開啟選單">☰</button>
+                <span class="cd-v7-page-title" id="topbarPageTitle">總覽</span>
+              </div>
+              <div class="cd-v7-topbar_right">
+                <a class="cd-badge cd-badge--ok" id="consoleHitFreeBadge" href="/docs/#cache"><span>快取命中 $0</span></a>
+                <span id="checkinHeaderPill"></span>
+                <div class="cd-lang-switch" role="group" aria-label="Language">
+                  <button type="button" class="volt-lang_opt" data-cd-lang="zh-Hant">繁</button>
+                  <button type="button" class="volt-lang_opt" data-cd-lang="zh-Hans">简</button>
+                  <button type="button" class="volt-lang_opt" data-cd-lang="en">EN</button>
+                </div>
+                <button type="button" class="cd-rocker" role="switch" aria-checked="false" data-cd-theme-toggle aria-label="Toggle dark or light theme">
+                  <span class="cd-rocker__thumb"></span>
+                </button>
+                <span class="volt-session" id="sessionChip" hidden>
+                  <span class="volt-session_dot" aria-hidden="true"></span>
+                  <span id="sessionEmail"></span>
+                </span>
+                <span class="cd-c-userchip" id="consoleUserBar" hidden>
+                  <strong id="consoleUserName"></strong>
+                </span>
+                <button type="button" class="cd-c-btn cd-c-btn--sm cd-c-btn--ghost" id="logoutBtn" hidden data-i18n="console.logout">登出</button>
+              </div>
+            </header>
+
+            <main class="cd-v7-main">
+              <div class="volt-banner" id="welcomeBanner" hidden></div>
+              <p class="volt-muted" id="stubMsg" role="status" hidden></p>
+
+              <!-- 1. Overview (#dash) — Calm 5-second scan layout -->
+              <section class="cd-panel" data-console-panel="dash">
+                <div class="cd-c-panel-head">
+                  <div>
+                    <p class="cd-c-kicker" data-i18n="console.kicker.dash">帳戶摘要</p>
+                    <h2 data-i18n="console.dash">總覽</h2>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:10px">
+                    <span class="cd-lat-chip" id="kpiLatencyWrap">延遲 <strong id="kpiLatency" data-count-ms>—</strong></span>
+                    <span id="healthChip" class="cd-badge cd-badge--ok">正常</span>
+                  </div>
+                </div>
+
+                <section class="cd-pass-strip" id="overviewPassStrip" aria-live="polite" hidden></section>
+
+                <!-- 4 Clean Flat KPIs -->
+                <div class="cd-c-kpis">
+                  <article class="cd-c-kpi">
+                    <span class="cd-c-kpi__label" data-i18n="console.kpi.balance">可用餘額</span>
+                    <strong class="cd-c-kpi__val" id="kpiBalance" data-count-money>0.00 Deep</strong>
+                    <div class="cd-c-kpi__sub">
+                      <span>餘額永久不過期</span>
+                      <button type="button" data-goto-tab="credits">儲值 →</button>
+                    </div>
+                  </article>
+                  <article class="cd-c-kpi">
+                    <span class="cd-c-kpi__label" data-i18n="console.kpi.todaySpend">今日消耗</span>
+                    <strong class="cd-c-kpi__val" id="kpiTodayCredits" data-count-money>0.00 Deep</strong>
+                    <div class="cd-c-kpi__sub">
+                      <span><strong id="kpiTodayCalls">0</strong> 次呼叫</span>
+                      <span>金鑰 <strong id="kpiKeys">0</strong></span>
+                    </div>
+                  </article>
+                  <article class="cd-c-kpi">
+                    <span class="cd-c-kpi__label" data-i18n="console.meta.hitRate">快取命中率</span>
+                    <strong class="cd-c-kpi__val" id="kpiHitRate">—</strong>
+                    <div class="cd-c-kpi__sub">
+                      <span style="color:var(--ok)">快取命中永久 $0</span>
+                    </div>
+                  </article>
+                  <article class="cd-c-kpi">
+                    <span class="cd-c-kpi__label">較官方已省 (30 日)</span>
+                    <strong class="cd-c-kpi__val" id="kpiSavedOfficial">—</strong>
+                    <div class="cd-c-kpi__sub">
+                      <span id="kpiSavedPct">對比 DeepSeek 官方</span>
+                      <button type="button" data-goto-tab="usage">明細 →</button>
+                    </div>
+                  </article>
+                </div>
+
+                <!-- Row 3: 65/35 Unified 7-day Trend + Compact Savings Breakdown -->
+                <div class="cd-v7-grid-primary">
+                  <div class="cd-v7-chart-card">
+                    <div class="cd-v7-chart-head">
+                      <div>
+                        <p class="cd-c-kicker">七日趨勢</p>
+                        <h3 style="font-size:16px">近 7 日趨勢</h3>
+                      </div>
+                      <div class="cd-seg" role="group" aria-label="切換圖表指標">
+                        <button type="button" class="is-active" data-dash-chart-tab="spend" aria-pressed="true">花費</button>
+                        <button type="button" data-dash-chart-tab="calls" aria-pressed="false">呼叫與命中</button>
+                      </div>
+                    </div>
+
+                    <figure class="cd-chart" id="chartSpendFig">
+                      <div class="cd-chart_svg" id="chartSpend"></div>
+                      <p class="cd-chart_meta">
+                        <span data-i18n="console.meta.lifetime">累計花費</span>
+                        <strong id="kpiUsed">0.00 Deep</strong>
+                        <span>·</span>
+                        <span data-i18n="console.meta.lifetimeCalls">累計呼叫</span>
+                        <strong id="kpiLifetimeCalls">0</strong>
+                      </p>
+                    </figure>
+
+                    <figure class="cd-chart" id="chartCallsFig" hidden>
+                      <figcaption>
+                        <ul class="cd-chart_legend" id="chartCallsLegend" hidden>
+                          <li>
+                            <button type="button" class="cd-chart_legend-btn is-active" data-series="calls" aria-pressed="true">
+                              <span class="cd-chart_swatch is-calls" aria-hidden="true"></span>
+                              <span data-i18n="console.chart.legendCalls">呼叫</span>
+                            </button>
+                          </li>
+                          <li>
+                            <button type="button" class="cd-chart_legend-btn is-active" data-series="hits" aria-pressed="true">
+                              <span class="cd-chart_swatch is-hits" aria-hidden="true"></span>
+                              <span data-i18n="console.chart.legendHits">快取命中</span>
+                            </button>
+                          </li>
+                        </ul>
+                      </figcaption>
+                      <div class="cd-chart_svg" id="chartCalls"></div>
+                    </figure>
+                  </div>
+
+                  <div id="savingsProofMount"></div>
+                </div>
+                <div class="cd-chart_tooltip" id="chartTooltip" role="tooltip" hidden></div>
+
+                <!-- Row 4: 50/50 Compact Check-in + Recent 5 Calls (Choice 2A) -->
+                <div class="cd-v7-grid-secondary">
+                  <div id="checkinStripMount"></div>
+                  <div id="dashRecentCallsMount"></div>
+                </div>
+              </section>
+
+              <!-- 2. Zero-Doc Quick Start (#quick) -->
+              <section class="cd-panel" data-console-panel="quick" hidden>
+                <div class="cd-c-panel-head">
+                  <div>
+                    <p class="cd-c-kicker" data-i18n="console.kicker.quick">接上 API</p>
+                    <h2 data-i18n="console.quick">快速開始</h2>
+                  </div>
+                  <div class="cd-seg" role="group" aria-label="選擇模型">
+                    <button type="button" class="is-active" data-quick-model-opt="deepseek-v4.1-flash" aria-pressed="true">deepseek-v4.1-flash</button>
+                    <button type="button" data-quick-model-opt="kimi-k3.2-flash" aria-pressed="false">kimi-k3.2-flash</button>
+                  </div>
+                </div>
+
+                <div class="cd-onb-steps">
+                  <article class="cd-onb-card">
+                    <span class="cd-onb-num">步驟 1</span>
+                    <strong>建立並複製 API 金鑰</strong>
+                    <div class="cd-copy-line">
+                      <code id="quickLiveKey">sk-YOUR_KEY</code>
+                      <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickLiveKey">複製</button>
+                    </div>
+                    <button type="button" class="cd-c-btn cd-c-btn--primary" id="quickCreateKeyMain">一鍵建立並帶入下方範例</button>
+                  </article>
+                  <article class="cd-onb-card">
+                    <span class="cd-onb-num">步驟 2</span>
+                    <strong>複製閘道 Base URL</strong>
+                    <div class="cd-copy-line">
+                      <code id="quickBase">https://api.cachedeep.com/v1</code>
+                      <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickBase" data-i18n="common.copy">複製</button>
+                    </div>
+                    <span class="cd-subtle" style="font-size:14px">OpenCode / dsh / Cursor 勿加 <code>/chat/completions</code>；WorkBuddy 需完整 URL。</span>
+                  </article>
+                  <article class="cd-onb-card">
+                    <span class="cd-onb-num">步驟 3</span>
+                    <strong>複製公開模型 ID</strong>
+                    <div class="cd-copy-line">
+                      <code id="quickModel">deepseek-v4.1-flash</code>
+                      <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickModel">複製</button>
+                    </div>
+                    <div class="cd-copy-line">
+                      <code id="quickModelKimi">kimi-k3.2-flash</code>
+                      <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickModelKimi">複製</button>
+                    </div>
+                  </article>
+                </div>
+
+                <div class="cd-c-card">
+                  <div class="cd-usg-tabs" role="tablist" aria-label="工具範例">
+                    <button type="button" role="tab" class="is-active" data-quick-snippet-tab="curl" aria-selected="true">curl</button>
+                    <button type="button" role="tab" data-quick-snippet-tab="python" aria-selected="false">Python</button>
+                    <button type="button" role="tab" data-quick-snippet-tab="js" aria-selected="false">JS / TS</button>
+                    <button type="button" role="tab" data-quick-snippet-tab="cursor" aria-selected="false">Cursor / Cline / Continue</button>
+                    <button type="button" role="tab" data-quick-snippet-tab="opencode" aria-selected="false">OpenCode</button>
+                    <button type="button" role="tab" data-quick-snippet-tab="dsh" aria-selected="false">dsh</button>
+                    <button type="button" role="tab" data-quick-snippet-tab="workbuddy" aria-selected="false">WorkBuddy</button>
+                  </div>
+
+                  <div data-quick-snippet-panel="curl">
+                    <div class="cd-copy-block">
+                      <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickSnippet" data-i18n="common.copy">複製</button>
+                      <pre class="cd-snippet" id="quickSnippet"></pre>
+                    </div>
+                  </div>
+                  <div data-quick-snippet-panel="python" hidden>
+                    <div class="cd-copy-block">
+                      <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickSnippetPython" data-i18n="common.copy">複製</button>
+                      <pre class="cd-snippet" id="quickSnippetPython"></pre>
+                    </div>
+                  </div>
+                  <div data-quick-snippet-panel="js" hidden>
+                    <div class="cd-copy-block">
+                      <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickSnippetJs" data-i18n="common.copy">複製</button>
+                      <pre class="cd-snippet" id="quickSnippetJs"></pre>
+                    </div>
+                  </div>
+                  <div data-quick-snippet-panel="cursor" hidden>
+                    <div class="cd-copy-block">
+                      <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickSnippetCursor" data-i18n="common.copy">複製</button>
+                      <pre class="cd-snippet" id="quickSnippetCursor"></pre>
+                    </div>
+                  </div>
+                  <div data-quick-snippet-panel="opencode" hidden>
+                    <p class="cd-muted" style="font-size:14px;margin:0 0 8px">寫入 <code>~/.config/opencode/opencode.json</code>（<code>/models</code> 切換）：</p>
+                    <div class="cd-copy-block">
+                      <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickOpencodeJson" data-i18n="common.copy">複製</button>
+                      <pre class="cd-snippet" id="quickOpencodeJson"></pre>
+                    </div>
+                  </div>
+                  <div data-quick-snippet-panel="dsh" hidden>
+                    <p class="cd-muted" style="font-size:14px;margin:0 0 8px">Settings → Models → Custom model API（<code>openai-completions</code>）：</p>
+                    <div class="cd-copy-row">
+                      <span class="cd-copy-row_label">Base URL</span>
+                      <code class="cd-copy-row_val" id="quickBaseDsh">https://api.cachedeep.com/v1</code>
+                      <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickBaseDsh">複製</button>
+                    </div>
+                    <div class="cd-copy-row">
+                      <span class="cd-copy-row_label">Model</span>
+                      <code class="cd-copy-row_val" id="quickModelDsh">deepseek-v4.1-flash</code>
+                      <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickModelDsh">複製</button>
+                    </div>
+                    <div class="cd-copy-row">
+                      <span class="cd-copy-row_label">Model</span>
+                      <code class="cd-copy-row_val" id="quickModelDshKimi">kimi-k3.2-flash</code>
+                      <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickModelDshKimi">複製</button>
+                    </div>
+                  </div>
+                  <div data-quick-snippet-panel="workbuddy" hidden>
+                    <p class="cd-muted" style="font-size:14px;margin:0 0 8px">寫入 <code>~/.codebuddy/models.json</code>（注意 <code>url</code> 需含 <code>/chat/completions</code>）：</p>
+                    <div class="cd-copy-block">
+                      <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickWorkbuddyJson" data-i18n="common.copy">複製</button>
+                      <pre class="cd-snippet" id="quickWorkbuddyJson"></pre>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="cd-matrix-grid">
+                  <div class="cd-c-card">
+                    <p class="cd-c-kicker">公開模型</p>
+                    <h3 style="margin-bottom:10px">支援與排除模型</h3>
+                    <div class="cd-table-wrap">
+                      <table class="cd-c-table" style="min-width:0">
+                        <thead>
+                          <tr>
+                            <th>模型 ID</th>
+                            <th>未命中</th>
+                            <th>命中</th>
+                            <th>輸出</th>
+                            <th>備註</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td><code class="cd-mono-num">deepseek-v4.1-flash</code></td>
+                            <td class="cd-mono-num">高峰 $0.15<br />離峰 $0.075</td>
+                            <td class="cd-mono-num">$0 <span class="cd-badge cd-badge--ok">永久 $0</span></td>
+                            <td class="cd-mono-num">高峰 $0.60<br />離峰 $0.30</td>
+                            <td>離峰 0.25×／高峰 0.5×（對照官方高峰） · 快取命中輸入永久 $0（0×）</td>
+                          </tr>
+                          <tr>
+                            <td><code class="cd-mono-num">kimi-k3.2-flash</code></td>
+                            <td class="cd-mono-num">$0.15</td>
+                            <td class="cd-mono-num">$0 <span class="cd-badge cd-badge--ok">命中 $0</span></td>
+                            <td class="cd-mono-num">$0.60</td>
+                            <td>232K/32K · 僅 <code>/v1/chat/completions</code> · 拒絕 <code>json_schema</code></td>
+                          </tr>
+                          <tr>
+                            <td><span class="cd-badge cd-badge--down">不支援</span></td>
+                            <td colspan="4" class="cd-subtle"><code>gpt-*</code>、<code>claude-*</code>、<code>gemini-*</code>、<code>deepseek-chat</code>、<code>deepseek-reasoner</code> 等皆回傳 <code>model_not_found</code>。</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                </div>
+
+                <!-- Hidden legacy anchors kept for console-app.js compatibility -->
+                <div id="quickChooser" hidden>
+                  <button type="button" id="quickPickNormal"></button>
+                  <button type="button" id="quickPickDsh"></button>
+                  <button type="button" id="quickPickOpencode"></button>
+                  <button type="button" id="quickPickWorkbuddy"></button>
+                </div>
+                <div id="quickPathNormal" hidden><button type="button" id="quickCreateKey"></button></div>
+                <div id="quickPathDsh" hidden><button type="button" id="quickCreateKeyDsh"></button></div>
+                <div id="quickPathOpencode" hidden><button type="button" id="quickCreateKeyOpencode"></button></div>
+                <div id="quickPathWorkbuddy" hidden><button type="button" id="quickCreateKeyWorkbuddy"></button></div>
+              </section>
+
+              <!-- 3. API Keys (#tokens) -->
+              <section class="cd-panel cd-keys" data-console-panel="tokens" hidden>
+                <div class="cd-c-panel-head">
+                  <div>
+                    <p class="cd-c-kicker" data-i18n="console.kicker.tokens">金鑰管理</p>
+                    <h2 data-i18n="console.tokensTitle">API 金鑰</h2>
+                  </div>
+                </div>
+                <p class="cd-muted cd-keys_lead" data-i18n="console.keys.lead" data-i18n-mode="html">為 <code>deepseek-v4.1-flash</code> 與 <code>kimi-k3.2-flash</code> 建立金鑰；額度以 Deep 計，可為每枚金鑰設定總額度。</p>
+
+                <div class="cd-keys_layout">
+                  <form id="keyForm" class="cd-key-form cd-keys_composer cd-c-card" method="post">
+                    <header class="cd-keys_composer-head">
+                      <h3 id="keyFormTitle" data-i18n="console.keys.createTitle">建立金鑰</h3>
+                      <p class="volt-muted" data-i18n="console.keys.createHint">名稱僅供辨識；金鑰明文只顯示一次，請妥善保存。</p>
+                    </header>
+                    <div class="cd-keys_composer-grid">
+                      <div class="volt-field">
+                        <label for="keyName" data-i18n="console.keyName">名稱</label>
+                        <input class="volt-input" id="keyName" placeholder="prod-main" required autocomplete="off" />
+                      </div>
+                      <div class="cd-keys_limits">
+                        <div class="cd-limit-field" data-limit="quota">
+                          <div class="cd-limit-field_head">
+                            <label data-i18n="console.keyQuota">總額度</label>
+                            <div class="cd-toggle" role="group" aria-label="總額度模式" data-i18n="console.keys.quotaModeAria" data-i18n-mode="aria-label">
+                              <button type="button" class="cd-toggle_opt" data-limit-mode="quota" data-mode="unlimited" aria-pressed="false" data-i18n="console.limit.unlimited">不限</button>
+                              <button type="button" class="cd-toggle_opt is-active" data-limit-mode="quota" data-mode="custom" aria-pressed="true" data-i18n="console.limit.custom">自訂</button>
+                            </div>
+                          </div>
+                          <div class="cd-limit-field_amount" data-limit-amount="quota">
+                            <input class="volt-input" id="keyQuota" type="number" min="0.01" step="any" value="500" inputmode="decimal" />
+                            <span class="volt-muted">Deep</span>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="volt-actions cd-keys_composer-actions">
+                        <button class="volt-btn" type="submit" id="keyFormSubmit" data-i18n="console.createToken">建立令牌</button>
+                        <button class="volt-btn is-ghost" type="button" id="keyFormCancel" hidden data-i18n="console.cancelEdit">取消編輯</button>
+                      </div>
+                    </div>
+                    <input type="hidden" id="keyEditId" value="" />
+                  </form>
+
+                  <div class="cd-keys_shelf">
+                    <div class="cd-keys_empty cd-c-card" id="keyEmpty">
+                      <h3 data-i18n="console.keys.emptyTitle">建立第一枚金鑰</h3>
+                      <p class="volt-muted" data-i18n="console.keys.emptyBody" data-i18n-mode="html">尚無 API 金鑰。填寫上方表單後即可呼叫 <code>deepseek-v4.1-flash</code> 與 <code>kimi-k3.2-flash</code>。</p>
+                      <button class="volt-btn" type="button" id="keyEmptyCta" data-i18n="console.keys.emptyCta">開始建立</button>
+                    </div>
+                    <div class="cd-keys_shelf-head" id="keyListHead" hidden>
+                      <h3 data-i18n="console.keys.listTitle">已建立的金鑰</h3>
+                    </div>
+                    <div id="keyList" class="cd-stagger-list cd-keys_list"></div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- 4. Usage & Cost Proof (#usage) — includes Activity Heatmap (Choice 2A) -->
+              <section class="cd-panel" data-console-panel="usage" hidden>
+                <div class="cd-c-panel-head">
+                  <div>
+                    <p class="cd-c-kicker" data-i18n="console.kicker.usage">用量與費用</p>
+                    <h2 data-i18n="console.usageTitle">數據看板</h2>
+                  </div>
+                </div>
+                <div id="usageWorkbenchMount"></div>
+                <figure class="cd-heatmap" id="contribHeatmapFig">
+                  <figcaption>
+                    <span class="cd-c-kicker" style="margin:0" data-i18n="console.heatmap.kicker">活動</span>
+                    <strong data-i18n="console.heatmap.title">用量熱圖</strong>
+                  </figcaption>
+                  <div class="cd-heatmap_scroll">
+                    <div class="cd-heatmap_board" id="contribHeatmap" role="img" aria-label="用量熱圖"></div>
+                  </div>
+                  <div class="cd-heatmap_footer">
+                    <ul class="cd-heatmap_stats" aria-label="熱圖統計">
+                      <li><strong id="heatLifetimeTokens">0</strong><span data-i18n="console.heatmap.lifetimeTokens">累計 Token</span></li>
+                      <li><strong id="heatPeakDay">—</strong><span data-i18n="console.heatmap.peakDay">高峰日</span></li>
+                      <li><strong id="heatCurrentStreak">0</strong><span data-i18n="console.heatmap.currentStreak">目前連續</span></li>
+                      <li><strong id="heatLongestStreak">0</strong><span data-i18n="console.heatmap.longestStreak">最長連續</span></li>
+                    </ul>
+                  </div>
+                </figure>
+              </section>
+
+              <!-- 5. Credits & Billing (#credits) -->
+              <section class="cd-panel cd-paywall" data-console-panel="credits" hidden>
+                <div class="cd-c-panel-head">
+                  <div>
+                    <p class="cd-c-kicker" data-i18n="console.kicker.credits">儲值</p>
+                    <h2 data-i18n="console.creditsTitle">餘額與儲值</h2>
+                  </div>
+                </div>
+                <div class="cd-c-kpis" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+                  <article class="cd-c-kpi">
+                    <span class="cd-c-kpi__label" data-i18n="console.available">可用餘額</span>
+                    <strong class="cd-c-kpi__val" id="creditsBalance">0.00 Deep</strong>
+                  </article>
+                  <article class="cd-c-kpi">
+                    <span class="cd-c-kpi__label" data-i18n="console.meta.lifetime">累計花費</span>
+                    <strong class="cd-c-kpi__val" id="creditsSpent">0.00 Deep</strong>
+                  </article>
+                </div>
+                <p class="cd-muted cd-credits-welcome" id="welcomeDeepNote">新帳號贈送試用 3 Deep。首次累計儲值滿 50 Deep，即贈 10 Deep（每位帳戶一次）；試用與兌換碼不計入。</p>
+
+                <div class="cd-offer-choice" id="creditsOfferChoice">
+                  <h3 class="cd-offer-choice_title" id="creditsOfferChoiceTitle" data-i18n="console.credits.choiceTitle">先選一種儲值方式</h3>
+                  <p class="cd-offer-choice_lead" data-i18n="console.credits.choiceLead">Deep 包按用量扣額；日卡只適用 DeepSeek。購買日卡後須先入卡包，按下「啟用」才開始計時。</p>
+                  <div class="cd-offer-grid" role="group" aria-labelledby="creditsOfferChoiceTitle">
+                    <button type="button" class="cd-offer-card" id="creditsChoiceDeep" data-offer="deep" aria-pressed="false">
+                      <span class="cd-offer-card_kicker" data-i18n="console.credits.choiceDeepKicker">按用量</span>
+                      <strong data-i18n="console.credits.choiceDeepTitle">Deep 包</strong>
+                      <span class="cd-offer-card_sell" data-i18n="console.credits.choiceDeepSell">餘額入帳錢包，用多少扣多少。餘額永久不過期。</span>
+                      <em class="cd-offer-card_price" id="creditsChoiceDeepPrice">¥7.8 起</em>
+                    </button>
+                    <button type="button" class="cd-offer-card" id="creditsChoicePass" data-offer="pass" aria-pressed="false">
+                      <span class="cd-offer-card_kicker" data-i18n="console.credits.choicePassKicker">DeepSeek 日卡</span>
+                      <strong data-i18n="console.credits.choicePassTitle">日卡通行證</strong>
+                      <span class="cd-offer-card_sell" data-i18n="console.credits.choicePassSell">只適用 DeepSeek。購買後先入卡包，按下「啟用」才開始 24 小時。Kimi 仍以 Deep 計費。</span>
+                      <em class="cd-offer-card_price" id="creditsChoicePassPrice" data-i18n="console.credits.choicePassPrice">日卡</em>
+                    </button>
+                  </div>
+                </div>
+                <div class="cd-c-card cd-credits-section" id="creditsDeepFlow" hidden>
+                  <div class="cd-credits-flowhead">
+                    <div>
+                      <p class="cd-c-kicker" data-i18n="console.credits.choiceDeepKicker">按用量</p>
+                      <h3 data-i18n="console.credits.packTitle">選擇 Deep 包</h3>
+                    </div>
+                    <button type="button" class="cd-c-btn cd-c-btn--ghost cd-credits-rechoose" data-offer-reset data-i18n="console.credits.rechoose">改選儲值方式</button>
+                  </div>
+                  <p class="cd-muted cd-credits-flowlead" data-i18n="console.credits.deepLead">點選額度後即可付款。首次累計儲值滿 50 Deep，另贈 10 Deep。</p>
+
+                  <div id="payMethodStep">
+                    <p class="cd-credits-sublabel" data-i18n="console.credits.payTitle">選擇付款方式</p>
+                    <div class="cd-pay-rails" role="group" aria-label="付款方式">
+                      <button type="button" class="cd-pay-rail is-selected" id="payRailOpc" data-rail="opcpay" aria-pressed="true">
+                        <strong>支付寶 CNY（OPCPay）</strong>
+                        <span>10 Deep 起 · 即時入帳</span>
+                      </button>
+                      <button type="button" class="cd-pay-rail is-soon" id="payRailStripe" data-rail="stripe" disabled aria-disabled="true" title="即將推出">
+                        <strong>Card / 微信支付（Stripe）</strong>
+                        <span id="payRailStripeLabel">Coming soon</span>
+                      </button>
+                    </div>
+                    <p class="cd-subtle" id="stripeMinPackNote" hidden>Stripe 結帳已含通道費（價格已自動調整），支援 10–500 Deep 全檔位與 Invoice PDF。</p>
+                  </div>
+
+                  <p class="cd-muted" id="payPackSummary">已選支付寶。請選擇額度包。</p>
+                  <div class="cd-pack-grid" id="opcPackages" role="listbox" aria-label="Deep 包"></div>
+                  <div class="cd-credits-buybar">
+                    <p class="cd-credits-picked" id="payPickedLine">尚未選擇 Deep 包</p>
+                    <button class="cd-c-btn cd-c-btn--primary cd-credits-buy" type="button" id="payContinueBtn" disabled>請選擇 Deep 包</button>
+                    <span class="cd-subtle cd-credits-paynote">回跳本頁不代表已付；系統自動輪詢確認入帳。</span>
+                  </div>
+                  <p class="volt-muted cd-paywall_status" id="opcPayStatus" role="status" hidden></p>
+                </div>
+
+                <div class="cd-c-card cd-credits-section" id="passPanel" hidden>
+                  <div class="cd-credits-flowhead">
+                    <div>
+                      <p class="cd-c-kicker" data-i18n="console.credits.choicePassKicker">DeepSeek 日卡</p>
+                      <h3 data-i18n="console.pass.title">CacheDeep 通行證</h3>
+                    </div>
+                    <button type="button" class="cd-c-btn cd-c-btn--ghost cd-credits-rechoose" data-offer-reset data-i18n="console.credits.rechoose">改選儲值方式</button>
+                  </div>
+                  <p class="cd-pass-activate-note" data-i18n="console.pass.activateNote">購買完成後，日卡不會立即生效。卡片會先以未使用狀態存入卡包，須按下「啟用」後，才開始計算 24 小時。未使用的卡片不會過期。</p>
+                  <p class="volt-muted cd-credits-flowlead" data-i18n="console.pass.lead">日卡只適用 DeepSeek。Kimi 仍以 Deep 按量計費，不提供 Kimi 日卡。</p>
+                  <p class="volt-muted" id="passStatusLine">正在查詢通行證狀態…</p>
+                  <div class="cd-pass-grid" id="passPackages" role="listbox" aria-label="通行證套餐"></div>
+                  <div class="cd-credits-buybar">
+                    <p class="cd-credits-picked" id="passPickedLine">尚未選擇日卡</p>
+                    <button class="cd-c-btn cd-c-btn--primary cd-credits-buy" type="button" id="passBuyBtn" disabled data-i18n="console.pass.buy">購買通行證</button>
+                    <span class="cd-subtle cd-credits-paynote" data-i18n="console.pass.buyNote">付款完成後，卡片先存入卡包，尚未開始計時。請到卡包按下「啟用」，24 小時才會開始。</span>
+                  </div>
+                  <p class="volt-muted cd-paywall_status" id="passPayStatus" role="status" hidden></p>
+                  <section class="cd-pass-savings" id="passSavingsPanel" aria-live="polite" hidden></section>
+                  <section class="cd-pass-pocket" id="passPocket" aria-labelledby="passPocketTitle" hidden>
+                    <div class="cd-pass-pocket_head">
+                      <h4 id="passPocketTitle" data-i18n="console.pass.pocket">卡包</h4>
+                      <span class="cd-pass-pocket_counts" id="passPocketCounts"></span>
+                    </div>
+                    <p class="volt-muted" data-i18n="console.pass.pocketRule">未使用的卡片不會過期，並可申請退款。同一時間只會生效一張卡；卡片一經啟用，恕不退款。</p>
+                    <p class="volt-muted" id="passPocketNote" hidden></p>
+                    <ul class="cd-pass-pocket_list" id="passCards"></ul>
+                  </section>
+                  <p class="volt-muted" id="passEntitlementLine" hidden></p>
+                </div>
+
+                <details class="cd-c-card cd-credits-section cd-credits-more" id="creditsMore">
+                  <summary data-i18n="console.credits.moreTitle">兌換碼與金鑰計費</summary>
+                  <div class="cd-credits-more_body">
+                    <div class="cd-credits-more_block">
+                      <h3 data-i18n="console.credits.redeemTitle">兌換碼</h3>
+                      <p class="cd-muted" data-i18n="console.credits.redeemLead">輸入兌換碼即可加值 Deep。</p>
+                      <form id="redeemForm" class="cd-credits-inlineform" method="post">
+                        <input class="cd-c-input" id="redeemCode" placeholder="輸入兌換碼" autocomplete="off" />
+                        <button class="cd-c-btn" type="submit" id="redeemSubmitBtn" data-i18n="console.credits.redeemCta">兌換</button>
+                      </form>
+                      <p class="cd-paywall_redeem-status" id="redeemStatus" role="status" aria-live="polite" hidden></p>
+                    </div>
+                    <div class="cd-credits-more_block" id="passBillingBlock">
+                      <h3 data-i18n="console.pass.billingTitle">金鑰計費方式</h3>
+                      <p class="cd-muted" data-i18n="console.pass.billingLead">決定這枚金鑰先用通行證，或只用 Deep 餘額。</p>
+                      <div class="cd-pass-billing">
+                        <label class="volt-muted" for="passBillingMode">金鑰計費
+                          <select id="passBillingMode">
+                            <option value="auto">自動：先用通行證</option>
+                            <option value="pass_only">只用通行證</option>
+                            <option value="payg_only">只用 Deep</option>
+                          </select>
+                        </label>
+                        <input id="passBillingKey" type="password" autocomplete="off" placeholder="貼上要設定的 API 金鑰" />
+                        <button class="volt-btn is-ghost" type="button" id="passBillingSave">儲存計費方式</button>
+                      </div>
+                    </div>
+                  </div>
+                </details>
+
+                <div class="cd-c-card cd-credits-section" id="billingInviteBindCard" hidden>
+                  <p class="cd-c-kicker">邀請碼</p>
+                  <h3>有好友邀請碼？</h3>
+                  <p class="cd-muted">首次付費儲值前可補綁邀請碼；完成首儲達門檻後雙方皆享獎勵。</p>
+                  <form id="billingInviteBindForm" class="cd-credits-inlineform">
+                    <input class="cd-c-input" id="billingInviteBindCode" type="text" placeholder="輸入邀請碼" autocomplete="off" />
+                    <button class="cd-c-btn" type="submit" id="billingInviteBindBtn">綁定邀請碼</button>
+                  </form>
+                  <p class="cd-ck-status" id="billingInviteBindStatus" role="status" hidden></p>
+                </div>
+
+                <h3 style="margin:0 0 12px;font-size:18px" data-i18n="console.credits.ordersTitle">訂單紀錄</h3>
+                <div class="cd-table-wrap">
+                  <table class="cd-c-table">
+                    <thead>
+                      <tr>
+                        <th data-i18n="console.credits.col.order">訂單</th>
+                        <th data-i18n="console.credits.col.method">方式</th>
+                        <th data-i18n="console.credits.col.amount">金額</th>
+                        <th data-i18n="console.credits.col.status">狀態</th>
+                        <th>憑證</th>
+                        <th data-i18n="console.when">時間</th>
+                      </tr>
+                    </thead>
+                    <tbody id="ordersBody"></tbody>
+                  </table>
+                </div>
+
+                <div class="cd-faq-list" aria-label="帳單與發票常見問題">
+                  <details>
+                    <summary>是否提供中國大陸增值稅發票 / 數電票？</summary>
+                    <p>目前不提供中國大陸增值稅發票（專票／普票／數電票）。若企業需要報銷憑證，建議改選 Stripe 結帳以取得國際商業收據與 Invoice PDF。</p>
+                  </details>
+                  <details>
+                    <summary>Stripe Invoice PDF 與 Receipt 要如何取得？</summary>
+                    <p>透過 Stripe 完成付款後，本頁訂單紀錄的「憑證」欄將自動附上 <code>Invoice PDF</code> 與 <code>Receipt</code> 下載連結，亦會寄送至您的結帳信箱。</p>
+                  </details>
+                  <details>
+                    <summary>為何 Stripe 價格略高於支付寶（OPCPay）？</summary>
+                    <p>Stripe 信用卡／微信支付及發票開立含有固定與比例手續費；選擇 Stripe 時，頁面顯示之人民幣價格已直接計入相關通道費（支援 10–500 Deep 全檔位）。若希望免額外通道費，可選擇 OPCPay 支付寶通道。</p>
+                  </details>
+                  <details>
+                    <summary>儲值後的 Deep 餘額會過期嗎？贈送額度可以退費嗎？</summary>
+                    <p>付費儲值的 Deep <strong>永久不過期</strong>、無月費、不自動續費。註冊試用、每日簽到與活動贈送之 Deep 僅供 API 消耗，不可提現、不可退費、亦不計入首儲與邀請門檻。</p>
+                  </details>
+                </div>
+              </section>
+
+              <!-- 6. Invite (#invite) -->
+              <section class="cd-panel cd-invite" data-console-panel="invite" hidden>
+                <div class="cd-c-panel-head">
+                  <div>
+                    <p class="cd-c-kicker" data-i18n="console.kicker.invite">推薦</p>
+                    <h2 data-i18n="console.inviteTitle">邀請好友</h2>
+                  </div>
+                </div>
+                <p class="volt-muted cd-invite_lead" id="invitePromiseBody" data-i18n="console.invite.ladderLead">
+                  好友首次儲值滿 30 Deep，雙方各獲 5 Deep；累計 3／5／10 人另有階梯獎勵。
+                </p>
+                <div class="cd-invite_status" id="inviteStatusBar" aria-live="polite" hidden></div>
+                <div class="cd-invite_error" id="inviteErrorBar" hidden>
+                  <p class="volt-muted" id="inviteErrorText" data-i18n="console.invite.loadFail">載入失敗，請重試</p>
+                  <button class="volt-btn is-ghost" type="button" id="inviteRetryBtn" data-i18n="console.invite.retry">重試</button>
+                </div>
+                <div class="cd-invite_board" id="inviteSlots" data-invite-state="loading">
+                  <div class="cd-invite_share" data-invite-slot="link">
+                    <div class="cd-invite_share-copy">
+                      <p class="cd-invite_kicker" data-i18n="console.invite.shareKicker">分享連結</p>
+                      <h3 data-i18n="console.invite.shareTitle">把邀請連結傳給好友</h3>
+                      <p class="cd-invite_share-hint" data-i18n="console.invite.shareHint">複製連結並傳給好友。好友須於首次付費儲值前完成綁定。</p>
+                    </div>
+                    <span class="cd-invite_slot-label" data-i18n="console.invite.linkLabel">邀請連結</span>
+                    <div class="cd-mono-out cd-invite_link" id="inviteLinkOut" tabindex="0">—</div>
+                    <p class="volt-muted cd-invite_empty" id="inviteEmptyHint" hidden data-i18n="console.invite.emptyHint">連結尚未產生，請重新整理或聯絡客服。</p>
+                    <button class="volt-btn cd-invite_cta" type="button" id="copyInviteBtn" disabled aria-disabled="true" data-i18n="console.invite">複製邀請連結</button>
+                  </div>
+                  <div class="cd-invite_stats">
+                    <div class="cd-invite_slot" data-invite-slot="success">
+                      <span class="cd-invite_slot-label" data-i18n="console.invite.successLabel">已成功人數</span>
+                      <strong class="cd-invite_slot-value" id="inviteSuccessCount">—</strong>
+                    </div>
+                    <div class="cd-invite_slot" data-invite-slot="next">
+                      <span class="cd-invite_slot-label" data-i18n="console.invite.nextLabel">下一階還差幾人</span>
+                      <strong class="cd-invite_slot-value" id="inviteNextRemaining">—</strong>
+                    </div>
+                  </div>
+                  <section class="cd-invite_ladder" id="inviteLadder" aria-labelledby="inviteLadderTitle">
+                    <div class="cd-invite_ladder-head">
+                      <h3 id="inviteLadderTitle" data-i18n="console.invite.ladderTitle">階梯獎勵</h3>
+                      <p data-i18n="console.invite.ladderNote">階梯與每位好友的 5 Deep 可疊加；每一階只發放一次。</p>
+                    </div>
+                    <ol class="cd-invite_tiers">
+                      <li class="cd-invite_tier" data-invite-tier="3">
+                        <span class="cd-invite_tier-count" data-i18n="console.invite.tierCount3">成功 3 人</span>
+                        <strong class="cd-invite_tier-reward" data-i18n="console.invite.tierReward3">加贈 10 Deep</strong>
+                      </li>
+                      <li class="cd-invite_tier" data-invite-tier="5">
+                        <span class="cd-invite_tier-count" data-i18n="console.invite.tierCount5">成功 5 人</span>
+                        <strong class="cd-invite_tier-reward" data-i18n="console.invite.tierReward5">加贈 20 Deep</strong>
+                      </li>
+                      <li class="cd-invite_tier" data-invite-tier="10">
+                        <span class="cd-invite_tier-count" data-i18n="console.invite.tierCount10">成功 10 人</span>
+                        <strong class="cd-invite_tier-reward" data-i18n="console.invite.tierReward10">加贈 50 Deep</strong>
+                      </li>
+                    </ol>
+                  </section>
+                </div>
+              </section>
+
+              <!-- 7. Community (#community) -->
+              <section class="cd-panel" data-console-panel="community" hidden>
+                <div id="communityPanelMount"></div>
+              </section>
+
+              <!-- 8. Support Tickets (#support) -->
+              <section class="cd-panel" data-console-panel="support" hidden>
+                <div class="cd-c-panel-head">
+                  <div>
+                    <p class="cd-c-kicker">客服</p>
+                    <h2>客服工單</h2>
+                  </div>
+                </div>
+                <div id="supportPanelMount"></div>
+              </section>
+
+              <!-- 9. Settings (#settings) -->
+              <section class="cd-panel" data-console-panel="settings" hidden>
+                <div class="cd-c-panel-head">
+                  <div>
+                    <p class="cd-c-kicker" data-i18n="console.kicker.settings">帳戶</p>
+                    <h2 data-i18n="console.settingsTitle">帳號設定</h2>
+                  </div>
+                </div>
+
+                <div class="cd-settings">
+                  <section class="cd-settings_block" aria-labelledby="settingsProfileTitle">
+                    <h3 id="settingsProfileTitle" data-i18n="console.settings.profileTitle">基本資料</h3>
+                    <p class="volt-muted cd-settings_lead" data-i18n="console.settings.profileLead">使用者名稱鎖定，無法變更。Email 需驗證後更換。</p>
+                    <div class="volt-field">
+                      <label for="setEmail">Email</label>
+                      <div class="cd-settings_row">
+                        <input class="volt-input is-readonly" id="setEmail" type="email" readonly tabindex="-1" />
+                        <button class="volt-btn is-ghost" type="button" id="changeEmailBtn" data-i18n="console.settings.changeEmail">更換 Email</button>
+                      </div>
+                    </div>
+                    <div class="volt-field">
+                      <label for="setUsername" data-i18n="console.username">使用者名稱</label>
+                      <input class="volt-input is-readonly" id="setUsername" type="text" readonly tabindex="-1" autocomplete="username" />
+                      <p class="volt-muted cd-settings_hint" data-i18n="console.settings.usernameLocked">已鎖定 · 註冊後不可重新命名</p>
+                    </div>
+                  </section>
+
+                  <section class="cd-settings_block" aria-labelledby="settingsPasswordTitle">
+                    <h3 id="settingsPasswordTitle" data-i18n="console.settings.passwordTitle">變更密碼</h3>
+                    <p class="volt-muted cd-settings_lead" data-i18n="console.settings.passwordLead">請輸入目前密碼與新密碼；新密碼至少 8 字元，並含字母與數字。</p>
+                    <form id="passwordForm" autocomplete="off" method="post">
+                      <div class="volt-field">
+                        <label for="setCurrentPassword" data-i18n="console.settings.currentPassword">目前密碼</label>
+                        <div class="cd-pass-wrap">
+                          <input class="volt-input" id="setCurrentPassword" type="password" required autocomplete="current-password" />
+                          <button class="volt-btn is-ghost cd-pass-eye" type="button" data-toggle-pass="setCurrentPassword" aria-pressed="false" data-i18n="console.settings.showPass">顯示</button>
+                        </div>
+                      </div>
+                      <div class="volt-field">
+                        <label for="setNewPassword" data-i18n="console.settings.newPassword">新密碼</label>
+                        <div class="cd-pass-wrap">
+                          <input class="volt-input" id="setNewPassword" type="password" required minlength="8" autocomplete="new-password" />
+                          <button class="volt-btn is-ghost cd-pass-eye" type="button" data-toggle-pass="setNewPassword" aria-pressed="false" data-i18n="console.settings.showPass">顯示</button>
+                        </div>
+                        <div class="cd-pass-strength is-weak" id="settingsPassStrength" aria-live="polite">
+                          <div class="cd-pass-strength_bars">
+                            <span data-strength-bar></span><span data-strength-bar></span><span data-strength-bar></span>
+                          </div>
+                          <span data-strength-label data-i18n="console.settings.strength.weak">弱</span>
+                        </div>
+                        <ul class="cd-pass-hints" id="settingsPassHints" aria-label="密碼需求">
+                          <li data-hint="len" data-i18n="console.settings.hint.len">至少 8 字元</li>
+                          <li data-hint="lower" data-i18n="console.settings.hint.lower">小寫字母</li>
+                          <li data-hint="upper" data-i18n="console.settings.hint.upper">大寫字母</li>
+                          <li data-hint="digit" data-i18n="console.settings.hint.digit">數字</li>
+                          <li data-hint="symbol" data-i18n="console.settings.hint.symbol">符號（建議）</li>
+                        </ul>
+                      </div>
+                      <div class="volt-field">
+                        <label for="setConfirmPassword" data-i18n="console.settings.confirmPassword">確認新密碼</label>
+                        <div class="cd-pass-wrap">
+                          <input class="volt-input" id="setConfirmPassword" type="password" required minlength="8" autocomplete="new-password" />
+                          <button class="volt-btn is-ghost cd-pass-eye" type="button" data-toggle-pass="setConfirmPassword" aria-pressed="false" data-i18n="console.settings.showPass">顯示</button>
+                        </div>
+                        <p class="volt-muted cd-settings_hint" id="settingsPassMatch" hidden></p>
+                      </div>
+                      <div class="volt-actions">
+                        <button class="volt-btn" type="submit" id="passwordSubmitBtn" data-i18n="console.settings.updatePassword">更新密碼</button>
+                      </div>
+                    </form>
+                  </section>
+
+                  <section class="cd-settings_block" id="emailPrefsSection" hidden aria-labelledby="emailPrefsTitle">
+                    <h3 id="emailPrefsTitle">郵件通知偏好</h3>
+                    <p class="volt-muted cd-settings_lead">可隨時調整通知類型；驗證碼與安全通知不受影響。</p>
+                    <form id="emailPrefsForm">
+                      <label class="cd-pref-row"><span>工單回覆通知</span><input type="checkbox" id="prefTicketReply" checked /></label>
+                      <label class="cd-pref-row"><span>餘額過低提醒</span><input type="checkbox" id="prefLowBalance" checked /></label>
+                      <label class="cd-pref-row"><span>更新日誌與新模型通知</span><input type="checkbox" id="prefChangelog" checked /></label>
+                      <label class="cd-pref-row"><span>活動與回歸禮遇通知</span><input type="checkbox" id="prefMarketing" checked /></label>
+                      <div class="volt-actions" style="margin-top:12px">
+                        <button class="cd-c-btn cd-c-btn--primary" type="submit" id="emailPrefsSaveBtn">儲存偏好</button>
+                      </div>
+                      <p class="cd-ck-status" id="emailPrefsStatus" role="status" hidden></p>
+                    </form>
+                  </section>
+
+                  <section class="cd-settings_block cd-settings_block--danger" aria-labelledby="settingsDangerTitle">
+                    <h3 id="settingsDangerTitle" data-i18n="console.settings.dangerTitle">危險操作</h3>
+                    <p class="volt-muted cd-settings_lead" data-i18n="console.settings.dangerLead">伺服器端尚不支援不可逆刪除帳號。以下僅清除本瀏覽器工作階段。</p>
+                    <div class="volt-actions">
+                      <button class="volt-btn is-ghost" type="button" id="deleteAccountBtn" data-i18n="console.settings.clearSession">登出並清除本機工作階段</button>
+                    </div>
+                  </section>
+                </div>
+              </section>
+            </main>
+
+            <footer class="cd-v7-footer">
+              <nav aria-label="Footer">
+                <a href="/">首頁</a>
+                <a href="/pricing/">定價</a>
+                <a href="/status/">狀態</a>
+                <a href="/docs/">文件</a>
+                <a href="/changelog/">更新日誌</a>
+                <a href="/console/#community">討論區</a>
+              </nav>
+              <a href="mailto:CacheDeep@outlook.com" class="cd-mono-num">CacheDeep@outlook.com</a>
+            </footer>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="communityGuestView" hidden>
+      <div class="cd-cm-guest-wrap">
+        <div id="communityGuestMount"></div>
+      </div>
+    </div>
+
+    <!-- Email change modal -->
+    <div class="cd-entry-modal" id="emailChangeModal" hidden role="dialog" aria-modal="true" aria-labelledby="emailChangeTitle">
+      <div class="cd-entry-modal_card cd-email-change">
+        <h2 id="emailChangeTitle" data-i18n="console.settings.changeEmail">更換 Email</h2>
+        <p class="volt-muted" id="emailChangeLead" data-i18n="console.ui.emailLead">驗證碼將寄送至新 Email。確認後才會更新帳號。</p>
+        <form id="emailChangeRequestForm" method="post">
+          <div class="volt-field">
+            <label for="emailChangeNew" data-i18n="console.ui.newEmail">新 Email</label>
+            <input class="volt-input" id="emailChangeNew" type="email" required autocomplete="email" />
+          </div>
+          <div class="volt-actions">
+            <button class="volt-btn" type="submit" id="emailChangeSendBtn" data-i18n="console.ui.sendCode">寄送驗證碼</button>
+            <button class="volt-btn is-ghost" type="button" id="emailChangeCancelBtn" data-i18n="console.ui.cancel">取消</button>
+          </div>
+        </form>
+        <form id="emailChangeConfirmForm" hidden method="post">
+          <div class="volt-field">
+            <label for="emailChangeCode" data-i18n="auth.ui.code">驗證碼</label>
+            <input class="volt-input" id="emailChangeCode" type="text" inputmode="text" autocomplete="one-time-code" maxlength="8" pattern="[A-Za-z0-9]{6}" required placeholder="6 位英數" />
+          </div>
+          <p class="volt-muted" id="emailChangeSentTo" hidden></p>
+          <p class="volt-muted" id="emailChangeMockHint" hidden></p>
+          <div class="volt-actions">
+            <button class="volt-btn" type="submit" id="emailChangeConfirmBtn" data-i18n="console.ui.confirmEmail">確認更換</button>
+            <button class="volt-btn is-ghost" type="button" id="emailChangeResendBtn">重新寄送</button>
+            <button class="volt-btn is-ghost" type="button" id="emailChangeBackBtn" data-i18n="console.ui.back">返回</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- OPCPay Alipay QR / purchase entry modal -->
+    <div class="cd-pay-modal" id="payModal" hidden role="dialog" aria-modal="true" aria-labelledby="payModalTitle">
+      <div class="cd-pay-modal_card">
+        <header class="cd-pay-modal_head">
+          <h2 id="payModalTitle" data-i18n="rt.pay.modal.title">支付寶付款</h2>
+          <button class="volt-btn is-ghost cd-pay-modal_close" type="button" id="payModalClose" aria-label="關閉" data-i18n="rt.pay.modal.close">關閉</button>
+        </header>
+        <p class="volt-muted" id="payModalSummary">請掃碼完成付款。</p>
+        <div class="cd-pay-modal_qr" id="payModalQrWrap">
+          <img id="payModalQrImg" alt="支付寶付款二維碼" width="220" height="220" hidden />
+          <iframe id="payModalQrFrame" title="支付寶付款頁" hidden></iframe>
+          <div class="cd-pay-modal_qr-fallback" id="payModalQrFallback" hidden>
+            <p class="volt-muted" data-i18n="rt.pay.modal.fallback">無法嵌入二維碼時，請用下方按鈕開啟付款頁。</p>
+          </div>
+        </div>
+        <p class="volt-muted cd-pay-modal_hint" data-i18n="rt.pay.modal.hint">付款完成後留在本頁；系統會自動確認入帳。回到本頁本身不代表已付款。</p>
+        <div class="volt-actions cd-pay-modal_actions">
+          <a class="volt-btn" id="payModalOpenApp" href="#" rel="noopener" data-i18n="rt.pay.modal.openApp">在支付寶打開</a>
+          <button class="volt-btn is-ghost" type="button" id="payModalOpenHttps" data-i18n="rt.pay.modal.openPage">開啟付款頁</button>
+          <button class="volt-btn is-ghost" type="button" id="payModalCopy" data-i18n="rt.pay.modal.copy">複製連結</button>
+        </div>
+        <p class="volt-muted cd-paywall_status" id="payModalStatus" hidden></p>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        document.documentElement.removeAttribute('hidden');
+        ['consoleHitFreeBadge', 'consoleHitFreeBadgeGuest'].forEach(function (id) {
+          var el = document.getElementById(id);
+          if (el) { el.hidden = false; el.removeAttribute('aria-hidden'); }
+        });
+      })();
+    </script>
+  </body>
+</html>

@@ -3856,9 +3856,7 @@ function renderCredits(user, { hydrate = true } = {}) {
     }, { quiet: true });
     const fresh = userRecord(ensureSeed(load()));
     if (!fresh || document.getElementById("appView")?.hidden) return;
-    if (bindCard) {
-      bindCard.hidden = inviteBoundDismissed || paidCumulativeFromOrders(fresh.orders) > 0;
-    }
+    syncInviteBindCard();
     if (ordersTableSignature(fresh.orders) === before) return;
     paintOrdersBody(fresh.orders);
   });

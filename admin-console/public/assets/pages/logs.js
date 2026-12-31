@@ -1,5 +1,5 @@
-import { RANGES, btn, can, card, compact, copy, dec, dialog, download, formDialog, h, int, kpi, kv, latencyClass, listView, mount, qs, search, select, table, time, timeSec, toLocalInput, toneClass } from "../ui.js?v=eco-log-01";
-import { LOG_TYPE, customerLink, logPill, mono, routePill, sub } from "./shared.js?v=eco-log-01";
+import { RANGES, btn, can, card, compact, copy, dec, dialog, download, formDialog, h, int, kpi, kv, latencyClass, listView, mount, qs, search, select, table, time, timeSec, toLocalInput, toneClass } from "../ui.js";
+import { LOG_TYPE, customerLink, logPill, mono, routePill, sub } from "./shared.js";
 
 const chName = (l, channels = []) => {
   if (!l.channel) return "—";

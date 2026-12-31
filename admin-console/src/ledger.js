@@ -345,7 +345,7 @@ export function openLedger(cfg, store = null) {
         createdAt: l.created_at,
       };
     });
-    annotateEcoLogs(items, { ledger: api, store, routeMixDir: cfg.routeMixDir, start: filter.start, end: filter.end });
+    annotateEcoLogs(items, { ledger: api, store, routeMixDir: cfg.routeMixDir, start: filter.start ?? 0, end: filter.end ?? 4e9 });
     return { total, items };
   }
 

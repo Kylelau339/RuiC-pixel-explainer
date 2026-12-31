@@ -1,6 +1,6 @@
 import { act, ago, api, banner, bar, btn, can, card, chart, confirmBox, confirmRun, dec, dialog, formDialog, h, int, kv, live, latencyClass, pct, pill, seg, signed, tabView, table, toast, toggle, toneClass, usd } from "../ui.js";
 import { routingUnsupported } from "./routing.js";
-import { logsHref } from "./logs.js?v=eco-log-01";
+import { logsHref } from "./logs.js";
 import { STATUS, channelPill, costGrid, modelPill, mono, priceGrid, sub, uptimeText } from "./shared.js";
 
 const POOL = { text_simple: "簡單文字", text_full: "完整文字", vision: "圖片", model: "獨立模型", kimi: "Kimi", unknown: "未知" };

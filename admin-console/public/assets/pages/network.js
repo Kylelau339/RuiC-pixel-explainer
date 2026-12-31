@@ -1,5 +1,5 @@
 import { act, ago, api, banner, bar, btn, can, card, changed, chart, confirmRun, dec, empty, formDialog, h, hm, int, kpi, kv, latencyClass, pct, pill, seg, tabView, table, time, toast } from "../ui.js";
-import { logsHref } from "./logs.js?v=eco-log-01";
+import { logsHref } from "./logs.js";
 import { CHANNEL, STATUS, levelPill, serviceList, statusHero, uptimeBars, uptimeText } from "./shared.js";
 
 const sec = (v) => (v == null ? "—" : pill(`${dec(v, 1)} 秒`, latencyClass(v)));

@@ -34,13 +34,15 @@ function dayStamp(sec) {
   return new Date(sec * 1000).toISOString().slice(0, 10);
 }
 
-function loadRoutes(dir, start, end) {
+function loadRoutes(dir, start, end, pad) {
   const rows = [];
   if (!dir) return rows;
   let names = [];
   try { names = fs.readdirSync(dir).filter((f) => /^routes-\d{4}-\d{2}-\d{2}\.jsonl$/.test(f)); } catch { return rows; }
-  const fromDay = dayStamp(Math.max(0, start - 180));
-  const toDay = dayStamp(end + 180);
+  const from = start - pad;
+  const to = end + pad;
+  const fromDay = dayStamp(Math.max(0, from));
+  const toDay = dayStamp(to);
   for (const name of names) {
     const day = name.slice(7, 17);
     if (day < fromDay || day > toDay) continue;
@@ -51,7 +53,7 @@ function loadRoutes(dir, start, end) {
       let r;
       try { r = JSON.parse(line); } catch { continue; }
       const t = Date.parse(r.ts || "") / 1000;
-      if (!Number.isFinite(t) || t < start - 180 || t >= end + 180) continue;
+      if (!Number.isFinite(t) || t < from || t >= to) continue;
       const client = String(r.client_model || "");
       const pool = String(r.pool || "");
       if (!(client.startsWith("deepseek") || DEEPSEEK_POOLS.has(pool))) continue;
@@ -126,35 +128,55 @@ function creditOf(row, pool) {
  * Label DeepSeek consume rows with Eco use and plan-credit savings.
  * Does not write the ledger. Unmarked rows stay unknown unless the routing join is unique.
  */
+function bound(value) {
+  if (value == null || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function ecoUpstream(id) {
+  const s = String(id || "");
+  return s === ECO_MODEL || s.startsWith(`${ECO_MODEL}-`);
+}
+
 export function annotateEcoLogs(items, { ledger, store, routeMixDir, start, end }) {
   const deep = items.filter((row) => row.type === 2 && isDeepSeekLog(row));
   if (!deep.length) return items;
 
   const keys = new Map(ledger.all("SELECT id, key FROM tokens").map((t) => [t.id, t.key]));
-  const windowStart = Math.min(start || Infinity, ...deep.map((r) => Number(r.createdAt) || Infinity));
-  const windowEnd = Math.max(end || 0, ...deep.map((r) => Number(r.createdAt) || 0));
-  const routes = loadRoutes(routeMixDir, windowStart, windowEnd);
+  const pageTimes = deep.map((r) => Number(r.createdAt)).filter((t) => Number.isFinite(t));
+  // range=all passes start 0. Treat only a missing bound as absent.
+  const givenStart = bound(start);
+  const givenEnd = bound(end);
+  const windowStart = givenStart != null ? givenStart : Math.min(...pageTimes);
+  const windowEnd = givenEnd != null ? givenEnd : Math.max(...pageTimes) + 1;
+  // A stream can match a route use_time seconds before it finishes. Pad by the
+  // longest DeepSeek consume so that row still claims the route.
+  const longest = ledger.one(
+    `SELECT MAX(use_time) AS m FROM logs WHERE type = 2 AND (model_name = ? OR model_name LIKE ?)`,
+    PUBLIC_MODEL, `${PUBLIC_MODEL}-%`,
+  );
+  const pad = Math.max(SLACK_SEC + 2, (Number(longest?.m) || 0) + SLACK_SEC + 2);
+  const routes = loadRoutes(routeMixDir, windowStart, windowEnd, pad);
 
   const universe = ledger.all(
     `SELECT id, created_at, token_id, use_time, model_name, prompt_tokens, completion_tokens, other
      FROM logs WHERE type = 2 AND created_at >= ? AND created_at < ?
        AND (model_name = ? OR model_name LIKE ?)`,
-    windowStart - 30, windowEnd + 30, PUBLIC_MODEL, `${PUBLIC_MODEL}-%`,
+    windowStart - pad, windowEnd + pad, PUBLIC_MODEL, `${PUBLIC_MODEL}-%`,
   );
 
-  const unmarked = [];
+  // Marked rows keep their own label, but they still claim a unique route so an
+  // unmarked neighbor cannot inherit it.
+  const candidates = [];
   for (const l of universe) {
-    const o = (() => { try { return JSON.parse(l.other || "{}"); } catch { return {}; } })();
-    const asked = o.admin_info?.cd_requested_model || o.response_model?.requested_model || "";
-    const up = o.admin_info?.cd_upstream_model || o.upstream_model_name || o.response_model?.upstream_model || "";
-    if (asked || up) continue;
     const fp = routeAuthFp(keys.get(l.token_id));
     if (!fp) continue;
     const created = Number(l.created_at) || 0;
-    const use = Number(l.use_time) || 0;
-    unmarked.push({ id: l.id, fp, t0: created - use - SLACK_SEC, t1: created + SLACK_SEC });
+    const useTime = Number(l.use_time) || 0;
+    candidates.push({ id: l.id, fp, t0: created - useTime - SLACK_SEC, t1: created + SLACK_SEC });
   }
-  const joins = forcedJoins(unmarked, routes);
+  const joins = forcedJoins(candidates, routes);
   const pool = poolOf(store);
 
   for (const row of items) {
@@ -167,10 +189,12 @@ export function annotateEcoLogs(items, { ledger, store, routeMixDir, start, end 
     let source = use ? "marker" : "";
     if (!use) {
       const hit = joins.get(row.id);
-      if (hit != null) {
-        use = routes[hit].upstream === ECO_MODEL || String(routes[hit].upstream).startsWith(`${ECO_MODEL}-`) ? "eco" : "full";
+      const upstream = hit != null ? String(routes[hit].upstream || "") : "";
+      if (hit != null && upstream) {
+        use = ecoUpstream(upstream) ? "eco" : "full";
         source = "route";
-        if (use === "full" && !row.upstreamModel) row.upstreamModel = UPSTREAM_1214;
+        // Record the routing model. Do not substitute 1214 when the route did not name it.
+        if (use === "full" && !row.upstreamModel && !ecoUpstream(upstream)) row.upstreamModel = upstream;
       } else {
         use = "unknown";
         source = "";

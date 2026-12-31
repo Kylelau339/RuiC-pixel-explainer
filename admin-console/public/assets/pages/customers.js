@@ -1,5 +1,5 @@
 import { act, ago, api, banner, btn, can, card, chart, compact, confirmBox, confirmRun, copy, dec, deep, dialog, errorBox, formDialog, h, int, kpi, kv, listView, mini, mount, pct, pill, search, seg, select, signed, skeleton, tabView, table, tabs, time, toLocalInput, toast, usd } from "../ui.js";
-import { compactLogCols, logDrawer, logsHref } from "./logs.js?v=eco-log-01";
+import { compactLogCols, logDrawer, logsHref } from "./logs.js";
 import { orderCols, orderDrawer } from "./orders.js";
 import { customerLink, modelFinanceTable, otherFaces, railName, sub } from "./shared.js";
 import { tokenCols, tokenDrawer, tokenForm } from "./tokens.js";

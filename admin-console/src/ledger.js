@@ -4,6 +4,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { cloneSource, ECO_MODEL, KIMI_ECO, KIMI_PUBLIC, LOCKED, PUBLIC_MODEL, QUOTA_PER_DEEP, isInternalModel, routeOf } from "./config.js";
+import { annotateEcoLogs } from "./log-eco.js";
 import { createRouteMix, createUsageIndex } from "./usage.js";
 import { HttpError, iso, num, parseJson, readJsonFile, redact, ttlCache, userIdOf } from "./util.js";
 
@@ -341,8 +342,12 @@ export function openLedger(cfg, store = null) {
         statusCode: o.status_code || null,
         errorCode: o.error_code || "",
         ratios: l.type === 2 ? { model: o.model_ratio, completion: o.completion_ratio, cache: o.cache_ratio, group: o.group_ratio } : null,
+        createdAt: l.created_at,
       };
     });
+    // Pass the caller's range through. An omitted range means the rows on this
+    // response, not all history. range=all still supplies start 0.
+    annotateEcoLogs(items, { ledger: api, store, routeMixDir: cfg.routeMixDir, start: filter.start, end: filter.end });
     return { total, items };
   }
 

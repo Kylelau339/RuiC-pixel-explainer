@@ -198,7 +198,13 @@ cachedeep.com, www.cachedeep.com {
 	}
 	handle @stampedAsset {
 		root * /srv
-		header Cache-Control "public, max-age=31536000, immutable"
+		# Query stamps are cache-busting hints, not unique file versions: origin still
+		# serves the current body for every ?v=. Keep a longer cache than 5 minutes,
+		# but allow revalidation and do not cache misses.
+		header Cache-Control "no-store"
+		header Cache-Control "public, max-age=86400, must-revalidate" {
+			match status 2xx
+		}
 		file_server
 	}
 

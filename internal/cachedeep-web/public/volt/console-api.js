@@ -784,9 +784,11 @@ export async function listTokens({ page = 0, pageSize = 50 } = {}) {
 }
 
 /**
- * @param {{ name: string, remain_quota?: number, unlimited_quota?: boolean, expired_time?: number }} body
+ * @param {{ name: string, remain_quota?: number, unlimited_quota?: boolean, expired_time?: number, model_limits_enabled?: boolean, model_limits?: string }} body
  */
 export async function createToken(body) {
+  const modelLimits = String(body.model_limits || "").trim();
+  const limitsEnabled = Boolean(body.model_limits_enabled && modelLimits);
   const data = await apiFetch("/api/token/", {
     method: "POST",
     body: {
@@ -794,7 +796,8 @@ export async function createToken(body) {
       remain_quota: body.remain_quota ?? usdToQuota(20),
       unlimited_quota: body.unlimited_quota ?? false,
       expired_time: body.expired_time ?? -1,
-      model_limits_enabled: false,
+      model_limits_enabled: limitsEnabled,
+      ...(limitsEnabled ? { model_limits: modelLimits } : {}),
     },
   });
   return data;
@@ -1182,18 +1185,36 @@ export function mapSelfToConsoleUser(self, tokenItems = [], usageRows = [], dail
       latencyN += 1;
     }
   });
-  const keys = (tokenItems || []).map((t) => ({
-    id: String(t.id),
-    name: t.name || "key",
-    token: t.key ? (String(t.key).startsWith("sk-") ? t.key : `sk-${t.key}`) : "",
-    status: ({ 1: "active", 2: "disabled", 3: "expired", 4: "exhausted" })[Number(t.status)] || "disabled",
-    createdAt: (t.created_time || t.created_at || 0) * (String(t.created_time || "").length > 10 ? 1 : 1000) || Date.now(),
-    quotaUsd: t.unlimited_quota ? 0 : quotaToUsd(t.remain_quota),
-    /** Lifetime spend on this key (Deep via fmtMoney); from New API token.used_quota. */
-    usedUsd: quotaToUsd(t.used_quota),
-    unlimited: Boolean(t.unlimited_quota),
-    raw: t,
-  }));
+  const keys = (tokenItems || []).map((t) => {
+    const unlimited = Boolean(t.unlimited_quota);
+    const remainUsd = unlimited ? 0 : Math.max(0, quotaToUsd(t.remain_quota));
+    const usedUsd = Math.max(0, quotaToUsd(t.used_quota));
+    const totalCapUsd = unlimited ? 0 : Math.max(0, remainUsd + usedUsd);
+    const rawExp = Number(t.expired_time);
+    const rawAcc = Number(t.accessed_time);
+    const rawCre = Number(t.created_time || t.created_at || 0);
+    const toMs = (v) => (Number.isFinite(v) && v > 0 ? v * (String(Math.trunc(v)).length > 10 ? 1 : 1000) : null);
+    return {
+      id: String(t.id),
+      name: t.name || "key",
+      token: t.key ? (String(t.key).startsWith("sk-") ? t.key : `sk-${t.key}`) : "",
+      status: ({ 1: "active", 2: "disabled", 3: "expired", 4: "exhausted" })[Number(t.status)] || "disabled",
+      createdAt: toMs(rawCre) || Date.now(),
+      expiredAt: toMs(rawExp),
+      accessedAt: toMs(rawAcc),
+      /** Remaining quota in USD (New API remain_quota); kept as quotaUsd for backwards compat. */
+      quotaUsd: remainUsd,
+      remainUsd,
+      /** Lifetime spend on this key (USD; Deep via formatDeep); from New API token.used_quota. */
+      usedUsd,
+      /** Reconstructed cap = remain + used when limited. */
+      totalCapUsd,
+      unlimited,
+      modelLimitsEnabled: Boolean(t.model_limits_enabled && String(t.model_limits || "").trim()),
+      modelLimits: String(t.model_limits || "").trim(),
+      raw: t,
+    };
+  });
   return {
     id: self.id,
     email: self.email || "",

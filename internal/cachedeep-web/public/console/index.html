@@ -41,6 +41,7 @@
     <link rel="stylesheet" href="/volt/console-account-motion.css?v=invite-rd-01" />
     <link rel="stylesheet" href="/volt/console-invite.css?v=inv-v2-01" />
     <link rel="stylesheet" href="/volt/console-usage.css?v=usg-v2-03" />
+    <link rel="stylesheet" href="/volt/console-keys.css?v=keys-v2-02" />
     <script>
       try {
         document.documentElement.removeAttribute("hidden");
@@ -54,7 +55,7 @@
     <script type="module" src="/volt/overlay.js?v=v7-18"></script>
     <script type="module" src="/volt/inbox-badge.js?v=no-lna-01"></script>
     <script type="module" src="/volt/copy-blocks.js?v=api141-02"></script>
-    <script type="module" src="/volt/console-app.js?v=v7-31"></script>
+    <script type="module" src="/volt/console-app.js?v=v7-33"></script>
     <script type="module" src="/volt/console-motion-controls.js?v=ctl-motion-01"></script>
     <script type="module" src="/volt/console-motion-usage.js?v=mu-04"></script>
   </head>
@@ -615,60 +616,7 @@
 
               <!-- 3. API Keys (#tokens) -->
               <section class="cd-panel cd-keys" data-console-panel="tokens" hidden>
-                <div class="cd-c-panel-head">
-                  <div>
-                    <p class="cd-c-kicker" data-i18n="console.kicker.tokens">金鑰管理</p>
-                    <h2 data-i18n="console.tokensTitle">API 金鑰</h2>
-                  </div>
-                </div>
-                <p class="cd-muted cd-keys_lead" data-i18n="console.keys.lead" data-i18n-mode="html">為 <code>deepseek-v4.1-flash</code> 與 <code>kimi-k3.2-flash</code> 建立金鑰；額度以 Deep 計，可為每枚金鑰設定總額度。</p>
-
-                <div class="cd-keys_layout">
-                  <form id="keyForm" class="cd-key-form cd-keys_composer cd-c-card" method="post">
-                    <header class="cd-keys_composer-head">
-                      <h3 id="keyFormTitle" data-i18n="console.keys.createTitle">建立金鑰</h3>
-                      <p class="volt-muted" data-i18n="console.keys.createHint">名稱僅供辨識；金鑰明文只顯示一次，請妥善保存。</p>
-                    </header>
-                    <div class="cd-keys_composer-grid">
-                      <div class="volt-field">
-                        <label for="keyName" data-i18n="console.keyName">名稱</label>
-                        <input class="volt-input" id="keyName" placeholder="prod-main" required autocomplete="off" />
-                      </div>
-                      <div class="cd-keys_limits">
-                        <div class="cd-limit-field" data-limit="quota">
-                          <div class="cd-limit-field_head">
-                            <label data-i18n="console.keyQuota">總額度</label>
-                            <div class="cd-toggle" role="group" aria-label="總額度模式" data-i18n="console.keys.quotaModeAria" data-i18n-mode="aria-label">
-                              <button type="button" class="cd-toggle_opt" data-limit-mode="quota" data-mode="unlimited" aria-pressed="false" data-i18n="console.limit.unlimited">不限</button>
-                              <button type="button" class="cd-toggle_opt is-active" data-limit-mode="quota" data-mode="custom" aria-pressed="true" data-i18n="console.limit.custom">自訂</button>
-                            </div>
-                          </div>
-                          <div class="cd-limit-field_amount" data-limit-amount="quota">
-                            <input class="volt-input" id="keyQuota" type="number" min="0.01" step="any" value="500" inputmode="decimal" />
-                            <span class="volt-muted">Deep</span>
-                          </div>
-                        </div>
-                      </div>
-                      <div class="volt-actions cd-keys_composer-actions">
-                        <button class="volt-btn" type="submit" id="keyFormSubmit" data-i18n="console.createToken">建立令牌</button>
-                        <button class="volt-btn is-ghost" type="button" id="keyFormCancel" hidden data-i18n="console.cancelEdit">取消編輯</button>
-                      </div>
-                    </div>
-                    <input type="hidden" id="keyEditId" value="" />
-                  </form>
-
-                  <div class="cd-keys_shelf">
-                    <div class="cd-keys_empty cd-c-card" id="keyEmpty">
-                      <h3 data-i18n="console.keys.emptyTitle">建立第一枚金鑰</h3>
-                      <p class="volt-muted" data-i18n="console.keys.emptyBody" data-i18n-mode="html">尚無 API 金鑰。填寫上方表單後即可呼叫 <code>deepseek-v4.1-flash</code> 與 <code>kimi-k3.2-flash</code>。</p>
-                      <button class="volt-btn" type="button" id="keyEmptyCta" data-i18n="console.keys.emptyCta">開始建立</button>
-                    </div>
-                    <div class="cd-keys_shelf-head" id="keyListHead" hidden>
-                      <h3 data-i18n="console.keys.listTitle">已建立的金鑰</h3>
-                    </div>
-                    <div id="keyList" class="cd-stagger-list cd-keys_list"></div>
-                  </div>
-                </div>
+                <div id="keysWorkbenchMount"></div>
               </section>
 
               <!-- 4. Usage & Cost Proof (#usage) — includes Activity Heatmap -->

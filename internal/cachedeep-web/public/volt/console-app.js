@@ -48,17 +48,14 @@ import {
   renderOverviewInviteCard,
   createInvitePageController,
 } from "./console-invite.js?v=inv-v2-01";
-import {
-  mountSavingsProofCard,
-  mountRecentCallsCard,
-  mountUsageWorkbench,
-} from "./console-usage.js?v=usg-v2-02";
+import { mountUsageWorkbench, mountSavingsProofCard, mountRecentCallsCard } from "./console-usage.js?v=usg-v2-02";
 import {
   mountCheckinHeaderPill,
   mountCheckinStrip,
 } from "./console-checkin.js?v=acct-motion-01";
 import { mountSupportPanel } from "./console-support.js?v=v7-sup-merge-01";
 import { mountCommunityPanel } from "./console-community.js?v=cm-10";
+import { mountKeysWorkbench } from "./console-keys.js?v=keys-v2-02";
 import { pickPassResumeKey } from "./pass-resume.js?v=passes-01";
 import {
   clockOffset,
@@ -129,7 +126,7 @@ import {
   KIMI_MODEL,
   PUBLIC_MODELS,
   publicFacingModelName,
-} from "./console-api.js?v=passes-01";
+} from "./console-api.js?v=keys-v2-01";
 import { formatDeep, usdToDeep, deepToUsd } from "./currency.js?v=deep-01";
 import { t, getLang, onLangChange } from "./i18n.js?v=v7-23";
 import { stripeChargeHkd, stripeChargeCny, STRIPE_FEE_DEFAULTS } from "./finance-constants.js?v=v7-11";
@@ -143,7 +140,6 @@ let liveRefreshTab = "";
 let loginInFlight = false;
 let signupInFlight = false;
 let verifyInFlight = false;
-let keyCreateInFlight = false;
 let quickKeyInFlight = false;
 /** Last usage-log fetch error (null when ok / no session). */
 let usageFetchError = null;
@@ -195,6 +191,7 @@ let recentCallsCtrl = null;
 let usageWorkbenchCtrl = null;
 let supportCtrl = null;
 let communityCtrl = null;
+let keysCtrl = null;
 let communityGuestCtrl = null;
 let guestCommunityForceAuth = false;
 let v7ChromeWired = false;
@@ -227,6 +224,7 @@ function teardownV6Modules() {
   try { checkinStripCtrl?.destroy?.(); } catch { /* ignore */ }
   try { supportCtrl?.destroy?.(); } catch { /* ignore */ }
   try { communityCtrl?.destroy?.(); } catch { /* ignore */ }
+  try { keysCtrl?.destroy?.(); } catch { /* ignore */ }
   checkinPillCtrl = null;
   checkinStripCtrl = null;
   savingsProofCtrl = null;
@@ -234,6 +232,7 @@ function teardownV6Modules() {
   usageWorkbenchCtrl = null;
   supportCtrl = null;
   communityCtrl = null;
+  keysCtrl = null;
   mountedForUserId = null;
   emailPrefsLoadedFor = null;
   lastRevealedQuickKey = "";
@@ -314,6 +313,30 @@ function ensureV6ModulesMounted(user) {
     communityCtrl = mountCommunityPanel(communityEl, {
       signedIn: true,
       onNeedLogin: () => {},
+    });
+  }
+  const keysEl = document.getElementById("keysWorkbenchMount");
+  if (keysEl) {
+    keysCtrl = mountKeysWorkbench(keysEl, {
+      getLang,
+      getKeys: () => userRecord(ensureSeed(load()))?.keys || [],
+      refresh: async () => {
+        await refreshFromApi();
+        render();
+      },
+      requireVerified: () => {
+        const u = userRecord(ensureSeed(load()));
+        return Boolean(u && requireVerified(u));
+      },
+      flash,
+      createTokenWithKey,
+      updateToken,
+      deleteToken,
+      setTokenStatus,
+      revealTokenKey,
+      usdToQuota,
+      deepToUsd,
+      usdToDeep,
     });
   }
 }
@@ -607,13 +630,7 @@ async function refreshFromApi() {
     if (!mapped.inviteCode) {
       mapped.inviteCode = await ensureAffCode("");
     }
-    // Preserve any one-shot revealed keys from this browser session
-    const prevKeys = state.liveUser?.keys || [];
-    mapped.keys = mapped.keys.map((k) => {
-      const prev = prevKeys.find((p) => String(p.id) === String(k.id));
-      if (prev?.token && !prev.token.includes("*")) return { ...k, token: prev.token };
-      return k;
-    });
+    // Never persist plaintext revealed keys into localStorage across refreshes.
     // Preserve freeCards across New API refresh until sidecar merge fills them
     mapped.freeCards = Array.isArray(state.liveUser?.freeCards)
       ? state.liveUser.freeCards
@@ -1959,146 +1976,7 @@ Model ID: ${quickModel}
   setQuickView(quickView);
 }
 
-function keysListSignature(keys) {
-  return (keys || [])
-    .map((k) =>
-      [
-        k.id,
-        k.name,
-        k.status,
-        k.token,
-        k.quotaUsd,
-        k.usedUsd ?? 0,
-      ].join(":")
-    )
-    .join("|");
-}
-
-function renderTokens(user, { stagger = false } = {}) {
-  const keyList = document.getElementById("keyList");
-  const keyEmpty = document.getElementById("keyEmpty");
-  const keyListHead = document.getElementById("keyListHead");
-  if (!keyList) return;
-  const keys = (user.keys || []).filter((k) => k.status !== "deleted");
-  const sig = `${getLang()}|${keysListSignature(keys)}`;
-  if (!keys.length) {
-    if (keyEmpty) keyEmpty.hidden = false;
-    if (keyListHead) keyListHead.hidden = true;
-    keyList.hidden = true;
-    keyList.innerHTML = "";
-    keyList.dataset.keysSig = "";
-    keyList.classList.remove("is-enter");
-    return;
-  }
-  if (keyEmpty) keyEmpty.hidden = true;
-  if (keyListHead) keyListHead.hidden = false;
-  keyList.hidden = false;
-  // Avoid wiping cards (and restarting opacity:0 stagger) when nothing changed.
-  if (keyList.dataset.keysSig === sig && keyList.children.length === keys.length) {
-    return;
-  }
-  const firstPaint = !keyList.dataset.keysSig;
-  keyList.dataset.keysSig = sig;
-  keyList.classList.toggle("is-enter", Boolean(stagger && firstPaint));
-  keyList.innerHTML = "";
-  keys.forEach((k) => {
-    const row = document.createElement("article");
-    const inactive = k.status !== "active";
-    row.className = `token-row token-row--full${inactive ? " is-inactive" : ""}`;
-    const usedUsd = Number(k.usedUsd ?? 0);
-    const hasCap = k.unlimited === false && Number(k.quotaUsd) > 0;
-    const pct = hasCap ? Math.min(100, Math.round((usedUsd / Number(k.quotaUsd)) * 100)) : 0;
-    const quotaText = k.unlimited === false ? fmtMoney(Number(k.quotaUsd) || 0) : limitLabel(k.quotaUsd);
-    const statusKey = ["active", "disabled", "expired", "exhausted"].includes(k.status) ? k.status : "disabled";
-    // DOM order: identity → secret/copy → quota → manage actions.
-    row.innerHTML = `
-      <div class="token-head">
-        <strong class="token-name">${escapeHtml(k.name)}</strong>
-        <span class="token-status token-status--${statusKey}">${t(`rt.token.status.${statusKey}`)}</span>
-      </div>
-      <div class="token-secret">
-        <code class="token-key" title="${escapeHtml(k.token)}">${maskKey(k.token)}</code>
-        <button class="volt-btn is-ghost" type="button" data-copy-key="${k.id}">${t("common.copy")}</button>
-      </div>
-      <div class="token-meta" aria-label="${t("rt.token.meta")}">
-        <div class="token-stat">
-          <span class="token-stat_label">${t("rt.token.quotaLabel")}</span>
-          <strong class="token-stat_val">${quotaText}</strong>
-        </div>
-        <div class="token-stat">
-          <span class="token-stat_label">${t("rt.token.usedLabel")}</span>
-          <strong class="token-stat_val">${fmtMoney(usedUsd)}</strong>
-        </div>
-        ${hasCap ? `<div class="token-meter${pct >= 80 ? " is-high" : ""}" title="${pct}%" aria-hidden="true"><i style="width:${pct}%"></i></div>` : ""}
-      </div>
-      <div class="token-actions">
-        <button class="volt-btn is-ghost" type="button" data-edit-key="${k.id}">${t("rt.token.edit")}</button>
-        <button class="volt-btn is-ghost" type="button" data-disable="${k.id}" ${inactive ? "disabled" : ""}>${t("rt.token.disable")}</button>
-        <button class="volt-btn is-ghost token-act-danger" type="button" data-delete-key="${k.id}">${t("rt.token.delete")}</button>
-      </div>`;
-    keyList.appendChild(row);
-  });
-  if (keyList.classList.contains("is-enter")) {
-    window.setTimeout(() => keyList.classList.remove("is-enter"), 700);
-  }
-}
-
-function setLimitMode(kind, mode) {
-  const field = document.querySelector(`[data-limit="${kind}"]`);
-  if (!field) return;
-  const unlimited = mode === "unlimited";
-  field.classList.toggle("is-unlimited", unlimited);
-  field.querySelectorAll(`[data-limit-mode="${kind}"]`).forEach((btn) => {
-    const on = btn.getAttribute("data-mode") === mode;
-    btn.classList.toggle("is-active", on);
-    btn.setAttribute("aria-pressed", on ? "true" : "false");
-  });
-  const input = document.getElementById("keyQuota");
-  if (input) {
-    input.disabled = unlimited;
-    if (unlimited) input.removeAttribute("required");
-    else input.setAttribute("required", "required");
-  }
-}
-
-function readLimitValue(kind) {
-  const field = document.querySelector(`[data-limit="${kind}"]`);
-  if (!field || field.classList.contains("is-unlimited")) return 0;
-  const input = document.getElementById("keyQuota");
-  const deep = Number(input?.value);
-  if (!(Number.isFinite(deep) && deep > 0)) return 0;
-  return deepToUsd(deep);
-}
-
-function resetKeyForm() {
-  document.getElementById("keyName").value = "";
-  // Default in Deep (1 Deep = 0.1 USD): 500 Deep = $50
-  document.getElementById("keyQuota").value = String(usdToDeep(50));
-  document.getElementById("keyEditId").value = "";
-  setLimitMode("quota", "custom");
-  const submit = document.getElementById("keyFormSubmit");
-  const cancel = document.getElementById("keyFormCancel");
-  const title = document.getElementById("keyFormTitle");
-  if (submit) submit.textContent = t("rt.token.create");
-  if (cancel) cancel.hidden = true;
-  if (title) title.textContent = t("console.keys.createTitle");
-}
-
-function fillKeyForm(key) {
-  document.getElementById("keyName").value = key.name || "";
-  document.getElementById("keyEditId").value = key.id;
-  const quota = Number(key.quotaUsd) || 0;
-  const unlimited = key.unlimited ?? !(quota > 0);
-  setLimitMode("quota", unlimited ? "unlimited" : "custom");
-  if (!unlimited) document.getElementById("keyQuota").value = quota > 0 ? String(usdToDeep(quota)) : "";
-  const submit = document.getElementById("keyFormSubmit");
-  const cancel = document.getElementById("keyFormCancel");
-  const title = document.getElementById("keyFormTitle");
-  if (submit) submit.textContent = t("rt.token.save");
-  if (cancel) cancel.hidden = false;
-  if (title) title.textContent = t("console.keys.editTitle");
-  document.getElementById("keyForm")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-}
+// Legacy renderTokens / keyForm helpers replaced by console-keys.js (keys-v2-01).
 
 function usageTableSignature(usage) {
   return (usage || [])
@@ -4336,7 +4214,7 @@ function render() {
   ensureV6ModulesMounted(user);
   renderDash(user);
   renderQuick(user);
-  renderTokens(user, { stagger: true });
+  keysCtrl?.update?.();
   renderUsage(user);
   renderCredits(user, { hydrate: true });
   renderInvite(user);
@@ -4390,8 +4268,8 @@ function paintLive() {
   void usageWorkbenchCtrl?.refresh?.();
   void savingsProofCtrl?.refresh?.();
   renderCredits(user, { hydrate: false });
-  // Soft-update keys meta without stagger when usage counters change.
-  renderTokens(user, { stagger: false });
+  // Soft-update keys workbench without disrupting open menus/dialogs.
+  keysCtrl?.update?.();
 }
 
 function withUser(mutator, { quiet = false } = {}) {
@@ -4800,91 +4678,7 @@ function bind() {
     render();
   });
 
-  document.querySelectorAll("[data-limit-mode]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      setLimitMode(btn.getAttribute("data-limit-mode"), btn.getAttribute("data-mode"));
-    });
-  });
-  document.getElementById("keyFormCancel")?.addEventListener("click", () => resetKeyForm());
-  setLimitMode("quota", "custom");
-
-  document.getElementById("keyForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const submitBtn = document.getElementById("keyFormSubmit");
-    if (submitBtn?.disabled || keyCreateInFlight) return;
-    const name = document.getElementById("keyName").value.trim() || "key";
-    const quotaUsd = readLimitValue("quota");
-    const editId = document.getElementById("keyEditId").value;
-    const quotaCustom = !document.querySelector('[data-limit="quota"]')?.classList.contains("is-unlimited");
-    if (quotaCustom && !(quotaUsd > 0)) {
-      flash(t("rt.flash.token.quota"));
-      return;
-    }
-    const state = ensureSeed(load());
-    const user = userRecord(state);
-    if (!user) return;
-    if (!requireVerified(user)) {
-      flash(t("rt.flash.email.verifyKeys"));
-      return;
-    }
-    keyCreateInFlight = true;
-    if (submitBtn) submitBtn.disabled = true;
-    try {
-      if (editId) {
-        const prev = (user.keys || []).find((k) => String(k.id) === String(editId));
-        const raw = prev?.raw || {};
-        const expiry = Number(raw.expired_time);
-        await updateToken({
-          model_limits_enabled: Boolean(raw.model_limits_enabled),
-          model_limits: raw.model_limits || "",
-          allow_ips: raw.allow_ips || "",
-          group: raw.group || "",
-          cross_group_retry: Boolean(raw.cross_group_retry),
-          id: Number(editId),
-          name,
-          remain_quota: quotaCustom ? usdToQuota(quotaUsd) : 0,
-          unlimited_quota: !quotaCustom,
-          expired_time: expiry > Date.now() / 1000 ? expiry : -1,
-        });
-        if (prev?.status === "expired" || prev?.status === "exhausted") await setTokenStatus(editId, 1);
-        flash(t("rt.flash.token.updated", { name }));
-      } else {
-        const created = await createTokenWithKey({
-          name,
-          remain_quota: quotaCustom ? usdToQuota(quotaUsd) : usdToQuota(20),
-          unlimited_quota: !quotaCustom,
-        });
-        if (created.key) {
-          await refreshFromApi();
-          const st2 = ensureSeed(load());
-          if (st2.liveUser) {
-            const row = (st2.liveUser.keys || []).find((k) => String(k.id) === String(created.id));
-            if (row) row.token = created.key;
-            save(st2);
-          }
-          flash(t("rt.flash.token.createdOnce", { name }));
-          navigator.clipboard?.writeText(created.key).catch(() => {});
-        } else {
-          flash(t("rt.flash.token.created", { name }));
-        }
-      }
-      await refreshFromApi();
-      resetKeyForm();
-      render();
-      setTab("tokens");
-    } catch (err) {
-      flash(t("rt.flash.token.fail", { err: err.message || "error" }));
-      try {
-        await refreshFromApi();
-        render();
-      } catch {
-        /* list may still show tokens created before a late failure */
-      }
-    } finally {
-      keyCreateInFlight = false;
-      if (submitBtn) submitBtn.disabled = false;
-    }
-  });
+  // Legacy keyForm / keyList replaced by mountKeysWorkbench (keys-v2-01).
 
   async function createQuickstartKey() {
     if (quickKeyInFlight) return;
@@ -4915,10 +4709,6 @@ function bind() {
       await refreshFromApi();
       if (created.key) {
         lastRevealedQuickKey = created.key;
-        const st = ensureSeed(load());
-        const row = (st.liveUser?.keys || []).find((k) => String(k.id) === String(created.id));
-        if (row) row.token = created.key;
-        save(st);
         navigator.clipboard?.writeText(created.key).catch(() => {});
       }
       flash(t("rt.flash.quick.ok"));
@@ -5079,68 +4869,7 @@ function bind() {
     btn.addEventListener("click", () => setQuickView("chooser"));
   });
 
-  document.getElementById("keyList").addEventListener("click", async (e) => {
-    const disable = e.target.closest("[data-disable]");
-    const del = e.target.closest("[data-delete-key]");
-    const copy = e.target.closest("[data-copy-key]");
-    const edit = e.target.closest("[data-edit-key]");
-    if (disable) {
-      const id = disable.getAttribute("data-disable");
-      try {
-        await setTokenStatus(id, 2);
-        await refreshFromApi();
-        render();
-      } catch (err) {
-        flash(err.message || t("rt.flash.token.disableFail"));
-      }
-    }
-    if (del) {
-      const id = del.getAttribute("data-delete-key");
-      try {
-        await deleteToken(id);
-        await refreshFromApi();
-        render();
-      } catch (err) {
-        flash(err.message || t("rt.flash.token.deleteFail"));
-      }
-    }
-    if (copy) {
-      const id = copy.getAttribute("data-copy-key");
-      const state = ensureSeed(load());
-      const user = userRecord(state);
-      let key = (user?.keys || []).find((k) => String(k.id) === String(id));
-      try {
-        if (!key?.token || key.token.includes("*")) {
-          const full = await revealTokenKey(id);
-          if (full && state.liveUser) {
-            const row = (state.liveUser.keys || []).find((k) => String(k.id) === String(id));
-            if (row) row.token = full;
-            save(state);
-            key = row || { token: full };
-          }
-        }
-        if (!key?.token) {
-          flash(t("rt.flash.token.noFull"));
-          return;
-        }
-        await navigator.clipboard?.writeText(key.token);
-        flash(t("rt.flash.token.copied"));
-        render();
-      } catch (err) {
-        flash(err.message || key?.token || t("rt.flash.token.copyFail"));
-      }
-    }
-    if (edit) {
-      const id = edit.getAttribute("data-edit-key");
-      const state = ensureSeed(load());
-      const user = userRecord(state);
-      const key = (user?.keys || []).find((k) => String(k.id) === String(id));
-      if (!key) return;
-      fillKeyForm(key);
-      setTab("tokens");
-      flash(t("rt.flash.token.editing", { name: key.name }));
-    }
-  });
+  // Legacy #keyList click handler replaced by mountKeysWorkbench (keys-v2-01).
 
   document.getElementById("redeemForm").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -5533,10 +5262,7 @@ function bind() {
       flash(url);
     }
   });
-  document.getElementById("keyEmptyCta")?.addEventListener("click", () => {
-    document.getElementById("keyName")?.focus();
-    document.getElementById("keyForm")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  });
+  // keyEmptyCta handled inside mountKeysWorkbench.
 
   document.getElementById("copyInviteBtn")?.addEventListener("click", async () => {
     const btn = document.getElementById("copyInviteBtn");
@@ -5945,6 +5671,7 @@ function bind() {
 bind();
 render();
 onLangChange(() => {
+  keysCtrl?.update?.(true);
   const resend = document.getElementById("emailChangeResendBtn");
   if (resend && !resend.dataset.cdCountdown) resend.textContent = t("rt.flash.email.resend");
   const payModal = document.getElementById("payModal");

@@ -2387,6 +2387,8 @@ function concealConsoleModal(modal, afterHide) {
 /** In-flight Alipay checkout generation. Close or a newer click drops a late fill. */
 let payCheckoutSeq = 0;
 let payCheckoutOpenSeq = 0;
+/** Raw checkout error kept so a language switch can rewrite the failure, not the creating label. */
+let payModalCreateError = "";
 
 function payModalLoadingEl() {
   return document.getElementById("payModalLoading");
@@ -2405,7 +2407,11 @@ function setPayModalPreparing(preparing) {
     loading.hidden = !preparing;
     loading.classList.remove("is-error");
   }
-  if (text && preparing) text.textContent = t("rt.pay.modal.creating");
+  if (text && preparing) {
+    payModalCreateError = "";
+    text.setAttribute("data-i18n", "rt.pay.modal.creating");
+    text.textContent = t("rt.pay.modal.creating");
+  }
   const modalStatus = document.getElementById("payModalStatus");
   if (modalStatus && preparing) {
     modalStatus.hidden = true;
@@ -2423,11 +2429,12 @@ function setPayBuyBusy(btn, busy) {
   }
 }
 
-function showPayModalError(message) {
+function showPayModalError(message, errDetail) {
   const modal = document.getElementById("payModal");
   const loading = payModalLoadingEl();
   const text = document.getElementById("payModalLoadingText");
   if (!modal) return;
+  payModalCreateError = errDetail || "";
   modal.classList.remove("is-preparing");
   modal.classList.add("is-error");
   modal.setAttribute("aria-busy", "false");
@@ -2435,7 +2442,11 @@ function showPayModalError(message) {
     loading.hidden = false;
     loading.classList.add("is-error");
   }
-  if (text) text.textContent = message;
+  if (text) {
+    // overlay.js rewrites every [data-i18n] node on a language switch.
+    text.removeAttribute("data-i18n");
+    text.textContent = message;
+  }
   const modalStatus = document.getElementById("payModalStatus");
   if (modalStatus) {
     modalStatus.hidden = true;
@@ -5338,7 +5349,7 @@ function bind() {
       }
       flash(message);
       setPassStatus(message, true);
-      if (checkoutSeq) showPayModalError(message);
+      if (checkoutSeq) showPayModalError(message, err.message || "error");
     } finally {
       setPayBuyBusy(btn, false);
       syncPassBuyBtn();
@@ -5487,7 +5498,7 @@ function bind() {
       }
       flash(t("rt.flash.topup.fail", { err: err.message || "error" }));
       setOpcStatus(message, true);
-      if (checkoutSeq) showPayModalError(message);
+      if (checkoutSeq) showPayModalError(message, err.message || "error");
     } finally {
       setPayBuyBusy(btn, false);
       syncPayMethodStep();
@@ -5936,6 +5947,12 @@ render();
 onLangChange(() => {
   const resend = document.getElementById("emailChangeResendBtn");
   if (resend && !resend.dataset.cdCountdown) resend.textContent = t("rt.flash.email.resend");
+  const payModal = document.getElementById("payModal");
+  const payErrorText = document.getElementById("payModalLoadingText");
+  if (payModal?.classList.contains("is-error") && payErrorText && payModalCreateError) {
+    payErrorText.removeAttribute("data-i18n");
+    payErrorText.textContent = t("rt.pay.modal.createFail", { err: payModalCreateError });
+  }
   try {
     syncPayMethodStep();
     render();

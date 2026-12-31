@@ -10,7 +10,12 @@
 const COPY = {
   "zh-Hant": {
     proofTitle: "較官方節省驗證",
-    proofKicker: "SAVED VS OFFICIAL",
+    proofKicker: "較官方節省",
+    savedHero: "已省",
+    pctHero: "比官方低",
+    compareTitle: "官方與實付",
+    factsTitle: "快取與呼叫",
+    notesTitle: "計費說明",
     savedOfficial: "對比 DeepSeek 官方同窗口價已省",
     savedCache: "快取命中額外省下",
     hitRate: "真實快取命中率",
@@ -82,7 +87,12 @@ const COPY = {
   },
   "zh-Hans": {
     proofTitle: "较官方节省验证",
-    proofKicker: "SAVED VS OFFICIAL",
+    proofKicker: "较官方节省",
+    savedHero: "已省",
+    pctHero: "比官方低",
+    compareTitle: "官方与实付",
+    factsTitle: "缓存与调用",
+    notesTitle: "计费说明",
     savedOfficial: "对比 DeepSeek 官方同窗口价已省",
     savedCache: "缓存命中额外省下",
     hitRate: "真实缓存命中率",
@@ -154,7 +164,12 @@ const COPY = {
   },
   en: {
     proofTitle: "Saved vs Official Proof",
-    proofKicker: "SAVED VS OFFICIAL",
+    proofKicker: "Saved vs official",
+    savedHero: "Saved",
+    pctHero: "Below official",
+    compareTitle: "Official vs billed",
+    factsTitle: "Cache and calls",
+    notesTitle: "Billing notes",
     savedOfficial: "Saved vs DeepSeek official window rate",
     savedCache: "Extra saved from cache hits",
     hitRate: "True cache hit rate",
@@ -354,50 +369,64 @@ function renderProofCardNode(data, unit, { onToggleUnit, compact = false, onOpen
     ])
   );
 
+  const pct = Number(s.saved_vs_official_pct || 0);
   card.appendChild(
     el("div", { class: "cd-proof-hero" }, [
-      el("span", { class: "cd-proof-big", text: fmtUnit(s.saved_vs_official_usd, unit) }),
-      s.saved_vs_official_pct > 0
-        ? el("span", { class: "cd-proof-pct", text: `-${s.saved_vs_official_pct}%` })
+      el("div", { class: "cd-proof-metric cd-proof-metric--saved" }, [
+        el("span", { class: "cd-proof-metric_label", text: tr("savedHero") }),
+        el("strong", { class: "cd-proof-big", text: fmtUnit(s.saved_vs_official_usd, unit) }),
+      ]),
+      pct > 0
+        ? el("div", { class: "cd-proof-metric cd-proof-metric--pct" }, [
+            el("span", { class: "cd-proof-metric_label", text: tr("pctHero") }),
+            el("strong", { class: "cd-proof-pct", text: `${pct}%` }),
+          ])
         : null,
-      el("span", { class: "cd-muted", style: "font-size:12px", text: compact ? tr("savedCompactLabel") : tr("savedOfficial") }),
     ])
+  );
+  card.appendChild(
+    el("p", {
+      class: "cd-proof-lead",
+      text: compact ? tr("savedCompactLabel") : tr("savedOfficial"),
+    })
   );
 
   card.appendChild(
-    el("div", { class: "cd-proof-bars" }, [
-      el("div", { class: "cd-proof-barrow" }, [
-        el("span", { class: "cd-muted", text: tr("officialRow") }),
-        el("div", { class: "cd-proof-track" }, [
+    el("div", { class: "cd-proof-compare" }, [
+      compact ? null : el("h4", { class: "cd-proof-section", text: tr("compareTitle") }),
+      el("div", { class: "cd-proof-compare_row" }, [
+        el("div", { class: "cd-proof-compare_meta" }, [
+          el("span", { class: "cd-proof-compare_label", text: tr("officialRow") }),
+          el("strong", { class: "cd-proof-compare_amt cd-mono-num", text: fmtUnit(offUsd, unit) }),
+        ]),
+        el("div", { class: "cd-proof-track", "aria-hidden": "true" }, [
           el("div", { class: "cd-proof-seg cd-proof-seg--official", style: `width:${offPct}%` }),
         ]),
-        el("span", { class: "cd-mono-num", style: "text-align:right", text: fmtUnit(offUsd, unit) }),
       ]),
-      el("div", { class: "cd-proof-barrow" }, [
-        el("span", { class: "cd-muted", text: tr("oursRow") }),
-        el("div", { class: "cd-proof-track" }, [
+      el("div", { class: "cd-proof-compare_row" }, [
+        el("div", { class: "cd-proof-compare_meta" }, [
+          el("span", { class: "cd-proof-compare_label", text: tr("oursRow") }),
+          el("strong", { class: "cd-proof-compare_amt cd-mono-num", text: fmtUnit(t.billed_usd, unit) }),
+        ]),
+        el("div", { class: "cd-proof-track", "aria-hidden": "true" }, [
           el("div", { class: "cd-proof-seg cd-proof-seg--miss", style: `width:${billedPct * missShare}%` }),
           el("div", { class: "cd-proof-seg cd-proof-seg--hit", style: `width:${billedPct * hitShare}%` }),
           el("div", { class: "cd-proof-seg cd-proof-seg--out", style: `width:${billedPct * outShare}%` }),
         ]),
-        el("span", { class: "cd-mono-num", style: "text-align:right", text: fmtUnit(t.billed_usd, unit) }),
       ]),
-    ])
-  );
-
-  card.appendChild(
-    el("div", { class: "cd-proof-legend" }, [
-      el("span", {}, [el("i", { style: "background:var(--accent)" }), tr("miss")]),
-      el("span", {}, [el("i", { style: "background:var(--ok)" }), `${tr("hit")} ($0)`]),
-      el("span", {}, [el("i", { style: "background:var(--ink-2)" }), tr("out")]),
+      el("div", { class: "cd-proof-legend" }, [
+        el("span", {}, [el("i", { style: "background:var(--accent)" }), tr("miss")]),
+        el("span", {}, [el("i", { style: "background:var(--ok)" }), `${tr("hit")} ($0)`]),
+        el("span", {}, [el("i", { style: "background:var(--ink-2)" }), tr("out")]),
+      ]),
     ])
   );
 
   if (compact) {
     if (onOpenUsage) {
       card.appendChild(
-        el("div", { style: "display:flex;justify-content:space-between;align-items:center;gap:8px;padding-top:10px;border-top:1px solid var(--line)" }, [
-          el("span", { class: "cd-subtle cd-mono-num", style: "font-size:11.5px", text: `${fmtInt(t.requests)} ${tr("colReqs")}` }),
+        el("div", { class: "cd-proof-compact_foot" }, [
+          el("span", { class: "cd-proof-compact_calls cd-mono-num", text: `${fmtInt(t.requests)} ${tr("colReqs")}` }),
           el("button", {
             type: "button",
             class: "cd-c-btn cd-c-btn--sm cd-c-btn--ghost",
@@ -411,37 +440,45 @@ function renderProofCardNode(data, unit, { onToggleUnit, compact = false, onOpen
   }
 
   card.appendChild(
-    el("div", { class: "cd-proof-grid" }, [
-      el("div", { class: "cd-proof-stat" }, [
-        el("span", { text: tr("savedCache") }),
-        el("strong", { text: fmtUnit(s.saved_vs_nocache_usd, unit) }),
-      ]),
-      el("div", { class: "cd-proof-stat" }, [
-        el("span", { text: tr("hitRate") }),
-        el("strong", { text: `${Number(t.hit_rate_pct || 0).toFixed(1)}%` }),
-      ]),
-      el("div", { class: "cd-proof-stat" }, [
-        el("span", { text: tr("promoSaved") }),
-        el("strong", { text: fmtUnit(s.promo_free_hit_saved_usd, unit) }),
-      ]),
-      el("div", { class: "cd-proof-stat" }, [
-        el("span", { text: tr("colReqs") }),
-        el("strong", { text: fmtInt(t.requests) }),
+    el("div", { class: "cd-proof-facts" }, [
+      el("h4", { class: "cd-proof-section", text: tr("factsTitle") }),
+      el("div", { class: "cd-proof-grid" }, [
+        el("div", { class: "cd-proof-stat" }, [
+          el("span", { text: tr("savedCache") }),
+          el("strong", { text: fmtUnit(s.saved_vs_nocache_usd, unit) }),
+        ]),
+        el("div", { class: "cd-proof-stat" }, [
+          el("span", { text: tr("hitRate") }),
+          el("strong", { text: `${Number(t.hit_rate_pct || 0).toFixed(1)}%` }),
+        ]),
+        el("div", { class: "cd-proof-stat" }, [
+          el("span", { text: tr("promoSaved") }),
+          el("strong", { text: fmtUnit(s.promo_free_hit_saved_usd, unit) }),
+        ]),
+        el("div", { class: "cd-proof-stat" }, [
+          el("span", { text: tr("colReqs") }),
+          el("strong", { text: fmtInt(t.requests) }),
+        ]),
       ]),
     ])
   );
 
-  const footLines = [
+  const noteLines = [
     tr("windowNote", { p: fmtInt(t.peak_requests), o: fmtInt(t.off_peak_requests) }),
     tr("kimiNote"),
   ];
   if (Number(t.pass_waived_requests || 0) > 0) {
-    footLines.push(tr("passNote", { n: fmtInt(t.pass_waived_requests), d: Number(t.pass_waived_deep || 0).toFixed(2) }));
+    noteLines.push(tr("passNote", { n: fmtInt(t.pass_waived_requests), d: Number(t.pass_waived_deep || 0).toFixed(2) }));
   }
   if (data?.source === "api_fallback") {
-    footLines.push(tr("fallbackHint"));
+    noteLines.push(tr("fallbackHint"));
   }
-  card.appendChild(el("p", { class: "cd-proof-foot", text: footLines.join(" · ") }));
+  card.appendChild(
+    el("div", { class: "cd-proof-notes" }, [
+      el("h4", { class: "cd-proof-section", text: tr("notesTitle") }),
+      ...noteLines.map((line) => el("p", { class: "cd-proof-foot", text: line })),
+    ])
+  );
   return card;
 }
 

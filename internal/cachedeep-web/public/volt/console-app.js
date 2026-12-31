@@ -48,7 +48,7 @@ import {
   mountSavingsProofCard,
   mountRecentCallsCard,
   mountUsageWorkbench,
-} from "./console-usage.js?v=hitfree-04";
+} from "./console-usage.js?v=savings-01";
 import {
   mountCheckinHeaderPill,
   mountCheckinStrip,

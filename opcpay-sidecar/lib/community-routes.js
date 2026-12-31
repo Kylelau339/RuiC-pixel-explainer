@@ -387,8 +387,22 @@ export function createCommunityService(deps) {
       const pg = Math.max(1, parseIntParam(url.searchParams.get("page"), 1));
       const offset = (pg - 1) * limit;
 
-      const where = ["t.status = 'published'"];
-      const args = [];
+      const mine = url.searchParams.get("mine") === "1";
+      const bookmarked = url.searchParams.get("bookmarked") === "1";
+      if ((mine || bookmarked) && !session?.userId) {
+        send(req, res, 401, { ok: false, error: "login_required", message: "請先登入控制台帳號" });
+        return true;
+      }
+      const where = mine
+        ? ["t.author_id = ?", "t.status IN ('published', 'locked', 'pending_review')"]
+        : ["t.status IN ('published', 'locked')"];
+      const args = mine ? [session.userId] : [];
+      if (bookmarked) {
+        where.push(
+          "EXISTS (SELECT 1 FROM forum_reactions r WHERE r.target_type = 'thread' AND r.target_id = t.id AND r.user_id = ? AND r.kind = 'bookmark')"
+        );
+        args.push(session.userId);
+      }
       if (category && category !== "all") {
         where.push("t.category_slug = ?");
         args.push(category);

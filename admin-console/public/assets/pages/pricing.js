@@ -4,12 +4,12 @@ import { costGrid, customerLink, modelPill, mono, price, priceGrid, rowEditor, s
 const CMP = { draft: ["草稿", ""], scheduled: ["排程中", "info"], starting: ["啟動中", "warn"], active: ["進行中", "ok"], ending: ["結束中", "warn"], failed: ["啟動失敗", "bad"], ended: ["已結束", ""], cancelled: ["已取消", ""], expired: ["已過期", "warn"] };
 const RED = { unused: ["未使用", "ok"], used: ["已使用", ""], revoked: ["已撤銷", "bad"], expired: ["已過期", "warn"] };
 const SEV = { info: ["資訊", "info"], success: ["成功", "ok"], warning: ["警告", "warn"] };
-const INV = { pending: ["待處理", "warn"], bound: ["已綁定", "info"], qualified: ["已達標", "ok"], rewarded: ["已發放", "ok"], granted: ["已發放", "ok"], done: ["已完成", "ok"], dead: ["已放棄", "bad"], failed: ["失敗", "bad"], rejected: ["已拒絕", "bad"], blocked: ["已封鎖", "bad"], processing: ["處理中", "info"], expired: ["已過期", ""], posted: ["已入帳", "ok"], frozen: ["已凍結", "warn"], reversed: ["已撤回", "bad"], reserved: ["預留中", "info"], inflight: ["處理中", "info"], retrying: ["重試中", "warn"], claimed: ["處理中", "info"], completed: ["已完成", "ok"], active: ["有效", "ok"], ambiguous: ["待確認", "warn"], pending_risk: ["風險審查中", "warn"], revoked: ["已撤回", "bad"], error: ["錯誤", "bad"] };
+const INV = { pending: ["待轉入", "warn"], holding: ["冷卻中", "warn"], claiming: ["轉入中", "info"], clawback_needed: ["待沖回", "bad"], bound: ["已綁定", "info"], qualified: ["已達標", "ok"], rewarded: ["已發放", "ok"], granted: ["已發放", "ok"], done: ["已完成", "ok"], dead: ["已放棄", "bad"], failed: ["失敗", "bad"], rejected: ["已拒絕", "bad"], blocked: ["已封鎖", "bad"], processing: ["處理中", "info"], expired: ["已過期", ""], posted: ["已入帳", "ok"], frozen: ["已凍結", "warn"], reversed: ["已沖回", "bad"], reserved: ["預留中", "info"], inflight: ["處理中", "info"], retrying: ["重試中", "warn"], claimed: ["已轉入", "ok"], completed: ["已完成", "ok"], active: ["有效", "ok"], ambiguous: ["待確認", "warn"], pending_risk: ["風險審查中", "warn"], revoked: ["已撤回", "bad"], error: ["錯誤", "bad"] };
 const promoPill = (p) => (p.status === "revoked" ? pill("已撤銷", "bad") : p.expires_at && Date.parse(p.expires_at) <= Date.now() ? pill("已過期") : (p.used_count || 0) >= p.max_uses ? pill("已用完") : pill("有效", "ok"));
 const invPill = (s) => (s ? pill(...(INV[s] || [s, ""])) : pill("舊制"));
 const EVENT = { "invite.qualify": "邀請達標檢查", "invite.bound": "綁定邀請", "invite.bind": "綁定邀請", "invite.reward": "發放獎勵", "invite.reward_posted": "獎勵已入帳", "invite.reward_failed": "獎勵發放失敗", "invite.tier_fired": "達成階梯獎勵", "invite.qualification_revoked": "撤回達標資格", "invite.topup": "受邀人充值" };
 const FREE = { after_window: "活動期間已結束", before_window: "活動尚未開始", disabled: "已關閉", in_window: "活動期間內" };
-const REWARD = { cache_hit_free_3d: "限時快取免費", rebate_5: "充值回饋" };
+const REWARD = { rebate_commission: "好友儲值返傭（持續）", cache_hit_free_3d: "限時快取免費（舊制）", rebate_5: "首充回饋（舊制）" };
 const hk = (t) => `${String((Number(t.slice(0, 2)) + 8) % 24).padStart(2, "0")}${t.slice(2)}`;
 const scale = (f, m) => ({ input: f.input * m, cache: f.cache * m, output: f.output * m });
 const asPrice = (v) => v && { input: v.input_miss, cache: v.input_cache_hit, output: v.output };
@@ -149,18 +149,24 @@ export default async function (ctx) {
 
   const progForm = () => formDialog("邀請獎勵設定", [
     { k: "rewardsEnabled", label: "啟用邀請獎勵", type: "checkbox", value: prog.rewardsEnabled, section: "開關" },
-    { k: "inviteLadderUiEnabled", label: "顯示邀請階梯介面", type: "checkbox", value: prog.inviteLadderUiEnabled, section: "開關" },
-    { k: "organicFirstTopupBonusEnabled", label: "啟用自然流量首充獎勵", type: "checkbox", value: prog.organicFirstTopupBonusEnabled, span: 2, section: "開關" },
-    { k: "perFriendInviterDeep", label: "邀請人獎勵（Deep）", type: "number", min: 1, value: prog.perFriendInviterDeep, section: "獎勵" },
-    { k: "perFriendInviteeDeep", label: "受邀人獎勵（Deep）", type: "number", min: 1, value: prog.perFriendInviteeDeep, section: "獎勵" },
-    { k: "firstTopupBonusDeep", label: "首充獎勵（Deep）", type: "number", min: 1, value: prog.firstTopupBonusDeep, section: "獎勵" },
-    { k: "dailySuccessCapPerInviter", label: "每日成功上限", type: "number", min: 1, step: 1, value: prog.dailySuccessCapPerInviter, section: "獎勵" },
-    ...["3", "5", "10"].map((k) => ({ k: `t${k}`, label: `${k} 位好友獎勵（Deep）`, type: "number", min: 1, value: prog.tiers?.[k], section: "階梯獎勵" })),
-    { k: "grayscalePercent", label: "開放比例（%）", type: "number", min: 0, max: 100, value: prog.grayscalePercent, section: "階梯獎勵" },
-    { k: "activeType", label: "獎勵卡類型", type: "select", value: prog.activeType || "cache_hit_free_3d", options: Object.entries(REWARD), section: "獎勵卡" },
-    { k: "rebatePercent", label: "回饋比例（%）", type: "number", min: 0, max: 100, value: prog.rebatePercent, when: (v) => v.activeType === "rebate_5", section: "獎勵卡" },
-    { k: "activeWindowDays", label: "生效天數", type: "number", min: 1, step: 1, value: prog.activeWindowDays, section: "獎勵卡" },
-    { k: "unusedExpiresDays", label: "未使用到期天數", type: "number", min: 1, step: 1, value: prog.unusedExpiresDays, section: "獎勵卡" },
+    { k: "inviteLadderUiEnabled", label: "顯示邀請介面", type: "checkbox", value: prog.inviteLadderUiEnabled, section: "開關" },
+    { k: "activeType", label: "獎勵模式", type: "select", value: prog.activeType || "rebate_commission", options: Object.entries(REWARD), span: 2, section: "開關" },
+    { k: "rebatePercent", label: "返傭比例（%）", type: "number", min: 0, max: 50, step: "0.1", value: prog.rebatePercent ?? 5, section: "儲值返傭" },
+    { k: "rebateMinClaimDeep", label: "最低轉入（Deep）", type: "number", min: 0.01, max: 1000, step: "0.01", value: prog.rebateMinClaimDeep ?? 0.01, section: "儲值返傭" },
+    { k: "rebateHoldHours", label: "結算冷卻期（小時，0=即時）", type: "number", min: 0, max: 720, step: "1", value: prog.rebateHoldHours ?? 0, section: "儲值返傭" },
+    { k: "rebateCapPerInviteeDeep", label: "單一受邀人上限（Deep，0=不限）", type: "number", min: 0, max: 100000, step: "1", value: prog.rebateCapPerInviteeDeep ?? 0, section: "儲值返傭" },
+    { k: "rebateDurationDays", label: "返傭有效天數（0=永久）", type: "number", min: 0, max: 3650, step: "1", value: prog.rebateDurationDays ?? 0, section: "儲值返傭" },
+    { k: "rebateInviteeBonusDeep", label: "受邀人首充獎勵（Deep，0=不送）", type: "number", min: 0, max: 1000, step: "1", value: prog.rebateInviteeBonusDeep ?? 0, section: "儲值返傭" },
+    { k: "rebateIncludePasses", label: "通行證／日卡購買亦計入返傭", type: "checkbox", value: prog.rebateIncludePasses !== false, span: 2, section: "儲值返傭" },
+    { k: "grayscalePercent", label: "開放比例（%）", type: "number", min: 0, max: 100, value: prog.grayscalePercent ?? 100, section: "儲值返傭" },
+    { k: "organicFirstTopupBonusEnabled", label: "啟用自然流量首充獎勵", type: "checkbox", value: prog.organicFirstTopupBonusEnabled, span: 2, section: "舊制保留參數" },
+    { k: "perFriendInviterDeep", label: "邀請人獎勵（Deep）", type: "number", min: 1, value: prog.perFriendInviterDeep, section: "舊制保留參數" },
+    { k: "perFriendInviteeDeep", label: "受邀人獎勵（Deep）", type: "number", min: 1, value: prog.perFriendInviteeDeep, section: "舊制保留參數" },
+    { k: "firstTopupBonusDeep", label: "首充獎勵（Deep）", type: "number", min: 1, value: prog.firstTopupBonusDeep, section: "舊制保留參數" },
+    { k: "dailySuccessCapPerInviter", label: "每日成功上限", type: "number", min: 1, step: 1, value: prog.dailySuccessCapPerInviter, section: "舊制保留參數" },
+    ...["3", "5", "10"].map((k) => ({ k: `t${k}`, label: `${k} 位好友獎勵（Deep）`, type: "number", min: 1, value: prog.tiers?.[k], section: "舊制保留參數" })),
+    { k: "activeWindowDays", label: "生效天數", type: "number", min: 1, step: 1, value: prog.activeWindowDays, section: "舊制保留參數" },
+    { k: "unusedExpiresDays", label: "未使用到期天數", type: "number", min: 1, step: 1, value: prog.unusedExpiresDays, section: "舊制保留參數" },
   ], ({ t3, t5, t10, ...v }) => save("/invite-program", "PUT", { ...v, tiers: { 3: t3, 5: t5, 10: t10 } }, "邀請設定已更新"), { wide: true, review: true, ok: "套用設定" });
 
   const H = d.holidays;
@@ -280,24 +286,43 @@ export default async function (ctx) {
         { t: "", act: true, f: (r) => (r.status === "unused" ? [btn("複製", () => copy(r.code), { sm: true, role: "operator" }), btn("撤銷", run("撤銷兌換碼", `撤銷「${r.name}」的 ${deep(r.deep)} 兌換碼（尾號 ${String(r.code).slice(-6)}）？`, `/redemptions/${r.id}/revoke`, "POST", { done: "已撤銷" }), { sm: true, tone: "danger", role: "operator", live: true })] : null) },
       ], rows, { emptyText: "沒有兌換碼" }), { match: (r) => `${r.code} ${r.name} ${r.usedByName}`, placeholder: "搜尋兌換碼、名稱或使用者" }), { flush: true, sub: "一次性兌換碼", actions: btn("產生兌換碼", redForm, { sm: true, tone: "primary", role: "operator", live: true }) }),
     ],
-    invites: () => [
-      card("邀請獎勵計劃", inv.program ? kv([
-        ["邀請獎勵", pill(prog.rewardsEnabled ? "開啟" : "關閉", prog.rewardsEnabled ? "ok" : "")],
-        ["邀請人 / 受邀人", `${deep(prog.perFriendInviterDeep)} / ${deep(prog.perFriendInviteeDeep)}`],
-        ["成功門檻", deep(prog.successMinDeep)], ["階梯獎勵", Object.entries(prog.tiers || {}).map(([k, v]) => `${k} 人 ${v} Deep`).join("、")],
-        ["首充獎勵", `${deep(prog.firstTopupBonusDeep)}（${prog.organicFirstTopupBonusEnabled ? "開啟" : "關閉"}）`],
-        ["獎勵卡", `${REWARD[prog.activeType] || "—"}${prog.activeType === "rebate_5" ? ` ${prog.rebatePercent}%` : ""} · 生效 ${prog.activeWindowDays ?? "—"} 天`],
-        ["每日上限", prog.dailySuccessCapPerInviter], ["開放比例", `${prog.grayscalePercent}%`], ["已產生邀請碼", int(inv.codes)],
-      ]) : empty("沒有邀請計劃設定"), { actions: inv.program ? btn("編輯", progForm, { sm: true, role: "owner", live: true }) : null }),
-      card("註冊邀請碼", table([
-        { t: "邀請碼", cls: "mono", f: (s) => s.code }, { t: "贈送", r: true, f: (s) => deep(s.deep) }, { t: "備註", f: (s) => s.note || "—" },
-        { t: "", act: true, f: (s) => [btn("編輯", () => signupForm(s), { sm: true, role: "owner", live: true }), btn("刪除", run("刪除邀請碼", `刪除邀請碼 ${s.code}？`, `/signup-invites/${encodeURIComponent(s.code)}`, "DELETE", { done: "已刪除" }), { sm: true, tone: "danger", role: "owner", live: true })] },
-      ], d.signupInvites, { emptyText: "沒有註冊邀請碼" }), { flush: true, actions: btn("新增", () => signupForm(), { sm: true, role: "owner", live: true }) }),
-      h("div", { class: "grid g2" },
-        card("邀請關係", localList([...inv.relations, ...inv.legacy], (rows) => table([{ t: "邀請人", f: (r) => customerLink(r.inviterId, r.inviter) }, { t: "受邀人", f: (r) => customerLink(r.inviteeId, r.invitee) }, { t: "狀態", f: (r) => invPill(r.status) }], rows, { emptyText: "沒有邀請關係", dense: true }), { match: (r) => `${r.inviter} ${r.invitee} ${r.inviterId} ${r.inviteeId}`, placeholder: "搜尋客戶", size: 10 }), { flush: true }),
-        card("獎勵發放", table([{ t: "時間", f: (r) => time(r.at) }, { t: "客戶", f: (r) => customerLink(r.userId, r.username) }, { t: "Deep", r: true, f: (r) => dec(r.deep) }, { t: "狀態", f: (r) => invPill(r.status) }], inv.rewards, { emptyText: "尚未發放邀請獎勵", dense: true }), { flush: true })),
-      card("邀請事件佇列", table([{ t: "時間", f: (e) => time(e.at) }, { t: "事件", f: (e) => EVENT[e.type] || e.type }, { t: "客戶", f: (e) => customerLink(e.userId, e.username) }, { t: "狀態", f: (e) => invPill(e.status) }, { t: "錯誤", f: (e) => e.error || "—" }], inv.outbox, { emptyText: "沒有事件", dense: true }), { flush: true }),
-    ],
+    invites: () => {
+      const comm = inv.commissions || { totals: {}, commissions: [], claims: [] };
+      const ct = comm.totals || {};
+      return [
+        h("div", { class: "grid g4" },
+          kpi("待轉入返傭", `${dec(ct.pending_deep ?? 0, 2)} Deep`),
+          kpi("累計已轉入", `${dec(ct.claimed_deep ?? 0, 2)} Deep`),
+          kpi("已綁定關係", int((inv.relations || []).length + (inv.legacy || []).length)),
+          kpi("待沖回 / 異常", `${dec(ct.clawback_needed_deep ?? 0, 2)} Deep`, undefined, (ct.clawback_needed_deep || 0) > 0 ? "warnc" : "")),
+        card("邀請獎勵計劃", inv.program ? kv([
+          ["狀態", pill(prog.rewardsEnabled ? "開啟" : "關閉", prog.rewardsEnabled ? "ok" : "")],
+          ["模式", REWARD[prog.activeType] || prog.activeType || "—"],
+          ["返傭比例", `${prog.rebatePercent ?? 5}%（含日卡：${prog.rebateIncludePasses === false ? "否" : "是"}）`],
+          ["轉入門檻 / 冷卻", `${prog.rebateMinClaimDeep ?? 0.01} Deep / ${prog.rebateHoldHours ?? 0} 小時`],
+          ["單人上限 / 有效天數", `${(prog.rebateCapPerInviteeDeep || 0) > 0 ? deep(prog.rebateCapPerInviteeDeep) : "不限"} / ${(prog.rebateDurationDays || 0) > 0 ? `${prog.rebateDurationDays} 天` : "永久"}`],
+          ["受邀人首充獎勵", (prog.rebateInviteeBonusDeep || 0) > 0 ? deep(prog.rebateInviteeBonusDeep) : "無（純返傭）"],
+          ["開放比例 / 已產生碼", `${prog.grayscalePercent ?? 100}% / ${int(inv.codes)}`],
+        ]) : empty("沒有邀請計劃設定"), { actions: inv.program ? btn("編輯", progForm, { sm: true, role: "owner", live: true }) : null }),
+        card("返傭流水", table([
+          { t: "時間", f: (r) => time(r.created_at) },
+          { t: "邀請人", f: (r) => customerLink(r.inviter_id, `#${r.inviter_id}`) },
+          { t: "受邀人", f: (r) => customerLink(r.invitee_id, `#${r.invitee_id}`) },
+          { t: "類型", f: (r) => (r.source_kind === "pass" ? "通行證" : "儲值包") },
+          { t: "訂單基準", r: true, f: (r) => dec(r.gross_deep, 2) },
+          { t: "返傭 Deep", r: true, f: (r) => dec(r.commission_deep, 2) },
+          { t: "狀態", f: (r) => invPill(r.status) },
+          { t: "", act: true, f: (r) => (["pending", "claimed", "claiming"].includes(r.status) ? btn("沖回", run("沖回返傭", `確定沖回訂單 ${r.source_order_id} 的 ${dec(r.commission_deep, 2)} Deep 返傭？`, `/invite/commissions/${encodeURIComponent(r.id)}/reverse`, "POST", { body: { reason: "admin_reverse" }, done: "已標記沖回" }), { sm: true, tone: "danger", role: "owner", live: true }) : null) },
+        ], comm.commissions || [], { emptyText: "尚未產生返傭紀錄", dense: true }), { flush: true }),
+        card("註冊邀請碼", table([
+          { t: "邀請碼", cls: "mono", f: (s) => s.code }, { t: "贈送", r: true, f: (s) => deep(s.deep) }, { t: "備註", f: (s) => s.note || "—" },
+          { t: "", act: true, f: (s) => [btn("編輯", () => signupForm(s), { sm: true, role: "owner", live: true }), btn("刪除", run("刪除邀請碼", `刪除邀請碼 ${s.code}？`, `/signup-invites/${encodeURIComponent(s.code)}`, "DELETE", { done: "已刪除" }), { sm: true, tone: "danger", role: "owner", live: true })] },
+        ], d.signupInvites, { emptyText: "沒有註冊邀請碼" }), { flush: true, actions: btn("新增", () => signupForm(), { sm: true, role: "owner", live: true }) }),
+        h("div", { class: "grid g2" },
+          card("邀請關係", localList([...inv.relations, ...inv.legacy], (rows) => table([{ t: "邀請人", f: (r) => customerLink(r.inviterId, r.inviter) }, { t: "受邀人", f: (r) => customerLink(r.inviteeId, r.invitee) }, { t: "狀態", f: (r) => invPill(r.status) }], rows, { emptyText: "沒有邀請關係", dense: true }), { match: (r) => `${r.inviter} ${r.invitee} ${r.inviterId} ${r.inviteeId}`, placeholder: "搜尋客戶", size: 10 }), { flush: true }),
+          card("轉入紀錄", table([{ t: "時間", f: (c) => time(c.created_at) }, { t: "客戶", f: (c) => customerLink(c.inviter_id, `#${c.inviter_id}`) }, { t: "Deep", r: true, f: (c) => dec(c.amount_deep, 2) }, { t: "狀態", f: (c) => invPill(c.status) }], comm.claims || [], { emptyText: "尚未轉入餘額", dense: true }), { flush: true })),
+      ];
+    },
     holidays: () => {
       const years = [...new Set([...(H.covered_years || []), ...Object.keys(H.extra).map(Number)])].sort();
       return [

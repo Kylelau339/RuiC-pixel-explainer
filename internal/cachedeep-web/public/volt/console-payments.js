@@ -297,6 +297,25 @@ export async function retryInviteSummary() {
   });
 }
 
+/** Commission ledger rows for the signed-in inviter (privacy-masked). */
+export async function fetchInviteLedger(limit = 30, offset = 0) {
+  return payFetch(`/invite/ledger?limit=${encodeURIComponent(limit)}&offset=${encodeURIComponent(offset)}`);
+}
+
+/** Bound friend list for the signed-in inviter (privacy-masked). */
+export async function fetchInviteFriends(limit = 30, offset = 0) {
+  return payFetch(`/invite/friends?limit=${encodeURIComponent(limit)}&offset=${encodeURIComponent(offset)}`);
+}
+
+/** Transfer mature pending commissions into the inviter's Deep balance. */
+export async function claimInviteEarnings(idempotencyKey) {
+  return payFetch("/invite/claim", {
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey },
+    body: JSON.stringify({ idempotency_key: idempotencyKey }),
+  });
+}
+
 /** Session finance + redeem rows for console「訂單紀錄」. */
 export async function fetchPayOrders() {
   return payFetch("/orders");

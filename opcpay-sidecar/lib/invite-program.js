@@ -11,16 +11,23 @@ import { randomUUID } from "node:crypto";
 
 export const REWARD_CACHE_HIT_FREE_3D = "cache_hit_free_3d";
 export const REWARD_REBATE_5 = "rebate_5";
+export const REWARD_REBATE_COMMISSION = "rebate_commission";
 
 export function defaultInviteProgram() {
   return {
-    activeType: REWARD_CACHE_HIT_FREE_3D,
+    activeType: REWARD_REBATE_COMMISSION,
     // Legacy min (kept for old card helpers); ladder success uses successMinDeep.
     minTopupDeep: 30,
     minTopupUsd: 3,
     unusedExpiresDays: 180,
     activeWindowDays: 3,
     rebatePercent: 5,
+    rebateMinClaimDeep: 0.01,
+    rebateHoldHours: 0,
+    rebateIncludePasses: true,
+    rebateCapPerInviteeDeep: 0,
+    rebateDurationDays: 0,
+    rebateInviteeBonusDeep: 0,
     inviteeBonusDeep: 5,
     firstTopupBonusDeep: 10,
     // Ladder (frozen OpenAPI)
@@ -53,9 +60,11 @@ function ensureDir(filePath) {
 export function normalizeInviteProgram(raw) {
   const base = defaultInviteProgram();
   const type =
-    raw?.activeType === REWARD_REBATE_5
-      ? REWARD_REBATE_5
-      : REWARD_CACHE_HIT_FREE_3D;
+    raw?.activeType === REWARD_REBATE_COMMISSION
+      ? REWARD_REBATE_COMMISSION
+      : raw?.activeType === REWARD_REBATE_5
+        ? REWARD_REBATE_5
+        : REWARD_CACHE_HIT_FREE_3D;
   const minDeep = Number(raw?.minTopupDeep);
   const successMin = Number(raw?.successMinDeep ?? raw?.minTopupDeep);
   const minUsd = Number(raw?.minTopupUsd);
@@ -92,7 +101,28 @@ export function normalizeInviteProgram(raw) {
         ? windowDays
         : base.activeWindowDays,
     rebatePercent:
-      Number.isFinite(rebate) && rebate >= 0 ? rebate : base.rebatePercent,
+      Number.isFinite(rebate) && rebate >= 0 && rebate <= 50 ? rebate : base.rebatePercent,
+    rebateMinClaimDeep: (() => {
+      const n = Number(raw?.rebateMinClaimDeep);
+      return Number.isFinite(n) && n >= 0.01 && n <= 1000 ? n : base.rebateMinClaimDeep;
+    })(),
+    rebateHoldHours: (() => {
+      const n = Number(raw?.rebateHoldHours);
+      return Number.isFinite(n) && n >= 0 && n <= 720 ? n : base.rebateHoldHours;
+    })(),
+    rebateIncludePasses: raw?.rebateIncludePasses === false ? false : true,
+    rebateCapPerInviteeDeep: (() => {
+      const n = Number(raw?.rebateCapPerInviteeDeep);
+      return Number.isFinite(n) && n >= 0 && n <= 100000 ? n : base.rebateCapPerInviteeDeep;
+    })(),
+    rebateDurationDays: (() => {
+      const n = Number(raw?.rebateDurationDays);
+      return Number.isFinite(n) && n >= 0 && n <= 3650 ? n : base.rebateDurationDays;
+    })(),
+    rebateInviteeBonusDeep: (() => {
+      const n = Number(raw?.rebateInviteeBonusDeep);
+      return Number.isFinite(n) && n >= 0 && n <= 1000 ? n : base.rebateInviteeBonusDeep;
+    })(),
     inviteeBonusDeep:
       Number.isFinite(inviteeBonus) && inviteeBonus > 0
         ? inviteeBonus

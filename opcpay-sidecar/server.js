@@ -139,7 +139,17 @@ import {
 import {
   readInviteProgram,
   mergeInviteProgram,
+  REWARD_REBATE_COMMISSION,
 } from "./lib/invite-program.js";
+import {
+  getCommissionSummary,
+  listCommissionEvents,
+  listInvitedFriends,
+  claimPendingCommissions,
+  adminCommissionOverview,
+  reverseCommissionById,
+  reverseCommissionByOrder,
+} from "./lib/invite-commission.js";
 import {
   bindInvite,
   resolveInviteCode,
@@ -4080,9 +4090,71 @@ async function handler(req, res) {
       } catch {
         /* high-entropy token still minted */
       }
+      const program = readInviteProgram();
       const summary = buildInviteSummary({ inviterId, inviteToken });
-      // OpenAPI: additionalProperties false — only ok + 4 business fields.
+      if (program.activeType === REWARD_REBATE_COMMISSION) {
+        const comm = getCommissionSummary(inviterId, { program });
+        return send(req, res, 200, {
+          ...summary,
+          mode: REWARD_REBATE_COMMISSION,
+          success_count: comm.invited_count,
+          ...comm,
+        });
+      }
+      // Legacy OpenAPI shape when ladder mode active
       return send(req, res, 200, summary);
+    }
+
+    // --- Invite commission ledger / friends / claim ---
+    if (req.method === "GET" && pathname === "/invite/ledger") {
+      const session = sessionFromRequest(req);
+      if (!session?.userId) return send(req, res, 401, { ok: false, error: { code: "AUTH_REQUIRED", message: "請先登入" } });
+      const inviterId = toNewApiUserId(session.userId);
+      if (!inviterId) return send(req, res, 403, { ok: false, error: { code: "FORBIDDEN", message: "權限不足" } });
+      const limit = Math.min(50, Math.max(1, Number(url.searchParams.get("limit")) || 20));
+      const offset = Math.max(0, Number(url.searchParams.get("offset")) || 0);
+      return send(req, res, 200, { ok: true, ...listCommissionEvents(inviterId, { limit, offset }) });
+    }
+
+    if (req.method === "GET" && pathname === "/invite/friends") {
+      const session = sessionFromRequest(req);
+      if (!session?.userId) return send(req, res, 401, { ok: false, error: { code: "AUTH_REQUIRED", message: "請先登入" } });
+      const inviterId = toNewApiUserId(session.userId);
+      if (!inviterId) return send(req, res, 403, { ok: false, error: { code: "FORBIDDEN", message: "權限不足" } });
+      const limit = Math.min(50, Math.max(1, Number(url.searchParams.get("limit")) || 20));
+      const offset = Math.max(0, Number(url.searchParams.get("offset")) || 0);
+      return send(req, res, 200, { ok: true, ...listInvitedFriends(inviterId, { limit, offset }) });
+    }
+
+    if (req.method === "POST" && pathname === "/invite/claim") {
+      const session = sessionFromRequest(req);
+      if (!session?.userId) return send(req, res, 401, { ok: false, error: { code: "AUTH_REQUIRED", message: "請先登入" } });
+      const inviterId = toNewApiUserId(session.userId);
+      if (!inviterId) return send(req, res, 403, { ok: false, error: { code: "FORBIDDEN", message: "權限不足" } });
+      const body = await readJson(req);
+      const idemKey = String(req.headers["idempotency-key"] || body?.idempotency_key || body?.idempotencyKey || "").trim();
+      const result = await claimPendingCommissions({ inviterId, idempotencyKey: idemKey });
+      if (!result.ok) return send(req, res, result.http || 400, result);
+      return send(req, res, 200, { ...result, summary: getCommissionSummary(inviterId) });
+    }
+
+    if (req.method === "GET" && pathname === "/admin/invite/commissions") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit")) || 40));
+      return send(req, res, 200, { ok: true, ...adminCommissionOverview({ limit }) });
+    }
+
+    {
+      const revMatch = pathname.match(/^\/admin\/invite\/commissions\/([^/]+)\/reverse$/);
+      if (req.method === "POST" && revMatch) {
+        const me = await requireAdminOrSend(req, res);
+        if (!me) return;
+        const body = await readJson(req);
+        const resRev = reverseCommissionById(decodeURIComponent(revMatch[1]), body?.reason || "admin_reverse");
+        if (!resRev.ok) return send(req, res, resRev.error === "not_found" ? 404 : 400, resRev);
+        return send(req, res, 200, resRev);
+      }
     }
 
     // Console retry: re-queue dead outbox for self + re-read summary
@@ -4111,12 +4183,18 @@ async function handler(req, res) {
       } catch {
         /* empty */
       }
-      return send(
-        req,
-        res,
-        200,
-        buildInviteSummary({ inviterId, inviteToken })
-      );
+      const retrySummary = buildInviteSummary({ inviterId, inviteToken });
+      const retryProgram = readInviteProgram();
+      if (retryProgram.activeType === REWARD_REBATE_COMMISSION) {
+        const comm = getCommissionSummary(inviterId, { program: retryProgram });
+        return send(req, res, 200, {
+          ...retrySummary,
+          mode: REWARD_REBATE_COMMISSION,
+          success_count: comm.invited_count,
+          ...comm,
+        });
+      }
+      return send(req, res, 200, retrySummary);
     }
 
     // --- Invite bind (Kyle D1 pre-first-paid; risk + rate limit) ---
@@ -4710,6 +4788,13 @@ async function handler(req, res) {
       const body = await readJson(req);
       const id = decodeURIComponent(refundMatch[1]);
       const result = req.method === "POST" ? await createRefund(listOrders(), id, body) : await updateRefund(id, body);
+      if (result?.ok && req.method === "POST") {
+        try {
+          reverseCommissionByOrder(id, "refund");
+        } catch {
+          /* never fail refund */
+        }
+      }
       return send(req, res, result.ok ? 200 : result.status || 400, result);
     }
     if (req.method === "PATCH" && pathname === "/admin/group-ratio") {

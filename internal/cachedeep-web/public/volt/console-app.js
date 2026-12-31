@@ -43,7 +43,11 @@ import {
   bindInviteCode,
   fetchEmailPreferences,
   saveEmailPreferences,
-} from "./console-payments.js?v=v7-18";
+} from "./console-payments.js?v=v7-23";
+import {
+  renderOverviewInviteCard,
+  createInvitePageController,
+} from "./console-invite.js?v=inv-v2-01";
 import {
   mountSavingsProofCard,
   mountRecentCallsCard,
@@ -348,12 +352,42 @@ let INVITE_PROGRAM = {
   grayscalePercent: 100,
 };
 
+let invitePageCtrl = null;
+function ensureInvitePageCtrl() {
+  if (invitePageCtrl) return invitePageCtrl;
+  const mount = document.getElementById("invitePanelMount");
+  if (!mount) return null;
+  invitePageCtrl = createInvitePageController(mount, {
+    onRefresh: (o) => void refreshInviteSummary(o),
+    onClaimed: () => {
+      void refreshInviteSummary();
+      void refreshFromApi().then(() => render()).catch(() => {});
+    },
+    onFlash: (msg) => flash(msg),
+  });
+  return invitePageCtrl;
+}
+
 /** Last successful invite summary from GET /invite/summary. */
 let INVITE_SUMMARY = {
+  mode: "rebate_commission",
   success_count: null,
   next_tier_remaining: null,
   invite_link: "",
   sync_state: "ready",
+  pending_deep: 0,
+  pending_usd: 0,
+  holding_deep: 0,
+  claimed_deep: 0,
+  lifetime_deep: 0,
+  lifetime_usd: 0,
+  invited_count: 0,
+  paid_invited_count: 0,
+  rebate_percent: 5,
+  min_claim_deep: 0.01,
+  hold_hours: 0,
+  include_passes: true,
+  can_claim: false,
   loaded: false,
   error: null,
   loading: false,
@@ -412,7 +446,8 @@ async function refreshInviteSummary({ retry = false } = {}) {
       throw new Error(data?.error?.message || data?.error || "summary_failed");
     }
     INVITE_SUMMARY = {
-      success_count: Number(data.success_count) || 0,
+      mode: data.mode || INVITE_PROGRAM.activeType || "rebate_commission",
+      success_count: Number(data.invited_count ?? data.success_count) || 0,
       next_tier_remaining:
         data.next_tier_remaining == null
           ? 0
@@ -421,6 +456,19 @@ async function refreshInviteSummary({ retry = false } = {}) {
       sync_state: ["ready", "syncing", "error"].includes(data.sync_state)
         ? data.sync_state
         : "ready",
+      pending_deep: Number(data.pending_deep ?? 0),
+      pending_usd: Number(data.pending_usd ?? 0),
+      holding_deep: Number(data.holding_deep ?? 0),
+      claimed_deep: Number(data.claimed_deep ?? 0),
+      lifetime_deep: Number(data.lifetime_deep ?? 0),
+      lifetime_usd: Number(data.lifetime_usd ?? 0),
+      invited_count: Number(data.invited_count ?? data.success_count ?? 0),
+      paid_invited_count: Number(data.paid_invited_count ?? 0),
+      rebate_percent: Number(data.rebate_percent ?? INVITE_PROGRAM.rebatePercent ?? 5),
+      min_claim_deep: Number(data.min_claim_deep ?? INVITE_PROGRAM.rebateMinClaimDeep ?? 0.01),
+      hold_hours: Number(data.hold_hours ?? INVITE_PROGRAM.rebateHoldHours ?? 0),
+      include_passes: data.include_passes !== false,
+      can_claim: Boolean(data.can_claim),
       loaded: true,
       error: null,
       loading: false,
@@ -1653,6 +1701,7 @@ function setTab(name, { animate = true } = {}) {
   syncLiveRefresh(tab);
   if (tab === "invite" && loadApiSession()) {
     void refreshInviteSummary();
+    void ensureInvitePageCtrl()?.loadRecords?.();
   }
   if (tab === "usage" && loadApiSession()) {
     void usageWorkbenchCtrl?.refresh?.();
@@ -4019,126 +4068,32 @@ function paintInviteLadder() {
   });
 }
 
-/** Paint Invite panel from INVITE_SUMMARY — exactly three business slots + statuses. */
+/** Paint #overview compact Invite Rewards card & #invite full flat page. */
 function renderInvitePanel() {
-  const slots = document.getElementById("inviteSlots");
-  const statusBar = document.getElementById("inviteStatusBar");
-  const errorBar = document.getElementById("inviteErrorBar");
-  const successEl = document.getElementById("inviteSuccessCount");
-  const nextEl = document.getElementById("inviteNextRemaining");
-  const linkOut = document.getElementById("inviteLinkOut");
-  const copyBtn = document.getElementById("copyInviteBtn");
-  const emptyHint = document.getElementById("inviteEmptyHint");
-  const promiseBody = document.getElementById("invitePromiseBody");
-  if (promiseBody && !promiseBody.dataset.locked) {
-    promiseBody.textContent = t("console.invite.ladderLead");
-  }
-
-  if (INVITE_PROGRAM.inviteLadderUiEnabled === false) {
-    if (slots) slots.hidden = true;
-    if (errorBar) {
-      errorBar.hidden = false;
-      const errText = document.getElementById("inviteErrorText");
-      if (errText) errText.textContent = t("console.invite.disabled");
-    }
-    return;
-  }
-
-  if (INVITE_SUMMARY.loading || (!INVITE_SUMMARY.loaded && !INVITE_SUMMARY.error)) {
-    if (slots) {
-      slots.hidden = false;
-      slots.dataset.inviteState = "loading";
-    }
-    if (successEl) successEl.textContent = t("console.invite.loading");
-    if (nextEl) nextEl.textContent = t("console.invite.loading");
-    if (linkOut) linkOut.textContent = "—";
-    if (copyBtn) {
-      copyBtn.disabled = true;
-      copyBtn.setAttribute("aria-disabled", "true");
-    }
-    if (emptyHint) emptyHint.hidden = true;
-    if (statusBar) statusBar.hidden = true;
-    if (errorBar) errorBar.hidden = true;
-    paintInviteLadder();
-    return;
-  }
-
-  if (INVITE_SUMMARY.error) {
-    if (slots) slots.hidden = true;
-    if (statusBar) statusBar.hidden = true;
-    if (errorBar) errorBar.hidden = false;
-    const errText = document.getElementById("inviteErrorText");
-    if (errText) errText.textContent = t("console.invite.loadFail");
-    paintInviteLadder();
-    return;
-  }
-
-  if (slots) {
-    slots.hidden = false;
-    slots.dataset.inviteState = INVITE_SUMMARY.sync_state || "ready";
-  }
-  if (errorBar) errorBar.hidden = true;
-
-  const syncing = INVITE_SUMMARY.sync_state === "syncing";
-  const syncErr = INVITE_SUMMARY.sync_state === "error";
-  if (statusBar) {
-    if (syncing) {
-      statusBar.hidden = false;
-      statusBar.textContent = t("console.invite.syncing");
-    } else if (syncErr) {
-      statusBar.hidden = false;
-      statusBar.textContent = t("console.invite.syncError");
+  const isDisabled = INVITE_PROGRAM.inviteLadderUiEnabled === false;
+  const ovMount = document.getElementById("overviewInviteMount");
+  if (ovMount) {
+    if (isDisabled) {
+      ovMount.hidden = true;
     } else {
-      statusBar.hidden = true;
-      statusBar.textContent = "";
+      ovMount.hidden = false;
+      renderOverviewInviteCard(ovMount, INVITE_SUMMARY, {
+        onOpenInvite: () => {
+          setTab("invite");
+          location.hash = "invite";
+        },
+        onClaimed: () => {
+          void refreshInviteSummary();
+          void refreshFromApi().then(() => render()).catch(() => {});
+        },
+        onFlash: (msg) => flash(msg),
+      });
     }
   }
-
-  if (successEl) {
-    successEl.textContent = syncing
-      ? t("console.invite.syncing")
-      : String(INVITE_SUMMARY.success_count ?? 0);
+  const ctrl = ensureInvitePageCtrl();
+  if (ctrl) {
+    ctrl.update(INVITE_SUMMARY, { isDisabled });
   }
-  if (nextEl) {
-    if (syncing) {
-      nextEl.textContent = t("console.invite.syncing");
-    } else if (
-      Number(INVITE_SUMMARY.success_count) >= 10 ||
-      Number(INVITE_SUMMARY.next_tier_remaining) === 0
-    ) {
-      nextEl.textContent = t("console.invite.maxTier");
-    } else {
-      nextEl.textContent = String(INVITE_SUMMARY.next_tier_remaining ?? "—");
-    }
-  }
-
-  const link = String(INVITE_SUMMARY.invite_link || "").trim();
-  const linkOk =
-    link &&
-    /^https:\/\/(www\.)?cachedeep\.com\//i.test(link) &&
-    !link.endsWith("/console/");
-  // Allow same-origin preview hosts during local overlay; still require non-empty path token.
-  const linkUsable =
-    Boolean(link) &&
-    (linkOk ||
-      (link.includes("/console/") && /[?&]invite=/.test(link)));
-
-  if (linkOut) {
-    linkOut.textContent = linkUsable
-      ? link
-      : t("console.invite.emptyHint");
-  }
-  if (copyBtn) {
-    if (linkUsable) {
-      copyBtn.disabled = false;
-      copyBtn.removeAttribute("aria-disabled");
-    } else {
-      copyBtn.disabled = true;
-      copyBtn.setAttribute("aria-disabled", "true");
-    }
-  }
-  if (emptyHint) emptyHint.hidden = Boolean(linkUsable);
-  paintInviteLadder();
 }
 
 /** @deprecated Use renderInvitePanel — kept name for paint() call sites. */
@@ -5951,6 +5906,7 @@ function bind() {
         }
         render();
         void refreshInviteSummary();
+    void ensureInvitePageCtrl()?.loadRecords?.();
       } catch {
         render();
       }

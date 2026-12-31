@@ -1,0 +1,609 @@
+/* CacheDeep Console — Invite Rewards (inv-v2-01)
+ * Editorial hairline system matching cm-08: zero card-in-box soup, unified 8px controls,
+ * crisp tabular-nums, calm light/dark separation, native Warm Paper & Obsidian tokens.
+ */
+
+.cd-inv,
+.cd-inv-ov {
+  --inv-line: rgb(242 242 239 / 0.14);
+  --inv-line-strong: rgb(242 242 239 / 0.24);
+  --inv-hover: rgb(242 242 239 / 0.055);
+  --inv-active: rgb(242 242 239 / 0.10);
+  --inv-field: rgb(255 255 255 / 0.045);
+  --inv-r: 8px;
+  color: var(--ink);
+  min-width: 0;
+}
+
+[data-cd-theme="light"] .cd-inv,
+[data-cd-theme="light"] .cd-inv-ov {
+  --inv-line: rgb(14 14 16 / 0.11);
+  --inv-line-strong: rgb(14 14 16 / 0.22);
+  --inv-hover: rgb(14 14 16 / 0.032);
+  --inv-active: rgb(14 14 16 / 0.065);
+  --inv-field: rgb(255 255 255 / 0.56);
+}
+
+/* Harmonize buttons/inputs inside Invite to crisp 8px geometry */
+.cd-inv .cd-inv-btn,
+.cd-inv-ov .cd-inv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--inv-line-strong);
+  border-radius: var(--inv-r);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+@media (hover: hover) {
+  .cd-inv .cd-inv-btn:hover:not(:disabled),
+  .cd-inv-ov .cd-inv-btn:hover:not(:disabled) {
+    background: var(--inv-hover);
+    border-color: var(--ink-2);
+  }
+}
+
+.cd-inv .cd-inv-btn--primary,
+.cd-inv-ov .cd-inv-btn--primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+@media (hover: hover) {
+  .cd-inv .cd-inv-btn--primary:hover:not(:disabled),
+  .cd-inv-ov .cd-inv-btn--primary:hover:not(:disabled) {
+    background: var(--accent);
+    border-color: var(--accent);
+    filter: brightness(1.06);
+  }
+}
+
+.cd-inv .cd-inv-btn--sm,
+.cd-inv-ov .cd-inv-btn--sm {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 12.5px;
+}
+
+.cd-inv .cd-inv-btn--ghost,
+.cd-inv-ov .cd-inv-btn--ghost {
+  border-color: transparent;
+  color: var(--ink-2);
+  padding-inline: 10px;
+}
+
+@media (hover: hover) {
+  .cd-inv .cd-inv-btn--ghost:hover:not(:disabled),
+  .cd-inv-ov .cd-inv-btn--ghost:hover:not(:disabled) {
+    border-color: transparent;
+    color: var(--ink);
+  }
+}
+
+.cd-inv .cd-inv-btn:disabled,
+.cd-inv-ov .cd-inv-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+/* ================================================================
+ * 1. Compact #overview Invite Rewards Card (reference-faithful hierarchy)
+ * ================================================================ */
+#overviewInviteMount {
+  margin-top: 16px;
+}
+
+.cd-inv-ov {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 28px;
+  padding: 18px 22px;
+  border: 1px solid var(--inv-line);
+  border-radius: 12px;
+  background: var(--bg-elev);
+}
+
+.cd-inv-ov__main {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.cd-inv-ov__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.cd-inv-ov__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.cd-inv-ov__rate {
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--accent);
+}
+
+.cd-inv-ov__metric {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  margin-top: 2px;
+}
+
+.cd-inv-ov__label {
+  font-size: 13px;
+  color: var(--ink-3);
+}
+
+.cd-inv-ov__val {
+  font-size: 26px;
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.cd-inv-ov__usd {
+  font-size: 12.5px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.cd-inv-ov__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 13px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.cd-inv-ov__dot {
+  color: var(--ink-3);
+  opacity: 0.5;
+}
+
+.cd-inv-ov__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ================================================================
+ * 2. Full #invite Page (editorial flat surface, zero box soup)
+ * ================================================================ */
+.cd-inv {
+  display: grid;
+  gap: 24px;
+  width: 100%;
+  max-width: 1040px;
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+
+.cd-inv-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--inv-line);
+}
+
+.cd-inv-head h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+.cd-inv-lead {
+  margin: 5px 0 0;
+  font-size: 14px;
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+
+.cd-inv-rule {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.cd-inv-banner {
+  margin: 0;
+  padding: 9px 12px;
+  border-left: 3px solid var(--inv-line-strong);
+  background: var(--inv-hover);
+  font-size: 13.5px;
+  color: var(--ink-2);
+}
+
+.cd-inv-banner--ok {
+  border-left-color: var(--ok);
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.cd-inv-banner--warn {
+  border-left-color: var(--warn);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.cd-inv-banner--bad {
+  border-left-color: var(--down);
+  background: var(--down-soft);
+  color: var(--down);
+}
+
+/* Single hairline-divided metrics strip (4 columns, ZERO floating boxes) */
+.cd-inv-strip {
+  display: grid;
+  grid-template-columns: 1.45fr repeat(3, minmax(0, 1fr));
+  gap: 0;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--inv-line);
+}
+
+.cd-inv-stat {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding-inline: 22px;
+  min-width: 0;
+}
+
+.cd-inv-stat:first-child {
+  padding-inline-start: 0;
+}
+
+.cd-inv-stat:last-child {
+  padding-inline-end: 0;
+}
+
+.cd-inv-stat + .cd-inv-stat {
+  border-inline-start: 1px solid var(--inv-line);
+}
+
+.cd-inv-stat__label {
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+.cd-inv-stat__valrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+}
+
+.cd-inv-stat__val {
+  font-size: 26px;
+  font-weight: 650;
+  line-height: 1.18;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.cd-inv-stat--hero .cd-inv-stat__val {
+  font-size: 32px;
+}
+
+.cd-inv-stat__sub {
+  font-size: 12.5px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.cd-inv-stat__action {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+/* Single-row share bar */
+.cd-inv-share {
+  display: grid;
+  gap: 8px;
+}
+
+.cd-inv-share__label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.cd-inv-share__row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.cd-inv-link {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--inv-line-strong);
+  border-radius: var(--inv-r);
+  background: var(--inv-field);
+  color: var(--ink);
+  font-family: var(--c-font-mono, ui-monospace, monospace);
+  font-size: 13.5px;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: all;
+}
+
+.cd-inv-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.cd-inv-share__hint {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+/* 3 quiet inline steps — space carries the structure */
+.cd-inv-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 28px;
+  margin: 0;
+  padding: 16px 0;
+  border-top: 1px solid var(--inv-line);
+  border-bottom: 1px solid var(--inv-line);
+  list-style: none;
+}
+
+.cd-inv-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+.cd-inv-step__num {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--inv-active);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  margin-top: 1px;
+}
+
+.cd-inv-step strong {
+  display: block;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 13.5px;
+}
+
+/* Flat underline tabs + hairline ledger table */
+.cd-inv-records {
+  display: grid;
+  gap: 0;
+}
+
+.cd-inv-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--inv-line);
+}
+
+.cd-inv-tab {
+  position: relative;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  margin-bottom: -1px;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (hover: hover) {
+  .cd-inv-tab:hover {
+    color: var(--ink);
+  }
+}
+
+.cd-inv-tab.is-on {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+
+.cd-inv-tablewrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.cd-inv-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  min-width: 520px;
+}
+
+.cd-inv-table th,
+.cd-inv-table td {
+  padding: 11px 10px;
+  border-bottom: 1px solid var(--inv-line);
+  text-align: start;
+  vertical-align: middle;
+}
+
+.cd-inv-table th:first-child,
+.cd-inv-table td:first-child {
+  padding-inline-start: 0;
+}
+
+.cd-inv-table th:last-child,
+.cd-inv-table td:last-child {
+  padding-inline-end: 0;
+}
+
+.cd-inv-table th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.cd-inv-table .is-num {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.cd-inv-status {
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.cd-inv-status--ok { color: var(--ok); }
+.cd-inv-status--warn { color: var(--warn); }
+.cd-inv-status--bad { color: var(--down); }
+
+.cd-inv-empty {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 28px 0;
+  border-bottom: 1px solid var(--inv-line);
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+.cd-inv-empty strong {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* Mobile & narrow layout */
+@media (max-width: 1024px) {
+  body.cd-console-v7:not(.is-rail-open) .cd-v7-rail {
+    transform: translate3d(calc(-100% - 36px), 0, 0);
+    visibility: hidden;
+    pointer-events: none;
+  }
+  body.cd-console-v7.is-rail-open .cd-v7-rail {
+    visibility: visible;
+    pointer-events: auto;
+  }
+}
+
+@media (max-width: 820px) {
+  .cd-inv-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 20px;
+    padding: 16px 0;
+  }
+
+  .cd-inv-stat {
+    padding-inline: 0;
+  }
+
+  .cd-inv-stat + .cd-inv-stat {
+    border-inline-start: 0;
+  }
+
+  .cd-inv-steps {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+}
+
+@media (max-width: 600px) {
+  .cd-inv-ov {
+    padding: 16px;
+  }
+
+  .cd-inv-ov__actions {
+    width: 100%;
+  }
+
+  .cd-inv-ov__actions .cd-inv-btn {
+    flex: 1 1 auto;
+  }
+
+  .cd-inv-share__row {
+    flex-direction: column;
+  }
+
+  .cd-inv-link {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    padding: 10px 12px;
+  }
+
+  .cd-inv-stat--hero .cd-inv-stat__val {
+    font-size: 26px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cd-inv .cd-inv-btn,
+  .cd-inv-ov .cd-inv-btn {
+    transition: none;
+  }
+}

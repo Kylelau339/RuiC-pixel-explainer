@@ -2478,6 +2478,8 @@ function selectPayRail(rail) {
 
 let creditsOfferMotion = 0;
 let creditsOfferAnimating = false;
+let creditsOfferTargetDeep = false;
+let creditsOfferTargetPass = false;
 
 function creditsPrefersReducedMotion() {
   try {
@@ -2496,6 +2498,8 @@ function settleCreditsOfferPanel(el, show) {
 function animateCreditsOfferPanels(showDeep, showPass) {
   const gen = ++creditsOfferMotion;
   creditsOfferAnimating = true;
+  creditsOfferTargetDeep = showDeep;
+  creditsOfferTargetPass = showPass;
   const deepFlow = document.getElementById("creditsDeepFlow");
   const passPanel = document.getElementById("passPanel");
   const panels = [
@@ -2578,9 +2582,16 @@ function syncCreditsOffer(opts = {}) {
     animateCreditsOfferPanels(showDeep, showPass);
     return;
   }
-  if (creditsOfferAnimating && !animate) return;
+  if (
+    creditsOfferAnimating &&
+    !animate &&
+    creditsOfferTargetDeep === showDeep &&
+    creditsOfferTargetPass === showPass
+  ) return;
   creditsOfferAnimating = false;
   creditsOfferMotion += 1;
+  creditsOfferTargetDeep = showDeep;
+  creditsOfferTargetPass = showPass;
   settleCreditsOfferPanel(deepFlow, showDeep);
   settleCreditsOfferPanel(passPanel, showPass);
 }
@@ -3686,9 +3697,7 @@ function renderCredits(user, { hydrate = true } = {}) {
     }, { quiet: true });
     const fresh = userRecord(ensureSeed(load()));
     if (!fresh || document.getElementById("appView")?.hidden) return;
-    if (bindCard) {
-      bindCard.hidden = inviteBoundDismissed || paidCumulativeFromOrders(fresh.orders) > 0;
-    }
+    syncInviteBindCard();
     if (ordersTableSignature(fresh.orders) === before) return;
     paintOrdersBody(fresh.orders);
   });

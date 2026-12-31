@@ -85,7 +85,7 @@ import {
   bootAccountMotion,
   pulseFeedback,
   prefersReducedMotion,
-} from "./console-account-motion.js?v=acct-motion-02";
+} from "./console-account-motion.js?v=acct-motion-03";
 import {
   loadApiSession,
   clearApiSession,

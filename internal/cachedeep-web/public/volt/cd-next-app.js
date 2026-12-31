@@ -6,7 +6,7 @@
  *   - Stage 2 (#cdStageArchStatus): pinned 100svh, 05 Architecture 3 chapters -> 06 Status & Support
  *   - Lower normal Lenis flow: 07 DeepSelect -> 08 Quickstart & FAQ -> Outro
  */
-import { copyToClipboard, dictFor, getLang } from "./cd-next-shell.js?v=v7-05";
+import { copyToClipboard, dictFor, getLang } from "./cd-next-shell.js?v=v7-11";
 
 const DEFAULT_RATES = {
   "deepseek-v4.1-flash": {
@@ -77,19 +77,19 @@ function initTypewriter() {
   const byLocale = {
     "zh-Hant": [
       "OPENAI /V1 相容閘道",
-      "DEEPSEEK 0.5× 官方五折",
+      "DEEPSEEK 離峰 0.25× 官方高峰",
       "快取命中永久 $0 免費",
       "KIMI 232K 全日固定價",
     ],
     "zh-Hans": [
       "OPENAI /V1 兼容网关",
-      "DEEPSEEK 0.5× 官方五折",
+      "DEEPSEEK 离峰 0.25× 官方高峰",
       "缓存命中永久 $0 免费",
       "KIMI 232K 全日固定价",
     ],
     en: [
       "OPENAI /V1 COMPATIBLE",
-      "DEEPSEEK · 0.5× OFFICIAL",
+      "DEEPSEEK · OFF-PEAK 0.25× OFFICIAL PEAK",
       "CACHE HITS FREE ($0) FOREVER",
       "KIMI · 232K FLAT RATE",
     ],

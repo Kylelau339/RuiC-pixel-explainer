@@ -2889,3 +2889,166 @@ section.cd-panel { margin-bottom: 8px; }
 @media (prefers-reduced-motion: reduce) {
   .cd-v7-rail, .cd-c-btn, .volt-btn { transition: none; }
 }
+
+/* Day Card Savings Panel (v7-13, Deep non-negative) */
+.cd-pass-savings {
+  margin: 18px 0;
+  padding: 18px 20px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-elev);
+  border-radius: var(--c-r-lg);
+}
+.cd-pass-savings.is-saved {
+  border-color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 7%, var(--bg-elev));
+}
+.cd-pass-savings_head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.cd-pass-savings_titlewrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cd-pass-savings_title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+.cd-pass-savings_meta {
+  font-family: var(--c-font-mono);
+  font-size: 13px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.cd-pass-savings_hero {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 14px 0 10px;
+}
+.cd-pass-savings_big {
+  font-family: var(--c-font-mono);
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.cd-pass-savings.is-saved .cd-pass-savings_big {
+  color: var(--ok);
+}
+.cd-pass-savings_sub {
+  font-size: 13px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.cd-pass-savings_bar {
+  height: 8px;
+  width: 100%;
+  background: var(--bg-panel);
+  border: 1px solid var(--line);
+  overflow: hidden;
+  margin-bottom: 14px;
+}
+.cd-pass-savings_bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.25s ease;
+}
+.cd-pass-savings.is-saved .cd-pass-savings_bar > span {
+  background: var(--ok);
+}
+.cd-pass-savings_stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cd-pass-savings_stats li {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  background: var(--bg-panel);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cd-pass-savings_stats span {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.cd-pass-savings_stats strong {
+  font-family: var(--c-font-mono);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.cd-pass-savings_note {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.cd-pass-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin: 0 0 18px;
+  padding: 12px 16px;
+  border: 1px solid var(--ok);
+  background: color-mix(in srgb, var(--ok) 6%, var(--bg-elev));
+}
+.cd-pass-strip_left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.cd-pass-strip_val {
+  font-family: var(--c-font-mono);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ok);
+  font-variant-numeric: tabular-nums;
+}
+.cd-pass-strip_meta {
+  font-size: 13px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.cd-pass-card_savings {
+  margin: 6px 0 0;
+  padding: 4px 8px;
+  font-family: var(--c-font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ok);
+  border: 1px solid color-mix(in srgb, var(--ok) 45%, var(--line));
+  background: color-mix(in srgb, var(--ok) 7%, var(--bg-panel));
+  font-variant-numeric: tabular-nums;
+}
+.cd-pass-card_savings.is-progress {
+  color: var(--ink);
+  border-color: var(--line-strong);
+  background: var(--bg-panel);
+}
+@media (max-width: 720px) {
+  .cd-pass-savings_stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cd-pass-savings_big {
+    font-size: 24px;
+  }
+}

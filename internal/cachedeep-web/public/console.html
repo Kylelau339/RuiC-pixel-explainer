@@ -33,7 +33,7 @@
     <link rel="icon" href="/favicon.svg?v=cd-b1" type="image/svg+xml" />
     <!-- v7 Single Unified Stylesheet (replaces legacy console.css / od-console.css / site-announce.css / cd-next.css / console-v6.css) -->
     <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-02" />
-    <link rel="stylesheet" href="/volt/console-v7.css?v=v7-11" />
+    <link rel="stylesheet" href="/volt/console-v7.css?v=v7-13" />
     <link rel="stylesheet" href="/volt/console-community.css?v=cm-05" />
     <link rel="stylesheet" href="/volt/console-motion-shell.css?v=motion-shell-02" />
     <link rel="stylesheet" href="/volt/console-motion-controls.css?v=ctl-motion-01" />
@@ -53,7 +53,7 @@
     <script type="module" src="/volt/overlay.js?v=live-20261231"></script>
     <script type="module" src="/volt/inbox-badge.js?v=no-lna-01"></script>
     <script type="module" src="/volt/copy-blocks.js?v=api141-02"></script>
-    <script type="module" src="/volt/console-app.js?v=v7-12"></script>
+    <script type="module" src="/volt/console-app.js?v=v7-13"></script>
     <script type="module" src="/volt/console-motion-controls.js?v=ctl-motion-01"></script>
     <script type="module" src="/volt/console-motion-usage.js?v=mu-04"></script>
   </head>
@@ -345,6 +345,8 @@
                     <span id="healthChip" class="cd-badge cd-badge--ok">正常</span>
                   </div>
                 </div>
+
+                <section class="cd-pass-strip" id="overviewPassStrip" aria-live="polite" hidden></section>
 
                 <!-- 4 Clean Flat KPIs -->
                 <div class="cd-c-kpis">
@@ -784,6 +786,7 @@
                     <span class="cd-subtle cd-credits-paynote" data-i18n="console.pass.buyNote">付款完成後，卡片先存入卡包，尚未開始計時。請到卡包按下「啟用」，24 小時才會開始。</span>
                   </div>
                   <p class="volt-muted cd-paywall_status" id="passPayStatus" role="status" hidden></p>
+                  <section class="cd-pass-savings" id="passSavingsPanel" aria-live="polite" hidden></section>
                   <section class="cd-pass-pocket" id="passPocket" aria-labelledby="passPocketTitle" hidden>
                     <div class="cd-pass-pocket_head">
                       <h4 id="passPocketTitle" data-i18n="console.pass.pocket">卡包</h4>

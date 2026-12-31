@@ -27,6 +27,7 @@ import {
   fetchPassProduct,
   fetchPassAccess,
   fetchPassCards,
+  fetchPassDashboard,
   activatePassCard,
   savePassBillingMode,
   fetchPassPending,
@@ -42,7 +43,7 @@ import {
   bindInviteCode,
   fetchEmailPreferences,
   saveEmailPreferences,
-} from "./console-payments.js?v=v7-11";
+} from "./console-payments.js?v=v7-13";
 import {
   mountSavingsProofCard,
   mountRecentCallsCard,
@@ -85,7 +86,7 @@ import {
   bootAccountMotion,
   pulseFeedback,
   prefersReducedMotion,
-} from "./console-account-motion.js?v=acct-motion-02";
+} from "./console-account-motion.js?v=acct-motion-03";
 import {
   loadApiSession,
   clearApiSession,
@@ -126,7 +127,7 @@ import {
   publicFacingModelName,
 } from "./console-api.js?v=passes-01";
 import { formatDeep, usdToDeep, deepToUsd } from "./currency.js?v=deep-01";
-import { t, getLang, onLangChange } from "./i18n.js?v=v7-12";
+import { t, getLang, onLangChange } from "./i18n.js?v=v7-13";
 import { stripeChargeHkd, stripeChargeCny, STRIPE_FEE_DEFAULTS } from "./finance-constants.js?v=v7-11";
 
 const LIVE_REFRESH_MS = 8000;
@@ -1746,6 +1747,8 @@ function renderDash(user) {
   if (lifetimeEl) lifetimeEl.textContent = String(user.lifetimeRequests ?? 0);
   const keys = (user.keys || []).filter((k) => k.status !== "deleted");
   document.getElementById("kpiKeys").textContent = String(keys.filter((k) => k.status === "active").length);
+  if (lastPassDash) paintOverviewPassStrip(lastPassDash);
+  else void refreshPassDashboard();
   const series = aggregateUsageSeries(user);
   const totalHitTok = series.days.reduce((s, d) => s + (d.hitTokens || 0), 0);
   const totalPromptTok = series.days.reduce((s, d) => s + (d.promptTokens || 0), 0);
@@ -2899,6 +2902,13 @@ function passCardHtml(card) {
         )}</button>`
       : "";
   const kind = [passKindLabel(card.kind), card.channel].filter(Boolean).join(" · ");
+  const cs = card.savings;
+  const savingsLine =
+    cs && (Number(cs.requests) > 0 || Number(cs.official_deep) > 0)
+      ? cs.is_broken_even
+        ? `<p class="cd-pass-card_savings">${escapeHtml(t("console.pass.savings.cardSaved", { deep: fmtDeep1(cs.saved_deep) }))}</p>`
+        : `<p class="cd-pass-card_savings is-progress">${escapeHtml(t("console.pass.savings.cardUsed", { deep: fmtDeep1(cs.official_deep) }))}</p>`
+      : "";
   return `<li class="cd-pass-card cd-pass-card--${escapeHtml(status)}" data-pass-card="${escapeHtml(card.id)}">
       <div class="cd-pass-card_top">
         <span class="cd-pass-card_kind">${escapeHtml(kind)}</span>
@@ -2907,8 +2917,125 @@ function passCardHtml(card) {
       <strong class="cd-pass-card_name">${escapeHtml(passCardName(card))}</strong>
       <p class="cd-pass-card_time">${escapeHtml(time)}</p>
       ${meta ? `<p class="cd-pass-card_meta">${escapeHtml(meta)}</p>` : ""}
+      ${savingsLine}
       ${action}
     </li>`;
+}
+
+function fmtDeep1(v) {
+  const n = Math.max(0, Number(v) || 0);
+  return Number.isInteger(n) ? String(n) : n.toFixed(1);
+}
+
+function fmtTokenShort(v) {
+  const n = Math.max(0, Math.floor(Number(v) || 0));
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+  return String(n);
+}
+
+let lastPassDash = null;
+
+function paintOverviewPassStrip(dash) {
+  const el = document.getElementById("overviewPassStrip");
+  if (!el) return;
+  const s = dash?.active ? dash.savings : null;
+  if (!s) {
+    el.hidden = true;
+    el.innerHTML = "";
+    return;
+  }
+  const saved = Math.max(0, Number(s.saved_deep) || 0);
+  const official = Math.max(0, Number(s.official_deep) || 0);
+  const hero = s.is_broken_even
+    ? t("console.pass.savings.savedHero", { deep: fmtDeep1(saved) })
+    : t("console.pass.savings.usedHero", { deep: fmtDeep1(official) });
+  const left = dash.remaining_ms > 0 ? t("console.pass.savings.stripLeft", { left: formatDuration(dash.remaining_ms, t) }) : "";
+  const sub = s.is_broken_even
+    ? t("console.pass.savings.multiplier", { ratio: Math.max(1, Number(s.value_multiplier) || 1).toFixed(1) })
+    : t("console.pass.savings.progress", { left: fmtDeep1(s.remaining_to_break_even_deep), pct: Math.max(0, Math.min(100, Number(s.break_even_pct) || 0)) });
+  el.hidden = false;
+  el.innerHTML = `
+    <div class="cd-pass-strip_left">
+      <span class="cd-badge cd-badge--ok">${escapeHtml(t("console.pass.savings.active"))}</span>
+      <strong>${escapeHtml(dash.card_name || t("console.pass.title"))}</strong>
+      <span class="cd-pass-strip_val">${escapeHtml(hero)}</span>
+      <span class="cd-pass-strip_meta">${escapeHtml([left, sub].filter(Boolean).join(" · "))}</span>
+    </div>
+    <button type="button" class="cd-c-btn cd-c-btn--sm cd-c-btn--ghost" data-goto-tab="credits">${escapeHtml(t("console.pass.savings.viewDetail"))}</button>`;
+}
+
+function paintPassSavingsPanel(dash) {
+  const el = document.getElementById("passSavingsPanel");
+  if (!el) return;
+  const active = Boolean(dash?.active && dash?.savings);
+  const src = active ? dash : dash?.last_expired?.savings ? { ...dash.last_expired, active: false } : null;
+  const s = src?.savings;
+  if (!s) {
+    el.hidden = true;
+    el.innerHTML = "";
+    return;
+  }
+  const isSaved = Boolean(s.is_broken_even);
+  const savedDeep = Math.max(0, Number(s.saved_deep) || 0);
+  const officialDeep = Math.max(0, Number(s.official_deep) || 0);
+  const paidDeep = Math.max(0, Number(s.paid_deep) || 0);
+  const capDeep = Math.max(0, Number(s.cap_deep) || 0);
+  const pct = Math.max(0, Math.min(100, Number(s.break_even_pct) || 0));
+  const capPct = Math.max(0, Math.min(100, Number(s.cap_used_pct) || 0));
+  const hero = isSaved
+    ? t("console.pass.savings.savedHero", { deep: fmtDeep1(savedDeep) })
+    : t("console.pass.savings.usedHero", { deep: fmtDeep1(officialDeep) });
+  const sub = isSaved
+    ? t("console.pass.savings.breakdown", { used: fmtDeep1(officialDeep), paid: fmtDeep1(paidDeep) })
+    : t("console.pass.savings.progress", { left: fmtDeep1(s.remaining_to_break_even_deep), pct });
+  const badge = active ? t("console.pass.savings.active") : t("console.pass.savings.ended");
+  const multBadge = isSaved
+    ? `<span class="cd-badge cd-badge--ok">${escapeHtml(t("console.pass.savings.multiplier", { ratio: Math.max(1, Number(s.value_multiplier) || 1).toFixed(1) }))}</span>`
+    : "";
+  const timeMeta =
+    active && dash.remaining_ms > 0
+      ? t("console.pass.savings.stripLeft", { left: formatDuration(dash.remaining_ms, t) })
+      : src.valid_until
+        ? passWhen(src.valid_until)
+        : "";
+  el.hidden = false;
+  el.classList.toggle("is-saved", isSaved);
+  el.innerHTML = `
+    <div class="cd-pass-savings_head">
+      <div class="cd-pass-savings_titlewrap">
+        <span class="cd-c-kicker" style="margin:0">${escapeHtml(t("console.pass.savings.kicker"))}</span>
+        <h4 class="cd-pass-savings_title">${escapeHtml(src.card_name || t("console.pass.title"))}</h4>
+        <span class="cd-badge ${active ? "cd-badge--ok" : ""}">${escapeHtml(badge)}</span>
+        ${multBadge}
+      </div>
+      <span class="cd-pass-savings_meta">${escapeHtml(timeMeta)}</span>
+    </div>
+    <div class="cd-pass-savings_hero">
+      <strong class="cd-pass-savings_big">${escapeHtml(hero)}</strong>
+      <span class="cd-pass-savings_sub">${escapeHtml(sub)}</span>
+    </div>
+    <div class="cd-pass-savings_bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100">
+      <span style="width:${pct}%"></span>
+    </div>
+    <ul class="cd-pass-savings_stats">
+      <li><span>${escapeHtml(t("console.pass.savings.statCalls"))}</span><strong>${escapeHtml(String(Math.max(0, Number(s.requests) || 0)))}</strong></li>
+      <li><span>${escapeHtml(t("console.pass.savings.statTokens"))}</span><strong>${escapeHtml(fmtTokenShort(s.prompt_tokens))} (${escapeHtml(String(Math.max(0, Number(s.cache_hit_pct) || 0)))}%)</strong></li>
+      <li><span>${escapeHtml(t("console.pass.savings.statCap"))}</span><strong>${escapeHtml(fmtDeep1(officialDeep))} / ${escapeHtml(fmtDeep1(capDeep))} Deep (${capPct}%)</strong></li>
+      <li><span>${escapeHtml(t("console.pass.savings.statPaid"))}</span><strong>${escapeHtml(fmtDeep1(paidDeep))} Deep</strong></li>
+    </ul>
+    <p class="cd-pass-savings_note">${escapeHtml(t("console.pass.savings.note"))}</p>`;
+}
+
+async function refreshPassDashboard() {
+  try {
+    const dash = await fetchPassDashboard();
+    lastPassDash = dash;
+    paintOverviewPassStrip(dash);
+    paintPassSavingsPanel(dash);
+  } catch {
+    /* hide gracefully if unavailable */
+  }
 }
 
 function paintPassPocket() {
@@ -2939,6 +3066,10 @@ function setPassPocket(pocket) {
   passPocket = pocket;
   passClockOffset = clockOffset(pocket?.now);
   paintPassPocket();
+  if (lastPassDash) {
+    paintOverviewPassStrip(lastPassDash);
+    paintPassSavingsPanel(lastPassDash);
+  }
   if (!passPocketTimer) {
     passPocketTimer = setInterval(() => {
       if (!passPocket || passActivating) return;
@@ -2979,6 +3110,10 @@ async function activatePocketCard(cardId) {
     return;
   }
   paintPassPocket();
+  if (lastPassDash) {
+    paintOverviewPassStrip(lastPassDash);
+    paintPassSavingsPanel(lastPassDash);
+  }
   try {
     await bindPaySession(user);
     const result = await activatePassCard(cardId);
@@ -2994,7 +3129,12 @@ async function activatePocketCard(cardId) {
     if (code === "purchase_required") setPassStatus(t("console.pass.needBuy"), true);
     else setPassStatus(err.body?.message || err.message || "error", true);
     paintPassPocket();
+  if (lastPassDash) {
+    paintOverviewPassStrip(lastPassDash);
+    paintPassSavingsPanel(lastPassDash);
+  }
     await loadPassPocket();
+    void refreshPassDashboard();
   }
 }
 
@@ -3068,6 +3208,7 @@ async function refreshPassPanel(user) {
       if (resumeKey) startPassPoll(resumeKey);
     }
     await loadPassPocket();
+    void refreshPassDashboard();
     try {
       paintPassEntitlement(await fetchPassAccess());
     } catch {
@@ -5588,6 +5729,10 @@ onLangChange(() => {
     render();
     if (passLivePacks.length) paintPassPacks();
     paintPassPocket();
+  if (lastPassDash) {
+    paintOverviewPassStrip(lastPassDash);
+    paintPassSavingsPanel(lastPassDash);
+  }
   } catch {
     /* ignore */
   }

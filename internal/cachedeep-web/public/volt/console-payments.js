@@ -567,6 +567,10 @@ export async function fetchPassCards() {
   return payFetch("/pass/cards");
 }
 
+export async function fetchPassDashboard() {
+  return payFetch("/pass/dashboard");
+}
+
 /** The server keys activation by card id, so a retry cannot open a second window. */
 export async function activatePassCard(cardId) {
   return payFetch("/pass/cards/activate", {

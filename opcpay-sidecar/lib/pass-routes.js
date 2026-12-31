@@ -7,8 +7,10 @@ import { createPassClient } from "./pass-client.js";
 import { createPassService, disabledPassPayload } from "./pass-service.js";
 import { readPassWindowUsage } from "./pass-meter.js";
 import { readPassEngineConfig } from "./pass-engine-config.js";
-import { latestEntitlement } from "./pass-store.js";
+import { latestEntitlement, getPassLedger } from "./pass-store.js";
 import { entitlementUsage } from "./pass-usage-ledger.js";
+import { computePassSavings } from "./pass-savings.js";
+import { passPocket } from "./pass-cards.js";
 import { getBillingMode, listBillingModes, setBillingMode } from "./pass-billing-mode.js";
 import { tokenOwnedBy } from "./pass-token-identity.js";
 import { planById, planForSku } from "./pass-engine-config.js";
@@ -116,15 +118,46 @@ export async function handlePassHttp(req, res, url, pathname, helpers) {
       const until = ent?.validUntil ? Date.parse(ent.validUntil) : NaN;
       const from = ent?.validFrom ? Date.parse(ent.validFrom) : NaN;
       const started = !Number.isFinite(from) || nowMs >= from;
-      const usage = plan ? entitlementUsage(ent, plan.window, nowMs) : null;
+      const active = Boolean(ent && started && Number.isFinite(until) && nowMs < until && !ent.paused);
+      const usage = plan && ent ? entitlementUsage(ent, plan.window, nowMs) : null;
+      const sale = ent?.passId ? getPassLedger(ent.passId) : null;
+      const paidCny = Number(sale?.grossCny ?? plan?.price_cny ?? 0);
+      const savings =
+        active && plan
+          ? computePassSavings({ usage, paidCny, hardUsd: plan.hard_usd })
+          : null;
+      let lastExpired = null;
+      if (!active) {
+        try {
+          const pocket = passPocket(session.userId, nowMs);
+          const expired = (pocket.cards || [])
+            .filter((c) => c.status === "expired" && c.savings)
+            .sort((a, b) => String(b.valid_until || "").localeCompare(String(a.valid_until || "")));
+          if (expired.length) {
+            lastExpired = {
+              card_name: expired[0].name,
+              plan_id: expired[0].plan_id,
+              valid_until: expired[0].valid_until,
+              savings: expired[0].savings,
+            };
+          }
+        } catch {
+          /* pocket fallback optional */
+        }
+      }
       const fast = plan?.route === "fast_then_eco";
       return send(req, res, 200, {
         ok: true,
-        active: Boolean(ent && started && Number.isFinite(until) && nowMs < until && !ent.paused),
+        active,
+        card_name: active ? String(sale?.displayName || plan?.name || "") || null : null,
+        plan_id: active ? plan?.id || null : null,
+        paid_cny: active && paidCny > 0 ? paidCny : null,
         valid_until: ent?.validUntil || null,
-        remaining_ms: Number.isFinite(until) ? Math.max(0, until - Date.now()) : 0,
+        remaining_ms: active && Number.isFinite(until) ? Math.max(0, until - nowMs) : 0,
         channel: fast ? "高速通道" : plan ? "標準暢用通道" : null,
         requests: usage?.requests || 0,
+        savings,
+        last_expired: lastExpired,
         billing_modes: listBillingModes(session.userId),
       });
     }

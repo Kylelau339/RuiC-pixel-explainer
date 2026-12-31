@@ -18,6 +18,8 @@ import {
 } from "./pass-store.js";
 import { planById, planChannel, planForSku, readPassEngineConfig, windowMs as planWindowMs } from "./pass-engine-config.js";
 import { windowMsFromOption } from "./pass-config.js";
+import { entitlementUsage, readUsageRows } from "./pass-usage-ledger.js";
+import { computePassSavings } from "./pass-savings.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -222,11 +224,26 @@ export function cardStatus(card, ent, nowMs) {
   return "unused";
 }
 
-export function publicPassCard(card, entitlement, nowMs, config = readPassEngineConfig()) {
+export function publicPassCard(card, entitlement, nowMs, config = readPassEngineConfig(), usageRows = undefined) {
   const ent = entitlement || legacyWindow(card);
   const status = cardStatus(card, ent, nowMs);
   const { plan, windowMs, kind } = cardPlan(ent ? { ...card, planId: ent.planId || card.planId } : card, config);
   const until = ent ? Date.parse(ent.validUntil || "") : NaN;
+  const sale = card.passId ? getPassLedger(card.passId) : null;
+  const paidCny = Number(sale?.grossCny ?? plan?.price_cny ?? 0);
+  const savings =
+    (status === "active" || status === "expired") && ent && plan && entitlement?.userId
+      ? computePassSavings({
+          usage: entitlementUsage(
+            entitlement,
+            plan.window,
+            status === "expired" && Number.isFinite(until) ? Math.min(nowMs, until) : nowMs,
+            usageRows
+          ),
+          paidCny,
+          hardUsd: plan.hard_usd,
+        })
+      : null;
   return {
     id: card.id,
     status,
@@ -237,6 +254,7 @@ export function publicPassCard(card, entitlement, nowMs, config = readPassEngine
     channel: plan ? planChannel(plan) : null,
     window_ms: ent?.windowMs || windowMs,
     paid_at: card.paidAt || null,
+    paid_cny: paidCny > 0 ? paidCny : null,
     activated_at: card.activatedAt || null,
     valid_from: ent?.validFrom || null,
     valid_until: ent?.validUntil || null,
@@ -244,6 +262,7 @@ export function publicPassCard(card, entitlement, nowMs, config = readPassEngine
     paused: Boolean(ent?.paused),
     activating: card.state === "activating" && !ent,
     refundable: card.state === "unused" && !ent,
+    savings,
   };
 }
 
@@ -253,8 +272,9 @@ export function passPocket(userId, nowMs = Date.now()) {
   const config = readPassEngineConfig();
   const cards = syncPassCards(userId);
   const entitlements = listEntitlements(userId);
+  const usageRows = readUsageRows();
   const list = cards
-    .map((card) => publicPassCard(card, cardEntitlement(card, entitlements), nowMs, config))
+    .map((card) => publicPassCard(card, cardEntitlement(card, entitlements), nowMs, config, usageRows))
     .sort((a, b) => {
       const rank = STATUS_ORDER[a.status] - STATUS_ORDER[b.status];
       if (rank) return rank;

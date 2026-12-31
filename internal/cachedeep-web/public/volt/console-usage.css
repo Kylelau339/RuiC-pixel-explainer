@@ -951,7 +951,17 @@
   }
 
   .cd-usg-metric:first-child {
-    padding: 16px 14px;
+    grid-column: 1 / -1;
+    padding: 18px 16px;
+  }
+
+  .cd-usg-metric:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .cd-usg-metric:nth-child(3) {
+    border-inline-start: 1px solid var(--usg-line);
+    padding-inline-start: 16px;
   }
 }
 

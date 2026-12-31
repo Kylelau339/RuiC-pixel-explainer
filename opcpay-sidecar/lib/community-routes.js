@@ -89,6 +89,27 @@ function publicAuthor(row) {
   };
 }
 
+/** Convert markdown body to clean plain-text preview for list cards (no raw **, `, ###, | --- |). */
+function plainExcerpt(md, max = 160) {
+  let s = stripInvisible(md || "");
+  s = s.replace(/```[\s\S]*?```/g, " ");
+  s = s.replace(/^\s*\|[\s|:-]+\|\s*$/gm, " ");
+  s = s.replace(/^\s*#{1,6}\s+/gm, "");
+  s = s.replace(/^\s*>\s?/gm, "");
+  s = s.replace(/^\s*(?:[-*+]|\d+\.)\s+/gm, "");
+  s = s.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+  s = s.replace(/`([^`]+)`/g, "$1");
+  s = s.replace(/\*\*([^*]+)\*\*/g, "$1");
+  s = s.replace(/__([^_]+)__/g, "$1");
+  s = s.replace(/(^|\s)\*([^*\n]+)\*(?=\s|$|[.,!?;:，。！？；：])/g, "$1$2");
+  s = s.replace(/\|/g, " · ");
+  s = s.replace(/(?:\s*·\s*){2,}/g, " · ");
+  s = s.replace(/^\s*·\s*|\s*·\s*$/g, "");
+  s = s.replace(/\s+/g, " ").trim();
+  if (s.length <= max) return s;
+  return `${s.slice(0, max - 1).replace(/[\s·,，、;；:：]+$/g, "")}…`;
+}
+
 /** Explicit public thread DTO — zero internal IDs/emails/hashes. */
 function publicThread(row, { includeBody = false, reacted = {} } = {}) {
   const dto = {
@@ -117,7 +138,7 @@ function publicThread(row, { includeBody = false, reacted = {} } = {}) {
     ...(reacted.isAuthor != null ? { is_author: Boolean(reacted.isAuthor) } : {}),
   };
   if (includeBody) dto.body_md = row.body_md;
-  else dto.excerpt = stripInvisible(row.body_md).replace(/\s+/g, " ").trim().slice(0, 180);
+  else dto.excerpt = plainExcerpt(row.body_md, 160);
   return dto;
 }
 

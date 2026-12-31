@@ -224,3 +224,39 @@
 @media (prefers-reduced-motion: reduce) {
   .cd-kimi-pop-backdrop, .cd-kimi-pop { transition: none; }
 }
+
+/* Home / status / docs popup corners. Pricing and other pages keep the square shell. */
+html[data-cd-page="home"] .cd-kimi-pop,
+html[data-cd-page="status"] .cd-kimi-pop,
+html[data-cd-page="docs"] .cd-kimi-pop,
+html[data-cd-page="home"] .cd-kimi-pop__grid,
+html[data-cd-page="status"] .cd-kimi-pop__grid,
+html[data-cd-page="docs"] .cd-kimi-pop__grid,
+html[data-cd-page="home"] .cd-kimi-pop__logo,
+html[data-cd-page="status"] .cd-kimi-pop__logo,
+html[data-cd-page="docs"] .cd-kimi-pop__logo {
+  border-radius: 24px;
+  corner-shape: squircle;
+}
+html[data-cd-page="home"] .cd-kimi-pop__grid,
+html[data-cd-page="status"] .cd-kimi-pop__grid,
+html[data-cd-page="docs"] .cd-kimi-pop__grid {
+  overflow: hidden;
+}
+html[data-cd-page="home"] .cd-kimi-pop__close,
+html[data-cd-page="status"] .cd-kimi-pop__close,
+html[data-cd-page="docs"] .cd-kimi-pop__close,
+html[data-cd-page="home"] .cd-kimi-pop__btn,
+html[data-cd-page="status"] .cd-kimi-pop__btn,
+html[data-cd-page="docs"] .cd-kimi-pop__btn,
+html[data-cd-page="home"] .cd-kimi-pop__logo,
+html[data-cd-page="status"] .cd-kimi-pop__logo,
+html[data-cd-page="docs"] .cd-kimi-pop__logo {
+  border-radius: 20px;
+  corner-shape: squircle;
+}
+html[data-cd-page="home"] .cd-kimi-pop__tag,
+html[data-cd-page="status"] .cd-kimi-pop__tag,
+html[data-cd-page="docs"] .cd-kimi-pop__tag {
+  border-radius: 999px;
+}

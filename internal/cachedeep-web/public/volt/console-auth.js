@@ -683,13 +683,22 @@ export function showAuthPanel(name, opts = {}) {
     return;
   }
 
+  let reduceMotion = false;
+  try {
+    reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  } catch {
+    reduceMotion = false;
+  }
+  const leaveMs = reduceMotion ? 160 : 160;
+  const enterMs = reduceMotion ? 180 : 240;
+
   if (current) {
     current.classList.add("is-leaving");
     current.classList.remove("is-active");
-    setTimeout(() => current.classList.remove("is-leaving"), 320);
+    setTimeout(() => current.classList.remove("is-leaving"), leaveMs);
   }
   next.classList.add("is-active", "is-entering");
-  setTimeout(() => next.classList.remove("is-entering"), 320);
+  setTimeout(() => next.classList.remove("is-entering"), enterMs);
 }
 
 export function bindPasswordEyes(root = document) {

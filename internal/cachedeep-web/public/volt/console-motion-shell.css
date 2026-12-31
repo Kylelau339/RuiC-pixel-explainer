@@ -1,0 +1,330 @@
+/* CacheDeep console shell motion
+ * Scope: shell, sidebar, top bar, page switches, dialogs, login.
+ * Movement and scale run only when the user has not asked for reduced motion.
+ * Opacity fades and the brief press scale stay available either way.
+ */
+
+:root {
+  --c-motion-press: 150ms;
+  --c-motion-hover: 140ms;
+  --c-motion-page: 220ms;
+  --c-motion-auth: 220ms;
+  --c-motion-dialog: 360ms;
+  --c-motion-dialog-out: 160ms;
+  --c-motion-rail: 360ms;
+  --c-motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html.cd-theme-switching *,
+html.cd-theme-switching *::before,
+html.cd-theme-switching *::after {
+  transition: none !important;
+  animation: none !important;
+}
+
+/* ---------- Buttons: hover color + press scale ---------- */
+.cd-c-btn,
+.volt-btn,
+.cd-rail-toggle,
+.cd-lang-switch button,
+.cd-rocker,
+.cd-eye,
+.cd-pass-eye,
+.cd-link,
+.cd-captcha-kind_btn {
+  transition-property: background-color, border-color, color, filter, opacity, scale;
+  transition-duration: var(--c-motion-hover), var(--c-motion-hover), var(--c-motion-hover), var(--c-motion-hover), var(--c-motion-hover), var(--c-motion-press);
+  transition-timing-function: var(--c-motion-ease);
+}
+
+.cd-c-btn:not(:disabled):active,
+.volt-btn:not(:disabled):active,
+.cd-rail-toggle:not(:disabled):active,
+.cd-lang-switch button:not(:disabled):active,
+.cd-rocker:not(:disabled):active,
+.cd-eye:not(:disabled):active,
+.cd-pass-eye:not(:disabled):active,
+.cd-captcha-kind_btn:not(:disabled):active {
+  scale: 0.96;
+}
+
+.cd-console_navlinks a,
+.cd-v7-rail__ext a,
+.cd-v7-footer a {
+  transition: color var(--c-motion-hover) var(--c-motion-ease);
+}
+
+.cd-rocker__thumb {
+  transition: background-color var(--c-motion-hover) var(--c-motion-ease), translate var(--c-motion-hover) var(--c-motion-ease);
+}
+
+/* ---------- Sidebar + top bar ---------- */
+.cd-v7-rail button[data-console-tab] {
+  transition: background-color 100ms var(--c-motion-ease), color 100ms var(--c-motion-ease);
+}
+
+.cd-v7-rail button[data-console-tab]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent);
+  opacity: 0;
+  scale: 1 0.4;
+  transform-origin: center;
+  transition: opacity 160ms var(--c-motion-ease), scale 160ms var(--c-motion-ease);
+}
+
+.cd-v7-rail button[data-console-tab].is-active::before {
+  opacity: 1;
+  scale: 1 1;
+}
+
+.cd-v7-page-title {
+  transition: opacity 150ms var(--c-motion-ease);
+}
+
+.cd-v7-page-title.is-entering {
+  animation: cd-shell-title-in 180ms var(--c-motion-ease) both;
+}
+
+@keyframes cd-shell-title-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* ---------- Page switches ---------- */
+.cd-panel.is-entering {
+  animation: cd-shell-page-fade 180ms var(--c-motion-ease) both;
+}
+
+@keyframes cd-shell-page-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes cd-shell-page-in {
+  from { opacity: 0; translate: 0 8px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+/* ---------- Login / auth ---------- */
+.cd-auth_panels {
+  position: relative;
+  min-width: 0;
+}
+
+.cd-auth_panel.is-leaving {
+  display: block;
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 100%;
+  pointer-events: none;
+}
+
+.cd-auth_panel.is-entering {
+  animation: cd-shell-auth-fade 180ms var(--c-motion-ease) both;
+}
+
+@keyframes cd-shell-auth-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes cd-shell-auth-in {
+  from { opacity: 0; translate: 8px 0; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@keyframes cd-shell-auth-out {
+  from { opacity: 1; translate: 0 0; }
+  to { opacity: 0; translate: -6px 0; }
+}
+
+body.is-guest .cd-console_hero,
+body.is-guest .cd-auth_layout {
+  animation: cd-shell-login-fade 240ms var(--c-motion-ease) both;
+}
+
+body.is-guest .cd-auth_layout {
+  animation-delay: 40ms;
+}
+
+@keyframes cd-shell-login-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes cd-shell-login-in {
+  from { opacity: 0; translate: 0 8px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+#appView.is-entering .cd-v7-app {
+  animation: cd-shell-app-fade 220ms var(--c-motion-ease) both;
+}
+
+@keyframes cd-shell-app-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes cd-shell-app-in {
+  from { opacity: 0; translate: 0 8px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+.volt-banner.is-hiding {
+  opacity: 0;
+  transition: opacity 180ms var(--c-motion-ease);
+}
+
+/* ---------- Dialogs ---------- */
+.cd-entry-modal,
+.cd-pay-modal {
+  opacity: 1;
+}
+
+.cd-entry-modal.is-leaving,
+.cd-pay-modal.is-leaving {
+  pointer-events: none;
+}
+
+.cd-entry-modal.is-entering,
+.cd-pay-modal.is-entering {
+  animation: cd-shell-dialog-fade var(--c-motion-dialog) var(--c-motion-ease) both;
+}
+
+.cd-entry-modal.is-leaving,
+.cd-pay-modal.is-leaving {
+  animation: cd-shell-dialog-fade-out var(--c-motion-dialog-out) var(--c-motion-ease) both;
+}
+
+.cd-entry-modal_card,
+.cd-pay-modal_card {
+  transform-origin: center;
+}
+
+@keyframes cd-shell-dialog-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes cd-shell-dialog-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes cd-shell-dialog-card-in {
+  from { opacity: 0; scale: 0.98; }
+  to { opacity: 1; scale: 1; }
+}
+
+@keyframes cd-shell-dialog-card-out {
+  from { opacity: 1; scale: 1; }
+  to { opacity: 0; scale: 0.99; }
+}
+
+/* ---------- Full motion: travel, scale, drawer ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  .cd-panel.is-entering {
+    animation-name: cd-shell-page-in;
+    animation-duration: var(--c-motion-page);
+  }
+
+  .cd-v7-page-title.is-entering {
+    animation-name: cd-shell-title-in;
+  }
+
+  .cd-auth_panel.is-entering {
+    animation-name: cd-shell-auth-in;
+    animation-duration: var(--c-motion-auth);
+  }
+
+  .cd-auth_panel.is-leaving {
+    animation: cd-shell-auth-out 150ms var(--c-motion-ease) both;
+  }
+
+  body.is-guest .cd-console_hero,
+  body.is-guest .cd-auth_layout {
+    animation-name: cd-shell-login-in;
+  }
+
+  #appView.is-entering .cd-v7-app {
+    animation-name: cd-shell-app-in;
+  }
+
+  .cd-entry-modal.is-entering,
+  .cd-pay-modal.is-entering {
+    animation: cd-shell-dialog-fade var(--c-motion-dialog) var(--c-motion-ease) both;
+  }
+
+  .cd-entry-modal.is-entering .cd-entry-modal_card,
+  .cd-pay-modal.is-entering .cd-pay-modal_card {
+    animation: cd-shell-dialog-card-in var(--c-motion-dialog) var(--c-motion-ease) both;
+  }
+
+  .cd-entry-modal.is-leaving .cd-entry-modal_card,
+  .cd-pay-modal.is-leaving .cd-pay-modal_card {
+    animation: cd-shell-dialog-card-out var(--c-motion-dialog-out) var(--c-motion-ease) both;
+  }
+}
+
+@media (max-width: 1024px) {
+  .cd-rail-backdrop {
+    display: block;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 200ms var(--c-motion-ease);
+  }
+
+  body.is-rail-open .cd-rail-backdrop {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .cd-v7-rail {
+    transition: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    body.cd-shell-motion-ready .cd-v7-rail {
+      transition: transform var(--c-motion-rail) var(--c-motion-ease);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cd-c-btn,
+  .volt-btn,
+  .cd-rail-toggle,
+  .cd-lang-switch button,
+  .cd-rocker,
+  .cd-eye,
+  .cd-pass-eye,
+  .cd-link,
+  .cd-captcha-kind_btn,
+  .cd-console_navlinks a,
+  .cd-v7-rail__ext a,
+  .cd-v7-footer a,
+  .cd-rocker__thumb,
+  .cd-v7-rail button[data-console-tab],
+  .cd-v7-rail button[data-console-tab]::before,
+  .cd-v7-page-title,
+  .cd-rail-backdrop,
+  .volt-banner.is-hiding,
+  .cd-v7-rail {
+    transition-property: opacity, background-color, border-color, color, scale;
+  }
+
+  .cd-v7-rail {
+    transition: none;
+  }
+
+  .cd-auth_panel.is-leaving {
+    animation: none;
+    opacity: 0;
+  }
+}

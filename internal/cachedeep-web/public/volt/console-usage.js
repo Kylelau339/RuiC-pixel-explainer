@@ -10,7 +10,7 @@
 const COPY = {
   "zh-Hant": {
     proofTitle: "較官方節省驗證",
-    proofKicker: "SAVED VS OFFICIAL",
+    proofKicker: "較官方節省",
     savedOfficial: "對比 DeepSeek 官方同窗口價已省",
     savedCache: "快取命中額外省下",
     hitRate: "真實快取命中率",
@@ -22,7 +22,7 @@ const COPY = {
     out: "輸出",
     passNote: "通行證抵扣 {n} 筆（{d} Deep 等值不計現金）",
     windowNote: "高峰 {p} 筆 · 離峰 {o} 筆（含中國法定節假日與調休）",
-    kimiNote: "兩款模型獨立計價；deepseek-v4.1-flash 為官方 0.5×（五折），快取命中輸入永久 $0（0×）；kimi-k3.2-flash 僅計入快取命中節省，不計入官方折扣宣稱。",
+    kimiNote: "兩款模型獨立計價；deepseek-v4.1-flash 離峰為官方高峰價 0.25×、高峰為 0.5×，快取命中輸入永久 $0（0×）；kimi-k3.2-flash 僅計入快取命中節省，不計入官方折扣宣稱。",
     today: "今日",
     d7: "7 日",
     d30: "30 日",
@@ -45,12 +45,25 @@ const COPY = {
     colWhen: "時間",
     colReqs: "呼叫",
     colTokens: "Tokens (未命中 / 命中 / 輸出)",
+    colMissTok: "未命中",
+    colHitTok: "命中",
+    colOutTok: "輸出",
     colMissCost: "未命中費用",
     colHitCost: "命中費用",
     colOutCost: "輸出費用",
     colTotal: "實付",
     colSaved: "省下",
+    hitFree: "免費",
+    hitFreeHint: "快取命中輸入不計費",
+    hitFreeNote: "命中免費",
+    tableNote: "快取命中輸入不計費，命中費用顯示為免費。省下緊接實付，為對比官方同窗口價的節省。",
+    chartHitFree: "命中（免費）",
+    chartHitPaid: "命中費用",
+    chartNoteFree: "綠色段為當日命中量。快取命中不計費，不計入實付。",
+    chartNotePaid: "三段分別為未命中費用、命中費用與輸出費用。",
+    formulaHitFree: "{n} tokens · 免費",
     colLat: "延遲",
+    latSec: "{n} 秒",
     colSrc: "計費來源",
     empty: "此篩選範圍暫無用量紀錄。",
     loading: "載入用量數據中…",
@@ -73,7 +86,7 @@ const COPY = {
     chartTitle: "每日費用拆解（未命中 / 命中 / 輸出）",
     fallbackHint: "目前使用 API 備援讀取，詳細拆解可能受分頁限制。",
     recentTitle: "最近 5 筆呼叫",
-    recentKicker: "RECENT ACTIVITY",
+    recentKicker: "最近活動",
     viewAll: "查看全部 →",
     viewDetail: "查看逐筆明細 →",
     goQuick: "前往快速開始 →",
@@ -82,7 +95,7 @@ const COPY = {
   },
   "zh-Hans": {
     proofTitle: "较官方节省验证",
-    proofKicker: "SAVED VS OFFICIAL",
+    proofKicker: "较官方节省",
     savedOfficial: "对比 DeepSeek 官方同窗口价已省",
     savedCache: "缓存命中额外省下",
     hitRate: "真实缓存命中率",
@@ -94,7 +107,7 @@ const COPY = {
     out: "输出",
     passNote: "通行证抵扣 {n} 笔（{d} Deep 等值不计现金）",
     windowNote: "高峰 {p} 笔 · 离峰 {o} 笔（含中国法定节假日与调休）",
-    kimiNote: "两款模型独立计价；deepseek-v4.1-flash 为官方 0.5×（五折），缓存命中输入永久 $0（0×）；kimi-k3.2-flash 仅计入缓存命中节省，不计入官方折扣宣称。",
+    kimiNote: "两款模型独立计价；deepseek-v4.1-flash 离峰为官方高峰价 0.25×、高峰为 0.5×，缓存命中输入永久 $0（0×）；kimi-k3.2-flash 仅计入缓存命中节省，不计入官方折扣宣称。",
     today: "今日",
     d7: "7 日",
     d30: "30 日",
@@ -117,12 +130,25 @@ const COPY = {
     colWhen: "时间",
     colReqs: "调用",
     colTokens: "Tokens (未命中 / 命中 / 输出)",
+    colMissTok: "未命中",
+    colHitTok: "命中",
+    colOutTok: "输出",
     colMissCost: "未命中费用",
     colHitCost: "命中费用",
     colOutCost: "输出费用",
     colTotal: "实付",
     colSaved: "省下",
+    hitFree: "免费",
+    hitFreeHint: "缓存命中输入不计费",
+    hitFreeNote: "命中免费",
+    tableNote: "缓存命中输入不计费，命中费用显示为免费。省下紧接实付，为对比官方同窗口价的节省。",
+    chartHitFree: "命中（免费）",
+    chartHitPaid: "命中费用",
+    chartNoteFree: "绿色段为当日命中量。缓存命中不计费，不计入实付。",
+    chartNotePaid: "三段分别为未命中费用、命中费用与输出费用。",
+    formulaHitFree: "{n} tokens · 免费",
     colLat: "延迟",
+    latSec: "{n} 秒",
     colSrc: "计费来源",
     empty: "此筛选范围暂无用量记录。",
     loading: "加载用量数据中…",
@@ -145,7 +171,7 @@ const COPY = {
     chartTitle: "每日费用拆解（未命中 / 命中 / 输出）",
     fallbackHint: "当前使用 API 备援读取，详细拆解可能受分页限制。",
     recentTitle: "最近 5 笔调用",
-    recentKicker: "RECENT ACTIVITY",
+    recentKicker: "最近活动",
     viewAll: "查看全部 →",
     viewDetail: "查看逐笔明细 →",
     goQuick: "前往快速开始 →",
@@ -154,7 +180,7 @@ const COPY = {
   },
   en: {
     proofTitle: "Saved vs Official Proof",
-    proofKicker: "SAVED VS OFFICIAL",
+    proofKicker: "Saved vs official",
     savedOfficial: "Saved vs DeepSeek official window rate",
     savedCache: "Extra saved from cache hits",
     hitRate: "True cache hit rate",
@@ -166,7 +192,7 @@ const COPY = {
     out: "Output",
     passNote: "{n} pass-waived calls ({d} Deep eq. excluded from cash)",
     windowNote: "Peak {p} · Off-peak {o} (incl. CN public holidays)",
-    kimiNote: "Both models are billed independently; deepseek-v4.1-flash is 0.5× (50% off official), cache hits permanently $0 (0×); kimi-k3.2-flash counts cache-hit savings only.",
+    kimiNote: "Both models are billed independently; deepseek-v4.1-flash is off-peak 0.25× / peak 0.5× official peak, cache hits permanently $0 (0×); kimi-k3.2-flash counts cache-hit savings only.",
     today: "Today",
     d7: "7d",
     d30: "30d",
@@ -189,12 +215,25 @@ const COPY = {
     colWhen: "Time",
     colReqs: "Calls",
     colTokens: "Tokens (miss / hit / out)",
+    colMissTok: "Miss",
+    colHitTok: "Hit",
+    colOutTok: "Output",
     colMissCost: "Miss cost",
     colHitCost: "Hit cost",
     colOutCost: "Out cost",
     colTotal: "Billed",
     colSaved: "Saved",
+    hitFree: "Free",
+    hitFreeHint: "Cache-hit input is not billed",
+    hitFreeNote: "Hits free",
+    tableNote: "Cache-hit input is free, so hit cost shows Free. Saved sits beside Billed and is the amount saved versus the official window rate.",
+    chartHitFree: "Hit (free)",
+    chartHitPaid: "Hit cost",
+    chartNoteFree: "The green band is that day's hit volume. Cache hits are free and are not included in billed cost.",
+    chartNotePaid: "The three parts are miss cost, hit cost, and output cost.",
+    formulaHitFree: "{n} tokens · Free",
     colLat: "Latency",
+    latSec: "{n}s",
     colSrc: "Source",
     empty: "No usage records for this filter.",
     loading: "Loading usage breakdown…",
@@ -217,7 +256,7 @@ const COPY = {
     chartTitle: "Daily cost breakdown (miss / hit / output)",
     fallbackHint: "Using API fallback; detailed rows may be page-capped.",
     recentTitle: "Recent 5 Calls",
-    recentKicker: "RECENT ACTIVITY",
+    recentKicker: "Recent activity",
     viewAll: "View all →",
     viewDetail: "View breakdown →",
     goQuick: "Open Quick Start →",
@@ -275,6 +314,60 @@ function fmtUnit(usd, unit) {
 
 function fmtInt(n) {
   return Math.max(0, Math.round(Number(n) || 0)).toLocaleString("en-US");
+}
+
+function isHitFree(usd) {
+  return !(Number(usd) > 0);
+}
+
+function hitCostNode(usd, unit) {
+  if (isHitFree(usd)) {
+    return el("span", {
+      class: "cd-usg-free",
+      text: tr("hitFree"),
+      title: tr("hitFreeHint"),
+    });
+  }
+  return document.createTextNode(fmtUnit(usd, unit));
+}
+
+function billedCell(usd, unit) {
+  return el("td", { class: "is-num cd-usg-billed", text: fmtUnit(usd, unit) });
+}
+
+function savedCell(row, unit) {
+  const freeHits = isHitFree(row.hit_usd) && Number(row.hit_tokens || 0) > 0;
+  return el("td", { class: "is-num cd-usg-saved" }, [
+    el("strong", { text: fmtUnit(row.saved_vs_official_usd, unit) }),
+    freeHits ? el("span", { class: "cd-usg-saved_note", text: tr("hitFreeNote") }) : null,
+  ]);
+}
+
+function latencyBandClass(sec) {
+  const n = Number(sec);
+  if (!Number.isFinite(n) || n < 0) return "";
+  if (n <= 50) return "is-lat-ok";
+  if (n <= 90) return "is-lat-warn";
+  return "is-lat-bad";
+}
+
+function latencySeconds(row) {
+  if (row?.latency_s != null && row.latency_s !== "") return Number(row.latency_s);
+  if (row?.latencyMs != null) return Number(row.latencyMs) / 1000;
+  if (row?.latency_ms != null) return Number(row.latency_ms) / 1000;
+  return null;
+}
+
+function latencyCell(row) {
+  const sec = latencySeconds(row);
+  if (sec == null || !Number.isFinite(sec)) {
+    return el("td", { class: "is-num", text: "—" });
+  }
+  const band = latencyBandClass(sec);
+  const shown = Number.isInteger(sec) ? String(sec) : sec.toFixed(1);
+  return el("td", { class: "is-num" }, [
+    el("span", { class: `cd-usage-latency ${band}`.trim(), text: tr("latSec", { n: shown }) }),
+  ]);
 }
 
 function fmtWhen(iso) {
@@ -360,7 +453,7 @@ function renderProofCardNode(data, unit, { onToggleUnit, compact = false, onOpen
       s.saved_vs_official_pct > 0
         ? el("span", { class: "cd-proof-pct", text: `-${s.saved_vs_official_pct}%` })
         : null,
-      el("span", { class: "cd-muted", style: "font-size:12px", text: compact ? tr("savedCompactLabel") : tr("savedOfficial") }),
+      el("span", { class: "cd-muted", style: "font-size:13px", text: compact ? tr("savedCompactLabel") : tr("savedOfficial") }),
     ])
   );
 
@@ -397,7 +490,7 @@ function renderProofCardNode(data, unit, { onToggleUnit, compact = false, onOpen
     if (onOpenUsage) {
       card.appendChild(
         el("div", { style: "display:flex;justify-content:space-between;align-items:center;gap:8px;padding-top:10px;border-top:1px solid var(--line)" }, [
-          el("span", { class: "cd-subtle cd-mono-num", style: "font-size:11.5px", text: `${fmtInt(t.requests)} ${tr("colReqs")}` }),
+          el("span", { class: "cd-subtle cd-mono-num", style: "font-size:14px", text: `${fmtInt(t.requests)} ${tr("colReqs")}` }),
           el("button", {
             type: "button",
             class: "cd-c-btn cd-c-btn--sm cd-c-btn--ghost",
@@ -519,24 +612,23 @@ export function mountRecentCallsCard(container, { limit = 5, apiBase = "/api/pay
     const thead = el("thead", {}, [
       el("tr", {}, [
         el("th", { text: tr("colModel") }),
-        el("th", { text: tr("colSrc") }),
         el("th", { class: "is-num", text: tr("colTotal") }),
+        el("th", { class: "is-num", text: tr("colLat") }),
       ]),
     ]);
     const tbody = el("tbody");
     for (const r of items.slice(0, limit)) {
-      const src = srcLabel(r.billing_source);
       const tShort = (() => {
         try { return new Date(r.at).toLocaleTimeString(getLang(), { hour: "2-digit", minute: "2-digit", hour12: false }); } catch { return ""; }
       })();
       tbody.appendChild(
         el("tr", {}, [
           el("td", {}, [
-            el("div", { class: "cd-mono-num", style: "font-size:12px", text: r.model || "—" }),
-            el("div", { class: "cd-subtle cd-mono-num", style: "font-size:10.5px", text: `${tShort}${r.hit_tokens > 0 ? ` · ${fmtInt(r.hit_tokens)} hit` : ""}` }),
+            el("div", { class: "cd-mono-num", style: "font-size:14px", text: r.model || "—" }),
+            el("div", { class: "cd-subtle cd-mono-num", style: "font-size:13px", text: `${tShort}${r.hit_tokens > 0 ? ` · ${fmtInt(r.hit_tokens)} hit` : ""}` }),
           ]),
-          el("td", {}, [el("span", { class: `cd-badge ${src.cls}`, text: src.text })]),
           el("td", { class: "is-num", text: fmtUnit(r.total_usd, "deep") }),
+          latencyCell(r),
         ])
       );
     }
@@ -649,6 +741,8 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
 
   const buildFilterBar = () => {
     const bar = el("div", { class: "cd-usg-filters" });
+    const rangeRow = el("div", { class: "cd-usg-filters_row" });
+    const filterRow = el("div", { class: "cd-usg-filters_row" });
     const rangeSeg = el("div", { class: "cd-seg", role: "group" });
     for (const [val, label] of [
       ["today", tr("today")],
@@ -673,7 +767,7 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
         })
       );
     }
-    bar.appendChild(rangeSeg);
+    rangeRow.appendChild(rangeSeg);
 
     if (state.range === "custom") {
       const fromIn = el("input", {
@@ -688,7 +782,7 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
         value: state.to || state.summary?.to || "",
         on: { change: (e) => { state.to = e.target.value; } },
       });
-      bar.append(
+      rangeRow.append(
         fromIn,
         toIn,
         el("button", {
@@ -737,9 +831,9 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
       el("option", { value: "miss", selected: state.cache === "miss", text: tr("cacheMiss") }),
     ]);
 
-    bar.append(modelSel, keySel);
-    if (state.tab === "req") bar.append(cacheSel);
-    bar.append(
+    filterRow.append(modelSel, keySel);
+    if (state.tab === "req") filterRow.append(cacheSel);
+    filterRow.append(
       el("button", {
         type: "button",
         class: "cd-c-btn cd-c-btn--ghost cd-c-btn--sm",
@@ -748,45 +842,71 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
         on: { click: () => void downloadCsv() },
       })
     );
+    bar.append(rangeRow, filterRow);
     return bar;
   };
 
   const buildDailyChart = (byDay) => {
-    const days = [...(byDay || [])].reverse().slice(-31);
+    const days = [...(byDay || [])].sort((a, b) => String(a.day || "").localeCompare(String(b.day || "")));
     if (!days.length) return null;
-    const daySum = (d) => {
-      const m = Number(d.miss_usd || 0);
-      const h = Number(d.hit_usd || 0);
-      const o = Number(d.out_usd || 0);
-      return Math.max(Number(d.billed_usd ?? d.total_usd ?? 0), m + h + o);
-    };
-    const maxUsd = Math.max(...days.map(daySum), 1e-9);
-    const bars = el("div", { class: "cd-usg-bars" });
-    const labels = el("div", { class: "cd-usg-bar-labels" });
-    const showStep = days.length > 12 ? Math.ceil(days.length / 8) : 1;
-    days.forEach((d, idx) => {
-      const clamp = (v) => Math.min(100, Math.max(0, v));
-      const mPct = clamp((Number(d.miss_usd || 0) / maxUsd) * 100);
-      const hPct = clamp((Number(d.hit_usd || 0) / maxUsd) * 100);
-      const oPct = clamp((Number(d.out_usd || 0) / maxUsd) * 100);
-      bars.appendChild(
+    const hitsFree = days.every((d) => isHitFree(d.hit_usd));
+    const maxUsd = Math.max(
+      ...days.map((d) => {
+        const miss = Number(d.miss_usd || 0);
+        const hit = hitsFree ? 0 : Number(d.hit_usd || 0);
+        const out = Number(d.out_usd || 0);
+        return Math.max(Number(d.billed_usd ?? d.total_usd ?? 0), miss + hit + out);
+      }),
+      1e-9
+    );
+    const maxHitTok = Math.max(...days.map((d) => Number(d.hit_tokens || 0)), 1);
+    const cols = el("div", { class: "cd-usg-days", style: `--usg-days:${days.length}` });
+    days.forEach((d) => {
+      const miss = Number(d.miss_usd || 0);
+      const hitUsd = Number(d.hit_usd || 0);
+      const out = Number(d.out_usd || 0);
+      const hitTok = Number(d.hit_tokens || 0);
+      const missPct = Math.min(100, Math.max(0, (miss / maxUsd) * 100));
+      const hitCostPct = Math.min(100, Math.max(0, (hitUsd / maxUsd) * 100));
+      const outPct = Math.min(100, Math.max(0, (out / maxUsd) * 100));
+      const hitVolPct = Math.min(100, Math.max(hitTok > 0 ? 8 : 0, (hitTok / maxHitTok) * 100));
+      const hitLabel = hitsFree
+        ? `${tr("hit")} ${fmtInt(hitTok)} · ${tr("hitFree")}`
+        : `${tr("hit")} ${fmtUnit(hitUsd, state.unit)}`;
+      const costStack = el("div", { class: "cd-usg-bar cd-usg-bar--cost" }, [
+        el("div", { class: "cd-usg-bar__miss", style: `height:${missPct}%` }),
+        hitsFree ? null : el("div", { class: "cd-usg-bar__hit", style: `height:${hitCostPct}%` }),
+        el("div", { class: "cd-usg-bar__out", style: `height:${outPct}%` }),
+      ]);
+      cols.appendChild(
         el("div", {
-          class: "cd-usg-bar",
-          title: `${d.day}: ${fmtUnit(d.billed_usd, state.unit)} (${tr("miss")} ${fmtUnit(d.miss_usd, state.unit)} / ${tr("hit")} ${fmtUnit(d.hit_usd, state.unit)} / ${tr("out")} ${fmtUnit(d.out_usd, state.unit)})`,
+          class: "cd-usg-day",
+          title: `${d.day}: ${tr("colTotal")} ${fmtUnit(d.billed_usd, state.unit)} · ${tr("miss")} ${fmtUnit(miss, state.unit)} · ${hitLabel} · ${tr("out")} ${fmtUnit(out, state.unit)}`,
         }, [
-          el("div", { class: "cd-usg-bar__miss", style: `height:${mPct}%` }),
-          el("div", { class: "cd-usg-bar__hit", style: `height:${hPct}%` }),
-          el("div", { class: "cd-usg-bar__out", style: `height:${oPct}%` }),
+          hitsFree
+            ? el("div", { class: "cd-usg-hitlane" }, [
+                el("div", {
+                  class: `cd-usg-hitlane_fill${hitTok > 0 ? " is-on" : ""}`,
+                  style: `height:${hitVolPct}%`,
+                }),
+              ])
+            : null,
+          costStack,
+          el("span", { class: "cd-usg-day_label", text: String(d.day || "").slice(8) || String(d.day || "").slice(5) }),
         ])
-      );
-      labels.appendChild(
-        el("span", { text: idx % showStep === 0 || idx === days.length - 1 ? String(d.day).slice(5) : "" })
       );
     });
     return el("div", { class: "cd-usg-chart" }, [
-      el("div", { class: "cd-muted", style: "font-size:12px;margin-bottom:6px", text: tr("chartTitle") }),
-      bars,
-      labels,
+      el("div", { class: "cd-usg-chart_head" }, [
+        el("div", { class: "cd-usg-chart_title", text: tr("chartTitle") }),
+        el("p", { class: "cd-usg-chart_note", text: hitsFree ? tr("chartNoteFree") : tr("chartNotePaid") }),
+      ]),
+      el("div", { class: "cd-usg-legend" }, [
+        el("span", {}, [el("i", { class: "is-miss" }), tr("miss")]),
+        el("span", {}, [el("i", { class: "is-hit" }), hitsFree ? tr("chartHitFree") : tr("chartHitPaid")]),
+        el("span", {}, [el("i", { class: "is-out" }), tr("out")]),
+      ]),
+      el("div", { class: "cd-usg-plot" }, [cols]),
     ]);
   };
 
@@ -796,12 +916,14 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
       el("tr", {}, [
         el("th", { text: firstLabel }),
         el("th", { class: "is-num", text: tr("colReqs") }),
-        el("th", { class: "is-num", text: tr("colTokens") }),
+        el("th", { class: "is-num", text: tr("colMissTok") }),
+        el("th", { class: "is-num", text: tr("colHitTok") }),
+        el("th", { class: "is-num", text: tr("colOutTok") }),
         el("th", { class: "is-num", text: tr("colMissCost") }),
-        el("th", { class: "is-num", text: tr("colHitCost") }),
+        el("th", { class: "is-num cd-usg-hitcol", text: tr("colHitCost") }),
         el("th", { class: "is-num", text: tr("colOutCost") }),
-        el("th", { class: "is-num", text: tr("colTotal") }),
-        el("th", { class: "is-num", text: tr("colSaved") }),
+        el("th", { class: "is-num cd-usg-paypair", text: tr("colTotal") }),
+        el("th", { class: "is-num cd-usg-paypair", text: tr("colSaved") }),
       ]),
     ]);
     const tbody = el("tbody");
@@ -810,16 +932,21 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
         el("tr", {}, [
           el("td", {}, [el("code", { class: "cd-mono-num", text: String(r[firstKey] || "—") })]),
           el("td", { class: "is-num", text: fmtInt(r.requests) }),
-          el("td", { class: "is-num", text: `${fmtInt(r.miss_tokens)} / ${fmtInt(r.hit_tokens)} / ${fmtInt(r.out_tokens)}` }),
+          el("td", { class: "is-num", text: fmtInt(r.miss_tokens) }),
+          el("td", { class: "is-num", text: fmtInt(r.hit_tokens) }),
+          el("td", { class: "is-num", text: fmtInt(r.out_tokens) }),
           el("td", { class: "is-num", text: fmtUnit(r.miss_usd, state.unit) }),
-          el("td", { class: "is-num", text: fmtUnit(r.hit_usd, state.unit) }),
+          el("td", { class: "is-num cd-usg-hitcol" }, [hitCostNode(r.hit_usd, state.unit)]),
           el("td", { class: "is-num", text: fmtUnit(r.out_usd, state.unit) }),
-          el("td", { class: "is-num", text: fmtUnit(r.billed_usd, state.unit) }),
-          el("td", { class: "is-num", style: "color:var(--ok)", text: fmtUnit(r.saved_vs_official_usd, state.unit) }),
+          billedCell(r.billed_usd, state.unit),
+          savedCell(r, state.unit),
         ])
       );
     }
-    return el("div", { class: "cd-table-wrap" }, [el("table", { class: "cd-c-table" }, [thead, tbody])]);
+    return el("div", {}, [
+      el("p", { class: "cd-usg-table_note", text: tr("tableNote") }),
+      el("div", { class: "cd-table-wrap" }, [el("table", { class: "cd-c-table cd-usg-table" }, [thead, tbody])]),
+    ]);
   };
 
   const buildRequestsTable = () => {
@@ -830,10 +957,12 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
       el("tr", {}, [
         el("th", { text: tr("colWhen") }),
         el("th", { text: tr("colModel") }),
-        el("th", { text: tr("colKey") }),
-        el("th", { text: tr("colSrc") }),
-        el("th", { class: "is-num", text: tr("colTokens") }),
-        el("th", { class: "is-num", text: tr("colTotal") }),
+        el("th", { class: "is-num", text: tr("colMissTok") }),
+        el("th", { class: "is-num", text: tr("colHitTok") }),
+        el("th", { class: "is-num", text: tr("colOutTok") }),
+        el("th", { class: "is-num cd-usg-hitcol", text: tr("colHitCost") }),
+        el("th", { class: "is-num cd-usg-paypair", text: tr("colTotal") }),
+        el("th", { class: "is-num cd-usg-paypair", text: tr("colSaved") }),
         el("th", { class: "is-num", text: tr("colLat") }),
       ]),
     ]);
@@ -852,11 +981,13 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
       }, [
         el("td", { class: "cd-mono-num", text: fmtWhen(r.when) }),
         el("td", {}, [el("code", { class: "cd-mono-num", text: r.model })]),
-        el("td", { text: r.token_name || "—" }),
-        el("td", {}, [el("span", { class: `cd-badge ${badge.cls}`, text: badge.text })]),
-        el("td", { class: "is-num", text: `${fmtInt(r.miss_tokens)} / ${fmtInt(r.hit_tokens)} / ${fmtInt(r.out_tokens)}` }),
-        el("td", { class: "is-num", text: fmtUnit(r.total_usd, state.unit) }),
-        el("td", { class: "is-num", text: r.latency_s != null ? `${r.latency_s}s` : "—" }),
+        el("td", { class: "is-num", text: fmtInt(r.miss_tokens) }),
+        el("td", { class: "is-num", text: fmtInt(r.hit_tokens) }),
+        el("td", { class: "is-num", text: fmtInt(r.out_tokens) }),
+        el("td", { class: "is-num cd-usg-hitcol" }, [hitCostNode(r.hit_usd, state.unit)]),
+        billedCell(r.total_usd, state.unit),
+        savedCell(r, state.unit),
+        latencyCell(r),
       ]);
       tbody.appendChild(trNode);
 
@@ -879,10 +1010,16 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
 
         tbody.appendChild(
           el("tr", { class: "cd-c-drawer" }, [
-            el("td", { colspan: "7" }, [
+            el("td", { colspan: "9" }, [
               el("div", { class: "cd-c-formula" }, [
+                el("div", { text: `${tr("colKey")}: ${r.token_name || "—"}` }),
+                el("div", {}, [el("span", { class: `cd-badge ${badge.cls}`, text: badge.text })]),
                 el("div", { text: `${tr("formulaMiss")}: ${fmtInt(r.miss_tokens)} × $${r.unit_rates_per_1m?.miss_usd}/1M = ${fmtUnit(r.miss_usd, state.unit)}` }),
-                el("div", { text: `${tr("formulaHit")}: ${fmtInt(r.hit_tokens)} × $${r.unit_rates_per_1m?.hit_usd}/1M = ${fmtUnit(r.hit_usd, state.unit)}` }),
+                el("div", {
+                  text: isHitFree(r.hit_usd)
+                    ? `${tr("formulaHit")}: ${tr("formulaHitFree", { n: fmtInt(r.hit_tokens) })}`
+                    : `${tr("formulaHit")}: ${fmtInt(r.hit_tokens)} × $${r.unit_rates_per_1m?.hit_usd}/1M = ${fmtUnit(r.hit_usd, state.unit)}`,
+                }),
                 el("div", { text: `${tr("formulaOut")}: ${fmtInt(r.out_tokens)} × $${r.unit_rates_per_1m?.out_usd}/1M = ${fmtUnit(r.out_usd, state.unit)}` }),
                 el("div", { text: `${tr("formulaTotal")}: ${fmtUnit(r.total_usd, state.unit)}` }),
                 r.official_usd != null
@@ -891,7 +1028,7 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
                 el("div", { text: `${tr("formulaCacheSaved")}: ${fmtUnit(r.saved_vs_nocache_usd, state.unit)}` }),
               ]),
               el("div", { style: "display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap" }, [
-                r.request_id ? el("code", { class: "cd-mono-num cd-subtle", style: "font-size:11px", text: r.request_id }) : null,
+                r.request_id ? el("code", { class: "cd-mono-num cd-subtle", style: "font-size:14px", text: r.request_id }) : null,
                 copyBtn,
               ]),
             ]),

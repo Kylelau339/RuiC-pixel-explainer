@@ -1106,8 +1106,7 @@ html.theme-dark .cd-speed_btn {
 }
 
 /* Force light theme — hide dark toggle; kill dark class leakage */
-button[data-cd-theme],
-a[data-cd-theme],
+button[data-cd-theme], a[data-cd-theme],
 button.volt-theme,
 .volt-theme {
   display: none !important;

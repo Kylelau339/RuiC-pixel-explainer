@@ -7,6 +7,8 @@
  * Talks strictly to same-origin `/api/pay/checkin/*` (cookie `cd_pay_session`).
  */
 
+import { prefersReducedMotion, pulseFeedback } from "./console-account-motion.js?v=acct-motion-01";
+
 const DEVICE_ID_KEY = "cachedeep-device-id-v1";
 
 const COPY = {
@@ -462,6 +464,16 @@ export function mountCheckinStrip(
     }
 
     container.replaceChildren(strip);
+    if (!prefersReducedMotion()) {
+      strip.classList.add("is-fresh");
+      const status = strip.querySelector(".cd-ck-status");
+      if (status) pulseFeedback(status);
+      strip.querySelector(".cd-ck-captcha")?.classList.add("is-fresh");
+      strip.querySelector(".cd-ck-history")?.classList.add("is-fresh");
+      if (st.claimed_today) {
+        strip.querySelector(".cd-ck-day.is-today, .cd-ck-day.is-claimed")?.classList.add("is-just-claimed");
+      }
+    }
   };
 
   const onShared = (st) => {

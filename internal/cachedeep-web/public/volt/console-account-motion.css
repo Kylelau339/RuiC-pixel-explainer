@@ -1,0 +1,233 @@
+/* CacheDeep console — account surfaces (credits, invite, support, settings, check-in)
+ * Motion uses --c-ease. Travel/scale only under prefers-reduced-motion: no-preference.
+ */
+
+.cd-paywall_redeem-status {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  background: var(--bg-panel);
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.cd-paywall_redeem-status.is-ok { border-color: var(--ok); background: var(--ok-soft); color: var(--ok); }
+.cd-paywall_redeem-status.is-err { border-color: var(--down); background: var(--down-soft); color: var(--down); }
+.cd-paywall_redeem-status.is-pending { border-color: var(--warn); background: var(--warn-soft); color: var(--warn); }
+
+.cd-invite_status,
+.cd-invite_error {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  background: var(--bg-elev);
+  font-size: 13px;
+}
+.cd-invite_error { border-color: var(--down); background: var(--down-soft); }
+
+.cd-sup-card,
+.cd-sup-list,
+.cd-sup-thread { min-width: 0; }
+
+.cd-pass-strength_bars span { transition-property: background-color; transition-duration: 180ms; transition-timing-function: var(--c-ease); }
+.cd-pass-hints li { transition-property: color; transition-duration: 160ms; transition-timing-function: var(--c-ease); }
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes cdAccountEnter {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes cdFeedbackIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes cdCheckinClaim {
+    0% { transform: scale(1); }
+    40% { transform: scale(1.04); }
+    100% { transform: scale(1); }
+  }
+
+  [data-console-panel="credits"].is-account-enter .cd-c-kpis,
+  [data-console-panel="credits"].is-account-enter .cd-credits-section,
+  [data-console-panel="credits"].is-account-enter .cd-table-wrap,
+  [data-console-panel="credits"].is-account-enter .cd-faq-list,
+  [data-console-panel="invite"].is-account-enter .cd-invite_lead,
+  [data-console-panel="invite"].is-account-enter .cd-invite_share,
+  [data-console-panel="invite"].is-account-enter .cd-invite_stats,
+  [data-console-panel="invite"].is-account-enter .cd-invite_ladder,
+  [data-console-panel="settings"].is-account-enter .cd-settings_block,
+  [data-console-panel="support"].is-account-enter #supportPanelMount {
+    animation: cdAccountEnter 320ms var(--c-ease) both;
+  }
+  [data-console-panel="credits"].is-account-enter .cd-credits-section:nth-of-type(1) { animation-delay: 40ms; }
+  [data-console-panel="credits"].is-account-enter .cd-credits-section:nth-of-type(2) { animation-delay: 80ms; }
+  [data-console-panel="credits"].is-account-enter .cd-credits-section:nth-of-type(3) { animation-delay: 120ms; }
+  [data-console-panel="credits"].is-account-enter .cd-credits-section:nth-of-type(4) { animation-delay: 160ms; }
+  [data-console-panel="credits"].is-account-enter .cd-credits-section:nth-of-type(5) { animation-delay: 200ms; }
+  [data-console-panel="settings"].is-account-enter .cd-settings_block:nth-child(2) { animation-delay: 80ms; }
+  [data-console-panel="settings"].is-account-enter .cd-settings_block:nth-child(3) { animation-delay: 140ms; }
+  [data-console-panel="settings"].is-account-enter .cd-settings_block:nth-child(4) { animation-delay: 200ms; }
+
+  [data-console-panel="credits"] .cd-c-card,
+  [data-console-panel="invite"] .cd-invite_share,
+  [data-console-panel="invite"] .cd-invite_slot,
+  [data-console-panel="invite"] .cd-invite_ladder,
+  [data-console-panel="settings"] .cd-settings_block,
+  .cd-ck-strip,
+  .cd-sup-card,
+  .cd-sup-list,
+  .cd-sup-thread {
+    transition-property: border-color, background-color, transform, box-shadow;
+    transition-duration: 180ms;
+    transition-timing-function: var(--c-ease);
+  }
+  [data-console-panel="credits"] .cd-c-card:hover,
+  [data-console-panel="invite"] .cd-invite_share:hover,
+  [data-console-panel="invite"] .cd-invite_slot:hover,
+  [data-console-panel="invite"] .cd-invite_ladder:hover,
+  [data-console-panel="settings"] .cd-settings_block:hover,
+  .cd-ck-strip:hover,
+  .cd-sup-card:hover,
+  .cd-sup-list:hover,
+  .cd-sup-thread:hover {
+    transform: translateY(-1px);
+    border-color: var(--line-strong);
+  }
+
+  .cd-pay-rail,
+  .cd-pack-tile,
+  .cd-pass-card,
+  .cd-sup-item,
+  .cd-ck-day,
+  .cd-ck-pill,
+  .cd-pref-row {
+    transition-property: border-color, background-color, color, box-shadow, transform;
+    transition-duration: 160ms;
+    transition-timing-function: var(--c-ease);
+  }
+  .cd-pay-rail:hover:not(:disabled),
+  .cd-pack-tile:hover:not(:disabled),
+  .cd-sup-item:hover {
+    transform: translateY(-1px);
+  }
+  .cd-pay-rail:not(:disabled):active,
+  .cd-pack-tile:not(:disabled):active,
+  .cd-sup-item:active,
+  .cd-ck-pill:active {
+    transform: scale(0.96);
+  }
+
+  .cd-entry-modal,
+  .cd-pay-modal {
+    opacity: 0;
+    transition-property: opacity;
+    transition-duration: 200ms;
+    transition-timing-function: var(--c-ease);
+  }
+  .cd-entry-modal.is-open,
+  .cd-pay-modal.is-open {
+    opacity: 1;
+  }
+  .cd-entry-modal.is-leaving,
+  .cd-pay-modal.is-leaving {
+    opacity: 0;
+    transition-duration: 160ms;
+  }
+  .cd-entry-modal_card,
+  .cd-pay-modal_card {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+    transition-property: opacity, transform;
+    transition-duration: 320ms;
+    transition-timing-function: var(--c-ease);
+  }
+  .cd-entry-modal.is-open .cd-entry-modal_card,
+  .cd-pay-modal.is-open .cd-pay-modal_card {
+    opacity: 1;
+    transform: none;
+  }
+  .cd-entry-modal.is-leaving .cd-entry-modal_card,
+  .cd-pay-modal.is-leaving .cd-pay-modal_card {
+    opacity: 0;
+    transform: translateY(4px) scale(0.99);
+    transition-duration: 160ms;
+  }
+  .cd-sup-confirm {
+    animation: cdFeedbackIn 180ms var(--c-ease) both;
+  }
+
+  .cd-paywall_redeem-status.is-fresh,
+  .cd-paywall_status.is-fresh,
+  .cd-ck-status.is-fresh,
+  .cd-invite_status.is-fresh,
+  .cd-invite_error.is-fresh,
+  #settingsPassMatch.is-fresh,
+  .cd-sup-error.is-fresh,
+  .cd-sup-alert.is-fresh,
+  .cd-sup-secret.is-fresh,
+  .cd-sup-warn.is-fresh {
+    animation: cdFeedbackIn 180ms var(--c-ease) both;
+  }
+
+  .cd-ck-strip.is-fresh,
+  .cd-ck-captcha.is-fresh,
+  .cd-ck-history.is-fresh {
+    animation: cdAccountEnter 280ms var(--c-ease) both;
+  }
+  .cd-ck-day.is-just-claimed {
+    animation: cdCheckinClaim 320ms var(--c-ease);
+  }
+  .cd-ck-pill:not([hidden]) {
+    animation: cdFeedbackIn 220ms var(--c-ease) both;
+  }
+
+  .cd-sup-msg.is-fresh {
+    animation: cdFeedbackIn 200ms var(--c-ease) both;
+  }
+  .cd-sup-item.is-enter {
+    animation: cdAccountEnter 240ms var(--c-ease) both;
+  }
+
+  .cd-invite_cta.is-copied {
+    transition-property: background-color, border-color, color;
+    transition-duration: 180ms;
+    transition-timing-function: var(--c-ease);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-console-panel="credits"] .cd-c-card,
+  [data-console-panel="invite"] .cd-invite_share,
+  [data-console-panel="invite"] .cd-invite_slot,
+  [data-console-panel="invite"] .cd-invite_ladder,
+  [data-console-panel="settings"] .cd-settings_block,
+  .cd-ck-strip,
+  .cd-ck-day,
+  .cd-ck-pill,
+  .cd-pay-rail,
+  .cd-pack-tile,
+  .cd-pass-card,
+  .cd-sup-item,
+  .cd-sup-card,
+  .cd-sup-list,
+  .cd-sup-thread,
+  .cd-pref-row,
+  .cd-entry-modal,
+  .cd-pay-modal,
+  .cd-sup-confirm,
+  .cd-entry-modal_card,
+  .cd-pay-modal_card,
+  .cd-pass-strength_bars span,
+  .cd-pass-hints li,
+  .cd-paywall_redeem-status,
+  .cd-ck-status {
+    transition: none !important;
+    animation: none !important;
+    transform: none !important;
+  }
+  .cd-entry-modal,
+  .cd-pay-modal,
+  .cd-entry-modal_card,
+  .cd-pay-modal_card {
+    opacity: 1;
+  }
+}

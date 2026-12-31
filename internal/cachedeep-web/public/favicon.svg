@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="CacheDeep">
+  <title>CacheDeep</title>
+  <rect width="512" height="512" rx="96" fill="#f7f7f7"/>
+  <rect x="88" y="78" width="336" height="108" rx="40" fill="#c8c8c8"/>
+  <rect x="88" y="202" width="336" height="108" rx="40" fill="#111111"/>
+  <rect x="88" y="326" width="336" height="108" rx="40" fill="#c4f041"/>
+  <circle cx="164" cy="380" r="20" fill="#111111"/>
+  <circle cx="224" cy="380" r="20" fill="#111111" fill-opacity="0.28"/>
+</svg>

@@ -126,7 +126,7 @@ import {
   publicFacingModelName,
 } from "./console-api.js?v=passes-01";
 import { formatDeep, usdToDeep, deepToUsd } from "./currency.js?v=deep-01";
-import { t, getLang, onLangChange } from "./i18n.js?v=v7-11";
+import { t, getLang, onLangChange } from "./i18n.js?v=v7-12";
 import { stripeChargeHkd, stripeChargeCny, STRIPE_FEE_DEFAULTS } from "./finance-constants.js?v=v7-11";
 
 const LIVE_REFRESH_MS = 8000;
@@ -2742,30 +2742,48 @@ function formatPassCount(value) {
   return Number(value).toLocaleString("en-US");
 }
 
+function passUsdToCny(usd) {
+  const n = Number(usd);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.round(n * 7.2);
+}
+
+function passUsdToDeepPeak(usd) {
+  const n = Number(usd);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  // 1 Deep = $0.10 ledger USD; CacheDeep peak is 0.5× official → $1 official = 5 Deep at peak.
+  return Math.round(n * 5);
+}
+
 function passSpecLines(pack) {
   const limits = passLimits(pack);
   const lines = [];
-  if (limits.model) lines.push(t("console.pass.spec.model", { model: limits.model }));
+  if (limits.hardUsd) {
+    const hardCny = passUsdToCny(limits.hardUsd);
+    const ratio = Number(pack?.cny) > 0 ? Math.max(1, Math.round(hardCny / Number(pack.cny))) : 0;
+    const deepEq = passUsdToDeepPeak(limits.hardUsd);
+    lines.push(t("console.pass.spec.hardCap", { cny: formatPassCount(hardCny), ratio, deep: formatPassCount(deepEq) }));
+  }
   if (pack.windowMs) lines.push(t("console.pass.spec.window", { window: formatDuration(pack.windowMs, t) }));
   if (limits.concurrency) lines.push(t("console.pass.spec.concurrency", { n: formatPassCount(limits.concurrency) }));
   if (limits.tokS) lines.push(t("console.pass.spec.speed", { n: formatPassCount(limits.tokS) }));
   if (limits.softUsd && limits.softTokS && !passIsFast(pack)) {
-    lines.push(t("console.pass.spec.speedLater", { usd: limits.softUsd, n: formatPassCount(limits.softTokS) }));
+    lines.push(t("console.pass.spec.speedLater", { cny: formatPassCount(passUsdToCny(limits.softUsd)), n: formatPassCount(limits.softTokS) }));
   }
   if (passIsFast(pack) && limits.softUsd && limits.ecoConcurrency && limits.ecoTokS) {
     lines.push(
       t("console.pass.spec.fastDrop", {
-        usd: limits.softUsd,
+        cny: formatPassCount(passUsdToCny(limits.softUsd)),
         concurrency: formatPassCount(limits.ecoConcurrency),
         speed: formatPassCount(limits.ecoTokS),
       })
     );
   }
   if (passIsFast(pack) && limits.throttleUsd && limits.softTokS) {
-    lines.push(t("console.pass.spec.throttle", { usd: limits.throttleUsd, n: formatPassCount(limits.softTokS) }));
+    lines.push(t("console.pass.spec.throttle", { cny: formatPassCount(passUsdToCny(limits.throttleUsd)), n: formatPassCount(limits.softTokS) }));
   }
   if (limits.maxInput) lines.push(t("console.pass.spec.maxInput", { n: formatPassCount(limits.maxInput) }));
-  if (limits.hardUsd) lines.push(t("console.pass.spec.hardCap", { usd: limits.hardUsd }));
+  if (limits.model) lines.push(t("console.pass.spec.model", { model: limits.model }));
   lines.push(t("console.pass.spec.kimi"));
   return lines;
 }

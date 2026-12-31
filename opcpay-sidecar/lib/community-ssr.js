@@ -20,7 +20,7 @@ import { cleanText, escapeXml, safeLink, stripInvisible } from "./safe-content.j
 import { plainExcerpt } from "./community-routes.js";
 
 const DEFAULT_ORIGIN = "https://cachedeep.com";
-const DEFAULT_ASSET_V = "cm-pub-02";
+const DEFAULT_ASSET_V = "cm-pub-03";
 const MIN_INDEXABLE_BODY_LEN = 40;
 const PAGE_SIZE = 20;
 
@@ -327,7 +327,7 @@ function buildLayout({
     ? `\n  <script type="application/ld+json">${safeJsonLd(jsonLd)}</script>`
     : "";
   return `<!DOCTYPE html>
-<html lang="zh-Hant" data-brand="CacheDeep" data-stamp="${escapeHtml(assetVersion)}" data-cd-theme="dark" data-cd-page="community">
+<html lang="zh-Hant" data-brand="CacheDeep" data-stamp="${escapeHtml(assetVersion)}" data-cd-theme="dark" data-cd-page="community" data-cd-lang-owner="community">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -351,7 +351,7 @@ function buildLayout({
   <link rel="icon" href="/favicon.svg?v=cd-b2" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=cd-b2" />
   <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-02" />
-  <link rel="stylesheet" href="/volt/cd-next.css?v=v7-09r" />
+  <link rel="stylesheet" href="/volt/cd-next.css?v=mobile-tap-02" />
   <link rel="stylesheet" href="/volt/community-public.css?v=${escapeHtml(assetVersion)}" />
   <script>
     try {
@@ -389,9 +389,39 @@ function buildLayout({
           <span>免費試用</span>
           <span class="cd-btn__arrow" aria-hidden="true">→</span>
         </a>
+        <button class="cd-menu-btn" type="button" data-cd-menu-open aria-expanded="false" aria-controls="cdMenuOverlay">
+          <span>選單</span>
+          <span class="cd-menu-btn__bars" aria-hidden="true"><i></i><i></i></span>
+        </button>
       </div>
     </div>
   </header>
+
+  <div class="cd-menu-overlay" id="cdMenuOverlay" aria-hidden="true">
+    <div class="cd-menu-overlay__top">
+      <a class="cd-brand" href="/">CacheDeep</a>
+      <button class="cd-menu-overlay__close" type="button" data-cd-menu-close>關閉</button>
+    </div>
+    <ul class="cd-menu-overlay__links">
+      <li><a href="/">總覽</a></li>
+      <li><a href="/docs/#models">模型</a></li>
+      <li><a href="/pricing/">定價</a></li>
+      <li><a href="/status/">狀態</a></li>
+      <li><a href="/docs/">文件</a></li>
+      <li><a href="/deepselect/">DeepSelect</a></li>
+      <li><a href="/changelog/">更新日誌</a></li>
+      <li><a href="/community/" aria-current="page">開發者社群</a></li>
+      <li><a href="/console/?auth=signup">控制台</a></li>
+    </ul>
+    <div class="cd-menu-overlay__foot">
+      <div class="cd-menu-overlay__controls">
+        <button class="cd-rocker" type="button" role="switch" aria-checked="false" data-cd-theme-toggle aria-label="切換深淺色主題">
+          <span class="cd-rocker__thumb"></span>
+        </button>
+      </div>
+      <a class="cd-mono" href="mailto:CacheDeep@outlook.com" style="font-size:12px;color:var(--ink-3)">CacheDeep@outlook.com</a>
+    </div>
+  </div>
 
   <main id="main" class="cd-pub-wrap">
     ${bodyHtml}
@@ -415,26 +445,7 @@ function buildLayout({
     </div>
   </footer>
 
-  <script>
-    (function () {
-      var btn = document.querySelector("[data-cd-theme-toggle]");
-      if (!btn) return;
-      function sync() {
-        var cur = document.documentElement.getAttribute("data-cd-theme") || "dark";
-        btn.setAttribute("aria-checked", cur === "light" ? "true" : "false");
-        var meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) meta.setAttribute("content", cur === "light" ? "#f3ecdf" : "#0b0d0c");
-      }
-      sync();
-      btn.addEventListener("click", function () {
-        var cur = document.documentElement.getAttribute("data-cd-theme") || "dark";
-        var next = cur === "light" ? "dark" : "light";
-        document.documentElement.setAttribute("data-cd-theme", next);
-        try { localStorage.setItem("cachedeep-next-theme", next); } catch (e) {}
-        sync();
-      });
-    })();
-  </script>
+  <script type="module" src="/volt/cd-next-shell.js?v=mobile-tap-01"></script>
 </body>
 </html>`;
 }

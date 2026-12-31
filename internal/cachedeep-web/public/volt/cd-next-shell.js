@@ -166,6 +166,7 @@ function initMobileMenu() {
     overlay.setAttribute("aria-hidden", on ? "false" : "true");
     openBtn.setAttribute("aria-expanded", on ? "true" : "false");
     document.body.style.overflow = on ? "hidden" : "";
+    document.documentElement.style.overflow = on ? "hidden" : "";
     if (on && closeBtn) closeBtn.focus();
     else if (!on) openBtn.focus();
   };

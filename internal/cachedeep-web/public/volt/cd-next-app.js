@@ -6,7 +6,7 @@
  *   - Stage 2 (#cdStageArchStatus): pinned 100svh, 05 Architecture 3 chapters -> 06 Status & Support
  *   - Lower normal Lenis flow: 07 DeepSelect -> 08 Quickstart & FAQ -> Outro
  */
-import { copyToClipboard, dictFor, getLang } from "./cd-next-shell.js?v=cm-pub-01";
+import { copyToClipboard, dictFor, getLang } from "./cd-next-shell.js?v=mobile-tap-01";
 
 const DEFAULT_RATES = {
   "deepseek-v4.1-flash": {

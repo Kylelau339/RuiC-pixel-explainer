@@ -11,14 +11,16 @@ const SECRET_RE =
 
 const LABELS = {
   "zh-Hant": {
-    kicker: "開發者討論",
+    kicker: "",
     title: "討論區",
-    lead: "交流提示技巧、模型對比、真實延遲與快取命中實測，以及功能許願。禁止廣告、詐騙與外洩金鑰。",
+    lead: "分享實測數據、接入技巧與功能許願；禁止廣告與外洩金鑰。",
     newBtn: "發表討論",
     profileBtn: "設定暱稱",
     editProfile: "編輯暱稱",
-    loginBtn: "登入後參與",
-    guestHint: "瀏覽與搜尋無需登入。發表、回覆、按讚、收藏與檢舉需登入控制台帳號。",
+    loginBtn: "登入",
+    guestHint: "目前為唯讀瀏覽，登入後即可發文、回覆與收藏。",
+    viewsGroup: "檢視",
+    catsGroup: "分類",
     noHandle: "尚未設定公開暱稱",
     all: "全部",
     viewAll: "全部討論",
@@ -107,14 +109,16 @@ const LABELS = {
     chars: (n, max) => `${n} / ${max}`,
   },
   "zh-Hans": {
-    kicker: "开发者讨论",
+    kicker: "",
     title: "讨论区",
-    lead: "交流提示技巧、模型对比、真实延迟与缓存命中实测，以及功能许愿。禁止广告、诈骗与泄露密钥。",
+    lead: "分享实测数据、接入技巧与功能许愿；禁止广告与泄露密钥。",
     newBtn: "发表讨论",
     profileBtn: "设置昵称",
     editProfile: "编辑昵称",
-    loginBtn: "登录后参与",
-    guestHint: "浏览与搜索无需登录。发表、回复、点赞、收藏与举报需登录控制台账号。",
+    loginBtn: "登录",
+    guestHint: "当前为只读浏览，登录后即可发帖、回复与收藏。",
+    viewsGroup: "视图",
+    catsGroup: "分类",
     noHandle: "尚未设置公开昵称",
     all: "全部",
     viewAll: "全部讨论",
@@ -203,14 +207,16 @@ const LABELS = {
     chars: (n, max) => `${n} / ${max}`,
   },
   en: {
-    kicker: "Developer discussion",
+    kicker: "",
     title: "Community",
-    lead: "Share prompting tips, model comparisons, real latency and cache-hit notes, and feature requests. No ads, scams, or leaked keys.",
+    lead: "Benchmarks, integration tips, and feature requests. No ads or leaked keys.",
     newBtn: "New thread",
     profileBtn: "Set handle",
     editProfile: "Edit handle",
-    loginBtn: "Sign in to join",
-    guestHint: "Reading and search stay open. Posting, replies, votes, bookmarks, and reports need a console account.",
+    loginBtn: "Sign in",
+    guestHint: "Read-only view. Sign in to post, reply, or save threads.",
+    viewsGroup: "Views",
+    catsGroup: "Categories",
     noHandle: "Public handle not set",
     all: "All",
     viewAll: "All threads",
@@ -454,7 +460,7 @@ export function mountCommunityPanel(root, opts = {}) {
   function badgeNode(badge) {
     if (!badge) return null;
     const label = badge === "staff" ? t().staff : badge === "verified_bench" ? t().verified : badge;
-    return el("span", { class: `cd-cm-badge cd-cm-badge--${badge}` }, label);
+    return el("span", { class: `cd-cm-role cd-cm-role--${badge}` }, label);
   }
 
   function openProfile(onDone) {
@@ -862,7 +868,9 @@ export function mountCommunityPanel(root, opts = {}) {
   function plainExcerpt(raw, max = 140) {
     let s = String(raw || "");
     s = s.replace(/```[\s\S]*?```/g, " ");
-    s = s.replace(/\|[\s|:-]{3,}\|/g, " ");
+    const noTable = s.replace(/^\s*\|.*\|\s*$/gm, " ");
+    if (noTable.replace(/^\s*#{1,6}\s+.*$/gm, "").trim().length >= 20) s = noTable;
+    else s = s.replace(/\|[\s|:-]{3,}\|/g, " ");
     s = s.replace(/#{1,6}\s+/g, "");
     s = s.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
     s = s.replace(/`([^`]+)`/g, "$1");
@@ -871,25 +879,43 @@ export function mountCommunityPanel(root, opts = {}) {
     s = s.replace(/(?:^|\s)[-*+]\s+/g, " ");
     s = s.replace(/\|/g, " · ");
     s = s.replace(/(?:\s*·\s*){2,}/g, " · ");
+    s = s.replace(/^\s*·\s*|\s*·\s*$/g, "");
     s = s.replace(/\s+/g, " ").trim();
     if (s.length <= max) return s;
     return `${s.slice(0, max - 1).replace(/[\s·,，、;；:：]+$/g, "")}…`;
   }
 
-  function replyIcon() {
+  function svgIcon(d, size = 14, sw = 1.6) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("viewBox", "0 0 16 16");
-    svg.setAttribute("width", "15");
-    svg.setAttribute("height", "15");
+    svg.setAttribute("width", String(size));
+    svg.setAttribute("height", String(size));
     svg.setAttribute("fill", "none");
     svg.setAttribute("aria-hidden", "true");
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", "M2.5 3.5h11v7.5H6.8L3.5 13.5v-2.5h-1z");
+    path.setAttribute("d", d);
     path.setAttribute("stroke", "currentColor");
-    path.setAttribute("stroke-width", "1.4");
+    path.setAttribute("stroke-width", String(sw));
+    path.setAttribute("stroke-linecap", "round");
     path.setAttribute("stroke-linejoin", "round");
     svg.appendChild(path);
     return svg;
+  }
+
+  function replyIcon() {
+    return svgIcon("M2.5 3.5h11v7.5H6.8L3.5 13.5v-2.5h-1z", 14, 1.45);
+  }
+
+  function chevronUpIcon() {
+    return svgIcon("M4 9.75 8 5.75l4 4", 14, 1.75);
+  }
+
+  function pinIcon() {
+    return svgIcon("M5.5 2.5h5l-.6 4 2.1 2v1H4v-1l2.1-2-.6-4zM8 9.5v4", 12, 1.5);
+  }
+
+  function searchIcon() {
+    return svgIcon("M7.25 12.25a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM13.5 13.5l-2.6-2.6", 14, 1.6);
   }
 
   function listView() {
@@ -900,20 +926,21 @@ export function mountCommunityPanel(root, opts = {}) {
       { class: "cd-cm-list" },
       state.items.length
         ? state.items.map((th) => {
-            const excerpt = plainExcerpt(th.excerpt || "", 150);
+            const excerpt = plainExcerpt(th.excerpt || "", 120);
             const replies = Number(th.reply_count || 0);
+            const tags = (th.tags || []).slice(0, 2);
             return el(
               "article",
-              { class: `cd-cm-card${th.pinned ? " is-pinned" : ""}` },
+              { class: `cd-cm-row${th.pinned ? " is-pinned" : ""}` },
               el(
                 "button",
                 {
                   type: "button",
                   class: `cd-cm-vote${th.upvoted ? " is-on" : ""}`,
-                  "aria-label": t().upvote,
+                  "aria-label": `${t().upvote} (${th.upvote_count || 0})`,
                   onclick: () => toggleReaction("thread", th.id, "upvote"),
                 },
-                el("span", { class: "cd-cm-vote_arrow", "aria-hidden": "true" }, "▲"),
+                chevronUpIcon(),
                 el("span", { class: "cd-cm-vote_num" }, String(th.upvote_count || 0))
               ),
               el(
@@ -922,7 +949,7 @@ export function mountCommunityPanel(root, opts = {}) {
                 el(
                   "div",
                   { class: "cd-cm-titleline" },
-                  th.pinned ? el("span", { class: "cd-cm-badge cd-cm-badge--pin" }, t().pinned) : null,
+                  th.pinned ? el("span", { class: "cd-cm-pin" }, pinIcon(), el("span", {}, t().pinned)) : null,
                   el(
                     "button",
                     { type: "button", class: "cd-cm-titlebtn", onclick: () => openThread(th.id) },
@@ -933,29 +960,36 @@ export function mountCommunityPanel(root, opts = {}) {
                 el(
                   "div",
                   { class: "cd-cm-meta" },
+                  el("span", { class: "cd-cm-author" }, th.author?.handle || "—"),
+                  badgeNode(th.author?.badge),
+                  el("span", { class: "cd-cm-dot", "aria-hidden": "true" }, "·"),
                   el("span", { class: "cd-cm-cat" }, catMap.get(th.category) || th.category),
                   el("span", { class: "cd-cm-dot", "aria-hidden": "true" }, "·"),
-                  el("span", { class: "cd-cm-author" }, `@${th.author?.handle || "—"}`),
-                  badgeNode(th.author?.badge),
-                  th.status === "locked" ? el("span", { class: "cd-cm-badge" }, t().locked) : null,
-                  th.status === "pending_review" ? el("span", { class: "cd-cm-badge cd-cm-badge--warn" }, t().pending) : null,
-                  th.accepted_post_id ? el("span", { class: "cd-cm-badge cd-cm-badge--ok" }, t().accepted) : null,
-                  ...(th.tags || []).slice(0, 3).map((tag) =>
-                    el(
-                      "button",
-                      {
-                        type: "button",
-                        class: "cd-cm-tag",
-                        onclick: () => {
-                          state.tag = tag;
-                          state.page = 1;
-                          loadList();
-                        },
-                      },
-                      `#${tag}`
-                    )
-                  ),
-                  el("span", { class: "cd-cm-time" }, fmtAgo(th.last_activity_at))
+                  el("span", { class: "cd-cm-time" }, fmtAgo(th.last_activity_at)),
+                  th.status === "locked" ? el("span", { class: "cd-cm-role cd-cm-role--muted" }, t().locked) : null,
+                  th.status === "pending_review" ? el("span", { class: "cd-cm-role cd-cm-role--warn" }, t().pending) : null,
+                  th.accepted_post_id ? el("span", { class: "cd-cm-role cd-cm-role--ok" }, t().accepted) : null,
+                  tags.length
+                    ? el(
+                        "span",
+                        { class: "cd-cm-tags" },
+                        tags.map((tag) =>
+                          el(
+                            "button",
+                            {
+                              type: "button",
+                              class: "cd-cm-tag",
+                              onclick: () => {
+                                state.tag = tag;
+                                state.page = 1;
+                                loadList();
+                              },
+                            },
+                            `#${tag}`
+                          )
+                        )
+                      )
+                    : null
                 )
               ),
               el(
@@ -1041,12 +1075,13 @@ export function mountCommunityPanel(root, opts = {}) {
         el(
           "div",
           { class: "cd-cm-meta" },
-          el("span", {}, `@${p.author?.handle || "—"}`),
+          el("span", { class: "cd-cm-author" }, p.author?.handle || "—"),
           badgeNode(p.author?.badge),
-          accepted ? el("span", { class: "cd-cm-badge cd-cm-badge--ok" }, t().accepted) : null,
-          p.is_helpful ? el("span", { class: "cd-cm-badge cd-cm-badge--ok" }, t().helpful) : null,
-          p.status === "pending_review" ? el("span", { class: "cd-cm-badge cd-cm-badge--warn" }, t().pending) : null,
-          el("span", {}, fmtAgo(p.created_at))
+          accepted ? el("span", { class: "cd-cm-role cd-cm-role--ok" }, t().accepted) : null,
+          p.is_helpful ? el("span", { class: "cd-cm-role cd-cm-role--ok" }, t().helpful) : null,
+          p.status === "pending_review" ? el("span", { class: "cd-cm-role cd-cm-role--warn" }, t().pending) : null,
+          el("span", { class: "cd-cm-dot", "aria-hidden": "true" }, "·"),
+          el("span", { class: "cd-cm-time" }, fmtAgo(p.created_at))
         ),
         renderMarkdown(p.body_md),
         el(
@@ -1114,19 +1149,20 @@ export function mountCommunityPanel(root, opts = {}) {
     return el(
       "div",
       {},
-      el("button", { type: "button", class: "cd-c-btn cd-c-btn--ghost", onclick: () => loadList() }, t().back),
+      el("button", { type: "button", class: "cd-cm-back", onclick: () => loadList() }, `← ${t().back}`),
       el(
         "article",
         { class: "cd-cm-detail" },
         el(
           "div",
           { class: "cd-cm-meta" },
-          th.pinned ? el("span", { class: "cd-cm-badge cd-cm-badge--pin" }, t().pinned) : null,
-          el("span", {}, `@${th.author?.handle || "—"}`),
+          th.pinned ? el("span", { class: "cd-cm-pin" }, pinIcon(), el("span", {}, t().pinned)) : null,
+          el("span", { class: "cd-cm-author" }, th.author?.handle || "—"),
           badgeNode(th.author?.badge),
-          el("span", {}, fmtAgo(th.created_at)),
-          th.status === "pending_review" ? el("span", { class: "cd-cm-badge cd-cm-badge--warn" }, t().pending) : null,
-          th.status === "locked" ? el("span", { class: "cd-cm-badge" }, t().locked) : null
+          el("span", { class: "cd-cm-dot", "aria-hidden": "true" }, "·"),
+          el("span", { class: "cd-cm-time" }, fmtAgo(th.created_at)),
+          th.status === "pending_review" ? el("span", { class: "cd-cm-role cd-cm-role--warn" }, t().pending) : null,
+          th.status === "locked" ? el("span", { class: "cd-cm-role cd-cm-role--muted" }, t().locked) : null
         ),
         el("h3", {}, th.title),
         th.bench ? renderBenchCard(th.bench, getLang()) : null,
@@ -1298,25 +1334,21 @@ export function mountCommunityPanel(root, opts = {}) {
       el(
         "div",
         { class: "cd-cm-head_left" },
-        el("p", { class: "cd-c-kicker" }, labels.kicker),
         el("h2", {}, labels.title),
-        el("p", { class: "cd-cm-lead" }, labels.lead),
-        el(
-          "div",
-          { class: "cd-cm-stats" },
-          el("span", { class: "cd-cm-stat" }, labels.threads(state.meta.counts?.threads || state.total || 0)),
-          el("span", { class: "cd-cm-dot", "aria-hidden": "true" }, "·"),
-          el("span", { class: "cd-cm-stat" }, labels.replyCount(state.meta.counts?.replies || 0))
-        )
+        el("p", { class: "cd-cm-lead" }, labels.lead)
       ),
       el(
         "div",
         { class: "cd-cm-actions" },
-        el(
-          "span",
-          { class: "cd-cm-me" },
-          state.me?.profile ? `@${state.me.profile.handle}${state.me.rewards_enabled ? ` · ${labels.points(state.me.points_balance || 0)}` : ""}` : state.me ? labels.noHandle : ""
-        ),
+        state.me?.profile
+          ? el(
+              "span",
+              { class: "cd-cm-me" },
+              `@${state.me.profile.handle}${state.me.rewards_enabled ? ` · ${labels.points(state.me.points_balance || 0)}` : ""}`
+            )
+          : state.me
+            ? el("span", { class: "cd-cm-me" }, labels.noHandle)
+            : null,
         state.me
           ? el("button", { type: "button", class: "cd-c-btn cd-c-btn--ghost", onclick: () => startProfilePage() }, state.me.profile ? labels.editProfile : labels.profileBtn)
           : el(
@@ -1333,22 +1365,33 @@ export function mountCommunityPanel(root, opts = {}) {
     );
 
     const banners = [];
-    if (!state.me) banners.push(el("p", { class: "cd-cm-banner" }, labels.guestHint));
+    if (!state.me) banners.push(el("p", { class: "cd-cm-guestline" }, labels.guestHint));
     if (state.banner) banners.push(el("p", { class: `cd-cm-banner cd-cm-banner--${state.banner.kind}` }, state.banner.msg));
     for (const n of notes) banners.push(el("p", { class: "cd-cm-banner cd-cm-banner--warn" }, n));
 
     const cats = [{ slug: "all", label_zh: labels.all, label_hans: labels.all, label_en: labels.all }, ...(state.meta.categories || [])];
-    const toolbar =
+    const body = extra.loading
+      ? el("div", { class: "cd-cm-loading" }, labels.loading)
+      : state.mode === "compose"
+        ? composerView()
+        : state.mode === "profile"
+          ? profileView()
+          : state.mode === "thread"
+            ? threadView()
+            : listView();
+
+    const mainNode =
       state.mode === "list"
         ? el(
             "div",
-            { class: "cd-cm-toolbar" },
+            { class: "cd-cm-layout" },
             el(
-              "div",
-              { class: "cd-cm-bar-top" },
+              "aside",
+              { class: "cd-cm-rail", "aria-label": labels.catsGroup },
               el(
-                "div",
-                { class: "cd-cm-views", role: "tablist" },
+                "nav",
+                { class: "cd-cm-navgroup", "aria-label": labels.viewsGroup },
+                el("div", { class: "cd-cm-navlabel" }, labels.viewsGroup),
                 [
                   ["all", labels.viewAll],
                   ["mine", labels.viewMine],
@@ -1358,9 +1401,8 @@ export function mountCommunityPanel(root, opts = {}) {
                     "button",
                     {
                       type: "button",
-                      role: "tab",
-                      "aria-selected": state.view === id ? "true" : "false",
-                      class: `cd-cm-tab${state.view === id ? " is-on" : ""}`,
+                      "aria-current": state.view === id ? "true" : undefined,
+                      class: `cd-cm-navitem${state.view === id ? " is-on" : ""}`,
                       onclick: () => {
                         if ((id === "mine" || id === "saved") && !state.me) {
                           needLogin();
@@ -1371,95 +1413,106 @@ export function mountCommunityPanel(root, opts = {}) {
                         loadList();
                       },
                     },
-                    label
+                    el("span", {}, label)
                   )
                 )
               ),
               el(
-                "div",
-                { class: "cd-cm-controls" },
-                el(
-                  "select",
-                  {
-                    class: "cd-c-select cd-cm-sort",
-                    "aria-label": labels.sortActive,
-                    onchange: (e) => {
-                      state.sort = e.target.value;
-                      state.page = 1;
-                      loadList();
-                    },
-                  },
-                  el("option", { value: "active", selected: state.sort === "active" }, labels.sortActive),
-                  el("option", { value: "top", selected: state.sort === "top" }, labels.sortTop),
-                  el("option", { value: "recent", selected: state.sort === "recent" }, labels.sortRecent)
-                ),
-                el("input", {
-                  class: "cd-c-input cd-cm-search",
-                  type: "search",
-                  value: state.q,
-                  placeholder: labels.search,
-                  autocomplete: "off",
-                  oninput: (e) => {
-                    clearTimeout(searchTimer);
-                    const v = e.target.value;
-                    searchTimer = setTimeout(() => {
-                      state.q = v;
-                      state.page = 1;
-                      loadList();
-                    }, 240);
-                  },
-                })
-              )
-            ),
-            el(
-              "div",
-              { class: "cd-cm-cats" },
-              cats.map((c) =>
-                el(
-                  "button",
-                  {
-                    type: "button",
-                    class: `cd-cm-pill${state.category === c.slug ? " is-on" : ""}`,
-                    onclick: () => {
-                      state.category = c.slug;
-                      state.page = 1;
-                      loadList();
-                    },
-                  },
-                  catLabel(c)
-                )
-              )
-            ),
-            state.tag
-              ? el(
-                  "div",
-                  { class: "cd-cm-actions" },
-                  el("span", { class: "cd-cm-badge" }, labels.tagFilter(state.tag)),
+                "nav",
+                { class: "cd-cm-navgroup", "aria-label": labels.catsGroup },
+                el("div", { class: "cd-cm-navlabel" }, labels.catsGroup),
+                cats.map((c) =>
                   el(
                     "button",
                     {
                       type: "button",
-                      class: "cd-c-btn cd-c-btn--sm cd-c-btn--ghost",
+                      "aria-current": state.category === c.slug ? "true" : undefined,
+                      class: `cd-cm-navitem${state.category === c.slug ? " is-on" : ""}`,
                       onclick: () => {
-                        state.tag = "";
+                        state.category = c.slug;
+                        state.page = 1;
                         loadList();
                       },
                     },
-                    labels.clearTag
+                    el("span", {}, catLabel(c))
                   )
                 )
-              : null
+              )
+            ),
+            el(
+              "div",
+              { class: "cd-cm-feed" },
+              el(
+                "div",
+                { class: "cd-cm-bar" },
+                el(
+                  "div",
+                  { class: "cd-cm-searchwrap" },
+                  el("span", { class: "cd-cm-searchicon", "aria-hidden": "true" }, searchIcon()),
+                  el("input", {
+                    class: "cd-c-input cd-cm-search",
+                    type: "search",
+                    value: state.q,
+                    placeholder: labels.search,
+                    "aria-label": labels.search,
+                    autocomplete: "off",
+                    oninput: (e) => {
+                      clearTimeout(searchTimer);
+                      const v = e.target.value;
+                      searchTimer = setTimeout(() => {
+                        state.q = v;
+                        state.page = 1;
+                        loadList();
+                      }, 240);
+                    },
+                  })
+                ),
+                el(
+                  "div",
+                  { class: "cd-cm-bar_right" },
+                  el("span", { class: "cd-cm-total" }, labels.threads(state.total || state.meta.counts?.threads || 0)),
+                  el(
+                    "select",
+                    {
+                      class: "cd-c-select cd-cm-sort",
+                      "aria-label": labels.sortActive,
+                      onchange: (e) => {
+                        state.sort = e.target.value;
+                        state.page = 1;
+                        loadList();
+                      },
+                    },
+                    el("option", { value: "active", selected: state.sort === "active" }, labels.sortActive),
+                    el("option", { value: "top", selected: state.sort === "top" }, labels.sortTop),
+                    el("option", { value: "recent", selected: state.sort === "recent" }, labels.sortRecent)
+                  )
+                )
+              ),
+              state.tag
+                ? el(
+                    "div",
+                    { class: "cd-cm-activefilter" },
+                    el("span", {}, labels.tagFilter(state.tag)),
+                    el(
+                      "button",
+                      {
+                        type: "button",
+                        class: "cd-c-btn cd-c-btn--sm cd-c-btn--ghost",
+                        onclick: () => {
+                          state.tag = "";
+                          loadList();
+                        },
+                      },
+                      labels.clearTag
+                    )
+                  )
+                : null,
+              body
+            )
           )
-        : null;
+        : body;
 
-    let body;
-    if (extra.loading) body = el("div", { class: "cd-cm-loading" }, labels.loading);
-    else if (state.mode === "compose") body = composerView();
-    else if (state.mode === "profile") body = profileView();
-    else if (state.mode === "thread") body = threadView();
-    else body = listView();
-
-    shell.replaceChildren(...[head, ...banners, toolbar, body, redeemCard()].filter(Boolean));
+    shell.replaceChildren(...[head, ...banners, mainNode, redeemCard()].filter(Boolean));
   }
 
   async function boot() {

@@ -89,11 +89,14 @@ function publicAuthor(row) {
   };
 }
 
-/** Convert markdown body to clean plain-text preview for list cards (no raw **, `, ###, | --- |). */
+/** Convert markdown body to clean plain-text preview for list cards (no raw **, `, ###, tables). */
 function plainExcerpt(md, max = 160) {
   let s = stripInvisible(md || "");
   s = s.replace(/```[\s\S]*?```/g, " ");
-  s = s.replace(/^\s*\|[\s|:-]+\|\s*$/gm, " ");
+  const noTable = s.replace(/^\s*\|.*\|\s*$/gm, " ");
+  // Prefer prose over table cell dumps when meaningful text remains outside the table
+  if (noTable.replace(/^\s*#{1,6}\s+.*$/gm, "").trim().length >= 20) s = noTable;
+  else s = s.replace(/^\s*\|[\s|:-]+\|\s*$/gm, " ");
   s = s.replace(/^\s*#{1,6}\s+/gm, "");
   s = s.replace(/^\s*>\s?/gm, "");
   s = s.replace(/^\s*(?:[-*+]|\d+\.)\s+/gm, "");

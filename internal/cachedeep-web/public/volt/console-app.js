@@ -127,7 +127,7 @@ import {
   publicFacingModelName,
 } from "./console-api.js?v=passes-01";
 import { formatDeep, usdToDeep, deepToUsd } from "./currency.js?v=deep-01";
-import { t, getLang, onLangChange } from "./i18n.js?v=v7-18";
+import { t, getLang, onLangChange } from "./i18n.js?v=v7-23";
 import { stripeChargeHkd, stripeChargeCny, STRIPE_FEE_DEFAULTS } from "./finance-constants.js?v=v7-11";
 
 const LIVE_REFRESH_MS = 8000;
@@ -2333,9 +2333,92 @@ function concealConsoleModal(modal, afterHide) {
   );
 }
 
+/** In-flight Alipay checkout generation. Close or a newer click drops a late fill. */
+let payCheckoutSeq = 0;
+let payCheckoutOpenSeq = 0;
+
+function payModalLoadingEl() {
+  return document.getElementById("payModalLoading");
+}
+
+function setPayModalPreparing(preparing) {
+  const modal = document.getElementById("payModal");
+  const loading = payModalLoadingEl();
+  const text = document.getElementById("payModalLoadingText");
+  if (modal) {
+    modal.classList.toggle("is-preparing", preparing);
+    modal.classList.remove("is-error");
+    modal.setAttribute("aria-busy", preparing ? "true" : "false");
+  }
+  if (loading) {
+    loading.hidden = !preparing;
+    loading.classList.remove("is-error");
+  }
+  if (text && preparing) text.textContent = t("rt.pay.modal.creating");
+  const modalStatus = document.getElementById("payModalStatus");
+  if (modalStatus && preparing) {
+    modalStatus.hidden = true;
+    modalStatus.textContent = "";
+  }
+}
+
+function setPayBuyBusy(btn, busy) {
+  if (!btn) return;
+  btn.classList.toggle("is-busy", busy);
+  btn.setAttribute("aria-busy", busy ? "true" : "false");
+  if (busy) {
+    btn.disabled = true;
+    btn.textContent = t("rt.pay.modal.creating");
+  }
+}
+
+function showPayModalError(message) {
+  const modal = document.getElementById("payModal");
+  const loading = payModalLoadingEl();
+  const text = document.getElementById("payModalLoadingText");
+  if (!modal) return;
+  modal.classList.remove("is-preparing");
+  modal.classList.add("is-error");
+  modal.setAttribute("aria-busy", "false");
+  if (loading) {
+    loading.hidden = false;
+    loading.classList.add("is-error");
+  }
+  if (text) text.textContent = message;
+  const modalStatus = document.getElementById("payModalStatus");
+  if (modalStatus) {
+    modalStatus.hidden = true;
+    modalStatus.textContent = "";
+  }
+  if (modal.hidden || !modal.classList.contains("is-open")) revealConsoleModal(modal);
+}
+
+function beginPayCheckout(summary) {
+  const seq = ++payCheckoutSeq;
+  payCheckoutOpenSeq = seq;
+  const modal = document.getElementById("payModal");
+  const summaryEl = document.getElementById("payModalSummary");
+  if (summaryEl && summary) summaryEl.textContent = summary;
+  setPayModalPreparing(true);
+  if (modal) revealConsoleModal(modal);
+  return seq;
+}
+
+function payCheckoutStillOpen(seq) {
+  const modal = document.getElementById("payModal");
+  return Boolean(
+    seq &&
+      seq === payCheckoutOpenSeq &&
+      modal &&
+      !modal.hidden &&
+      !modal.classList.contains("is-leaving")
+  );
+}
+
 function closePayModal() {
   const modal = document.getElementById("payModal");
   if (!modal) return;
+  payCheckoutOpenSeq = 0;
   concealConsoleModal(modal, () => {
     const img = document.getElementById("payModalQrImg");
     const frame = document.getElementById("payModalQrFrame");
@@ -2349,6 +2432,13 @@ function closePayModal() {
       frame.removeAttribute("src");
     }
     if (fallback) fallback.hidden = true;
+    setPayModalPreparing(false);
+    modal.classList.remove("is-error");
+    const loading = payModalLoadingEl();
+    if (loading) {
+      loading.hidden = true;
+      loading.classList.remove("is-error");
+    }
     activePayEntry = null;
   });
 }
@@ -2360,6 +2450,9 @@ function closePayModal() {
 function openPayModal(purchase) {
   const modal = document.getElementById("payModal");
   if (!modal) return;
+  setPayModalPreparing(false);
+  const loading = payModalLoadingEl();
+  if (loading) loading.hidden = true;
   const resolved = resolvePurchaseEntry(purchase);
   activePayEntry = {
     httpsUrl: resolved.httpsUrl,
@@ -2426,7 +2519,7 @@ function openPayModal(purchase) {
     openHttps.hidden = !resolved.httpsUrl;
   }
 
-  revealConsoleModal(modal);
+  if (modal.hidden || !modal.classList.contains("is-open")) revealConsoleModal(modal);
 
   // Mobile: also attempt app deep-link without navigating this tab away.
   if (resolved.openedApp && resolved.deepLink) {
@@ -5222,7 +5315,9 @@ function bind() {
       flash(t("console.pass.pick"));
       return;
     }
-    btn.disabled = true;
+    if (btn.disabled || btn.classList.contains("is-busy")) return;
+    setPayBuyBusy(btn, true);
+    let checkoutSeq = 0;
     try {
       const state = ensureSeed(load());
       const user = userRecord(state);
@@ -5231,6 +5326,9 @@ function bind() {
         flash(t("rt.flash.email.verifyTopup"));
         return;
       }
+      const summary = `${passSellName(pack)} · ¥${formatPassCny(pack.cny)}`;
+      checkoutSeq = beginPayCheckout(summary);
+      setPassStatus(t("rt.pay.modal.creating"), true);
       await bindPaySession(user);
       const purchase = await startPassPurchase({ skuId: pack.skuId });
       try {
@@ -5238,6 +5336,7 @@ function bind() {
       } catch {
         /* ignore */
       }
+      if (!payCheckoutStillOpen(checkoutSeq)) return;
       setPassStatus(t("rt.flash.alipay.waiting"), true);
       openPayModal({
         purchaseUrl: purchase.purchaseUrl,
@@ -5247,11 +5346,14 @@ function bind() {
       });
       startPassPoll(purchase.idempotencyKey);
     } catch (err) {
-      flash(t("console.pass.loadFail", { err: err.message || "error" }));
-      setPassStatus("", false);
-      closePayModal();
+      const message = t("rt.pay.modal.createFail", { err: err.message || "error" });
+      flash(message);
+      setPassStatus(message, true);
+      if (checkoutSeq && payCheckoutStillOpen(checkoutSeq)) showPayModalError(message);
+      else closePayModal();
     } finally {
-      btn.disabled = !selectedPassSku;
+      setPayBuyBusy(btn, false);
+      syncPassBuyBtn();
     }
   });
 
@@ -5298,7 +5400,9 @@ function bind() {
       flash(t("rt.flash.pack.pick"));
       return;
     }
-    btn.disabled = true;
+    if (btn.disabled || btn.classList.contains("is-busy")) return;
+    setPayBuyBusy(btn, true);
+    let checkoutSeq = 0;
     try {
       const state = ensureSeed(load());
       const user = userRecord(state);
@@ -5306,6 +5410,15 @@ function bind() {
       if (!requireVerified(user)) {
         flash(t("rt.flash.email.verifyTopup"));
         return;
+      }
+      if (selectedPayRail !== "stripe") {
+        checkoutSeq = beginPayCheckout(
+          t("rt.pay.selected.cny", {
+            deep: formatDeep(Number(pack.usdLedger), { digits: 0 }),
+            cny: pack.cny,
+          })
+        );
+        setOpcStatus(t("rt.pay.modal.creating"), true);
       }
       await bindPaySession(user);
 
@@ -5359,6 +5472,7 @@ function bind() {
           skuId,
         });
       });
+      if (checkoutSeq && !payCheckoutStillOpen(checkoutSeq)) return;
       flash(t("rt.flash.alipay.wait"));
       setOpcStatus(t("rt.flash.alipay.waiting"), true);
       openPayModal({
@@ -5374,10 +5488,13 @@ function bind() {
         createdAt: new Date().toISOString(),
       });
     } catch (err) {
+      const message = t("rt.pay.modal.createFail", { err: err.message || "error" });
       flash(t("rt.flash.topup.fail", { err: err.message || "error" }));
-      setOpcStatus("", false);
-      closePayModal();
+      setOpcStatus(message, true);
+      if (checkoutSeq && payCheckoutStillOpen(checkoutSeq)) showPayModalError(message);
+      else closePayModal();
     } finally {
+      setPayBuyBusy(btn, false);
       syncPayMethodStep();
     }
   });

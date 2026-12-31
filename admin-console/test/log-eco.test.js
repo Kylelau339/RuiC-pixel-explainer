@@ -138,6 +138,36 @@ describe("admin request log eco labels", () => {
     assert.equal(universe.args[1], 1_800_000_100 + 9);
   });
 
+  test("a missing range scans only the rows on the page", () => {
+    const calls = [];
+    const ledger = {
+      all(sql, ...args) {
+        calls.push({ sql, args });
+        if (String(sql).includes("FROM tokens")) return [{ id: 1, key: KEY }];
+        return [];
+      },
+      one() { return { m: 5 }; },
+    };
+    annotateEcoLogs([{
+      id: 9, type: 2, model: "deepseek-v4.1-flash", publicModel: "deepseek-v4.1-flash",
+      createdAt: 1_800_000_000, upstreamModel: "", route: "",
+    }], { ledger, store: { doc: () => ({ pools: [] }) }, routeMixDir: "" });
+    const universe = calls.find((x) => String(x.sql).includes("FROM logs"));
+    assert.ok(universe);
+    assert.equal(universe.args[0], 1_800_000_000 - 9);
+    assert.equal(universe.args[1], 1_800_000_001 + 9);
+  });
+
+  test("customer detail labels the shown row without widening the log range", async () => {
+    const at = f.now - 240;
+    const id = insert(at, { prompt: 9000, use: 5 });
+    writeRoute(at, "deepseek-v4.1-flash-eco");
+    f.app.ledger.invalidate();
+    const row = (await c("GET", "/customers/2")).json.logs.find((x) => x.id === id);
+    assert.equal(row.ecoUse, "eco");
+    assert.equal(row.upstreamModel, "");
+  });
+
   test("a long request outside the page window still blocks a unique join", async () => {
     const end = f.now - 400;
     const start = end - 40;

@@ -345,7 +345,9 @@ export function openLedger(cfg, store = null) {
         createdAt: l.created_at,
       };
     });
-    annotateEcoLogs(items, { ledger: api, store, routeMixDir: cfg.routeMixDir, start: filter.start ?? 0, end: filter.end ?? 4e9 });
+    // Pass the caller's range through. An omitted range means the rows on this
+    // response, not all history. range=all still supplies start 0.
+    annotateEcoLogs(items, { ledger: api, store, routeMixDir: cfg.routeMixDir, start: filter.start, end: filter.end });
     return { total, items };
   }
 

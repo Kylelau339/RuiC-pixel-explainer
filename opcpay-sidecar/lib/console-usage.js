@@ -539,7 +539,10 @@ function setCache(key, value, nowMs) {
   summaryCache.set(key, { at: nowMs, value });
 }
 
-function loadRowsFromSqlite(apiId, win, { dbPath, tokenId = null, modelFilter = null, limit = MAX_SUMMARY_ROWS } = {}) {
+const CACHE_TOKENS_SQL =
+  "COALESCE(CAST(json_extract(CASE WHEN json_valid(other) THEN other ELSE '{}' END, '$.cache_tokens') AS INTEGER), 0)";
+
+function loadRowsFromSqlite(apiId, win, { dbPath, tokenId = null, modelFilter = null, cacheFilter = "all", limit = MAX_SUMMARY_ROWS } = {}) {
   const db = openReadOnlyLedger(dbPath);
   if (!db) return null;
   if (modelFilter === "__none__") return [];
@@ -556,6 +559,8 @@ function loadRowsFromSqlite(apiId, win, { dbPath, tokenId = null, modelFilter = 
     clauses.push("(model_name = ? OR (model_name NOT LIKE 'kimi-%'))");
     args.push(PUBLIC_DEEPSEEK);
   }
+  if (cacheFilter === "hit") clauses.push(`${CACHE_TOKENS_SQL} > 0`);
+  else if (cacheFilter === "miss") clauses.push(`${CACHE_TOKENS_SQL} <= 0`);
   const sql = `
     SELECT id, created_at, token_id, token_name, model_name, quota,
            prompt_tokens, completion_tokens, use_time, is_stream, request_id, other
@@ -906,6 +911,7 @@ export async function exportUserUsageCsv(sessionUserId, query = {}, deps = {}) {
     dbPath: deps.dbPath,
     tokenId,
     modelFilter,
+    cacheFilter,
     limit: MAX_CSV_ROWS,
   });
   if (rawRows === null) {

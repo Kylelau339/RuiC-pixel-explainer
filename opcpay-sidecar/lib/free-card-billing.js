@@ -101,9 +101,10 @@ export async function processActiveCard(card) {
       skipped += 1;
       continue;
     }
-    // Idempotent: skip only after successful credit; retry pending/failed
+    // Skip credited rebates and ambiguous timeouts. A timed-out add_quota may
+    // already have landed, so retrying would credit the same hit twice.
     const prior = getRebateApplied(logId);
-    if (prior?.status === "credited") {
+    if (prior?.status === "credited" || prior?.status === "ambiguous") {
       skipped += 1;
       continue;
     }
@@ -129,6 +130,18 @@ export async function processActiveCard(card) {
       });
       credited += 1;
       details.push({ logId, hitQuota, ok: true });
+    } else if (result.ambiguous) {
+      markRebateApplied(logId, {
+        kind: "free_card",
+        cardId: card.id,
+        userId,
+        hitQuota,
+        status: "ambiguous",
+        error: result.error || "credit_ambiguous",
+        force: true,
+      });
+      failed += 1;
+      details.push({ logId, hitQuota, ok: false, error: result.error, ambiguous: true });
     } else {
       failed += 1;
       details.push({ logId, hitQuota, ok: false, error: result.error });

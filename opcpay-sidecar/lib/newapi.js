@@ -643,7 +643,14 @@ export async function creditNewApiQuota(userId, quota) {
     });
     return { ok: true, quota: value };
   } catch (e) {
-    return { ok: false, error: e.message || "credit_failed", status: e.status };
+    // POST may have applied — treat as ambiguous (never auto-retry)
+    return {
+      ok: false,
+      error: e.message || "credit_failed",
+      status: e.status,
+      code: e.code,
+      ambiguous: true,
+    };
   }
 }
 

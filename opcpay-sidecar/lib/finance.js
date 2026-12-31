@@ -32,7 +32,7 @@ export const STRIPE_FEE_STUB = Object.freeze({
 });
 
 /** Locked Deep packs (碳基圈 listing, max 5).
- * 10 Deep CNY ¥7.8 is OPCPay/Alipay only; Stripe enforces minStripeDeep (default 30).
+ * All 5 packs (10–500 Deep) support OPCPay/Alipay and Stripe (minStripeDeep default 0).
  */
 export const DEEP_PACKS = Object.freeze([
   Object.freeze({ id: "pack_10", deep: 10, cny: 7.8 }),

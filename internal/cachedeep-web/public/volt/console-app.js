@@ -42,7 +42,7 @@ import {
   bindInviteCode,
   fetchEmailPreferences,
   saveEmailPreferences,
-} from "./console-payments.js?v=v7-05";
+} from "./console-payments.js?v=v7-11";
 import {
   mountSavingsProofCard,
   mountRecentCallsCard,
@@ -126,8 +126,8 @@ import {
   publicFacingModelName,
 } from "./console-api.js?v=passes-01";
 import { formatDeep, usdToDeep, deepToUsd } from "./currency.js?v=deep-01";
-import { t, getLang, onLangChange } from "./i18n.js?v=live-20261231";
-import { stripeChargeHkd, STRIPE_FEE_DEFAULTS } from "./finance-constants.js?v=v7-02";
+import { t, getLang, onLangChange } from "./i18n.js?v=v7-11";
+import { stripeChargeHkd, stripeChargeCny, STRIPE_FEE_DEFAULTS } from "./finance-constants.js?v=v7-11";
 
 const LIVE_REFRESH_MS = 8000;
 /** @type {ReturnType<typeof setInterval> | null} */
@@ -2643,11 +2643,11 @@ function syncPayMethodStep() {
     return;
   }
   const usd = Number(pack.usdLedger);
-  const chargeHkd = stripeChargeHkd(pack.deep, stripeFeeCfg);
+  const chargeCny = stripeChargeCny(pack.deep, pack.cny, stripeFeeCfg);
   if (summary) {
     summary.textContent =
       selectedPayRail === "stripe"
-        ? t("rt.pay.selected.hkd", { deep: formatDeep(usd, { digits: 0 }), hkd: chargeHkd.toFixed(2) })
+        ? t("rt.pay.selected.stripeCny", { deep: formatDeep(usd, { digits: 0 }), cny: chargeCny.toFixed(2) })
         : t("rt.pay.selected.cny", { deep: formatDeep(usd, { digits: 0 }), cny: pack.cny });
   }
   if (picked) {
@@ -2657,7 +2657,7 @@ function syncPayMethodStep() {
     continueBtn.disabled = false;
     continueBtn.textContent =
       selectedPayRail === "stripe"
-        ? t("rt.pay.go.stripe", { hkd: chargeHkd.toFixed(2) })
+        ? t("rt.pay.go.stripeCny", { cny: chargeCny.toFixed(2) })
         : t("rt.pay.go.alipay", { cny: pack.cny });
   }
   document.querySelectorAll("[data-opc-sku]").forEach((el) => {
@@ -2725,17 +2725,18 @@ function paintOpcPackTiles() {
     if (blockedOnStripe) {
       btn.disabled = true;
       btn.hidden = true;
-      btn.title = "10 Deep 僅限支付寶";
     }
     if (selectedPackSku === p.skuId) btn.classList.add("is-selected");
     if (p.deep === recFirstDeep) btn.classList.add("is-featured");
     if (p.deep === valueDeep) btn.classList.add("is-value");
-    const hkd = stripeChargeHkd(p.deep, stripeFeeCfg);
+    const chargeCny = stripeChargeCny(p.deep, p.cny, stripeFeeCfg);
     const effectiveDeep = p.deep === recFirstDeep ? p.deep + 10 : p.deep;
     const perDeep =
       p.deep > 0
         ? selectedPayRail === "stripe"
-          ? `HK$${(hkd / p.deep).toFixed(2)} / Deep`
+          ? p.deep === recFirstDeep
+            ? `首充實得 60 Deep · ¥${(chargeCny / effectiveDeep).toFixed(2)} / Deep · 含通道費`
+            : `¥${(chargeCny / p.deep).toFixed(2)} / Deep · 含通道費`
           : p.deep === recFirstDeep
             ? `首充實得 60 Deep · ¥${(Number(p.cny) / effectiveDeep).toFixed(3)} / Deep`
             : t("rt.pay.perDeep", { v: (Number(p.cny) / Number(p.deep)).toFixed(2).replace(/\.?0+$/, "") })
@@ -2745,10 +2746,8 @@ function paintOpcPackTiles() {
         ? `<span class="cd-pack-tile_badge">推薦首充 · +10 Deep</span>`
         : p.deep === valueDeep
           ? `<span class="cd-pack-tile_badge cd-pack-tile_badge--value">${t("rt.pay.badge.value")}</span>`
-          : p.deep === 10
-            ? `<span class="cd-pack-tile_badge">僅限支付寶</span>`
-            : "";
-    const priceLabel = selectedPayRail === "stripe" ? `HK$${hkd.toFixed(2)}` : `¥${escapeHtml(String(p.cny))}`;
+          : "";
+    const priceLabel = selectedPayRail === "stripe" ? `¥${chargeCny.toFixed(2)}` : `¥${escapeHtml(String(p.cny))}`;
     btn.innerHTML = `
       ${badge}
       <strong>${escapeHtml(String(p.deep))} <span class="cd-pack-tile_unit-label">Deep</span></strong>
@@ -3218,7 +3217,7 @@ async function refreshOpcPacks(user, { force = false } = {}) {
       await bindPaySession(user);
       void refreshStripeStatus();
       const product = await fetchOpcPayProduct();
-      opcLivePacks = packsFromProduct(product, stripeFeeCfg);
+      opcLivePacks = packsFromProduct(product, stripeFeeCfg).sort((a, b) => a.deep - b.deep);
       opcPacksLoaded = true;
       paintOpcPackTiles();
     } catch (e) {
@@ -3630,8 +3629,8 @@ function paintOrdersBody(orders) {
         ? o.redeemCode || o.id || o.note || "—"
         : o.id || "";
     const grossText =
-      o.gross != null && Number(o.gross) > 0 && o.currency
-        ? ` · ${escapeHtml(String(o.currency === "CNY" ? "¥" : o.currency === "HKD" ? "HK$" : "$") + Number(o.gross).toFixed(2))}`
+      o.gross != null && Number(o.gross) > 0 && o.currency === "CNY"
+        ? ` · ¥${escapeHtml(Number(o.gross).toFixed(2))}`
         : "";
     const invUrl = safeHttpsUrl(o.invoicePdfUrl || o.invoice_pdf || o.hostedInvoiceUrl || o.hosted_invoice_url);
     const recUrl = safeHttpsUrl(o.receiptUrl || o.receipt_url);
@@ -3652,7 +3651,7 @@ function paintOrdersBody(orders) {
   });
 }
 
-let welcomeDeep = 1;
+let welcomeDeep = 3;
 function paintWelcomeNote() {
   const note = document.getElementById("welcomeDeepNote");
   if (note) note.textContent = t("console.credits.welcomeNote", { welcome: welcomeDeep });

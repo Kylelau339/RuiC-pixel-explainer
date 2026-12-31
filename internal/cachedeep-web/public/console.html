@@ -12,7 +12,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>CacheDeep · 控制台｜金鑰、用量、簽到與 Deep 儲值</title>
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
-    <meta name="description" content="CacheDeep 控制台：註冊與登入、建立 API 金鑰、查看逐筆用量與較官方節省驗證、每日簽到、客服工單與 Deep 儲值（支付寶 OPCPay／Stripe HKD）。公開模型 deepseek-v4.1-flash、kimi-k3.2-flash。" />
+    <meta name="description" content="CacheDeep 控制台：註冊與登入、建立 API 金鑰、查看逐筆用量與較官方節省驗證、每日簽到、客服工單與 Deep 儲值（支付寶 OPCPay／Stripe）。公開模型 deepseek-v4.1-flash、kimi-k3.2-flash。" />
     <link rel="canonical" href="https://cachedeep.com/console/" />
     <link rel="alternate" hreflang="zh-Hant" href="https://cachedeep.com/console/" />
     <link rel="alternate" hreflang="x-default" href="https://cachedeep.com/console/" />
@@ -33,7 +33,7 @@
     <link rel="icon" href="/favicon.svg?v=cd-b1" type="image/svg+xml" />
     <!-- v7 Single Unified Stylesheet (replaces legacy console.css / od-console.css / site-announce.css / cd-next.css / console-v6.css) -->
     <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-02" />
-    <link rel="stylesheet" href="/volt/console-v7.css?v=credits-switch-01" />
+    <link rel="stylesheet" href="/volt/console-v7.css?v=credits-switch-02" />
     <link rel="stylesheet" href="/volt/console-community.css?v=cm-05" />
     <link rel="stylesheet" href="/volt/console-motion-shell.css?v=motion-shell-02" />
     <link rel="stylesheet" href="/volt/console-motion-controls.css?v=ctl-motion-01" />
@@ -53,7 +53,7 @@
     <script type="module" src="/volt/overlay.js?v=live-20261231"></script>
     <script type="module" src="/volt/inbox-badge.js?v=no-lna-01"></script>
     <script type="module" src="/volt/copy-blocks.js?v=api141-02"></script>
-    <script type="module" src="/volt/console-app.js?v=credits-switch-01"></script>
+    <script type="module" src="/volt/console-app.js?v=credits-switch-02"></script>
     <script type="module" src="/volt/console-motion-controls.js?v=ctl-motion-01"></script>
     <script type="module" src="/volt/console-motion-usage.js?v=mu-04"></script>
   </head>
@@ -749,11 +749,11 @@
                         <span>10 Deep 起 · 即時入帳</span>
                       </button>
                       <button type="button" class="cd-pay-rail is-soon" id="payRailStripe" data-rail="stripe" disabled aria-disabled="true" title="即將推出">
-                        <strong>Card / 微信支付 HKD（Stripe）</strong>
+                        <strong>Card / 微信支付（Stripe）</strong>
                         <span id="payRailStripeLabel">Coming soon</span>
                       </button>
                     </div>
-                    <p class="cd-subtle" id="stripeMinPackNote" hidden>Stripe 結帳含通道費與 Invoice PDF，<strong>10 Deep 僅限支付寶</strong>，Stripe 最低選購 30 Deep。</p>
+                    <p class="cd-subtle" id="stripeMinPackNote" hidden>Stripe 結帳已含通道費（價格已自動調整），支援 10–500 Deep 全檔位與 Invoice PDF。</p>
                   </div>
 
                   <p class="cd-muted" id="payPackSummary">已選支付寶。請選擇額度包。</p>
@@ -857,15 +857,15 @@
                 <div class="cd-faq-list" aria-label="帳單與發票常見問題">
                   <details>
                     <summary>是否提供中國大陸增值稅發票 / 數電票？</summary>
-                    <p>目前不提供中國大陸增值稅發票（專票／普票／數電票）。若企業需要報銷憑證，建議改選 Stripe HKD 結帳以取得國際商業收據與 Invoice PDF。</p>
+                    <p>目前不提供中國大陸增值稅發票（專票／普票／數電票）。若企業需要報銷憑證，建議改選 Stripe 結帳以取得國際商業收據與 Invoice PDF。</p>
                   </details>
                   <details>
                     <summary>Stripe Invoice PDF 與 Receipt 要如何取得？</summary>
                     <p>透過 Stripe 完成付款後，本頁訂單紀錄的「憑證」欄將自動附上 <code>Invoice PDF</code> 與 <code>Receipt</code> 下載連結，亦會寄送至您的結帳信箱。</p>
                   </details>
                   <details>
-                    <summary>為何 10 Deep 僅限支付寶（OPCPay）？</summary>
-                    <p>Stripe 國際信用卡及發票含有固定手續費，小額 10 Deep 疊加固定費率後性價比過低，因此 10 Deep 僅開放低費率的 OPCPay 支付寶通道；30 Deep 以上兩通道皆可使用。</p>
+                    <summary>為何 Stripe 價格略高於支付寶（OPCPay）？</summary>
+                    <p>Stripe 信用卡／微信支付及發票開立含有固定與比例手續費；選擇 Stripe 時，頁面顯示之人民幣價格已直接計入相關通道費（支援 10–500 Deep 全檔位）。若希望免額外通道費，可選擇 OPCPay 支付寶通道。</p>
                   </details>
                   <details>
                     <summary>儲值後的 Deep 餘額會過期嗎？贈送額度可以退費嗎？</summary>

@@ -22,7 +22,7 @@ export const STRIPE_FEE_DEFAULTS = Object.freeze({
   invoicePctRate: 0.004,
   invoiceCapHkd: 15.6,
   hkdPerUsd: 7.8,
-  minStripeDeep: 30,
+  minStripeDeep: 0,
   mode: "gross_up_intl_card",
   legacyMarkup: 1.03,
 });
@@ -41,7 +41,7 @@ export { USD_PER_DEEP, CNY_PER_DEEP };
 
 /**
  * Deep pack SKUs (碳基圈 listing, max 5). Slight CNY/Deep variance is intentional.
- * 10 Deep · ¥7.8 is OPCPay/Alipay CNY only; Stripe enforces minStripeDeep (default 30).
+ * All 5 packs (10–500 Deep) support OPCPay/Alipay and Stripe (minStripeDeep default 0).
  * @type {ReadonlyArray<{ id: string, deep: number, cny: number }>}
  */
 export const DEEP_PACKS = Object.freeze([
@@ -180,6 +180,26 @@ export function stripeChargeUsd(deep, cfgInput = null) {
  */
 export function stripeChargeHkd(deep, cfgInput = null) {
   return computeStripeChargeHkd(deep, cfgInput);
+}
+
+/**
+ * Stripe display total in CNY (OPCPay pack CNY price + proportional gross-up fee).
+ * Keeps UI in CNY without showing HKD; Stripe Checkout still settles HKD under the hood for WeChat Pay.
+ * @param {number} deep
+ * @param {number|null} [baseCny]
+ * @param {Partial<typeof STRIPE_FEE_DEFAULTS>|null} [cfgInput]
+ * @returns {number}
+ */
+export function stripeChargeCny(deep, baseCny = null, cfgInput = null) {
+  const d = Number(deep || 0);
+  if (!(d > 0)) return 0;
+  const cfg = mergeFeeCfg(cfgInput);
+  const pack = DEEP_PACKS.find((p) => p.deep === d);
+  const cny = Number(baseCny ?? pack?.cny ?? d * CNY_PER_DEEP);
+  const baseHkd = roundMoney(d * USD_PER_DEEP * cfg.hkdPerUsd);
+  if (!(cny > 0) || !(baseHkd > 0)) return 0;
+  const chargeHkd = computeStripeChargeHkd(d, cfg);
+  return ceil2(cny * (chargeHkd / baseHkd));
 }
 
 /**

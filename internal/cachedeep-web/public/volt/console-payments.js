@@ -4,12 +4,12 @@
  */
 
 import { deepToUsd, formatDeep } from "./currency.js?v=deep-01";
-import { t } from "./i18n.js?v=v7-05";
+import { t } from "./i18n.js?v=v7-11";
 import {
   ensureAccessToken,
   loadApiSession,
 } from "./console-api.js?v=passes-01";
-import { stripeChargeHkd, stripeChargeUsd, STRIPE_FEE_DEFAULTS } from "./finance-constants.js?v=v7-01";
+import { stripeChargeHkd, stripeChargeUsd, stripeChargeCny, STRIPE_FEE_DEFAULTS } from "./finance-constants.js?v=v7-11";
 
 /** @typedef {'pending'|'paid'|'failed'|'refunded'|'expired'|'stub'} OrderStatus */
 /** @typedef {'redeem'|'admin_credit'|'stripe'|'opcpay'} PayMethod */
@@ -166,10 +166,12 @@ export function packsFromProduct(product, stripeCfg = null) {
         usdLedger: deepToUsd(d),
         chargeUsd: stripeChargeUsd(d, stripeCfg),
         chargeHkd: stripeChargeHkd(d, stripeCfg),
+        chargeCny: stripeChargeCny(d, Number(o.price), stripeCfg),
         stripeEligible: d >= minStripeDeep,
       };
     })
-    .filter(Boolean);
+    .filter(Boolean)
+    .sort((a, b) => a.deep - b.deep);
 }
 
 /**

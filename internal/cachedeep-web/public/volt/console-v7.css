@@ -2050,10 +2050,12 @@ body.is-authed #consoleHero { display: none; }
   background: var(--accent);
   color: var(--on-accent);
   font-family: var(--c-font-body);
-  font-size: 13px;
+  font-size: 12px;
+  line-height: 1.25;
   font-weight: 600;
   border-radius: var(--c-r-pill);
   corner-shape: squircle;
+  white-space: nowrap;
 }
 .cd-pack-tile_badge--value { background: var(--ok); color: var(--bg); }
 .cd-pack-tile strong { font-family: var(--c-font-mono); font-size: 20px; font-variant-numeric: tabular-nums; }
@@ -2213,7 +2215,7 @@ body.is-authed #consoleHero { display: none; }
 .cd-pack-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .cd-pack-tile {
   min-height: 148px;
-  padding: 36px 16px 16px;
+  padding: 40px 16px 16px;
   border-width: 2px;
 }
 .cd-pack-tile strong { font-size: 24px; }

@@ -5347,10 +5347,11 @@ function bind() {
       startPassPoll(purchase.idempotencyKey);
     } catch (err) {
       const message = t("rt.pay.modal.createFail", { err: err.message || "error" });
+      // A closed or superseded checkout can still fail later. Do not touch a newer modal.
+      if (checkoutSeq && !payCheckoutStillOpen(checkoutSeq)) return;
       flash(message);
       setPassStatus(message, true);
-      if (checkoutSeq && payCheckoutStillOpen(checkoutSeq)) showPayModalError(message);
-      else closePayModal();
+      if (checkoutSeq) showPayModalError(message);
     } finally {
       setPayBuyBusy(btn, false);
       syncPassBuyBtn();
@@ -5489,10 +5490,11 @@ function bind() {
       });
     } catch (err) {
       const message = t("rt.pay.modal.createFail", { err: err.message || "error" });
+      // A closed or superseded checkout can still fail later. Do not touch a newer modal.
+      if (checkoutSeq && !payCheckoutStillOpen(checkoutSeq)) return;
       flash(t("rt.flash.topup.fail", { err: err.message || "error" }));
       setOpcStatus(message, true);
-      if (checkoutSeq && payCheckoutStillOpen(checkoutSeq)) showPayModalError(message);
-      else closePayModal();
+      if (checkoutSeq) showPayModalError(message);
     } finally {
       setPayBuyBusy(btn, false);
       syncPayMethodStep();

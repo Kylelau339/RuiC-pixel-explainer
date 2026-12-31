@@ -42,9 +42,27 @@ function adminHeaders(extra = {}) {
   };
 }
 
+const ADMIN_READ_TIMEOUT_MS = 20_000;
+const ADMIN_WRITE_TIMEOUT_MS = 60_000;
+
+function adminTimeoutMs(opts, method) {
+  const override = Number(opts.timeoutMs ?? process.env.CD_NEWAPI_ADMIN_TIMEOUT_MS);
+  if (Number.isFinite(override) && override > 0) return Math.floor(override);
+  return method === "GET" || method === "HEAD" ? ADMIN_READ_TIMEOUT_MS : ADMIN_WRITE_TIMEOUT_MS;
+}
+
+function adminFetchSignal(opts, timeoutMs) {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  if (!opts.signal) return { signal: timeout, timeout };
+  if (typeof AbortSignal.any === "function") {
+    return { signal: AbortSignal.any([opts.signal, timeout]), timeout };
+  }
+  return { signal: opts.signal, timeout };
+}
+
 /**
  * @param {string} path
- * @param {{ method?: string, body?: object, query?: Record<string,string|number|undefined> }} [opts]
+ * @param {{ method?: string, body?: object, query?: Record<string,string|number|undefined>, signal?: AbortSignal, timeoutMs?: number }} [opts]
  */
 export async function newApiAdminFetch(path, opts = {}) {
   const token = newApiAdminToken();
@@ -61,16 +79,40 @@ export async function newApiAdminFetch(path, opts = {}) {
       if (v != null && v !== "") url.searchParams.set(k, String(v));
     }
   }
-  const res = await fetch(url.toString(), {
-    method: opts.method || (opts.body != null ? "POST" : "GET"),
-    headers: adminHeaders(
-      opts.body != null ? { "Content-Type": "application/json" } : {}
-    ),
-    body: opts.body != null ? JSON.stringify(opts.body) : undefined,
-    signal: opts.signal,
-  });
+  const method = opts.method || (opts.body != null ? "POST" : "GET");
+  const { signal, timeout } = adminFetchSignal(opts, adminTimeoutMs(opts, method));
+  let res;
+  try {
+    res = await fetch(url.toString(), {
+      method,
+      headers: adminHeaders(
+        opts.body != null ? { "Content-Type": "application/json" } : {}
+      ),
+      body: opts.body != null ? JSON.stringify(opts.body) : undefined,
+      signal,
+    });
+  } catch (e) {
+    if (timeout.aborted || opts.signal?.aborted || e?.name === "AbortError" || e?.name === "TimeoutError") {
+      const err = new Error("newapi_timeout");
+      err.code = "newapi_timeout";
+      err.name = "AbortError";
+      throw err;
+    }
+    throw e;
+  }
   let data = null;
-  const text = await res.text();
+  let text;
+  try {
+    text = await res.text();
+  } catch (e) {
+    if (timeout.aborted || opts.signal?.aborted || e?.name === "AbortError" || e?.name === "TimeoutError") {
+      const err = new Error("newapi_timeout");
+      err.code = "newapi_timeout";
+      err.name = "AbortError";
+      throw err;
+    }
+    throw e;
+  }
   try {
     data = text ? JSON.parse(text) : null;
   } catch {

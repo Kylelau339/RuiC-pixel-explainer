@@ -662,7 +662,9 @@ function envInt(name, fallback, min = 1) {
   return Number.isFinite(n) && n >= min ? Math.floor(n) : fallback;
 }
 
-const CHAT_BODY_LIMIT = envInt("CD_CHAT_BODY_LIMIT", 32 << 20);
+// 16 MiB still covers normal chat plus image data URLs, and matches the relay cap.
+// Oversized Content-Length is rejected before the body is buffered.
+const CHAT_BODY_LIMIT = envInt("CD_CHAT_BODY_LIMIT", 16 << 20);
 const RELAY_BODY_LIMIT = envInt("CD_RELAY_BODY_LIMIT", 16 << 20);
 const BODY_TIMEOUT_MS = envInt("CD_BODY_TIMEOUT_MS", 60_000);
 const HEADERS_TIMEOUT_MS = envInt("CD_HEADERS_TIMEOUT_MS", 20_000);
@@ -677,9 +679,14 @@ class BodyError extends Error {
   }
 }
 
+function declaredBodyTooLarge(req, limit) {
+  const declared = Number(req.headers["content-length"]);
+  return Number.isFinite(declared) && declared > limit;
+}
+
 function readBody(req, limit = RELAY_BODY_LIMIT) {
   return new Promise((resolve, reject) => {
-    if (Number(req.headers["content-length"]) > limit) {
+    if (declaredBodyTooLarge(req, limit)) {
       reject(new BodyError(413, "request_too_large"));
       return;
     }
@@ -3266,6 +3273,12 @@ const server = http.createServer({ connectionsCheckingInterval: 5_000 }, async (
         return;
       }
       delete req.headers["content-encoding"];
+      const bodyLimit = isChatCompletions(path) ? CHAT_BODY_LIMIT : RELAY_BODY_LIMIT;
+      if (declaredBodyTooLarge(req, bodyLimit)) {
+        res.on("finish", () => req.destroy());
+        sendError(res, 413, "Request body is too large.", "request_too_large", { connection: "close" });
+        return;
+      }
     }
 
     if (relay && isChatCompletions(path)) {

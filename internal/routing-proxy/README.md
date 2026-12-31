@@ -34,5 +34,5 @@ Listen: `127.0.0.1:8788` · Caddy `api.cachedeep.com/v1*` → proxy
 
 - Relay endpoints: `POST /v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/messages`, and `/v1beta/models/<model>:generateContent` or `:streamGenerateContent`. Model listing stays on `GET`. Other paths return 404.
 - A relay request needs a key that exists in New API before it takes an inflight slot. While a deny list is set, an unreadable database returns 503.
-- Request bodies must be uncompressed JSON. `CD_CHAT_BODY_LIMIT` (32 MiB) and `CD_RELAY_BODY_LIMIT` (16 MiB) cap their size; `CD_BODY_TIMEOUT_MS` (60 s) and `CD_HEADERS_TIMEOUT_MS` (20 s) bound reading them.
+- Request bodies must be uncompressed JSON. `CD_CHAT_BODY_LIMIT` (16 MiB) and `CD_RELAY_BODY_LIMIT` (16 MiB) cap their size. A `Content-Length` above the cap is rejected before the body is read. `CD_BODY_TIMEOUT_MS` (60 s) and `CD_HEADERS_TIMEOUT_MS` (20 s) bound reading them.
 - `CD_IP_CONCURRENCY` (48) and `CD_IP_RPM` (1200) limit each client IP that Caddy passes in `X-CD-Client-IP`. Set either to 0 to disable it.

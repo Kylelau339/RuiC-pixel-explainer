@@ -45,7 +45,8 @@ export const STANDARD_SELL_RATES = Object.freeze({
 const CST_OFFSET_SEC = 8 * 3600;
 const CACHE_TTL_MS = 30_000;
 const CACHE_MAX_ENTRIES = 500;
-const MAX_SUMMARY_ROWS = 100_000;
+/** Cap in-memory summary rows. A normal user stays under this; heavier ranges set `truncated`. */
+export const MAX_SUMMARY_ROWS = 20_000;
 const MAX_CSV_ROWS = 10_000;
 
 /** @type {Map<string, { at: number, value: any }>} */
@@ -538,7 +539,7 @@ function setCache(key, value, nowMs) {
   summaryCache.set(key, { at: nowMs, value });
 }
 
-function loadRowsFromSqlite(apiId, win, { dbPath, tokenId = null, modelFilter = null } = {}) {
+function loadRowsFromSqlite(apiId, win, { dbPath, tokenId = null, modelFilter = null, limit = MAX_SUMMARY_ROWS } = {}) {
   const db = openReadOnlyLedger(dbPath);
   if (!db) return null;
   if (modelFilter === "__none__") return [];
@@ -563,7 +564,8 @@ function loadRowsFromSqlite(apiId, win, { dbPath, tokenId = null, modelFilter = 
     ORDER BY created_at DESC, id DESC
     LIMIT ?
   `;
-  return db.prepare(sql).all(...args, MAX_SUMMARY_ROWS);
+  const rowLimit = Math.min(MAX_SUMMARY_ROWS, Math.max(1, Math.floor(Number(limit) || MAX_SUMMARY_ROWS)));
+  return db.prepare(sql).all(...args, rowLimit);
 }
 
 function loadKeysFromSqlite(apiId, win, { dbPath } = {}) {
@@ -904,6 +906,7 @@ export async function exportUserUsageCsv(sessionUserId, query = {}, deps = {}) {
     dbPath: deps.dbPath,
     tokenId,
     modelFilter,
+    limit: MAX_CSV_ROWS,
   });
   if (rawRows === null) {
     rawRows = await loadRowsFallback(apiId, deps.username, win, deps);

@@ -105,6 +105,25 @@ test("oversized bodies are refused", async () => {
   assert.equal(chunked, 413);
 });
 
+test("a declared oversized chat body is refused before the body arrives", async () => {
+  const started = Date.now();
+  const status = await new Promise((resolve, reject) => {
+    const req = http.request(`${gw.base}/v1/chat/completions`, {
+      method: "POST",
+      headers: { authorization: "Bearer sk-test", "content-type": "application/json", "content-length": "999999" },
+    }, (res) => {
+      res.resume();
+      resolve(res.statusCode);
+    });
+    req.on("error", reject);
+    req.flushHeaders();
+    setTimeout(() => reject(new Error("oversized Content-Length was not rejected early")), 1000);
+  });
+  assert.equal(status, 413);
+  assert.ok(Date.now() - started < 1000);
+  assert.equal((await post("/v1/chat/completions")).status, 200);
+});
+
 test("slow bodies time out without holding a slot", async () => {
   const sock = net.connect(gw.port, "127.0.0.1");
   let out = "";

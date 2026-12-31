@@ -18,6 +18,10 @@ const BUCKET_MS = 5 * 60_000;
 const SLICE_MS = 6 * 60 * 60_000;
 const MIN_SLICE_MS = 60_000;
 const OVERLAP_MS = 10 * 60_000;
+/** One slice page window. Truncated slices split until a 60s window, then page further so totals stay complete. */
+const SCAN_PAGE_SIZE = 100;
+const SCAN_MAX_PAGES = 20;
+const SCAN_MAX_PAGES_DENSE = 200;
 
 let state = emptyState();
 let restored = false;
@@ -81,17 +85,24 @@ function logMs(log) {
 }
 
 async function scanSlice(list, fromMs, toMs, out) {
-  const logs = await list({
+  const query = {
     startTimestamp: Math.floor(fromMs / 1000),
     endTimestamp: Math.floor(toMs / 1000),
-    maxPages: 200,
-  });
+    pageSize: SCAN_PAGE_SIZE,
+    maxPages: SCAN_MAX_PAGES,
+  };
+  let logs = await list(query);
   if (!logs?.ok) throw new Error(logs?.error || "log_fetch_failed");
   if (logs.truncated && toMs - fromMs > MIN_SLICE_MS) {
     const mid = Math.floor((fromMs + toMs) / 2000) * 1000;
     await scanSlice(list, fromMs, mid, out);
     await scanSlice(list, mid + 1000, toMs, out);
     return;
+  }
+  if (logs.truncated) {
+    logs = await list({ ...query, maxPages: SCAN_MAX_PAGES_DENSE });
+    if (!logs?.ok) throw new Error(logs?.error || "log_fetch_failed");
+    if (logs.truncated) throw new Error("log_scan_truncated");
   }
   for (const log of logs.items || []) out.push(log);
 }

@@ -134,7 +134,9 @@ const {
   clearUsageCache,
   closeUsageDb,
   csvSafeCell,
+  MAX_SUMMARY_ROWS,
 } = await import("./console-usage.js");
+const MAX_CSV_ROWS = 10_000;
 
 const passIds = new Set(["5", "req_pass_waived"]);
 const nowMs = Date.parse("2026-12-23T08:00:00Z");
@@ -271,6 +273,66 @@ try {
   const unauth = await getUserUsageSummary("", { range: "7d" }, { dbPath });
   assert.equal(unauth.ok, false);
   assert.equal(unauth.status, 401);
+
+  // 6. Summary stays complete for a normal user and stops at the row cap.
+  assert.equal(MAX_SUMMARY_ROWS, 20_000);
+  assert.equal(summary.truncated, false);
+  const bulkDb = new DatabaseSync(dbPath);
+  const bulkInsert = bulkDb.prepare(`
+    INSERT INTO logs (user_id, created_at, type, token_id, token_name, model_name, quota, prompt_tokens, completion_tokens, use_time, is_stream, request_id, other)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  bulkDb.exec("BEGIN");
+  for (let i = 0; i < MAX_SUMMARY_ROWS; i += 1) {
+    bulkInsert.run(
+      77, PEAK_TS + i, 2, 1, "bulk", "deepseek-v4.1-flash", 500,
+      1000, 100, 1, 0, `bulk_${i}`,
+      JSON.stringify({ cache_tokens: 0, model_ratio: 0.15, completion_ratio: 4, cache_ratio: 0.02, group_ratio: 0.5 })
+    );
+  }
+  bulkDb.exec("COMMIT");
+  bulkDb.close();
+  clearUsageCache();
+  closeUsageDb();
+  const capped = await getUserUsageSummary("cd_uid_77", { range: "90d" }, { dbPath, nowMs, noCache: true });
+  assert.equal(capped.ok, true);
+  assert.equal(capped.truncated, true);
+  assert.equal(capped.totals.requests, MAX_SUMMARY_ROWS);
+
+  // 7. Filtered CSV still finds older cache hits after the export row cap.
+  const csvDb = new DatabaseSync(dbPath);
+  const csvInsert = csvDb.prepare(`
+    INSERT INTO logs (user_id, created_at, type, token_id, token_name, model_name, quota, prompt_tokens, completion_tokens, use_time, is_stream, request_id, other)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  csvDb.exec("BEGIN");
+  for (let i = 0; i < 3; i += 1) {
+    csvInsert.run(
+      88, PEAK_TS + i, 2, 1, "csv", "deepseek-v4.1-flash", 500,
+      1000, 100, 1, 0, `csv_hit_${i}`,
+      JSON.stringify({ cache_tokens: 400, model_ratio: 0.15, completion_ratio: 4, cache_ratio: 0.02, group_ratio: 0.5 })
+    );
+  }
+  for (let i = 0; i < MAX_CSV_ROWS; i += 1) {
+    csvInsert.run(
+      88, PEAK_TS + 100 + i, 2, 1, "csv", "deepseek-v4.1-flash", 500,
+      1000, 100, 1, 0, `csv_miss_${i}`,
+      JSON.stringify({ cache_tokens: 0, model_ratio: 0.15, completion_ratio: 4, cache_ratio: 0.02, group_ratio: 0.5 })
+    );
+  }
+  csvDb.exec("COMMIT");
+  csvDb.close();
+  clearUsageCache();
+  closeUsageDb();
+  const hitCsv = await exportUserUsageCsv(
+    "cd_uid_88",
+    { range: "90d", cache: "hit" },
+    { dbPath, nowMs, skipRateLimit: true }
+  );
+  assert.equal(hitCsv.ok, true);
+  assert.equal(hitCsv.row_count, 3);
+  assert.equal(hitCsv.csv.includes("csv_hit_0"), true);
+  assert.equal(hitCsv.csv.includes("csv_miss_0"), false);
 
   console.log("console-usage.test ok");
 } finally {

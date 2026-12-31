@@ -643,13 +643,15 @@ export async function creditNewApiQuota(userId, quota) {
     });
     return { ok: true, quota: value };
   } catch (e) {
-    // POST may have applied — treat as ambiguous (never auto-retry)
+    // A timeout may have applied after the client stopped waiting. A completed
+    // New API rejection, or a failure before the request could apply, is retryable.
+    const ambiguous = e?.code === "newapi_timeout" || e?.name === "AbortError" || e?.name === "TimeoutError";
     return {
       ok: false,
       error: e.message || "credit_failed",
       status: e.status,
       code: e.code,
-      ambiguous: true,
+      ambiguous,
     };
   }
 }

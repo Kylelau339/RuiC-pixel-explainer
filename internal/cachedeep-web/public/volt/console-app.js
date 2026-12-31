@@ -54,7 +54,7 @@ import {
   mountCheckinStrip,
 } from "./console-checkin.js?v=acct-motion-01";
 import { mountSupportPanel } from "./console-support.js?v=v7-sup-merge-01";
-import { mountCommunityPanel } from "./console-community.js?v=cm-07";
+import { mountCommunityPanel } from "./console-community.js?v=cm-08";
 import { pickPassResumeKey } from "./pass-resume.js?v=passes-01";
 import {
   clockOffset,

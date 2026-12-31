@@ -2415,6 +2415,21 @@ function payCheckoutStillOpen(seq) {
   );
 }
 
+/** Clear a closed checkout's page status. Never touch an open payment modal. */
+function clearClosedPayCheckoutStatus(kind) {
+  const creating = t("rt.pay.modal.creating");
+  if (kind === "pass") {
+    const el = document.getElementById("passPayStatus");
+    if (el && el.textContent === creating) setPassStatus("", false);
+    return;
+  }
+  const el = document.getElementById("opcPayStatus");
+  if (el && el.textContent === creating) {
+    el.hidden = true;
+    el.textContent = "";
+  }
+}
+
 function closePayModal() {
   const modal = document.getElementById("payModal");
   if (!modal) return;
@@ -5336,7 +5351,10 @@ function bind() {
       } catch {
         /* ignore */
       }
-      if (!payCheckoutStillOpen(checkoutSeq)) return;
+      if (!payCheckoutStillOpen(checkoutSeq)) {
+        clearClosedPayCheckoutStatus("pass");
+        return;
+      }
       setPassStatus(t("rt.flash.alipay.waiting"), true);
       openPayModal({
         purchaseUrl: purchase.purchaseUrl,
@@ -5348,7 +5366,10 @@ function bind() {
     } catch (err) {
       const message = t("rt.pay.modal.createFail", { err: err.message || "error" });
       // A closed or superseded checkout can still fail later. Do not touch a newer modal.
-      if (checkoutSeq && !payCheckoutStillOpen(checkoutSeq)) return;
+      if (checkoutSeq && !payCheckoutStillOpen(checkoutSeq)) {
+        clearClosedPayCheckoutStatus("pass");
+        return;
+      }
       flash(message);
       setPassStatus(message, true);
       if (checkoutSeq) showPayModalError(message);
@@ -5473,7 +5494,10 @@ function bind() {
           skuId,
         });
       });
-      if (checkoutSeq && !payCheckoutStillOpen(checkoutSeq)) return;
+      if (checkoutSeq && !payCheckoutStillOpen(checkoutSeq)) {
+        clearClosedPayCheckoutStatus("deep");
+        return;
+      }
       flash(t("rt.flash.alipay.wait"));
       setOpcStatus(t("rt.flash.alipay.waiting"), true);
       openPayModal({
@@ -5491,7 +5515,10 @@ function bind() {
     } catch (err) {
       const message = t("rt.pay.modal.createFail", { err: err.message || "error" });
       // A closed or superseded checkout can still fail later. Do not touch a newer modal.
-      if (checkoutSeq && !payCheckoutStillOpen(checkoutSeq)) return;
+      if (checkoutSeq && !payCheckoutStillOpen(checkoutSeq)) {
+        clearClosedPayCheckoutStatus("deep");
+        return;
+      }
       flash(t("rt.flash.topup.fail", { err: err.message || "error" }));
       setOpcStatus(message, true);
       if (checkoutSeq) showPayModalError(message);

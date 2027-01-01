@@ -33,7 +33,7 @@
     <link rel="icon" href="/favicon.svg?v=cd-b2" type="image/svg+xml" />
     <!-- v7 Single Unified Stylesheet (replaces legacy console.css / od-console.css / site-announce.css / cd-next.css / console-v6.css) -->
     <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-02" />
-    <link rel="stylesheet" href="/volt/console-v7.css?v=mobile-tap-03" />
+    <link rel="stylesheet" href="/volt/console-v7.css?v=first-use-01" />
     <link rel="stylesheet" href="/volt/console-community.css?v=cm-09" />
     <link rel="stylesheet" href="/volt/console-motion-shell.css?v=motion-shell-02" />
     <link rel="stylesheet" href="/volt/console-motion-controls.css?v=ctl-motion-01" />
@@ -53,10 +53,10 @@
         });
       } catch (e) {}
     </script>
-    <script type="module" src="/volt/overlay.js?v=v7-18"></script>
+    <script type="module" src="/volt/overlay.js?v=v7-19"></script>
     <script type="module" src="/volt/inbox-badge.js?v=no-lna-01"></script>
     <script type="module" src="/volt/copy-blocks.js?v=api141-02"></script>
-    <script type="module" src="/volt/console-app.js?v=v7-34"></script>
+    <script type="module" src="/volt/console-app.js?v=v7-35"></script>
     <script type="module" src="/volt/console-motion-controls.js?v=ctl-motion-02"></script>
     <script type="module" src="/volt/console-motion-usage.js?v=mu-04"></script>
   </head>
@@ -458,6 +458,38 @@
                     <button type="button" data-quick-model-opt="kimi-k3.2-flash" aria-pressed="false">kimi-k3.2-flash</button>
                   </div>
                 </div>
+
+                <section class="cd-first-use" id="firstUseGuide" aria-labelledby="firstUseTitle">
+                  <p class="cd-c-kicker" data-i18n="console.firstUse.kicker">第一次呼叫</p>
+                  <h3 id="firstUseTitle" data-i18n="console.firstUse.title">用贈送額度完成第一次呼叫</h3>
+                  <p class="cd-first-use_lead" id="firstUseLead">新帳號贈送的 <strong id="firstUseWelcome">3</strong> Deep 已入帳。這筆額度只會在 API 呼叫時扣除；完成註冊或建立金鑰都不會扣。</p>
+                  <ol class="cd-first-use_steps">
+                    <li>
+                      <strong data-i18n="console.firstUse.keyTitle">建立或顯示 API 金鑰</strong>
+                      <p data-i18n="console.firstUse.keyOnce">明文只顯示這一次。請立刻複製並保存。離開或重新整理後，控制台只顯示遮罩。</p>
+                      <div class="cd-copy-line">
+                        <code id="firstUseKey">sk-YOUR_KEY</code>
+                        <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="firstUseKey" data-i18n="common.copy">複製</button>
+                      </div>
+                      <button type="button" class="cd-c-btn cd-c-btn--primary" id="firstUseCreateKey" data-i18n="console.firstUse.createKey">建立或顯示金鑰</button>
+                    </li>
+                    <li>
+                      <strong data-i18n="console.firstUse.curlTitle">複製這一條請求，在終端機執行</strong>
+                      <p data-i18n="console.firstUse.curlLead">控制台不會自動送出請求，也不會自動扣除贈送額度。請複製後自行執行。</p>
+                      <div class="cd-copy-block">
+                        <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="firstUseCurl" data-i18n="common.copy">複製</button>
+                        <pre class="cd-snippet" id="firstUseCurl"></pre>
+                      </div>
+                      <p data-i18n="console.firstUse.models">Base URL 使用 https://api.cachedeep.com/v1。這條請求使用模型 deepseek-v4.1-flash。也可改用 kimi-k3.2-flash，同一組金鑰與 Base URL。</p>
+                      <p data-i18n="console.firstUse.clients">Cursor、Cline、OpenCode、dsh 使用 Base URL https://api.cachedeep.com/v1，不要加上 /chat/completions。WorkBuddy 需要完整 URL https://api.cachedeep.com/v1/chat/completions。</p>
+                    </li>
+                    <li>
+                      <strong data-i18n="console.firstUse.overviewTitle">到總覽查看第一次消耗</strong>
+                      <p data-i18n="console.firstUse.overviewLead">金鑰建立後，到總覽查看第一次呼叫與消耗。尚未呼叫前，消耗會維持 0。</p>
+                      <button type="button" class="cd-c-btn" id="firstUseOpenDash" data-i18n="console.firstUse.openDash" hidden>打開總覽</button>
+                    </li>
+                  </ol>
+                </section>
 
                 <div class="cd-onb-steps">
                   <article class="cd-onb-card">

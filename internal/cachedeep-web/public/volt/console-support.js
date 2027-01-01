@@ -245,162 +245,81 @@ export function mountSupportPanel(root, opts = {}) {
     const slaText = state.meta?.sla?.[getLang()] || l.slaFallback;
     root.replaceChildren();
 
-    const header = el(
-      "div",
-      {
-        style: {
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "flex-start",
-          gap: "12px",
-          flexWrap: "wrap",
-          paddingBottom: "14px",
-          borderBottom: "1px solid var(--line)",
-        },
-      },
-      el(
-        "div",
-        {},
-        el("h2", { style: { fontFamily: "var(--font-display)", fontSize: "20px", fontWeight: "700" } }, l.title),
-        el("p", { style: { color: "var(--ink-2)", fontSize: "13px", marginTop: "4px" } }, slaText),
-        el("p", { style: { color: "var(--ink-3)", fontSize: "12px", marginTop: "2px" } }, l.privacy)
+    const header = el("div", { class: "cd-sup-ed__bar" },
+      el("div", { class: "cd-sup-ed__meta" },
+        el("h2", { style: { fontSize: "24px", fontWeight: "680", margin: "0 0 2px" } }, l.title),
+        el("p", { style: { margin: "0" } }, slaText),
+        el("p", { class: "cd-sup-ed__privacy", style: { margin: "0" } }, l.privacy)
       ),
-      el(
-        "button",
-        {
-          type: "button",
-          style: {
-            background: "var(--accent)",
-            color: "var(--on-accent)",
-            border: "0",
-            borderRadius: "var(--r-ctrl, 0px)",
-            padding: "9px 16px",
-            fontFamily: "var(--font-mono)",
-            fontSize: "12px",
-            cursor: "pointer",
-          },
-          onclick: () => {
-            state.creating = true;
-            state.thread = null;
-            render();
-          },
+      el("button", {
+        type: "button",
+        class: "cd-c-btn cd-c-btn--primary",
+        onclick: () => {
+          state.creating = true;
+          state.thread = null;
+          render();
         },
-        l.newBtn
-      )
+      }, `+ ${l.newBtn}`)
     );
 
     const errBox = state.error
-      ? el(
-          "div",
-          {
-            role: "alert",
-            style: {
-              marginTop: "12px",
-              padding: "10px 12px",
-              border: "1px solid var(--down)",
-              background: "var(--down-soft)",
-              fontSize: "13px",
-            },
-          },
-          state.error
-        )
+      ? el("div", { role: "alert", class: "cd-inv-banner cd-inv-banner--bad", style: { marginTop: "12px" } }, state.error)
       : null;
 
-    const listPane = el(
-      "div",
-      {
-        style: {
-          border: "1px solid var(--line)",
-          background: "var(--bg-panel)",
-          minHeight: "240px",
-        },
-      },
+    const listPane = el("div", { class: "cd-sup-ed__list" },
       state.tickets.length
         ? state.tickets.map((t) => {
             const active = !state.creating && state.selected === t.public_id;
-            return el(
-              "button",
-              {
-                type: "button",
-                style: {
-                  display: "block",
-                  width: "100%",
-                  textAlign: "left",
-                  padding: "12px 14px",
-                  border: "0",
-                  borderBottom: "1px solid var(--line)",
-                  background: active ? "var(--accent-soft)" : "transparent",
-                  cursor: "pointer",
-                },
-                onclick: async () => {
-                  state.creating = false;
-                  state.selected = t.public_id;
-                  await loadListAndThread();
-                },
+            const dotColor = t.status === "resolved" || t.status === "closed"
+              ? "var(--ed-ink-3)"
+              : t.status === "waiting_customer"
+                ? "var(--ed-ok)"
+                : "var(--ed-warn)";
+            return el("button", {
+              type: "button",
+              class: `cd-sup-ed__item${active ? " is-active" : ""}`,
+              onclick: async () => {
+                state.creating = false;
+                state.selected = t.public_id;
+                await loadListAndThread();
               },
-              el(
-                "div",
-                { style: { display: "flex", justifyContent: "space-between", fontSize: "11px", fontFamily: "var(--font-mono)", color: "var(--ink-3)" } },
+            },
+              el("div", { class: "cd-sup-ed__item-top" },
                 el("span", {}, t.public_id),
                 t.unread_count > 0
-                  ? el("span", { style: { color: "var(--accent)", fontWeight: "700" } }, `● ${t.unread_count}`)
+                  ? el("span", { style: { color: "var(--ed-accent)", fontWeight: "700" } }, `● ${t.unread_count}`)
                   : el("span", {}, fmtTime(t.last_message_at))
               ),
-              el("div", { style: { fontWeight: "600", fontSize: "13px", marginTop: "4px", color: "var(--ink)" } }, t.subject),
-              el("div", { style: { fontSize: "12px", color: "var(--ink-2)", marginTop: "3px" } }, l.status[t.status] || t.status)
+              el("div", { class: "cd-sup-ed__item-title" }, t.subject),
+              el("div", { class: "cd-sup-ed__item-status" },
+                el("span", { style: { display: "inline-block", width: "6px", height: "6px", borderRadius: "999px", background: dotColor, marginInlineEnd: "6px", verticalAlign: "middle" } }),
+                l.status[t.status] || t.status
+              )
             );
           })
-        : el("div", { style: { padding: "20px", fontSize: "13px", color: "var(--ink-3)" } }, l.emptyList)
+        : el("div", { style: { padding: "20px 16px", fontSize: "13.5px", color: "var(--ed-ink-3)" } }, l.emptyList)
     );
 
     const rightPane = state.creating ? buildCreateForm(l) : buildThreadView(l);
-
-    const grid = el(
-      "div",
-      {
-        style: {
-          display: "grid",
-          gridTemplateColumns: "minmax(240px, 310px) minmax(0, 1fr)",
-          gap: "16px",
-          marginTop: "16px",
-          alignItems: "start",
-        },
-      },
-      listPane,
-      rightPane
-    );
-
+    const grid = el("div", { class: "cd-sup-ed__grid" }, listPane, rightPane);
+    root.className = "cd-sup-ed";
     root.append(header, ...(errBox ? [errBox] : []), grid);
   }
 
   function buildCreateForm(l) {
-    const subInput = el("input", {
-      type: "text",
-      maxlength: "140",
-      required: true,
-      style: { width: "100%", padding: "8px 10px", background: "var(--bg)", border: "1px solid var(--line)", borderRadius: "var(--r-ctrl, 0px)" },
-    });
-    const catSel = el(
-      "select",
-      { style: { width: "100%", padding: "8px 10px", background: "var(--bg)", border: "1px solid var(--line)", borderRadius: "var(--r-ctrl, 0px)" } },
+    const subInput = el("input", { type: "text", maxlength: "140", required: true });
+    const catSel = el("select", {},
       Object.entries(l.cats).map(([k, label]) => el("option", { value: k }, label))
     );
-    const modelSel = el(
-      "select",
-      { style: { width: "100%", padding: "8px 10px", background: "var(--bg)", border: "1px solid var(--line)", borderRadius: "var(--r-ctrl, 0px)" } },
+    const modelSel = el("select", {},
       el("option", { value: "" }, "—"),
       el("option", { value: "deepseek-v4.1-flash" }, "deepseek-v4.1-flash"),
       el("option", { value: "kimi-k3.2-flash" }, "kimi-k3.2-flash")
     );
-    const orderInput = el("input", {
-      type: "text",
-      maxlength: "64",
-      placeholder: "ord_...",
-      style: { width: "100%", padding: "8px 10px", background: "var(--bg)", border: "1px solid var(--line)", borderRadius: "var(--r-ctrl, 0px)", fontFamily: "var(--font-mono)" },
-    });
+    const orderInput = el("input", { type: "text", maxlength: "64", placeholder: "ord_...", style: { fontFamily: "var(--c-font-mono)" } });
     const secretWarn = el("div", {
       hidden: true,
-      style: { padding: "8px 10px", border: "1px solid var(--warn)", background: "var(--warn-soft)", fontSize: "12px", marginTop: "8px" },
+      style: { padding: "8px 10px", border: "1px solid var(--ed-warn)", borderRadius: "6px", background: "var(--ed-warn-soft)", fontSize: "12.5px", marginTop: "6px" },
     }, l.secretWarn);
     const bodyTa = el("textarea", {
       rows: "5",
@@ -409,92 +328,69 @@ export function mountSupportPanel(root, opts = {}) {
       oninput: () => {
         secretWarn.hidden = !SECRET_WARN_RE.test(bodyTa.value);
       },
-      style: { width: "100%", padding: "8px 10px", background: "var(--bg)", border: "1px solid var(--line)", borderRadius: "var(--r-ctrl, 0px)" },
     });
     const fileInput = el("input", {
       type: "file",
       accept: "image/png,image/jpeg,image/webp,text/plain",
       multiple: true,
-      style: { fontSize: "12px" },
+      style: { fontSize: "12.5px", border: "0", padding: "0", background: "transparent" },
     });
 
-    const form = el(
-      "form",
-      {
-        style: { border: "1px solid var(--line)", background: "var(--bg-panel)", padding: "16px", display: "grid", gap: "12px" },
-        onsubmit: async (e) => {
-          e.preventDefault();
-          const btnEl = form.querySelector("button[type=submit]");
-          if (btnEl) btnEl.disabled = true;
-          try {
-            const context = {};
-            if (modelSel.value) context.model = modelSel.value;
-            if (orderInput.value.trim()) context.order_id = orderInput.value.trim();
-            const res = await supportFetch("/tickets", {
+    const form = el("form", {
+      class: "cd-sup-ed__pane cd-sup-ed__form is-swap",
+      onsubmit: async (e) => {
+        e.preventDefault();
+        const btnEl = form.querySelector("button[type=submit]");
+        if (btnEl) btnEl.disabled = true;
+        try {
+          const context = {};
+          if (modelSel.value) context.model = modelSel.value;
+          if (orderInput.value.trim()) context.order_id = orderInput.value.trim();
+          const res = await supportFetch("/tickets", {
+            method: "POST",
+            body: JSON.stringify({
+              subject: subInput.value.trim(),
+              category: catSel.value,
+              body_text: bodyTa.value.trim(),
+              client_msg_id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+              context,
+            }),
+          });
+          const files = [...(fileInput.files || [])].slice(0, 3);
+          for (const f of files) {
+            if (f.size > 5 * 1024 * 1024) continue;
+            const b64 = await readFileAsBase64(f);
+            await supportFetch(`/tickets/${encodeURIComponent(res.ticket.public_id)}/attachments`, {
               method: "POST",
               body: JSON.stringify({
-                subject: subInput.value.trim(),
-                category: catSel.value,
-                body_text: bodyTa.value.trim(),
-                client_msg_id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-                context,
+                message_id: res.message.id,
+                filename: f.name,
+                mime_type: f.type || "text/plain",
+                content_base64: b64,
               }),
-            });
-            const files = [...(fileInput.files || [])].slice(0, 3);
-            for (const f of files) {
-              if (f.size > 5 * 1024 * 1024) continue;
-              const b64 = await readFileAsBase64(f);
-              await supportFetch(`/tickets/${encodeURIComponent(res.ticket.public_id)}/attachments`, {
-                method: "POST",
-                body: JSON.stringify({
-                  message_id: res.message.id,
-                  filename: f.name,
-                  mime_type: f.type || "text/plain",
-                  content_base64: b64,
-                }),
-              }).catch(() => {});
-            }
-            state.creating = false;
-            state.selected = res.ticket.public_id;
-            await loadListAndThread();
-          } catch (err) {
-            state.error = err.message;
-            render();
-          } finally {
-            if (btnEl) btnEl.disabled = false;
+            }).catch(() => {});
           }
-        },
+          state.creating = false;
+          state.selected = res.ticket.public_id;
+          await loadListAndThread();
+        } catch (err) {
+          state.error = err.message;
+          render();
+        } finally {
+          if (btnEl) btnEl.disabled = false;
+        }
       },
-      el("label", { style: { display: "grid", gap: "4px", fontSize: "12px" } }, l.subject, subInput),
-      el(
-        "div",
-        { style: { display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "10px" } },
-        el("label", { style: { display: "grid", gap: "4px", fontSize: "12px" } }, l.category, catSel),
-        el("label", { style: { display: "grid", gap: "4px", fontSize: "12px" } }, l.model, modelSel),
-        el("label", { style: { display: "grid", gap: "4px", fontSize: "12px" } }, l.orderId, orderInput)
+    },
+      el("label", { style: { display: "grid", gap: "5px", fontSize: "13px", fontWeight: "600", color: "var(--ed-ink-2)" } }, l.subject, subInput),
+      el("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "10px" } },
+        el("label", { style: { display: "grid", gap: "5px", fontSize: "13px", fontWeight: "600", color: "var(--ed-ink-2)" } }, l.category, catSel),
+        el("label", { style: { display: "grid", gap: "5px", fontSize: "13px", fontWeight: "600", color: "var(--ed-ink-2)" } }, l.model, modelSel),
+        el("label", { style: { display: "grid", gap: "5px", fontSize: "13px", fontWeight: "600", color: "var(--ed-ink-2)" } }, l.orderId, orderInput)
       ),
-      el("label", { style: { display: "grid", gap: "4px", fontSize: "12px" } }, l.message, bodyTa, secretWarn),
-      el("label", { style: { display: "grid", gap: "4px", fontSize: "12px", color: "var(--ink-2)" } }, l.attach, fileInput),
-      el(
-        "div",
-        { style: { display: "flex", justifyContent: "flex-end", gap: "8px" } },
-        el(
-          "button",
-          {
-            type: "submit",
-            style: {
-              background: "var(--accent)",
-              color: "var(--on-accent)",
-              border: "0",
-              borderRadius: "var(--r-ctrl, 0px)",
-              padding: "9px 18px",
-              fontFamily: "var(--font-mono)",
-              fontSize: "12px",
-              cursor: "pointer",
-            },
-          },
-          l.create
-        )
+      el("label", { style: { display: "grid", gap: "5px", fontSize: "13px", fontWeight: "600", color: "var(--ed-ink-2)" } }, l.message, bodyTa, secretWarn),
+      el("label", { style: { display: "grid", gap: "5px", fontSize: "12.5px", color: "var(--ed-ink-2)" } }, l.attach, fileInput),
+      el("div", { style: { display: "flex", justifyContent: "flex-end", gap: "8px" } },
+        el("button", { type: "submit", class: "cd-c-btn cd-c-btn--primary" }, l.create)
       )
     );
     return form;
@@ -502,16 +398,12 @@ export function mountSupportPanel(root, opts = {}) {
 
   function buildThreadView(l) {
     if (!state.thread?.ticket) {
-      return el(
-        "div",
-        { style: { border: "1px solid var(--line)", background: "var(--bg-panel)", padding: "24px", color: "var(--ink-3)", fontSize: "13px" } },
-        l.selectHint
-      );
+      return el("div", { class: "cd-sup-ed__pane", style: { color: "var(--ed-ink-3)", fontSize: "14px" } }, l.selectHint);
     }
     const t = state.thread.ticket;
     const secretWarn = el("div", {
       hidden: true,
-      style: { padding: "8px 10px", border: "1px solid var(--warn)", background: "var(--warn-soft)", fontSize: "12px", marginTop: "6px" },
+      style: { padding: "8px 10px", border: "1px solid var(--ed-warn)", borderRadius: "6px", background: "var(--ed-warn-soft)", fontSize: "12.5px" },
     }, l.secretWarn);
     const replyTa = el("textarea", {
       rows: "3",
@@ -520,44 +412,25 @@ export function mountSupportPanel(root, opts = {}) {
       oninput: () => {
         secretWarn.hidden = !SECRET_WARN_RE.test(replyTa.value);
       },
-      style: { width: "100%", padding: "8px 10px", background: "var(--bg)", border: "1px solid var(--line)", borderRadius: "var(--r-ctrl, 0px)" },
     });
 
-    const msgList = el(
-      "div",
-      { style: { display: "grid", gap: "10px", margin: "14px 0" } },
+    const msgList = el("div", { style: { display: "grid", gap: "16px" } },
       (state.thread.messages || []).map((m) => {
         const mine = m.sender_type === "customer";
-        return el(
-          "div",
-          {
-            style: {
-              padding: "10px 12px",
-              border: mine ? "1px solid var(--accent-border)" : "1px solid var(--line)",
-              background: mine ? "var(--accent-soft)" : "var(--bg)",
-            },
-          },
-          el(
-            "div",
-            { style: { display: "flex", justifyContent: "space-between", fontSize: "11px", fontFamily: "var(--font-mono)", color: "var(--ink-3)", marginBottom: "6px" } },
-            el("span", {}, m.sender_display),
-            el("span", {}, fmtTime(m.created_at))
+        return el("div", { class: `cd-sup-ed__msg${mine ? "" : " is-staff"}` },
+          el("div", { class: "cd-sup-ed__msg-head" },
+            el("strong", { style: { color: mine ? "var(--ed-ink-2)" : "var(--ed-accent)", marginInlineEnd: "8px" } }, m.sender_display),
+            el("span", { style: { fontFamily: "var(--c-font-mono)", fontSize: "12px" } }, fmtTime(m.created_at))
           ),
-          el("div", { style: { whiteSpace: "pre-wrap", wordBreak: "break-word", fontSize: "13px", color: "var(--ink)" } }, m.body_text),
+          el("div", { class: "cd-sup-ed__msg-body" }, m.body_text),
           m.attachments?.length
-            ? el(
-                "div",
-                { style: { display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "8px" } },
+            ? el("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "6px" } },
                 m.attachments.map((a) =>
-                  el(
-                    "a",
-                    {
-                      href: `${SUPPORT_API}/attachments/${a.id}`,
-                      download: a.original_name,
-                      style: { fontSize: "12px", fontFamily: "var(--font-mono)", color: "var(--accent)", textDecoration: "underline" },
-                    },
-                    `📎 ${a.original_name}`
-                  )
+                  el("a", {
+                    href: `${SUPPORT_API}/attachments/${a.id}`,
+                    download: a.original_name,
+                    style: { fontSize: "12.5px", fontFamily: "var(--c-font-mono)", color: "var(--ed-accent)", textDecoration: "underline" },
+                  }, `📎 ${a.original_name}`)
                 )
               )
             : null
@@ -565,90 +438,52 @@ export function mountSupportPanel(root, opts = {}) {
       })
     );
 
-    const compose = el(
-      "form",
-      {
-        style: { display: "grid", gap: "8px" },
-        onsubmit: async (e) => {
-          e.preventDefault();
-          const text = replyTa.value.trim();
-          if (!text) return;
-          try {
-            await supportFetch(`/tickets/${encodeURIComponent(t.public_id)}/messages`, {
-              method: "POST",
-              body: JSON.stringify({
-                body_text: text,
-                client_msg_id: `m_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-              }),
-            });
-            replyTa.value = "";
-            await loadListAndThread();
-          } catch (err) {
-            state.error = err.message;
-            render();
-          }
-        },
+    const compose = el("form", {
+      class: "cd-sup-ed__reply",
+      onsubmit: async (e) => {
+        e.preventDefault();
+        const text = replyTa.value.trim();
+        if (!text) return;
+        try {
+          await supportFetch(`/tickets/${encodeURIComponent(t.public_id)}/messages`, {
+            method: "POST",
+            body: JSON.stringify({
+              body_text: text,
+              client_msg_id: `m_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+            }),
+          });
+          replyTa.value = "";
+          await loadListAndThread();
+        } catch (err) {
+          state.error = err.message;
+          render();
+        }
       },
+    },
       replyTa,
       secretWarn,
-      el(
-        "div",
-        { style: { display: "flex", justifyContent: "space-between", alignItems: "center" } },
+      el("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px" } },
         t.status !== "closed"
-          ? el(
-              "button",
-              {
-                type: "button",
-                style: {
-                  background: "transparent",
-                  color: "var(--ink-2)",
-                  border: "1px solid var(--line)",
-                  borderRadius: "var(--r-ctrl, 0px)",
-                  padding: "7px 12px",
-                  fontSize: "12px",
-                  cursor: "pointer",
-                },
-                onclick: async () => {
-                  await supportFetch(`/tickets/${encodeURIComponent(t.public_id)}/close`, { method: "POST" });
-                  await loadListAndThread();
-                },
+          ? el("button", {
+              type: "button",
+              class: "cd-c-btn cd-c-btn--sm",
+              onclick: async () => {
+                await supportFetch(`/tickets/${encodeURIComponent(t.public_id)}/close`, { method: "POST" });
+                await loadListAndThread();
               },
-              l.closeTicket
-            )
+            }, l.closeTicket)
           : el("span"),
-        el(
-          "button",
-          {
-            type: "submit",
-            style: {
-              background: "var(--accent)",
-              color: "var(--on-accent)",
-              border: "0",
-              borderRadius: "var(--r-ctrl, 0px)",
-              padding: "8px 16px",
-              fontFamily: "var(--font-mono)",
-              fontSize: "12px",
-              cursor: "pointer",
-            },
-          },
-          l.send
-        )
+        el("button", { type: "submit", class: "cd-c-btn cd-c-btn--primary" }, l.send)
       )
     );
 
-    return el(
-      "div",
-      { style: { border: "1px solid var(--line)", background: "var(--bg-panel)", padding: "16px" } },
-      el(
-        "div",
-        { style: { display: "flex", justifyContent: "space-between", borderBottom: "1px solid var(--line)", paddingBottom: "10px", gap: "8px", flexWrap: "wrap" } },
-        el(
-          "div",
-          {},
-          el("div", { style: { fontFamily: "var(--font-mono)", fontSize: "11px", color: "var(--ink-3)" } }, t.public_id),
-          el("div", { style: { fontWeight: "700", fontSize: "15px", marginTop: "2px" } }, t.subject)
+    return el("div", { class: "cd-sup-ed__pane is-swap" },
+      el("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "baseline", borderBottom: "1px solid var(--ed-line)", paddingBottom: "12px", gap: "10px", flexWrap: "wrap" } },
+        el("div", {},
+          el("div", { style: { fontFamily: "var(--c-font-mono)", fontSize: "12px", color: "var(--ed-ink-3)" } }, t.public_id),
+          el("h3", { style: { fontSize: "17px", fontWeight: "650", margin: "2px 0 0" } }, t.subject)
         ),
-        el("span", { style: { fontFamily: "var(--font-mono)", fontSize: "12px", color: "var(--accent)" } }, l.status[t.status] || t.status)
+        el("span", { class: "cd-badge cd-badge--ok" }, l.status[t.status] || t.status)
       ),
       msgList,
       compose

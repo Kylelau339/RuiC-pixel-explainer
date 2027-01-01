@@ -1,102 +1,44 @@
 <!DOCTYPE html>
-<html lang="zh-Hant" data-cd-theme="dark">
+<html lang="zh-Hant" data-cd-theme="light">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="referrer" content="no-referrer" />
   <meta name="robots" content="noindex" />
-  <title>CacheDeep · Reset Password</title>
-  <link rel="icon" href="/favicon.svg?v=cd-b2" />
-  <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-01" />
+  <title>CacheDeep · 重設密碼</title>
+  <link rel="icon" href="/favicon.svg?v=cd-b2" type="image/svg+xml" />
+  <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-02" />
   <link rel="stylesheet" href="/volt/cd-next.css?v=mobile-tap-02" />
+  <link rel="stylesheet" href="/volt/public-editorial.css?v=pub-ed-01" />
   <script>
     try {
       var t = localStorage.getItem("cachedeep-next-theme");
       if (t === "light" || t === "dark") document.documentElement.setAttribute("data-cd-theme", t);
     } catch (e) {}
   </script>
-  <style>
-    body {
-      margin: 0;
-      min-height: 100svh;
-      display: grid;
-      place-items: center;
-      background: var(--bg, #0b0d0c);
-      color: var(--ink, #f2f2ef);
-      font-family: "Inter", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
-      font-size: 14px;
-      line-height: 1.6;
-    }
-    main {
-      width: min(440px, calc(100vw - 32px));
-      padding: 28px;
-      background: var(--bg-elev, #141716);
-      border: 1px solid var(--line-strong, rgb(242 242 239 / 0.28));
-      border-top: 2px solid var(--accent, #ed6f5c);
-      border-radius: 0;
-    }
-    .kicker {
-      font-family: "JetBrains Mono", monospace;
-      font-size: 11px;
-      letter-spacing: 0.14em;
-      text-transform: uppercase;
-      color: var(--accent, #ed6f5c);
-      margin-bottom: 8px;
-    }
-    h1 {
-      margin: 0 0 12px;
-      font-family: "Montserrat", "Noto Sans TC", "PingFang TC", sans-serif;
-      font-size: 22px;
-      font-weight: 500;
-      letter-spacing: -0.02em;
-    }
-    p {
-      margin: 0 0 18px;
-      color: var(--ink-2, #b4b4ae);
-      overflow-wrap: anywhere;
-    }
-    code {
-      display: block;
-      margin: 0 0 18px;
-      padding: 12px 14px;
-      background: var(--bg-panel, #101312);
-      border: 1px solid var(--line, rgb(242 242 239 / 0.13));
-      border-radius: 0;
-      font-family: "JetBrains Mono", monospace;
-      font-size: 16px;
-      color: var(--ink, #f2f2ef);
-      user-select: all;
-      overflow-wrap: anywhere;
-    }
-    button, a.btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-height: 40px;
-      padding: 0 18px;
-      border: 1px solid var(--accent, #ed6f5c);
-      border-radius: 0;
-      background: var(--accent, #ed6f5c);
-      color: var(--on-accent, #140b09);
-      font: inherit;
-      font-weight: 600;
-      text-decoration: none;
-      cursor: pointer;
-    }
-    button:hover, a.btn:hover { filter: brightness(1.06); }
-    button:focus-visible, a.btn:focus-visible { outline: 2px solid var(--accent, #ed6f5c); outline-offset: 2px; }
-    button[disabled] { opacity: 0.55; cursor: wait; }
-    [hidden] { display: none !important; }
-  </style>
 </head>
-<body>
-  <main>
-    <div class="kicker">CacheDeep · Account</div>
-    <h1 id="title"></h1>
-    <p id="msg" role="status"></p>
-    <code id="pw" hidden></code>
-    <button id="go" type="button" hidden></button>
-    <a id="back" class="btn" href="/console/" hidden></a>
+<body class="cd-util-page">
+  <header class="cd-util-nav">
+    <a class="cd-brand" href="/" aria-label="CacheDeep">
+      <svg viewBox="0 0 40 20" fill="none" width="30" height="15" aria-hidden="true">
+        <path d="M4 16L10 4H19L17 8H12.5L10.5 12H15L13 16H4Z" fill="currentColor" />
+        <path d="M22 4H33L36 10L30 16H19L22 4ZM25.2 8L24.2 12H28.3L31 10L29.5 8H25.2Z" fill="var(--pe-accent)" />
+      </svg>
+      <span>CacheDeep</span>
+    </a>
+    <nav class="cd-util-nav__links">
+      <a href="/console/">返回登入</a>
+    </nav>
+  </header>
+  <main class="cd-util-main">
+    <section class="cd-util-card">
+      <div class="cd-util-kicker">CacheDeep · 帳戶安全</div>
+      <h1 id="title" style="margin:0 0 10px;font-size:24px;font-weight:700;letter-spacing:-0.02em"></h1>
+      <p id="msg" role="status" style="margin:0 0 18px;color:var(--pe-ink-2);font-size:14.5px;overflow-wrap:anywhere"></p>
+      <code id="pw" hidden style="display:block;margin:0 0 18px;padding:12px 14px;background:var(--pe-field);border:1px solid var(--pe-line-strong);border-radius:6px;font-family:'JetBrains Mono',monospace;font-size:16px;color:var(--pe-ink);user-select:all;overflow-wrap:anywhere"></code>
+      <button id="go" class="cd-util-btn" type="button" hidden></button>
+      <a id="back" class="cd-util-btn cd-util-btn--ghost" href="/console/" hidden></a>
+    </section>
   </main>
   <script type="module" src="/volt/user-reset.js?v=passes-01"></script>
 </body>

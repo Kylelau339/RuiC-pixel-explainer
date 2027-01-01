@@ -1,0 +1,326 @@
+/* CacheDeep Public Pages — Swiss Editorial 1:1 System (pub-ed-01)
+ * Applies to /pricing/, /status/, /docs/, /changelog/, /user/reset/, /404.html
+ * and harmoniously refines / (Homepage) without replacing real data or CD SVG logo.
+ * Warm Paper Light (#f3ecdf / #f7f2e8 / #e2ede4) & Obsidian Dark (#0b0d0c / #121513).
+ * Zero transition: all; full prefers-reduced-motion & html.cd-theme-switching support.
+ */
+
+:root,
+html[data-cd-theme="dark"] {
+  --pe-bg: #0b0d0c;
+  --pe-surface: #111412;
+  --pe-elev: #151917;
+  --pe-field: rgb(255 255 255 / 0.045);
+  --pe-line: rgb(242 242 239 / 0.12);
+  --pe-line-strong: rgb(242 242 239 / 0.24);
+  --pe-hover: rgb(242 242 239 / 0.05);
+  --pe-ink: #f2f2ef;
+  --pe-ink-2: #c6c7c0;
+  --pe-ink-3: #999b94;
+  --pe-accent: #ed6f5c;
+  --pe-accent-soft: rgb(237 111 92 / 0.12);
+  --pe-on-accent: #140b09;
+  --pe-ok: #5cd69a;
+  --pe-ok-wash: rgb(92 214 154 / 0.10);
+  --pe-ok-badge-bg: #5cd69a;
+  --pe-ok-badge-ink: #071e14;
+  --pe-warn: #e9b94a;
+  --pe-r: 6px;
+  --pe-r-lg: 8px;
+  --pe-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --pe-ctl-ease: cubic-bezier(0.2, 0, 0, 1);
+  --r-ctrl: 6px;
+  --r-media: 8px;
+}
+
+html[data-cd-theme="light"] {
+  --pe-bg: #f3ecdf;
+  --pe-surface: #f7f2e8;
+  --pe-elev: #faf6ee;
+  --pe-field: #fbf8f2;
+  --pe-line: rgb(14 14 16 / 0.12);
+  --pe-line-strong: rgb(14 14 16 / 0.22);
+  --pe-hover: rgb(14 14 16 / 0.032);
+  --pe-ink: #0e0e10;
+  --pe-ink-2: #3d3d44;
+  --pe-ink-3: #55555c;
+  --pe-accent: #b03522;
+  --pe-accent-soft: rgb(176 53 34 / 0.09);
+  --pe-on-accent: #faf6ee;
+  --pe-ok: #136c45;
+  --pe-ok-wash: #e2ede4;
+  --pe-ok-badge-bg: #136c45;
+  --pe-ok-badge-ink: #ffffff;
+  --pe-warn: #8a5e00;
+}
+
+/* Override cd-next legacy 0px architectural shell cleanly to match 6px–8px NB3 mockups */
+html[data-cd-page="pricing"],
+html[data-cd-page="status"],
+html[data-cd-page="docs"],
+html[data-cd-page="changelog"],
+html[data-cd-page="home"] {
+  --bg: var(--pe-bg);
+  --bg-elev: var(--pe-surface);
+  --bg-panel: var(--pe-elev);
+  --bg-glass: var(--pe-surface);
+  --line: var(--pe-line);
+  --line-strong: var(--pe-line-strong);
+  --ink: var(--pe-ink);
+  --ink-2: var(--pe-ink-2);
+  --ink-3: var(--pe-ink-3);
+  --accent: var(--pe-accent);
+  --accent-soft: var(--pe-accent-soft);
+  --on-accent: var(--pe-on-accent);
+  --ok: var(--pe-ok);
+  --ok-soft: var(--pe-ok-wash);
+  --r-ctrl: 6px;
+}
+
+body.cd-next {
+  background: var(--pe-bg);
+  color: var(--pe-ink);
+}
+
+/* Faint architectural drafting grid on Homepage & 404 */
+html[data-cd-page="home"] body.cd-next,
+html[data-cd-page="404"] body {
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--pe-ink) 4%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--pe-ink) 4%, transparent) 1px, transparent 1px);
+  background-size: 64px 64px;
+}
+
+/* Crisp unified 58px navigation bar */
+body.cd-next .cd-nav {
+  background: color-mix(in srgb, var(--pe-surface) 92%, transparent);
+  border-bottom: 1px solid var(--pe-line);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+body.cd-next .cd-btn,
+body.cd-next .cd-copy-mini,
+body.cd-next .cd-nav__cta {
+  border-radius: var(--pe-r);
+  transition-property: background-color, border-color, color, filter, scale;
+  transition-duration: 140ms, 140ms, 140ms, 140ms, 150ms;
+  transition-timing-function: var(--pe-ctl-ease);
+}
+
+body.cd-next .cd-btn:not(:disabled):active,
+body.cd-next .cd-copy-mini:not(:disabled):active,
+body.cd-next .cd-nav__cta:not(:disabled):active,
+body.cd-next .cd-menu-btn:not(:disabled):active {
+  scale: 0.96;
+}
+
+body.cd-next .cd-btn--primary {
+  background: var(--pe-accent);
+  border-color: var(--pe-accent);
+  color: var(--pe-on-accent);
+  font-weight: 600;
+}
+
+/* Harmonize flat hairline sections & tables (zero heavy box walls) */
+html[data-cd-page="pricing"] table,
+html[data-cd-page="status"] table,
+html[data-cd-page="docs"] table,
+html[data-cd-page="changelog"] table,
+html[data-cd-page="home"] table {
+  border-collapse: collapse;
+}
+
+html[data-cd-page="pricing"] .cd-card,
+html[data-cd-page="status"] .cd-card,
+html[data-cd-page="docs"] .cd-card,
+html[data-cd-page="changelog"] .cd-card,
+html[data-cd-page="home"] .cd-card {
+  border-radius: var(--pe-r-lg);
+  border: 1px solid var(--pe-line);
+  background: var(--pe-surface);
+  box-shadow: none;
+}
+
+html[data-cd-page="pricing"] pre,
+html[data-cd-page="docs"] pre,
+html[data-cd-page="home"] pre {
+  background: #141816;
+  color: #e8eae6;
+  border: 1px solid rgb(242 242 239 / 0.12);
+  border-radius: var(--pe-r-lg);
+}
+
+html[data-cd-page="pricing"] .cd-price-hit,
+html[data-cd-page="pricing"] .is-hit-col,
+html[data-cd-page="home"] .is-hit-col {
+  background: var(--pe-ok-wash);
+  color: var(--pe-ok);
+  font-weight: 650;
+}
+
+/* Emerald hero banner on /status/ */
+html[data-cd-page="status"] .cd-status-hero,
+html[data-cd-page="status"] [data-status-hero] {
+  border: 1px solid color-mix(in srgb, var(--pe-ok) 25%, transparent);
+  border-inline-start: 3px solid var(--pe-ok);
+  border-radius: var(--pe-r);
+  background: var(--pe-ok-wash);
+  box-shadow: none;
+}
+
+/* Soft emerald callout in /docs/ */
+html[data-cd-page="docs"] .cd-callout,
+html[data-cd-page="docs"] blockquote {
+  border: 1px solid color-mix(in srgb, var(--pe-ok) 25%, transparent);
+  border-inline-start: 3px solid var(--pe-ok);
+  border-radius: var(--pe-r);
+  background: var(--pe-ok-wash);
+}
+
+/* Gentle entrances gated behind reduced-motion */
+@media (prefers-reduced-motion: no-preference) {
+  html[data-cd-page="pricing"] main,
+  html[data-cd-page="status"] main,
+  html[data-cd-page="docs"] main,
+  html[data-cd-page="changelog"] main {
+    animation: cdPeIn 260ms var(--pe-ease) backwards;
+  }
+}
+
+@keyframes cdPeIn {
+  from { opacity: 0; translate: 0 8px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-cd-page="pricing"] main,
+  html[data-cd-page="status"] main,
+  html[data-cd-page="docs"] main,
+  html[data-cd-page="changelog"] main {
+    animation: cdPeFade 150ms ease-out backwards;
+  }
+}
+
+@keyframes cdPeFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Password Reset (/user/reset/) & 404 Editorial Screens */
+.cd-util-page {
+  margin: 0;
+  min-height: 100svh;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  background: var(--pe-bg);
+  color: var(--pe-ink);
+  font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+}
+
+.cd-util-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 56px;
+  padding: 0 28px;
+  border-bottom: 1px solid var(--pe-line);
+  background: var(--pe-surface);
+}
+
+.cd-util-nav a.cd-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+  color: var(--pe-ink);
+  text-decoration: none;
+}
+
+.cd-util-nav__links {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font-size: 14px;
+  color: var(--pe-ink-2);
+}
+
+.cd-util-nav__links a { color: inherit; text-decoration: none; }
+.cd-util-nav__links a:hover { color: var(--pe-ink); }
+
+.cd-util-main {
+  display: grid;
+  place-items: center;
+  padding: 40px 20px;
+}
+
+.cd-util-card {
+  width: min(440px, 100%);
+  padding: 32px;
+  border: 1px solid var(--pe-line-strong);
+  border-top: 2px solid var(--pe-accent);
+  border-radius: var(--pe-r-lg);
+  background: var(--pe-elev);
+}
+
+.cd-util-kicker {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--pe-accent);
+  margin-bottom: 8px;
+}
+
+.cd-util-code404 {
+  font-family: "JetBrains Mono", monospace;
+  font-size: clamp(56px, 9vw, 84px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: var(--pe-accent);
+  margin: 0 0 12px;
+}
+
+.cd-util-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 18px;
+  border: 1px solid var(--pe-accent);
+  border-radius: var(--pe-r);
+  background: var(--pe-accent);
+  color: var(--pe-on-accent);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition-property: filter, background-color, border-color, scale;
+  transition-duration: 140ms, 140ms, 140ms, 150ms;
+  transition-timing-function: var(--pe-ctl-ease);
+}
+
+.cd-util-btn:not(:disabled):active { scale: 0.96; }
+.cd-util-btn:hover { filter: brightness(1.06); }
+
+.cd-util-btn--ghost {
+  background: transparent;
+  border-color: var(--pe-line-strong);
+  color: var(--pe-ink);
+}
+
+@media (hover: hover) {
+  .cd-util-btn--ghost:hover {
+    background: var(--pe-hover);
+    filter: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .cd-util-nav { padding: 0 16px; }
+  .cd-util-nav__links { display: none; }
+}

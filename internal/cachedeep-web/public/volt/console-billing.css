@@ -1,0 +1,348 @@
+/* CacheDeep Console — Billing & Day Cards Editorial Layout (bil-ed-01)
+ * 1:1 visual alignment with nb3_page_billing_light.jpg (+ Obsidian Dark mirror).
+ * Zero box soup, crisp 6px-8px controls, positive-only emerald Day Card savings strip,
+ * zero HKD displayed anywhere.
+ */
+
+body.cd-console-v7 .cd-paywall .cd-c-kpis {
+  margin-bottom: 14px;
+}
+
+body.cd-console-v7 .cd-credits-welcome {
+  margin: 0 0 22px;
+  font-size: 13.5px;
+  color: var(--ed-ink-2);
+}
+
+/* Active Day Card Savings Proof Strip (emerald left bar + wash) */
+body.cd-console-v7 .cd-pass-strip,
+body.cd-console-v7 .cd-pass-savings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 20px;
+  padding: 14px 18px;
+  margin: 0 0 22px;
+  border: 1px solid color-mix(in srgb, var(--ed-ok) 28%, transparent);
+  border-inline-start: 3px solid var(--ed-ok);
+  border-radius: var(--ed-r);
+  background: var(--ed-hit-wash);
+}
+
+body.cd-console-v7 .cd-pass-savings strong,
+body.cd-console-v7 .cd-pass-savings_val {
+  color: var(--ed-ok);
+  font-family: var(--c-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Two-option offer choice — flat editorial tiles (no bubble cards) */
+body.cd-console-v7 .cd-offer-choice {
+  padding: 18px 0 22px;
+  border-top: 1px solid var(--ed-line);
+  border-bottom: 1px solid var(--ed-line);
+  margin-bottom: 22px;
+}
+
+body.cd-console-v7 .cd-offer-choice_title {
+  font-size: 16px;
+  font-weight: 650;
+  margin-bottom: 4px;
+}
+
+body.cd-console-v7 .cd-offer-choice_lead {
+  font-size: 13.5px;
+  color: var(--ed-ink-2);
+  margin: 0 0 14px;
+}
+
+body.cd-console-v7 .cd-offer-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+body.cd-console-v7 .cd-offer-card {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 18px 20px;
+  border: 1px solid var(--ed-line-strong);
+  border-radius: var(--ed-r-lg);
+  background: var(--ed-elev);
+  color: var(--ed-ink);
+  text-align: start;
+  cursor: pointer;
+  box-shadow: none;
+  transition-property: border-color, background-color, scale;
+  transition-duration: 140ms, 140ms, 150ms;
+  transition-timing-function: var(--ed-ctl-ease);
+}
+
+body.cd-console-v7 .cd-offer-card:not(:disabled):active {
+  scale: 0.985;
+}
+
+@media (hover: hover) {
+  body.cd-console-v7 .cd-offer-card:hover {
+    border-color: var(--ed-ink-2);
+    background: var(--ed-field);
+  }
+}
+
+body.cd-console-v7 .cd-offer-card.is-selected,
+body.cd-console-v7 .cd-offer-card[aria-pressed="true"] {
+  border-color: var(--ed-accent);
+  border-top-width: 2px;
+  background: var(--ed-accent-soft);
+}
+
+body.cd-console-v7 .cd-offer-card_kicker {
+  font-family: var(--c-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ed-accent);
+  letter-spacing: 0.04em;
+}
+
+body.cd-console-v7 .cd-offer-card strong {
+  font-size: 18px;
+  font-weight: 680;
+}
+
+body.cd-console-v7 .cd-offer-card_sell {
+  font-size: 13.5px;
+  color: var(--ed-ink-2);
+  line-height: 1.5;
+}
+
+body.cd-console-v7 .cd-offer-card_price {
+  font-style: normal;
+  font-family: var(--c-font-mono);
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--ed-ink);
+  margin-top: 4px;
+}
+
+/* Deep Top-Up & Pass Sections */
+body.cd-console-v7 .cd-credits-section {
+  padding: 20px 0 24px;
+  border-top: 0;
+  border-bottom: 1px solid var(--ed-line);
+  margin-bottom: 20px;
+}
+
+body.cd-console-v7 .cd-credits-flowhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+body.cd-console-v7 .cd-credits-flowhead h3 {
+  font-size: 19px;
+  font-weight: 650;
+}
+
+body.cd-console-v7 .cd-credits-flowlead,
+body.cd-console-v7 .cd-pass-activate-note {
+  font-size: 13.5px;
+  color: var(--ed-ink-2);
+  margin: 0 0 14px;
+}
+
+/* Payment rails segmented bar */
+body.cd-console-v7 .cd-pay-rails {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--ed-line-strong);
+  border-radius: var(--ed-r);
+  background: var(--ed-rail);
+  margin: 0 0 14px;
+}
+
+body.cd-console-v7 .cd-pay-rail {
+  display: grid;
+  gap: 2px;
+  padding: 10px 14px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ed-ink-2);
+  text-align: start;
+  cursor: pointer;
+  transition-property: background-color, border-color, color, scale;
+  transition-duration: 140ms, 140ms, 140ms, 150ms;
+  transition-timing-function: var(--ed-ctl-ease);
+}
+
+body.cd-console-v7 .cd-pay-rail:not(:disabled):active {
+  scale: 0.985;
+}
+
+body.cd-console-v7 .cd-pay-rail.is-selected {
+  background: var(--ed-elev);
+  border-color: var(--ed-line-strong);
+  color: var(--ed-ink);
+}
+
+body.cd-console-v7 .cd-pay-rail strong {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+body.cd-console-v7 .cd-pay-rail span {
+  font-size: 12px;
+  color: var(--ed-ink-3);
+}
+
+/* Package Rows (clean sharp hairline list/grid) */
+body.cd-console-v7 .cd-pack-grid {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+
+body.cd-console-v7 .cd-pack,
+body.cd-console-v7 .cd-pack-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 10px 16px;
+  border: 1px solid var(--ed-line-strong);
+  border-radius: var(--ed-r);
+  background: var(--ed-elev);
+  color: var(--ed-ink);
+  cursor: pointer;
+  box-shadow: none;
+  transition-property: border-color, background-color, scale;
+  transition-duration: 140ms, 140ms, 150ms;
+  transition-timing-function: var(--ed-ctl-ease);
+}
+
+body.cd-console-v7 .cd-pack:not(:disabled):active,
+body.cd-console-v7 .cd-pack-card:not(:disabled):active,
+body.cd-console-v7 .cd-pass-card:not(:disabled):active {
+  scale: 0.985;
+}
+
+body.cd-console-v7 .cd-pack.is-selected,
+body.cd-console-v7 .cd-pack-card.is-selected,
+body.cd-console-v7 .cd-pack[aria-selected="true"],
+body.cd-console-v7 .cd-pack-card[aria-selected="true"] {
+  border-color: var(--ed-accent);
+  border-width: 1.5px;
+  background: var(--ed-accent-soft);
+}
+
+/* Day Card Side-by-Side Editorial Plans */
+body.cd-console-v7 .cd-pass-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 14px 0 16px;
+}
+
+body.cd-console-v7 .cd-pass-card {
+  border: 1px solid var(--ed-line-strong);
+  border-radius: var(--ed-r-lg);
+  background: var(--ed-elev);
+  padding: 18px 20px;
+  box-shadow: none;
+  transition-property: border-color, background-color, scale;
+  transition-duration: 140ms, 140ms, 150ms;
+  transition-timing-function: var(--ed-ctl-ease);
+}
+
+body.cd-console-v7 .cd-pass-card.is-selected,
+body.cd-console-v7 .cd-pass-card[aria-selected="true"] {
+  border-color: var(--ed-accent);
+  border-top: 3px solid var(--ed-accent);
+  background: var(--ed-accent-soft);
+}
+
+body.cd-console-v7 .cd-credits-buybar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ed-line);
+}
+
+body.cd-console-v7 .cd-credits-picked {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0;
+}
+
+body.cd-console-v7 .cd-credits-buy {
+  min-width: 168px;
+  min-height: 40px;
+  font-weight: 650;
+}
+
+body.cd-console-v7 .cd-credits-paynote {
+  flex: 1 1 100%;
+  font-size: 12.5px;
+  color: var(--ed-ink-3);
+}
+
+body.cd-console-v7 .cd-credits-more summary {
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+body.cd-console-v7 .cd-credits-inlineform {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 440px;
+}
+
+body.cd-console-v7 .cd-credits-inlineform .cd-c-input {
+  flex: 1 1 220px;
+}
+
+body.cd-console-v7 .cd-faq-list {
+  margin-top: 22px;
+  border-top: 1px solid var(--ed-line);
+}
+
+body.cd-console-v7 .cd-faq-list details {
+  border-bottom: 1px solid var(--ed-line);
+  padding: 12px 0;
+}
+
+body.cd-console-v7 .cd-faq-list summary {
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+body.cd-console-v7 .cd-faq-list p {
+  margin: 8px 0 0;
+  font-size: 13.5px;
+  color: var(--ed-ink-2);
+}
+
+@media (max-width: 760px) {
+  body.cd-console-v7 .cd-offer-grid,
+  body.cd-console-v7 .cd-pay-rails,
+  body.cd-console-v7 .cd-pass-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  body.cd-console-v7 .cd-credits-buy {
+    width: 100%;
+  }
+}

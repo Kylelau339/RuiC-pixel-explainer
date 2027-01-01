@@ -10,7 +10,7 @@
   --inv-hover: rgb(242 242 239 / 0.055);
   --inv-active: rgb(242 242 239 / 0.10);
   --inv-field: rgb(255 255 255 / 0.045);
-  --inv-r: 8px;
+  --inv-r: 6px;
   color: var(--ink);
   min-width: 0;
 }

@@ -48,12 +48,12 @@ import {
   renderOverviewInviteCard,
   createInvitePageController,
 } from "./console-invite.js?v=inv-v2-02";
-import { mountUsageWorkbench, mountSavingsProofCard, mountRecentCallsCard } from "./console-usage.js?v=usg-v2-04";
+import { mountUsageWorkbench, mountSavingsProofCard, mountRecentCallsCard } from "./console-usage.js?v=usg-v3-01";
 import {
   mountCheckinHeaderPill,
   mountCheckinStrip,
 } from "./console-checkin.js?v=acct-motion-01";
-import { mountSupportPanel } from "./console-support.js?v=v7-sup-merge-01";
+import { mountSupportPanel } from "./console-support.js?v=sup-ed-01";
 import { mountCommunityPanel } from "./console-community.js?v=cm-11";
 import { mountKeysWorkbench } from "./console-keys.js?v=keys-v2-03";
 import { pickPassResumeKey } from "./pass-resume.js?v=passes-01";
@@ -1682,11 +1682,31 @@ function setTab(name, { animate = true } = {}) {
   wireV7Chrome();
   const tab = normalizeTab(name);
   let activeLabel = "";
+  let activeBtn = null;
   document.querySelectorAll("[data-console-tab]").forEach((btn) => {
     const isAct = btn.getAttribute("data-console-tab") === tab;
     btn.classList.toggle("is-active", isAct);
-    if (isAct) activeLabel = (btn.querySelector("span")?.textContent || btn.textContent || "").trim();
+    if (isAct) {
+      activeBtn = btn;
+      activeLabel = (btn.querySelector("span")?.textContent || btn.textContent || "").trim();
+    }
   });
+  // Slide single 2px editorial rail indicator smoothly between tabs.
+  const rail = document.querySelector(".cd-v7-rail");
+  if (rail && activeBtn && window.innerWidth > 1024) {
+    let railInd = rail.querySelector(".cd-ed-rail-ind");
+    if (!railInd) {
+      railInd = document.createElement("span");
+      railInd.className = "cd-ed-rail-ind";
+      railInd.setAttribute("aria-hidden", "true");
+      rail.appendChild(railInd);
+    }
+    const rRect = rail.getBoundingClientRect();
+    const bRect = activeBtn.getBoundingClientRect();
+    const y = bRect.top - rRect.top + rail.scrollTop + (bRect.height - 22) / 2;
+    railInd.style.opacity = "1";
+    railInd.style.transform = `translateY(${Math.round(y)}px)`;
+  }
   const titleEl = document.getElementById("topbarPageTitle");
   if (titleEl && activeLabel) {
     const titleChanged = titleEl.textContent !== activeLabel;
@@ -1702,10 +1722,10 @@ function setTab(name, { animate = true } = {}) {
     const match = panel.getAttribute("data-console-panel") === tab;
     const wasHidden = panel.hidden;
     panel.hidden = !match;
-    panel.classList.remove("is-entering");
+    panel.classList.remove("is-entering", "is-panel-enter");
     if (match && animate && wasHidden) {
       void panel.offsetWidth;
-      panel.classList.add("is-entering");
+      panel.classList.add("is-entering", "is-panel-enter");
     }
   });
   try {

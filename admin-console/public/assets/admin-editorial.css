@@ -1,0 +1,275 @@
+/* CacheDeep Admin Console (營運台) — Editorial Obsidian Dark & Warm Paper Light (adm-ed-01)
+ * 1:1 visual alignment with dashboard_sample_admin_dark, nb3_admin_logs_dark,
+ * nb3_admin_upstream_dark, and nb3_admin_orders_dark.
+ * Preserves 100% of live admin data, Eco log joins (PR #69/#73), and pool logic.
+ * Zero transition: all; full prefers-reduced-motion support.
+ */
+
+:root {
+  --bg: #f3ecdf;
+  --panel: #faf6ee;
+  --panel-2: #f7f2e8;
+  --ink: #0e0e10;
+  --ink-2: #3d3d44;
+  --ink-3: #55555c;
+  --line: rgb(14 14 16 / 0.12);
+  --line-strong: rgb(14 14 16 / 0.22);
+  --accent: #b03522;
+  --accent-ink: #faf6ee;
+  --accent-soft: rgb(176 53 34 / 0.10);
+  --side: #f7f2e8;
+  --side-ink: #3d3d44;
+
+  --ok: #136c45;
+  --ok-soft: #e2ede4;
+  --ok-line: rgb(19 108 69 / 0.28);
+  --ok-bar: #136c45;
+  --warn: #8a5e00;
+  --warn-soft: rgb(138 94 0 / 0.10);
+  --warn-line: rgb(138 94 0 / 0.30);
+  --warn-bar: #b77c00;
+  --bad: #a61e22;
+  --bad-soft: rgb(166 30 34 / 0.10);
+  --bad-line: rgb(166 30 34 / 0.30);
+  --bad-bar: #a61e22;
+
+  --c1: #b03522;
+  --c2: #136c45;
+  --c3: #55555c;
+  --c4: #a61e22;
+
+  --radius: 6px;
+  --radius-sm: 6px;
+  --radius-xs: 4px;
+  --radius-lg: 8px;
+  --adm-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --adm-ctl-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+[data-theme="dark"] {
+  --bg: #0b0d0c;
+  --panel: #121513;
+  --panel-2: #161a18;
+  --ink: #f2f2ef;
+  --ink-2: #c6c7c0;
+  --ink-3: #9ea19a;
+  --line: rgb(242 242 239 / 0.12);
+  --line-strong: rgb(242 242 239 / 0.22);
+  --accent: #ed6f5c;
+  --accent-ink: #140b09;
+  --accent-soft: rgb(237 111 92 / 0.12);
+  --side: #0b0d0c;
+  --side-ink: #a5a8a1;
+
+  --ok: #5cd69a;
+  --ok-soft: rgb(92 214 154 / 0.12);
+  --ok-line: rgb(92 214 154 / 0.26);
+  --ok-bar: #5cd69a;
+  --warn: #e9b94a;
+  --warn-soft: rgb(233 185 74 / 0.12);
+  --warn-line: rgb(233 185 74 / 0.28);
+  --warn-bar: #e9b94a;
+  --bad: #f26c6c;
+  --bad-soft: rgb(242 108 108 / 0.12);
+  --bad-line: rgb(242 108 108 / 0.28);
+  --bad-bar: #f26c6c;
+
+  --c1: #ed6f5c;
+  --c2: #5cd69a;
+  --c3: #585c59;
+  --c4: #f26c6c;
+}
+
+/* Open editorial shell & rail */
+.shell {
+  grid-template-columns: 212px minmax(0, 1fr);
+}
+
+.side {
+  background: var(--side);
+  border-right: 1px solid var(--line);
+  padding: 16px 10px;
+}
+
+.nav a {
+  border-radius: 6px;
+  transition-property: background-color, color, scale;
+  transition-duration: 140ms, 140ms, 150ms;
+  transition-timing-function: var(--adm-ctl-ease);
+}
+
+.nav a:active {
+  scale: 0.96;
+}
+
+.nav a.active {
+  background: var(--accent-soft);
+  color: var(--ink);
+  box-shadow: none;
+}
+
+.nav a.active::before {
+  left: -10px;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  background: var(--accent);
+}
+
+.nav a.active svg {
+  color: var(--accent);
+}
+
+.brand img {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.avatar {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* Top bar & open canvas */
+.main {
+  padding: 24px 32px 64px;
+}
+
+.topbar h1 {
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+
+/* Seamless open 4-column hairline KPI strip (no floating card boxes) */
+.grid.g4 {
+  gap: 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+}
+
+.grid.g4 > .card,
+.grid.g4 > .kpi {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 18px 20px;
+}
+
+.grid.g4 > *:first-child { padding-inline-start: 0; }
+.grid.g4 > *:last-child { padding-inline-end: 0; }
+.grid.g4 > * + * { border-inline-start: 1px solid var(--line); }
+
+.kpi .value {
+  font-family: var(--font-mono);
+  font-size: 26px;
+  font-weight: 680;
+  letter-spacing: -0.025em;
+}
+
+/* Attention bar — subtle 2px left amber/bad stripe instead of full loud outline */
+.card.sev-warn {
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--warn-bar);
+  background: var(--warn-soft);
+}
+
+.card.sev-bad {
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--bad-bar);
+  background: var(--bad-soft);
+}
+
+.card {
+  border-radius: var(--radius-lg);
+  box-shadow: none;
+}
+
+.card-h {
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+/* Flat hairline buttons */
+.btn,
+.side-actions button {
+  border-radius: var(--radius);
+  transition-property: background-color, border-color, color, filter, scale;
+  transition-duration: 140ms, 140ms, 140ms, 140ms, 150ms;
+  transition-timing-function: var(--adm-ctl-ease);
+}
+
+.btn:not(:disabled):active,
+.side-actions button:not(:disabled):active {
+  scale: 0.96;
+}
+
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+/* Crisp thin 4px upstream quota bars */
+.meter {
+  height: 4px !important;
+  border-radius: 999px !important;
+}
+
+.meter > i,
+.meter > span {
+  transition-property: width, background-color;
+  transition-duration: 420ms, 180ms;
+  transition-timing-function: var(--adm-ease);
+}
+
+/* Calm hairline table rows */
+table th,
+table td {
+  border-bottom: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+
+tbody tr {
+  transition-property: background-color;
+  transition-duration: 120ms;
+  transition-timing-function: var(--adm-ctl-ease);
+}
+
+/* Subtle route entrance */
+@media (prefers-reduced-motion: no-preference) {
+  .main .stack {
+    animation: cdAdmIn 220ms var(--adm-ease) backwards;
+  }
+}
+
+@keyframes cdAdmIn {
+  from { opacity: 0; translate: 0 8px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .main .stack {
+    animation: cdAdmFade 140ms ease-out backwards;
+  }
+  .meter > i,
+  .meter > span {
+    transition-duration: 0ms !important;
+  }
+}
+
+@keyframes cdAdmFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (max-width: 900px) {
+  .grid.g4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .grid.g4 > *:nth-child(odd) { padding-inline-start: 0; border-inline-start: 0; }
+  .grid.g4 > *:nth-child(n + 3) { border-top: 1px solid var(--line); }
+}

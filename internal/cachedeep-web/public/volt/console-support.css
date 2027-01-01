@@ -1,0 +1,170 @@
+/* CacheDeep Console — Support Tickets Editorial Split-Pane (sup-ed-01)
+ * 1:1 visual alignment with nb3_page_support_light.jpg (+ Obsidian Dark mirror).
+ * Flat hairline 2-pane workbench; vertical accent rules instead of chat bubbles.
+ */
+
+.cd-sup-ed {
+  display: grid;
+  gap: 0;
+}
+
+.cd-sup-ed__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--ed-line);
+}
+
+.cd-sup-ed__meta {
+  display: grid;
+  gap: 3px;
+  font-size: 13.5px;
+  color: var(--ed-ink-2);
+}
+
+.cd-sup-ed__privacy {
+  font-size: 12.5px;
+  color: var(--ed-ink-3);
+}
+
+.cd-sup-ed__grid {
+  display: grid;
+  grid-template-columns: minmax(250px, 32%) minmax(0, 68%);
+  min-height: 460px;
+  border-bottom: 1px solid var(--ed-line);
+}
+
+.cd-sup-ed__list {
+  display: grid;
+  align-content: start;
+  border-inline-end: 1px solid var(--ed-line);
+  background: transparent;
+}
+
+.cd-sup-ed__item {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--ed-line);
+  border-inline-start: 2px solid transparent;
+  background: transparent;
+  color: var(--ed-ink);
+  text-align: start;
+  cursor: pointer;
+  transition-property: background-color, border-color, scale;
+  transition-duration: 140ms, 140ms, 150ms;
+  transition-timing-function: var(--ed-ctl-ease);
+}
+
+.cd-sup-ed__item:not(:disabled):active {
+  scale: 0.985;
+}
+
+@media (hover: hover) {
+  .cd-sup-ed__item:hover {
+    background: var(--ed-hover);
+  }
+}
+
+.cd-sup-ed__item.is-active {
+  background: var(--ed-accent-soft);
+  border-inline-start-color: var(--ed-accent);
+}
+
+.cd-sup-ed__item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--c-font-mono);
+  font-size: 12px;
+  color: var(--ed-ink-3);
+}
+
+.cd-sup-ed__item-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ed-ink);
+}
+
+.cd-sup-ed__item-status {
+  font-size: 12px;
+  color: var(--ed-ink-2);
+}
+
+.cd-sup-ed__pane {
+  display: grid;
+  align-content: start;
+  gap: 18px;
+  padding: 20px 24px;
+  min-width: 0;
+}
+
+.cd-sup-ed__msg {
+  padding: 2px 0 2px 14px;
+  border-inline-start: 2px solid var(--ed-line-strong);
+  display: grid;
+  gap: 4px;
+}
+
+.cd-sup-ed__msg.is-staff {
+  border-inline-start-color: var(--ed-accent);
+}
+
+.cd-sup-ed__msg-head {
+  font-size: 12.5px;
+  color: var(--ed-ink-3);
+}
+
+.cd-sup-ed__msg-body {
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: var(--ed-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cd-sup-ed__reply {
+  display: grid;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ed-line);
+}
+
+.cd-sup-ed__reply textarea,
+.cd-sup-ed__form input,
+.cd-sup-ed__form select,
+.cd-sup-ed__form textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--ed-line-strong);
+  border-radius: var(--ed-r);
+  background: var(--ed-field);
+  color: var(--ed-ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cd-sup-ed__pane.is-swap,
+  .cd-sup-ed__msg.is-new {
+    animation: cdEdPanelIn 200ms var(--ed-ease) backwards;
+  }
+}
+
+@media (max-width: 820px) {
+  .cd-sup-ed__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cd-sup-ed__list {
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--ed-line);
+  }
+  .cd-sup-ed__pane {
+    padding: 16px 0;
+  }
+}

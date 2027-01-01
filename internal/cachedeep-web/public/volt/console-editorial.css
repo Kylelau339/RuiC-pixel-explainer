@@ -1,0 +1,769 @@
+/* CacheDeep Console — Swiss Editorial 1:1 Design System (ed-01)
+ * Loaded after console-v7.css so existing DOM IDs & JS modules remain intact.
+ * Replaces legacy 20px/24px bubble radii and heavy 28%/42% borders with:
+ *   Warm Paper Light (#f3ecdf / #f7f2e8 / #e2ede4) & Obsidian Dark (#0b0d0c / #121513)
+ *   1px crisp ink hairlines (0.12 / 0.22), 6px-8px control radii, zero drop shadows.
+ * Preserves existing geometric CD SVG logo and respects prefers-reduced-motion.
+ */
+
+:root,
+body.cd-console-v7[data-cd-theme="dark"],
+[data-cd-theme="dark"] body.cd-console-v7 {
+  --ed-bg: #0b0d0c;
+  --ed-rail: #0e100f;
+  --ed-elev: #121513;
+  --ed-field: rgb(255 255 255 / 0.045);
+  --ed-line: rgb(242 242 239 / 0.12);
+  --ed-line-strong: rgb(242 242 239 / 0.22);
+  --ed-hover: rgb(242 242 239 / 0.05);
+  --ed-active: rgb(242 242 239 / 0.09);
+  --ed-hit-wash: rgb(92 214 154 / 0.10);
+  --ed-hit-badge-bg: #5cd69a;
+  --ed-hit-badge-ink: #071e14;
+  --ed-ink: #f2f2ef;
+  --ed-ink-2: #c8c8c2;
+  --ed-ink-3: #9ea19a;
+  --ed-accent: #ed6f5c;
+  --ed-accent-soft: rgb(237 111 92 / 0.12);
+  --ed-on-accent: #140b09;
+  --ed-ok: #5cd69a;
+  --ed-ok-soft: rgb(92 214 154 / 0.12);
+  --ed-warn: #e9b94a;
+  --ed-warn-soft: rgb(233 185 74 / 0.14);
+  --ed-down: #f26c6c;
+  --ed-down-soft: rgb(242 108 108 / 0.14);
+  --ed-code-bg: #141816;
+  --ed-r: 6px;
+  --ed-r-lg: 8px;
+  --ed-ease: var(--c-motion-ease, cubic-bezier(0.22, 1, 0.36, 1));
+  --ed-ctl-ease: var(--cd-ctl-ease, cubic-bezier(0.2, 0, 0, 1));
+
+  /* Override console-v7 legacy tokens globally */
+  --bg: var(--ed-bg);
+  --bg-elev: var(--ed-elev);
+  --bg-panel: var(--ed-rail);
+  --bg-subtle: var(--ed-hover);
+  --ink: var(--ed-ink);
+  --ink-2: var(--ed-ink-2);
+  --ink-3: var(--ed-ink-3);
+  --line: var(--ed-line);
+  --line-strong: var(--ed-line-strong);
+  --accent: var(--ed-accent);
+  --accent-soft: var(--ed-accent-soft);
+  --on-accent: var(--ed-on-accent);
+  --ok: var(--ed-ok);
+  --ok-soft: var(--ed-ok-soft);
+  --warn: var(--ed-warn);
+  --warn-soft: var(--ed-warn-soft);
+  --down: var(--ed-down);
+  --down-soft: var(--ed-down-soft);
+  --c-rail-w: 216px;
+  --c-top-h: 50px;
+  --c-r: 6px;
+  --c-r-lg: 8px;
+  --c-r-md: 8px;
+  --c-r-ctl: 6px;
+  --r-ctrl: 6px;
+}
+
+[data-cd-theme="light"] body.cd-console-v7,
+body.cd-console-v7[data-cd-theme="light"] {
+  --ed-bg: #f3ecdf;
+  --ed-rail: #f7f2e8;
+  --ed-elev: #faf6ee;
+  --ed-field: #fbf8f2;
+  --ed-line: rgb(14 14 16 / 0.12);
+  --ed-line-strong: rgb(14 14 16 / 0.22);
+  --ed-hover: rgb(14 14 16 / 0.032);
+  --ed-active: rgb(14 14 16 / 0.068);
+  --ed-hit-wash: #e2ede4;
+  --ed-hit-badge-bg: #136c45;
+  --ed-hit-badge-ink: #ffffff;
+  --ed-ink: #0e0e10;
+  --ed-ink-2: #3d3d44;
+  --ed-ink-3: #55555c;
+  --ed-accent: #b03522;
+  --ed-accent-soft: rgb(176 53 34 / 0.09);
+  --ed-on-accent: #faf6ee;
+  --ed-ok: #136c45;
+  --ed-ok-soft: rgb(19 108 69 / 0.11);
+  --ed-warn: #8a5e00;
+  --ed-warn-soft: rgb(138 94 0 / 0.12);
+  --ed-down: #a61e22;
+  --ed-down-soft: rgb(166 30 34 / 0.11);
+  --ed-code-bg: #141816;
+
+  --bg: var(--ed-bg);
+  --bg-elev: var(--ed-elev);
+  --bg-panel: var(--ed-rail);
+  --bg-subtle: var(--ed-hover);
+  --ink: var(--ed-ink);
+  --ink-2: var(--ed-ink-2);
+  --ink-3: var(--ed-ink-3);
+  --line: var(--ed-line);
+  --line-strong: var(--ed-line-strong);
+  --accent: var(--ed-accent);
+  --accent-soft: var(--ed-accent-soft);
+  --on-accent: var(--ed-on-accent);
+  --ok: var(--ed-ok);
+  --ok-soft: var(--ed-ok-soft);
+  --warn: var(--ed-warn);
+  --warn-soft: var(--ed-warn-soft);
+  --down: var(--ed-down);
+  --down-soft: var(--ed-down-soft);
+}
+
+/* ---------- 1. App Shell: Flat Left Rail + Slim 50px Top Bar ---------- */
+body.cd-console-v7 {
+  background: var(--ed-bg);
+  color: var(--ed-ink);
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+
+body.cd-console-v7 .cd-v7-app {
+  grid-template-columns: var(--c-rail-w) minmax(0, 1fr);
+  min-height: 100svh;
+  gap: 0;
+  padding: 0;
+  background: var(--ed-bg);
+}
+
+body.cd-console-v7 .cd-v7-rail {
+  position: sticky;
+  top: 0;
+  height: 100svh;
+  padding: 14px 10px 16px;
+  border: 0;
+  border-inline-end: 1px solid var(--ed-line);
+  border-radius: 0;
+  background: var(--ed-rail);
+  box-shadow: none;
+  gap: 14px;
+}
+
+body.cd-console-v7 .cd-v7-rail__brand {
+  padding: 4px 10px 14px;
+  border-bottom: 1px solid var(--ed-line);
+  margin-bottom: 2px;
+}
+
+body.cd-console-v7 .cd-v7-rail__group {
+  position: relative;
+  display: grid;
+  gap: 2px;
+}
+
+body.cd-console-v7 .cd-v7-rail__label {
+  padding: 2px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ed-ink-3);
+}
+
+body.cd-console-v7 .cd-v7-rail button[data-console-tab] {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+  padding: 0 10px 0 12px;
+  border: 0;
+  border-radius: var(--ed-r);
+  background: transparent;
+  color: var(--ed-ink-2);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: start;
+  cursor: pointer;
+  transition-property: background-color, color, scale;
+  transition-duration: 140ms, 140ms, 150ms;
+  transition-timing-function: var(--ed-ctl-ease);
+}
+
+body.cd-console-v7 .cd-v7-rail button[data-console-tab]:not(:disabled):active {
+  scale: 0.96;
+}
+
+@media (hover: hover) {
+  body.cd-console-v7 .cd-v7-rail button[data-console-tab]:hover {
+    background: var(--ed-hover);
+    color: var(--ed-ink);
+  }
+}
+
+body.cd-console-v7 .cd-v7-rail button[data-console-tab].is-active {
+  background: var(--ed-accent-soft);
+  color: var(--ed-accent);
+  font-weight: 600;
+}
+
+/* Single sliding rail indicator injected by console-app.js */
+.cd-ed-rail-ind {
+  position: absolute;
+  left: 10px;
+  top: 0;
+  width: 2px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--ed-accent);
+  pointer-events: none;
+  z-index: 2;
+  transition-property: transform, opacity;
+  transition-duration: 240ms, 140ms;
+  transition-timing-function: var(--ed-ease);
+}
+
+body.cd-console-v7 .cd-v7-rail__ext {
+  margin-top: auto;
+  padding: 12px 10px 0;
+  border-top: 1px solid var(--ed-line);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 8px;
+  font-size: 12.5px;
+  color: var(--ed-ink-3);
+}
+
+body.cd-console-v7 .cd-v7-rail__ext a:hover {
+  color: var(--ed-ink);
+}
+
+/* Topbar */
+body.cd-console-v7 .cd-v7-workspace {
+  min-width: 0;
+  background: var(--ed-bg);
+}
+
+body.cd-console-v7 .cd-v7-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  height: var(--c-top-h);
+  padding: 0 28px;
+  border: 0;
+  border-bottom: 1px solid var(--ed-line);
+  border-radius: 0;
+  background: var(--ed-rail);
+  box-shadow: none;
+}
+
+body.cd-console-v7 .cd-v7-page-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+body.cd-console-v7 .cd-v7-main {
+  max-width: 1220px;
+  width: 100%;
+  margin: 0;
+  padding: 28px 32px 48px;
+  min-width: 0;
+}
+
+body.cd-console-v7 .cd-v7-footer {
+  padding: 16px 32px;
+  border-top: 1px solid var(--ed-line);
+  background: transparent;
+  font-size: 12.5px;
+  color: var(--ed-ink-3);
+}
+
+/* Harmonize controls: sharp 6px–8px geometry, flat hairlines */
+body.cd-console-v7 .cd-c-btn,
+body.cd-console-v7 .volt-btn,
+body.cd-console-v7 .cd-copy-btn {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--ed-line-strong);
+  border-radius: var(--ed-r);
+  background: transparent;
+  color: var(--ed-ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  box-shadow: none;
+  transition-property: background-color, border-color, color, filter, scale;
+  transition-duration: 140ms, 140ms, 140ms, 140ms, 150ms;
+  transition-timing-function: var(--ed-ctl-ease);
+}
+
+body.cd-console-v7 .cd-c-btn:not(:disabled):active,
+body.cd-console-v7 .volt-btn:not(:disabled):active,
+body.cd-console-v7 .cd-copy-btn:not(:disabled):active,
+body.cd-console-v7 .cd-seg button:not(:disabled):active {
+  scale: 0.96;
+}
+
+body.cd-console-v7 .cd-c-btn--primary,
+body.cd-console-v7 .volt-btn:not(.is-ghost) {
+  background: var(--ed-accent);
+  border-color: var(--ed-accent);
+  color: var(--ed-on-accent);
+  font-weight: 600;
+}
+
+body.cd-console-v7 .cd-c-btn--sm {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 12.5px;
+}
+
+body.cd-console-v7 .cd-c-input,
+body.cd-console-v7 .volt-input,
+body.cd-console-v7 select.cd-c-input {
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--ed-line-strong);
+  border-radius: var(--ed-r);
+  background: var(--ed-field);
+  color: var(--ed-ink);
+  font-size: 14px;
+  box-shadow: none;
+}
+
+body.cd-console-v7 .cd-seg {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--ed-line-strong);
+  border-radius: var(--ed-r);
+  background: transparent;
+  gap: 2px;
+}
+
+body.cd-console-v7 .cd-seg button {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ed-ink-2);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition-property: background-color, color, scale;
+  transition-duration: 140ms, 140ms, 150ms;
+  transition-timing-function: var(--ed-ctl-ease);
+}
+
+body.cd-console-v7 .cd-seg button.is-active {
+  background: var(--ed-ink);
+  color: var(--ed-bg);
+  font-weight: 600;
+}
+
+body.cd-console-v7 .cd-badge {
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-width: 1px;
+}
+
+body.cd-console-v7 .cd-c-card,
+body.cd-console-v7 .cd-v7-chart-card,
+body.cd-console-v7 .cd-onb-card,
+body.cd-console-v7 .cd-heatmap,
+body.cd-console-v7 .cd-pass-strip {
+  border: 0;
+  border-top: 1px solid var(--ed-line);
+  border-bottom: 1px solid var(--ed-line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 20px 0;
+}
+
+body.cd-console-v7 .cd-c-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--ed-line);
+  margin-bottom: 20px;
+}
+
+body.cd-console-v7 .cd-c-panel-head h2 {
+  font-size: 26px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+
+body.cd-console-v7 .cd-c-kicker {
+  font-family: var(--c-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ed-accent);
+  margin-bottom: 4px;
+}
+
+/* ---------- 2. Overview (#dash): Open 4-Col Hairline KPI Strip ---------- */
+body.cd-console-v7 .cd-c-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  border-top: 0;
+  border-bottom: 1px solid var(--ed-line);
+  margin: 0 0 24px;
+}
+
+body.cd-console-v7 .cd-c-kpi {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  padding: 18px 20px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  min-width: 0;
+}
+
+body.cd-console-v7 .cd-c-kpi:first-child {
+  padding-inline-start: 0;
+}
+
+body.cd-console-v7 .cd-c-kpi:last-child {
+  padding-inline-end: 0;
+}
+
+body.cd-console-v7 .cd-c-kpi + .cd-c-kpi {
+  border-inline-start: 1px solid var(--ed-line);
+}
+
+/* Highlight the free cache-hit rate KPI on Overview (matching NB3 template) */
+body.cd-console-v7 [data-console-panel="dash"] .cd-c-kpi:nth-child(3) {
+  background: var(--ed-hit-wash);
+}
+
+body.cd-console-v7 [data-console-panel="dash"] .cd-c-kpi:nth-child(3) .cd-c-kpi__val {
+  color: var(--ed-ok);
+}
+
+body.cd-console-v7 .cd-c-kpi__label {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ed-ink-3);
+}
+
+body.cd-console-v7 .cd-c-kpi__val {
+  font-family: var(--c-font-mono);
+  font-size: 28px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+body.cd-console-v7 .cd-c-kpi__sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  font-size: 12.5px;
+  color: var(--ed-ink-2);
+}
+
+body.cd-console-v7 .cd-c-kpi__sub button {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--ed-accent);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+body.cd-console-v7 .cd-v7-grid-primary {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+  gap: 0;
+  border-bottom: 1px solid var(--ed-line);
+  margin-bottom: 24px;
+}
+
+body.cd-console-v7 .cd-v7-grid-primary > * {
+  border-top: 0;
+  border-bottom: 0;
+  padding: 20px 24px 22px 0;
+  min-width: 0;
+}
+
+body.cd-console-v7 .cd-v7-grid-primary > * + * {
+  padding: 20px 0 22px 24px;
+  border-inline-start: 1px solid var(--ed-line);
+}
+
+body.cd-console-v7 .cd-v7-grid-secondary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 24px;
+  margin-bottom: 20px;
+}
+
+body.cd-console-v7 .cd-c-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+body.cd-console-v7 .cd-c-table th,
+body.cd-console-v7 .cd-c-table td {
+  padding: 11px 10px;
+  border-bottom: 1px solid var(--ed-line);
+  text-align: start;
+  font-variant-numeric: tabular-nums;
+}
+
+body.cd-console-v7 .cd-c-table th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ed-ink-3);
+}
+
+body.cd-console-v7 .cd-table-wrap {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+/* ---------- 3. Quickstart (#quick) + First-Use Guide (PR #72 preserved) ---------- */
+body.cd-console-v7 .cd-first-use {
+  padding: 18px 0 22px;
+  border-bottom: 1px solid var(--ed-line);
+  margin-bottom: 24px;
+  background: transparent;
+  border-radius: 0;
+}
+
+body.cd-console-v7 .cd-first-use_steps {
+  display: grid;
+  gap: 18px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: edfu;
+}
+
+body.cd-console-v7 .cd-first-use_steps li {
+  padding: 0 0 18px;
+  border-bottom: 1px solid var(--ed-line);
+  counter-increment: edfu;
+}
+
+body.cd-console-v7 .cd-first-use_steps li:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+body.cd-console-v7 .cd-onb-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  border-top: 1px solid var(--ed-line);
+  border-bottom: 1px solid var(--ed-line);
+  margin-bottom: 20px;
+}
+
+body.cd-console-v7 .cd-onb-card {
+  border: 0;
+  padding: 18px 20px;
+}
+
+body.cd-console-v7 .cd-onb-card:first-child { padding-inline-start: 0; }
+body.cd-console-v7 .cd-onb-card:last-child { padding-inline-end: 0; }
+body.cd-console-v7 .cd-onb-card + .cd-onb-card { border-inline-start: 1px solid var(--ed-line); }
+
+body.cd-console-v7 .cd-copy-line,
+body.cd-console-v7 .cd-copy-row {
+  border: 1px solid var(--ed-line-strong);
+  border-radius: var(--ed-r);
+  background: var(--ed-field);
+}
+
+body.cd-console-v7 .cd-snippet {
+  background: var(--ed-code-bg);
+  color: #e8eae6;
+  border: 1px solid rgb(242 242 239 / 0.10);
+  border-radius: var(--ed-r);
+  font-family: var(--c-font-mono);
+  font-size: 13px;
+  line-height: 1.55;
+  padding: 16px 18px;
+}
+
+body.cd-console-v7 .cd-copy-block .cd-copy-btn {
+  border-radius: var(--ed-r);
+  border-color: rgb(242 242 239 / 0.24);
+  color: #f2f2ef;
+  background: rgb(255 255 255 / 0.06);
+}
+
+/* ---------- 4. Account Settings (#settings): Calm Single-Column Hairline Form ---------- */
+body.cd-console-v7 .cd-settings {
+  max-width: 820px;
+  display: grid;
+  gap: 0;
+}
+
+body.cd-console-v7 .cd-settings_block {
+  display: grid;
+  gap: 14px;
+  padding: 24px 0;
+  border: 0;
+  border-bottom: 1px solid var(--ed-line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+body.cd-console-v7 .cd-settings_block h3 {
+  font-size: 16px;
+  font-weight: 650;
+}
+
+body.cd-console-v7 .cd-settings_block--danger h3 {
+  color: var(--ed-down);
+}
+
+body.cd-console-v7 .cd-pref-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--ed-line);
+}
+
+body.cd-console-v7 .cd-pref-row:last-of-type {
+  border-bottom: 0;
+}
+
+/* Clean flat pill toggle for checkboxes in Email Prefs */
+body.cd-console-v7 .cd-pref-row input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 38px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid var(--ed-line-strong);
+  background: var(--ed-active);
+  position: relative;
+  cursor: pointer;
+  flex: 0 0 auto;
+  transition-property: background-color, border-color;
+  transition-duration: 180ms;
+  transition-timing-function: var(--ed-ctl-ease);
+}
+
+body.cd-console-v7 .cd-pref-row input[type="checkbox"]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #ffffff;
+  transition-property: transform;
+  transition-duration: 180ms;
+  transition-timing-function: var(--ed-ease);
+}
+
+body.cd-console-v7 .cd-pref-row input[type="checkbox"]:checked {
+  background: var(--ed-accent);
+  border-color: var(--ed-accent);
+}
+
+body.cd-console-v7 .cd-pref-row input[type="checkbox"]:checked::after {
+  transform: translateX(16px);
+}
+
+/* ---------- 5. Tight Modals (Email Change / Pay Modal) ---------- */
+body.cd-console-v7 .cd-entry-modal_card,
+body.cd-console-v7 .cd-pay-modal_card {
+  border: 1px solid var(--ed-line-strong);
+  border-radius: 10px;
+  background: var(--ed-elev);
+  box-shadow: 0 18px 48px rgb(0 0 0 / 0.24);
+}
+
+/* ---------- 6. Panel Transition & Responsive ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  body.cd-console-v7 .cd-panel.is-panel-enter {
+    animation: cdEdPanelIn 220ms var(--ed-ease) backwards;
+  }
+}
+
+@keyframes cdEdPanelIn {
+  from { opacity: 0; translate: 0 8px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.cd-console-v7 .cd-panel.is-panel-enter {
+    animation: cdEdFadeOnly 140ms ease-out backwards;
+  }
+  .cd-ed-rail-ind,
+  body.cd-console-v7 .cd-pref-row input[type="checkbox"]::after {
+    transition-duration: 0ms !important;
+  }
+}
+
+@keyframes cdEdFadeOnly {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (max-width: 1024px) {
+  body.cd-console-v7 .cd-v7-app {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  body.cd-console-v7 .cd-v7-rail {
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: 90;
+    width: min(260px, 82vw);
+    border-inline-end: 1px solid var(--ed-line-strong);
+  }
+  body.cd-console-v7 .cd-v7-main {
+    padding: 20px 18px 40px;
+  }
+  body.cd-console-v7 .cd-v7-topbar {
+    padding: 0 16px;
+  }
+}
+
+@media (max-width: 860px) {
+  body.cd-console-v7 .cd-c-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  body.cd-console-v7 .cd-c-kpi:nth-child(odd) { padding-inline-start: 0; border-inline-start: 0; }
+  body.cd-console-v7 .cd-c-kpi:nth-child(n + 3) { border-top: 1px solid var(--ed-line); }
+  body.cd-console-v7 .cd-v7-grid-primary,
+  body.cd-console-v7 .cd-v7-grid-secondary,
+  body.cd-console-v7 .cd-onb-steps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  body.cd-console-v7 .cd-v7-grid-primary > *,
+  body.cd-console-v7 .cd-v7-grid-primary > * + * {
+    padding: 16px 0;
+    border-inline-start: 0;
+    border-top: 1px solid var(--ed-line);
+  }
+  body.cd-console-v7 .cd-onb-card,
+  body.cd-console-v7 .cd-onb-card + .cd-onb-card {
+    padding: 14px 0;
+    border-inline-start: 0;
+    border-top: 1px solid var(--ed-line);
+  }
+}

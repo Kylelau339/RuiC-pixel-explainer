@@ -1,0 +1,355 @@
+/* CacheDeep Console — Auth View (Login / Signup / Forgot / Verify) (auth-ed-01)
+ * 1:1 alignment with nb3_page_login_light.jpg & nb3_page_signup_light.jpg (+ Obsidian Dark).
+ * Full-height 46/54 vertical hairline split, crisp 6px fields, keeps real dual-captcha toggle.
+ */
+
+body.cd-console-v7.is-guest {
+  background: var(--ed-bg);
+}
+
+body.cd-console-v7 .cd-v7-guestbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 56px;
+  padding: 0 32px;
+  border: 0;
+  border-bottom: 1px solid var(--ed-line);
+  border-radius: 0;
+  background: var(--ed-rail);
+  box-shadow: none;
+}
+
+body.cd-console-v7 .cd-console_navlinks {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font-size: 14px;
+  color: var(--ed-ink-2);
+}
+
+body.cd-console-v7 .cd-console_navlinks a:hover {
+  color: var(--ed-ink);
+}
+
+body.cd-console-v7.is-guest .cd-console_hero {
+  display: none;
+}
+
+body.cd-console-v7 .cd-auth {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+body.cd-console-v7 .cd-auth_layout {
+  display: grid;
+  grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+  min-height: calc(100svh - 56px);
+  gap: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+body.cd-console-v7 .cd-auth_promo {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: clamp(32px, 5vw, 72px);
+  border: 0;
+  border-inline-end: 1px solid var(--ed-line);
+  border-radius: 0;
+  background: var(--ed-rail);
+  box-shadow: none;
+  gap: 14px;
+}
+
+body.cd-console-v7 .cd-auth_promo_mark {
+  display: none;
+}
+
+body.cd-console-v7 .cd-auth_promo_kicker {
+  margin: 0;
+  font-family: var(--c-font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--ed-accent);
+}
+
+body.cd-console-v7 .cd-auth_promo_title {
+  margin: 0;
+  font-size: clamp(28px, 3vw, 40px);
+  font-weight: 700;
+  line-height: 1.18;
+  letter-spacing: -0.025em;
+  max-width: 16ch;
+}
+
+body.cd-console-v7 .cd-auth_promo_body {
+  margin: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--ed-line);
+  font-size: 15px;
+  line-height: 1.65;
+  color: var(--ed-ink-2);
+  max-width: 40ch;
+}
+
+body.cd-console-v7 .cd-auth_promo_dots {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+body.cd-console-v7 .cd-auth_promo_dots span {
+  width: 18px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--ed-line-strong);
+  transition-property: background-color, width;
+  transition-duration: 220ms;
+  transition-timing-function: var(--ed-ease);
+}
+
+body.cd-console-v7 .cd-auth_promo_dots span.is-active {
+  width: 28px;
+  background: var(--ed-accent);
+}
+
+body.cd-console-v7 .cd-auth_stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(28px, 5vw, 64px) 24px;
+  background: var(--ed-bg);
+}
+
+body.cd-console-v7 .cd-auth_panels {
+  width: min(400px, 100%);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Mode tabs injected or styled cleanly */
+.cd-auth-tabs {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-bottom: 1px solid var(--ed-line);
+  margin-bottom: 24px;
+}
+
+.cd-auth-tabs button {
+  min-height: 40px;
+  border: 0;
+  background: transparent;
+  color: var(--ed-ink-3);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  cursor: pointer;
+  transition-property: color, scale;
+  transition-duration: 140ms, 150ms;
+  transition-timing-function: var(--ed-ctl-ease);
+}
+
+.cd-auth-tabs button:not(:disabled):active {
+  scale: 0.96;
+}
+
+.cd-auth-tabs button.is-active {
+  color: var(--ed-ink);
+  font-weight: 650;
+}
+
+.cd-auth-tabs .cd-rm-tab-ind {
+  bottom: -1px;
+}
+
+body.cd-console-v7 .cd-auth_panel h2 {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin-bottom: 6px;
+}
+
+body.cd-console-v7 .cd-auth_panel > p.volt-muted {
+  margin: 0 0 20px;
+  font-size: 14px;
+  color: var(--ed-ink-2);
+}
+
+body.cd-console-v7 .cd-auth_panel .volt-field {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+body.cd-console-v7 .cd-auth_panel label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ed-ink-2);
+}
+
+body.cd-console-v7 .cd-auth_panel .volt-input {
+  width: 100%;
+  height: 42px;
+  border-radius: var(--ed-r);
+  border: 1px solid var(--ed-line-strong);
+  background: var(--ed-field);
+}
+
+body.cd-console-v7 .cd-pass-row,
+body.cd-console-v7 .cd-pass-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+body.cd-console-v7 .cd-pass-row .volt-input,
+body.cd-console-v7 .cd-pass-wrap .volt-input {
+  padding-inline-end: 64px;
+}
+
+body.cd-console-v7 .cd-eye,
+body.cd-console-v7 .cd-pass-eye {
+  position: absolute;
+  inset-inline-end: 6px;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ed-ink-3);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+/* Dual Captcha Switcher (Mainland Puzzle / Cloudflare Turnstile) */
+body.cd-console-v7 .cd-captcha-block {
+  margin: 14px 0 18px;
+  display: grid;
+  gap: 8px;
+}
+
+body.cd-console-v7 .cd-captcha-kind {
+  display: inline-flex;
+  gap: 4px;
+  padding: 2px;
+  border: 1px solid var(--ed-line);
+  border-radius: var(--ed-r);
+  background: var(--ed-rail);
+  width: fit-content;
+}
+
+body.cd-console-v7 .cd-captcha-kind_btn {
+  min-height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ed-ink-3);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+body.cd-console-v7 .cd-captcha-kind_btn[aria-pressed="true"] {
+  background: var(--ed-elev);
+  color: var(--ed-ink);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--ed-line-strong);
+}
+
+body.cd-console-v7 .cd-auth_panel .volt-actions .volt-btn[type="submit"] {
+  width: 100%;
+  min-height: 42px;
+  font-size: 14.5px;
+  font-weight: 650;
+  border-radius: var(--ed-r);
+}
+
+body.cd-console-v7 .cd-auth_links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 14px;
+}
+
+body.cd-console-v7 .cd-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--ed-accent);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+/* Password strength flat segments */
+body.cd-console-v7 .cd-pass-strength_bars span {
+  height: 3px;
+  border-radius: 999px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  body.cd-console-v7 .cd-auth_panel.is-active {
+    animation: cdAuthIn 220ms var(--ed-ease) backwards;
+  }
+}
+
+@keyframes cdAuthIn {
+  from { opacity: 0; translate: 0 8px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.cd-console-v7 .cd-auth_panel.is-active {
+    animation: cdAuthFade 140ms ease-out backwards;
+  }
+}
+
+@keyframes cdAuthFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (max-width: 860px) {
+  body.cd-console-v7 .cd-v7-guestbar {
+    padding: 0 16px;
+  }
+  body.cd-console-v7 .cd-console_navlinks {
+    display: none;
+  }
+  body.cd-console-v7 .cd-auth_layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  body.cd-console-v7 .cd-auth_promo {
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--ed-line);
+    padding: 24px 20px;
+  }
+  body.cd-console-v7 .cd-auth_promo_title {
+    font-size: 24px;
+    max-width: none;
+  }
+  body.cd-console-v7 .cd-auth_stage {
+    padding: 28px 20px 44px;
+    align-items: flex-start;
+  }
+}

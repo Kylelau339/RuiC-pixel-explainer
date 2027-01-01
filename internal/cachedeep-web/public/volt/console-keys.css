@@ -11,7 +11,7 @@
   --k-active: rgb(242 242 239 / 0.12);
   --k-field: rgb(255 255 255 / 0.06);
   --k-danger-ink: #1a0707;
-  --k-r: 8px;
+  --k-r: 6px;
   color: var(--ink);
 }
 

@@ -105,6 +105,18 @@ const COPY = {
     recentEmpty: "尚未有 API 呼叫紀錄。前往「快速開始」即可 30 秒完成第一筆測試。",
     tokensUnit: "{n} tok",
     freeShort: "命中永久 $0",
+    modelShareTitle: "模型佔比",
+    missRatioLbl: "未命中輸入",
+    freeRatioLbl: "快取命中免費 $0",
+    chartTrendTitle: "每日用量趨勢",
+    chartTrendCostTitle: "每日費用趨勢",
+    modeUsage: "用量",
+    modeCostShort: "費用",
+    tokensWord: "tokens",
+    hitsShort: "命中",
+    callsShort: "次",
+    heroProofLine: "命中輸入永久不計費，已為您直接省下 {v}",
+    cmpInline: "官方 {o} vs 實付 {b}",
   },
   "zh-Hans": {
     title: "数据看板",
@@ -196,6 +208,18 @@ const COPY = {
     recentEmpty: "尚未有 API 调用记录。前往「快速开始」即可 30 秒完成第一笔测试。",
     tokensUnit: "{n} tok",
     freeShort: "命中永久 $0",
+    modelShareTitle: "模型占比",
+    missRatioLbl: "未命中输入",
+    freeRatioLbl: "缓存命中免费 $0",
+    chartTrendTitle: "每日用量趋势",
+    chartTrendCostTitle: "每日费用趋势",
+    modeUsage: "用量",
+    modeCostShort: "费用",
+    tokensWord: "tokens",
+    hitsShort: "命中",
+    callsShort: "次",
+    heroProofLine: "命中输入永久不计费，已为您直接省下 {v}",
+    cmpInline: "官方 {o} vs 实付 {b}",
   },
   en: {
     title: "Usage",
@@ -287,6 +311,18 @@ const COPY = {
     recentEmpty: "No API calls yet. Open Quick Start to run your first test in 30 seconds.",
     tokensUnit: "{n} tok",
     freeShort: "Free hits $0",
+    modelShareTitle: "By model",
+    missRatioLbl: "Miss input",
+    freeRatioLbl: "Free cache hit $0",
+    chartTrendTitle: "Daily usage trend",
+    chartTrendCostTitle: "Daily cost trend",
+    modeUsage: "Tokens",
+    modeCostShort: "Cost",
+    tokensWord: "tokens",
+    hitsShort: "hit",
+    callsShort: "calls",
+    heroProofLine: "Cache-hit input is permanently $0 — avoided {v}",
+    cmpInline: "Official {o} vs billed {b}",
   },
 };
 
@@ -645,7 +681,7 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
     token_id: "all",
     cache: "all",
     tab: "day",
-    chartMode: "cost",
+    chartMode: "hit",
     unit: "deep",
     page: 1,
     pageSize: 50,
@@ -859,47 +895,110 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
     return bar;
   };
 
-  const buildHeroStrip = (summary) => {
+  const buildHeroV2 = (summary) => {
     const cmp = deriveComparison(summary);
     const t = summary?.totals || {};
+    const missTok = Math.max(0, Number(t.miss_tokens || 0));
+    const hitTok = Math.max(0, Number(cmp.hitTokens || 0));
+    const inSum = missTok + hitTok;
+    const hitPct = inSum > 0 ? Math.round((hitTok / inSum) * 100) : 0;
+    const missPct = inSum > 0 ? 100 - hitPct : 0;
     const callSubParts = [tr("windowSub", { p: fmtInt(t.peak_requests), o: fmtInt(t.off_peak_requests) })];
     if (Number(t.pass_waived_requests || 0) > 0) {
       callSubParts.push(tr("passSub", { n: fmtInt(t.pass_waived_requests), d: Number(t.pass_waived_deep || 0).toFixed(2) }));
     }
 
-    return el("div", { class: "cd-usg-hero" }, [
-      el("div", { class: "cd-usg-metric cd-usg-metric--free" }, [
-        el("span", { class: "cd-usg-metric__label" }, [el("i", { class: "cd-usg-dot", "aria-hidden": "true" }), tr("freeSpotlight")]),
-        el("div", { class: "cd-usg-metric__valrow" }, [
-          el("strong", { class: "cd-usg-metric__val", text: tr("tokensUnit", { n: fmtTokCompact(cmp.hitTokens) }) }),
-          el("span", { class: "cd-usg-metric__tag", text: tr("freeHitRate", { r: cmp.hitRatePct.toFixed(1) }) }),
-        ]),
-        el("span", { class: "cd-usg-metric__sub" }, [
-          el("strong", { text: tr("freeSavedSub", { v: fmtUnit(cmp.cacheAvoidedUsd, state.unit) }) }),
-        ]),
+    const ratioBar = el("div", { class: "cd-usg-v2-ratio" }, [
+      el("div", { class: "cd-usg-v2-ratio__meta" }, [
+        el("span", { class: "is-miss", text: `${missPct}%` }),
+        el("span", { class: "is-hit", text: `${hitPct}%` }),
       ]),
-      el("div", { class: "cd-usg-metric" }, [
-        el("span", { class: "cd-usg-metric__label", text: tr("savedVsOfficial") }),
-        el("div", { class: "cd-usg-metric__valrow" }, [
-          el("strong", { class: "cd-usg-metric__val", text: fmtUnit(cmp.savedOffUsd, state.unit) }),
-          cmp.savedOffPct > 0 ? el("span", { class: "cd-usg-metric__tag", text: `-${cmp.savedOffPct}%` }) : null,
-        ]),
-        el("span", {
-          class: "cd-usg-metric__sub",
-          text: cmp.offUsd > 0 ? tr("officialRatio", { b: fmtUnit(cmp.dsBilledUsd, state.unit), o: fmtUnit(cmp.offUsd, state.unit) }) : "—",
-        }),
+      el("div", { class: "cd-usg-v2-ratio__track", role: "img", "aria-label": `${tr("missRatioLbl")} ${missPct}%, ${tr("freeRatioLbl")} ${hitPct}%` }, [
+        el("i", { class: "is-miss", style: `width:${missPct}%` }),
+        el("i", { class: "is-hit", style: `width:${hitPct}%` }),
       ]),
-      el("div", { class: "cd-usg-metric" }, [
-        el("span", { class: "cd-usg-metric__label", text: tr("billedTotal") }),
-        el("strong", { class: "cd-usg-metric__val", text: fmtUnit(cmp.totalBilledUsd, state.unit) }),
-        el("span", { class: "cd-usg-metric__sub", text: tr("billedSub") }),
-      ]),
-      el("div", { class: "cd-usg-metric" }, [
-        el("span", { class: "cd-usg-metric__label", text: tr("calls") }),
-        el("strong", { class: "cd-usg-metric__val", text: fmtInt(t.requests) }),
-        el("span", { class: "cd-usg-metric__sub", text: callSubParts.join(" · ") }),
+      el("div", { class: "cd-usg-v2-ratio__lbls" }, [
+        el("span", { text: tr("missRatioLbl") }),
+        el("span", { text: tr("freeRatioLbl") }),
       ]),
     ]);
+
+    const leftSpot = el("div", { class: "cd-usg-v2-spot" }, [
+      el("span", { class: "cd-usg-metric__label" }, [el("i", { class: "cd-usg-dot", "aria-hidden": "true" }), tr("freeSpotlight")]),
+      el("div", { class: "cd-usg-v2-spot__valrow" }, [
+        el("strong", { class: "cd-usg-v2-spot__val", text: fmtInt(hitTok) }),
+        el("span", { class: "cd-usg-v2-spot__unit", text: tr("tokensWord") }),
+        el("span", { class: "cd-usg-metric__tag", text: tr("freeHitRate", { r: cmp.hitRatePct.toFixed(1) }) }),
+      ]),
+      el("p", { class: "cd-usg-v2-spot__sub", text: tr("heroProofLine", { v: fmtUnit(cmp.cacheAvoidedUsd, state.unit) }) }),
+      ratioBar,
+    ]);
+
+    const rightStack = el("div", { class: "cd-usg-v2-stack" }, [
+      el("div", { class: "cd-usg-v2-row" }, [
+        el("span", { class: "cd-usg-metric__label", text: tr("savedVsOfficial") }),
+        el("div", { class: "cd-usg-v2-row__r" }, [
+          el("div", { class: "cd-usg-v2-row__val" }, [
+            el("strong", { text: fmtUnit(cmp.savedOffUsd, state.unit) }),
+            cmp.savedOffPct > 0 ? el("span", { class: "cd-usg-metric__tag", text: `-${cmp.savedOffPct}%` }) : null,
+          ]),
+          el("span", { class: "cd-usg-v2-row__sub", text: cmp.offUsd > 0 ? tr("cmpInline", { o: fmtUnit(cmp.offUsd, state.unit), b: fmtUnit(cmp.dsBilledUsd, state.unit) }) : "—" }),
+        ]),
+      ]),
+      el("div", { class: "cd-usg-v2-row" }, [
+        el("span", { class: "cd-usg-metric__label", text: tr("billedTotal") }),
+        el("div", { class: "cd-usg-v2-row__r" }, [
+          el("strong", { class: "cd-usg-v2-row__num", text: fmtUnit(cmp.totalBilledUsd, state.unit) }),
+          el("span", { class: "cd-usg-v2-row__sub", text: tr("billedSub") }),
+        ]),
+      ]),
+      el("div", { class: "cd-usg-v2-row" }, [
+        el("span", { class: "cd-usg-metric__label", text: tr("calls") }),
+        el("div", { class: "cd-usg-v2-row__r" }, [
+          el("strong", { class: "cd-usg-v2-row__num", text: fmtInt(t.requests) }),
+          el("span", { class: "cd-usg-v2-row__sub", text: callSubParts.join(" · ") }),
+        ]),
+      ]),
+    ]);
+
+    return el("section", { class: "cd-usg-v2-hero" }, [leftSpot, rightStack]);
+  };
+
+  const buildModelShareV2 = (byModel) => {
+    const rows = Array.isArray(byModel) ? byModel : [];
+    const wrap = el("aside", { class: "cd-usg-v2-models" }, [
+      el("h3", { class: "cd-usg-chart__title", text: tr("modelShareTitle") }),
+    ]);
+    if (!rows.length) {
+      wrap.appendChild(el("p", { class: "cd-usg-v2-row__sub", text: tr("empty") }));
+      return wrap;
+    }
+    const list = el("div", { class: "cd-usg-v2-models__list" });
+    for (const m of rows) {
+      const mMiss = Math.max(0, Number(m.miss_tokens || 0));
+      const mHit = Math.max(0, Number(m.hit_tokens || 0));
+      const mSum = mMiss + mHit;
+      const mHitPct = mSum > 0 ? Math.round((mHit / mSum) * 100) : 0;
+      const mMissPct = mSum > 0 ? 100 - mHitPct : 0;
+      const hitRateStr = mSum > 0 ? ((mHit / mSum) * 100).toFixed(1) : "0.0";
+      list.appendChild(
+        el("div", { class: "cd-usg-v2-model" }, [
+          el("div", { class: "cd-usg-v2-model__top" }, [
+            el("div", {}, [
+              el("strong", { class: "cd-mono-num", text: String(m.model || "—") }),
+              el("span", { class: "cd-usg-v2-row__sub", text: `${fmtInt(m.requests)} ${tr("callsShort")} · ${hitRateStr}% ${tr("hitsShort")}` }),
+            ]),
+            el("span", { class: "cd-usg-v2-model__cost cd-mono-num", text: fmtUnit(m.billed_usd, state.unit) }),
+          ]),
+          el("div", { class: "cd-usg-v2-ratio__track cd-usg-v2-ratio__track--sm" }, [
+            el("i", { class: "is-hit", style: `width:${mHitPct}%` }),
+            el("i", { class: "is-miss", style: `width:${mMissPct}%` }),
+          ]),
+        ])
+      );
+    }
+    wrap.appendChild(list);
+    return wrap;
   };
 
   const buildDailyChart = (byDay) => {
@@ -909,10 +1008,9 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
     const isCost = state.chartMode === "cost";
     const rawMax = isCost
       ? Math.max(...days.map((d) => Number(d.miss_usd || 0) + Number(d.out_usd || 0)), 1e-6)
-      : Math.max(...days.map((d) => Math.max(Number(d.miss_tokens || 0), Number(d.hit_tokens || 0))), 100);
+      : Math.max(...days.map((d) => Number(d.miss_tokens || 0) + Number(d.hit_tokens || 0)), 100);
     // Add 12% visual headroom so peak bars never clip the top gridline.
     const maxVal = rawMax * 1.12;
-
     const fmtTick = (v) => (isCost ? fmtAxisUnit(v, state.unit) : fmtTokCompact(v));
 
     const cols = el("div", { class: "cd-usg-cols", style: `--usg-days:${days.length}` });
@@ -934,16 +1032,17 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
           blur: hideTip,
         },
       });
+      // Upward-only stacked bars rising cleanly from baseline 0 (no below-zero confusion).
       if (isCost) {
         const miss = Math.max(0, Number(d.miss_usd || 0));
         const out = Math.max(0, Number(d.out_usd || 0));
         const total = miss + out;
         if (total > 0) {
-          const stackH = Math.max(2, (total / maxVal) * 100);
+          const stackH = Math.max(3, (total / maxVal) * 100);
           col.appendChild(
-            el("div", { class: "cd-usg-stack", style: `height:${stackH}%` }, [
-              el("div", { class: "cd-usg-stack__miss", style: `height:${(miss / total) * 100}%` }),
+            el("div", { class: "cd-usg-stack cd-usg-stack--up", style: `height:${stackH}%` }, [
               el("div", { class: "cd-usg-stack__out", style: `height:${(out / total) * 100}%` }),
+              el("div", { class: "cd-usg-stack__miss", style: `height:${(miss / total) * 100}%` }),
             ])
           );
         }
@@ -953,12 +1052,16 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
       } else {
         const missTok = Math.max(0, Number(d.miss_tokens || 0));
         const hitTok = Math.max(0, Number(d.hit_tokens || 0));
-        col.appendChild(
-          el("div", { class: "cd-usg-pair" }, [
-            el("div", { class: "cd-usg-pair__bar cd-usg-pair__bar--miss", style: `height:${missTok > 0 ? Math.max(2, (missTok / maxVal) * 100) : 0}%` }),
-            el("div", { class: "cd-usg-pair__bar cd-usg-pair__bar--hit", style: `height:${hitTok > 0 ? Math.max(2, (hitTok / maxVal) * 100) : 0}%` }),
-          ])
-        );
+        const total = missTok + hitTok;
+        if (total > 0) {
+          const stackH = Math.max(3, (total / maxVal) * 100);
+          col.appendChild(
+            el("div", { class: "cd-usg-stack cd-usg-stack--up", style: `height:${stackH}%` }, [
+              hitTok > 0 ? el("div", { class: "cd-usg-stack__hit", style: `height:${(hitTok / total) * 100}%` }) : null,
+              missTok > 0 ? el("div", { class: "cd-usg-stack__miss", style: `height:${(missTok / total) * 100}%` }) : null,
+            ])
+          );
+        }
       }
       cols.appendChild(col);
       xlabels.appendChild(el("span", { text: idx % showStep === 0 || idx === days.length - 1 ? String(d.day || "").slice(5) : "" }));
@@ -967,37 +1070,26 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
     const modeSeg = el("div", { class: "cd-usg-seg cd-usg-seg--sm", role: "group" }, [
       el("button", {
         type: "button",
-        class: isCost ? "is-on" : "",
-        text: tr("modeCost"),
-        on: { click: () => { if (!isCost) { state.chartMode = "cost"; hideTip(); paint(); } } },
+        class: !isCost ? "is-on" : "",
+        text: tr("modeUsage"),
+        on: { click: () => { if (isCost) { state.chartMode = "hit"; hideTip(); paint(); } } },
       }),
       el("button", {
         type: "button",
-        class: !isCost ? "is-on" : "",
-        text: tr("modeHit"),
-        on: { click: () => { if (isCost) { state.chartMode = "hit"; hideTip(); paint(); } } },
+        class: isCost ? "is-on" : "",
+        text: tr("modeCostShort"),
+        on: { click: () => { if (!isCost) { state.chartMode = "cost"; hideTip(); paint(); } } },
       }),
     ]);
-
-    const legend = isCost
-      ? el("div", { class: "cd-usg-legend" }, [
-          el("span", {}, [el("i", { class: "is-miss" }), tr("miss")]),
-          el("span", {}, [el("i", { class: "is-out" }), tr("out")]),
-          el("span", {}, [el("i", { class: "is-hit", style: "border-radius:999px;width:7px;height:7px" }), tr("hasHitDot")]),
-        ])
-      : el("div", { class: "cd-usg-legend" }, [
-          el("span", {}, [el("i", { class: "is-hit" }), tr("hitFree")]),
-          el("span", {}, [el("i", { class: "is-tok-miss" }), tr("missTok")]),
-        ]);
 
     const chartKey = `${state.range}|${state.model}|${state.token_id}|${state.chartMode}|${state.unit}`;
     const shouldAnimateChart = chartKey !== lastChartKey;
     lastChartKey = chartKey;
 
-    const chartSec = el("section", { class: `cd-usg-chart${shouldAnimateChart ? " is-chart-enter" : ""}` }, [
+    const chartSec = el("section", { class: `cd-usg-chart cd-usg-chart--v2${shouldAnimateChart ? " is-chart-enter" : ""}` }, [
       el("div", { class: "cd-usg-chart__head" }, [
-        el("h3", { class: "cd-usg-chart__title", text: isCost ? tr("chartCostTitle") : tr("chartHitTitle") }),
-        el("div", { class: "cd-usg-chart__controls" }, [legend, modeSeg]),
+        el("h3", { class: "cd-usg-chart__title", text: isCost ? tr("chartTrendCostTitle") : tr("chartTrendTitle") }),
+        el("div", { class: "cd-usg-chart__controls" }, [modeSeg]),
       ]),
       el("div", { class: "cd-usg-plotwrap" }, [
         el("div", { class: "cd-usg-yaxis" }, [
@@ -1199,10 +1291,7 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
     }
 
     if (state.summary) {
-      const cmp = deriveComparison(state.summary);
-      root.appendChild(buildHeroStrip(state.summary));
-      const cmpNode = buildComparisonNode(cmp, state.unit, { showNote: true });
-      if (cmpNode) root.appendChild(cmpNode);
+      root.appendChild(buildHeroV2(state.summary));
       if (state.summary?.source === "api_fallback") {
         root.appendChild(el("p", { class: "cd-usg-cmp__foot", text: tr("fallbackHint") }));
       }
@@ -1210,7 +1299,8 @@ export function mountUsageWorkbench(container, { apiBase = "/api/pay/usage" } = 
 
     if (state.tab === "day") {
       const chart = buildDailyChart(state.summary?.by_day);
-      if (chart) root.appendChild(chart);
+      const modelPanel = buildModelShareV2(state.summary?.by_model);
+      root.appendChild(el("div", { class: "cd-usg-v2-vizsplit" }, [chart || el("div", { class: "cd-usg-empty", text: tr("empty") }), modelPanel]));
     }
 
     const tabs = el("div", { class: "cd-usg-tabs-v2 has-ind", role: "tablist" });

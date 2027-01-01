@@ -3,12 +3,13 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
-import { annotateEcoLogs, routeAuthFp } from "../src/log-eco.js";
+import { annotateEcoLogs, routeAuthFp, routeAuthFps } from "../src/log-eco.js";
 import { faceOf } from "../src/usage.js";
 import { fixture } from "./fixture.js";
 
 const KEY = "abcdefghijklmnopqrstuvwxyz";
 const fp = routeAuthFp(KEY);
+const probeFp = createHash("sha256").update(`Bearer ${KEY}`).digest("hex").slice(0, 12);
 
 describe("admin request log eco labels", () => {
   let f, c;
@@ -37,14 +38,17 @@ describe("admin request log eco labels", () => {
     return f.db.prepare("SELECT id FROM logs ORDER BY id DESC LIMIT 1").get().id;
   };
 
-  const writeRoute = (at, upstream, routeAt = at - 4) => {
+  const writeRoute = (at, upstream, routeAt = at - 4, authFp = fp, extra = {}) => {
     const file = path.join(f.root, "data/route-mix", `routes-${new Date(routeAt * 1000).toISOString().slice(0, 10)}.jsonl`);
-    const row = { ts: new Date(routeAt * 1000).toISOString(), pool: upstream.endsWith("-eco") ? "text_simple" : "text_full", reason: "test", client_model: "deepseek-v4.1-flash", upstream_model: upstream, eco_rewrite: upstream.endsWith("-eco"), status: 200, auth_fp: fp };
+    const row = { ts: new Date(routeAt * 1000).toISOString(), pool: extra.pool || (upstream.endsWith("-eco") ? "text_simple" : "text_full"), reason: extra.reason || "test", client_model: extra.client_model || "deepseek-v4.1-flash", upstream_model: upstream, eco_rewrite: upstream.endsWith("-eco"), status: 200, auth_fp: authFp };
     fs.appendFileSync(file, `${JSON.stringify(row)}\n`);
   };
 
   test("fingerprint matches the routing proxy Authorization hash", () => {
     assert.equal(fp, createHash("sha256").update(`Bearer sk-${KEY}`).digest("hex").slice(0, 12));
+    assert.deepEqual(routeAuthFps(KEY).sort(), [fp, probeFp].sort());
+    assert.equal(probeFp, createHash("sha256").update(`Bearer ${KEY}`).digest("hex").slice(0, 12));
+    assert.notEqual(fp, probeFp);
   });
 
   test("labels a uniquely joined eco row and keeps Deep as the customer charge", async () => {
@@ -203,6 +207,33 @@ describe("admin request log eco labels", () => {
     assert.deepEqual(stamped, []);
     const html = fs.readFileSync(path.join(root, "../index.html"), "utf8");
     assert.match(html, /app\.js\?v=eco-log-02/);
+  });
+
+  test("joins a status-probe route whose Authorization omitted the sk- prefix", async () => {
+    const at = f.now - 280;
+    const id = insert(at, { prompt: 36, completion: 14, quota: 3, use: 2 });
+    writeRoute(at, "deepseek-v4.1-flash-eco", at, probeFp);
+    writeRoute(at, "kimi-k3.2-flash", at + 1, probeFp, { pool: "kimi", client_model: "kimi-k3.2-flash", reason: "public_kimi" });
+    f.app.ledger.invalidate();
+    const row = (await c("GET", `/logs?range=24h&type=2`)).json.items.find((x) => x.id === id);
+    assert.equal(row.ecoUse, "eco");
+    assert.equal(row.route, "eco");
+    assert.equal(row.deep, 3 / 50000);
+    assert.equal(row.upstreamModel, "");
+    assert.ok(row.planCreditSaved > 0);
+    assert.equal(JSON.stringify(row).includes("deepseek-v4.1-flash-eco"), false);
+  });
+
+  test("leaves a status-probe row unknown when both key presentations match in the window", async () => {
+    const at = f.now - 320;
+    const id = insert(at, { prompt: 37, completion: 12, quota: 3, use: 2 });
+    writeRoute(at, "deepseek-v4.1-flash-eco", at, probeFp);
+    writeRoute(at, "deepseek-v4.1-flash", at, fp);
+    f.app.ledger.invalidate();
+    const row = (await c("GET", `/logs?range=24h&type=2`)).json.items.find((x) => x.id === id);
+    assert.equal(row.ecoUse, "unknown");
+    assert.equal(row.route, "unknown");
+    assert.equal(row.planCreditSaved, null);
   });
 
   test("csv export names eco use and plan credit without the eco model id", async () => {

@@ -8,12 +8,42 @@ import { faceOf } from "./usage.js";
 const SLACK_SEC = 2;
 const DEEPSEEK_POOLS = new Set(["text_simple", "text_full", "vision"]);
 
+function bearerFp(presented) {
+  return createHash("sha256").update(`Bearer ${presented}`).digest("hex").slice(0, 12);
+}
+
 /** Same fingerprint the routing proxy writes: SHA-256 of the Authorization header, first 12 hex chars. */
 export function routeAuthFp(key) {
   const raw = String(key || "");
   if (!raw) return "";
   const presented = raw.startsWith("sk-") ? raw : `sk-${raw}`;
-  return createHash("sha256").update(`Bearer ${presented}`).digest("hex").slice(0, 12);
+  return bearerFp(presented);
+}
+
+/**
+ * Fingerprints a stored token may have produced. Customer calls usually send
+ * `Bearer sk-…`. The status probe sends the stored key with no `sk-` prefix.
+ * The routing proxy hashes the header as received, so the join accepts both.
+ */
+export function routeAuthFps(key) {
+  const raw = String(key || "");
+  if (!raw) return [];
+  const bare = raw.startsWith("sk-") ? raw.slice(3) : raw;
+  const prefixed = raw.startsWith("sk-") ? raw : `sk-${raw}`;
+  return [...new Set([bearerFp(prefixed), bearerFp(bare)])];
+}
+
+function routeIndexesFor(byFp, fps) {
+  const seen = new Set();
+  const out = [];
+  for (const fp of fps) {
+    for (const i of byFp.get(fp) || []) {
+      if (seen.has(i)) continue;
+      seen.add(i);
+      out.push(i);
+    }
+  }
+  return out;
 }
 
 export function isDeepSeekLog(row) {
@@ -83,7 +113,7 @@ function forcedJoins(consumes, routes) {
     const remaining = [];
     for (const c of consumes) {
       if (assigned.has(c.id)) continue;
-      const left = (byFp.get(c.fp) || []).filter((i) => !used.has(i) && routes[i].t >= c.t0 && routes[i].t <= c.t1);
+      const left = routeIndexesFor(byFp, c.fps || (c.fp ? [c.fp] : [])).filter((i) => !used.has(i) && routes[i].t >= c.t0 && routes[i].t <= c.t1);
       remaining.push([c, left]);
       for (const i of left) {
         const ids = claim.get(i) || [];
@@ -170,11 +200,11 @@ export function annotateEcoLogs(items, { ledger, store, routeMixDir, start, end 
   // unmarked neighbor cannot inherit it.
   const candidates = [];
   for (const l of universe) {
-    const fp = routeAuthFp(keys.get(l.token_id));
-    if (!fp) continue;
+    const fps = routeAuthFps(keys.get(l.token_id));
+    if (!fps.length) continue;
     const created = Number(l.created_at) || 0;
     const useTime = Number(l.use_time) || 0;
-    candidates.push({ id: l.id, fp, t0: created - useTime - SLACK_SEC, t1: created + SLACK_SEC });
+    candidates.push({ id: l.id, fps, t0: created - useTime - SLACK_SEC, t1: created + SLACK_SEC });
   }
   const joins = forcedJoins(candidates, routes);
   const pool = poolOf(store);

@@ -1869,6 +1869,44 @@ body.is-authed #consoleHero { display: none; }
   corner-shape: squircle;
 }
 
+/* First-call guide after register */
+.cd-first-use {
+  border: 1px solid var(--accent-border);
+  background: var(--bg-elev);
+  padding: 22px 24px;
+  margin-bottom: 24px;
+  border-radius: var(--c-r-lg);
+  corner-shape: squircle;
+  min-width: 0;
+  max-width: 100%;
+}
+.cd-first-use h3 { font-size: 20px; font-weight: 650; margin: 4px 0 8px; }
+.cd-first-use_lead { margin: 0 0 16px; color: var(--ink-2); line-height: 1.55; }
+.cd-first-use_steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+.cd-first-use_steps li { display: grid; gap: 8px; min-width: 0; }
+.cd-first-use_steps strong { font-size: 16px; }
+.cd-first-use_steps p,
+.cd-first-use_lead { margin: 0; color: var(--ink-2); line-height: 1.55; overflow-wrap: anywhere; }
+.cd-first-use .cd-copy-line,
+.cd-first-use .cd-copy-block { min-width: 0; max-width: 100%; }
+.cd-first-use .cd-copy-line code { overflow-wrap: anywhere; word-break: break-all; }
+.cd-first-use .cd-copy-block { overflow-x: hidden; }
+.cd-first-use .cd-snippet {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  padding-right: 0;
+  padding-top: 36px;
+}
+.cd-first-use .cd-c-btn { justify-self: start; }
+
 /* Quickstart */
 .cd-onb-steps {
   display: grid;
@@ -3131,6 +3169,9 @@ section.cd-panel { margin-bottom: 8px; }
   .cd-auth_layout { grid-template-columns: 1fr; }
   .cd-auth_promo { border-right: 0; border-bottom: 1px solid var(--line); padding: 22px; }
   .cd-auth_stage { padding: 22px; }
+  .cd-first-use { padding: 16px; }
+  .cd-first-use h3 { font-size: 18px; }
+  .cd-first-use .cd-c-btn { width: 100%; justify-self: stretch; }
   .cd-onb-steps,
   .cd-matrix-grid,
   .cd-pay-rails,

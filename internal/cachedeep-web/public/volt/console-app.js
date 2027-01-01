@@ -128,7 +128,7 @@ import {
   publicFacingModelName,
 } from "./console-api.js?v=keys-v2-01";
 import { formatDeep, usdToDeep, deepToUsd } from "./currency.js?v=deep-01";
-import { t, getLang, onLangChange } from "./i18n.js?v=v7-23";
+import { t, getLang, onLangChange } from "./i18n.js?v=v7-24";
 import { stripeChargeHkd, stripeChargeCny, STRIPE_FEE_DEFAULTS } from "./finance-constants.js?v=v7-11";
 
 const LIVE_REFRESH_MS = 8000;
@@ -1861,7 +1861,32 @@ function activeQuickKey(user) {
   return full?.token || keys[0]?.token || "sk-YOUR_KEY";
 }
 
+function renderFirstUse(user) {
+  const welcomeEl = document.getElementById("firstUseWelcome");
+  if (welcomeEl) welcomeEl.textContent = String(welcomeDeep);
+  const lead = document.getElementById("firstUseLead");
+  if (lead) {
+    lead.textContent = t("console.firstUse.lead", { welcome: welcomeDeep });
+  }
+  const sample = activeQuickKey(user);
+  const revealed = Boolean(lastRevealedQuickKey && !lastRevealedQuickKey.includes("*"));
+  const keyOut = document.getElementById("firstUseKey");
+  if (keyOut) keyOut.textContent = revealed ? lastRevealedQuickKey : sample.includes("*") ? maskKey(sample) : sample;
+  const curl = document.getElementById("firstUseCurl");
+  if (curl) {
+    const bearer = revealed ? lastRevealedQuickKey : "sk-YOUR_KEY";
+    curl.textContent = `curl ${BASE_URL}/chat/completions \\
+  -H "Authorization: Bearer ${bearer}" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model":"deepseek-v4.1-flash","messages":[{"role":"user","content":"Hello"}]}'`;
+  }
+  const hasKey = (user?.keys || []).some((k) => k.status === "active") || revealed;
+  const dashBtn = document.getElementById("firstUseOpenDash");
+  if (dashBtn) dashBtn.hidden = !hasKey;
+}
+
 function renderQuick(user) {
+  renderFirstUse(user);
   const sample = activeQuickKey(user);
   const fullOrPlaceholder = sample.includes("*") ? "sk-YOUR_KEY" : sample;
   const snip = document.getElementById("quickSnippet");
@@ -3887,6 +3912,10 @@ document.addEventListener("cd:site-config", (ev) => {
   const n = Number(ev.detail?.welcome_deep);
   if (n > 0) welcomeDeep = n;
   paintWelcomeNote();
+  const lead = document.getElementById("firstUseLead");
+  if (lead) lead.textContent = t("console.firstUse.lead", { welcome: welcomeDeep });
+  const welcomeEl = document.getElementById("firstUseWelcome");
+  if (welcomeEl) welcomeEl.textContent = String(welcomeDeep);
 });
 
 function renderCredits(user, { hydrate = true } = {}) {
@@ -4595,7 +4624,7 @@ function bind() {
         /* ignore */
       }
       render();
-      setTab("credits");
+      setTab("quick");
       flash(t("rt.flash.register.ok", { welcome: welcomeDeep }));
     } catch (err) {
       // Keep pending for retries — never clear on wrong OTP / network.
@@ -4694,6 +4723,8 @@ function bind() {
       document.getElementById("quickCreateKeyDsh"),
       document.getElementById("quickCreateKeyOpencode"),
       document.getElementById("quickCreateKeyWorkbuddy"),
+      document.getElementById("quickCreateKeyMain"),
+      document.getElementById("firstUseCreateKey"),
     ].filter(Boolean);
     quickKeyInFlight = true;
     quickBtns.forEach((b) => {
@@ -4748,6 +4779,12 @@ function bind() {
   });
   document.getElementById("quickCreateKeyMain")?.addEventListener("click", () => {
     createQuickstartKey();
+  });
+  document.getElementById("firstUseCreateKey")?.addEventListener("click", () => {
+    createQuickstartKey();
+  });
+  document.getElementById("firstUseOpenDash")?.addEventListener("click", () => {
+    setTab("dash");
   });
   document.querySelectorAll("[data-quick-model-opt]").forEach((btn) => {
     btn.addEventListener("click", () => {

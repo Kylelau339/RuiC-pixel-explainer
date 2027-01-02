@@ -215,6 +215,13 @@ body.cd-console-v7 .cd-v7-rail button[data-console-tab].is-active {
   font-weight: 600;
 }
 
+/* Remove duplicate inner ::before bar; keep single outer .cd-ed-rail-ind slider */
+body.cd-console-v7 .cd-v7-rail button[data-console-tab]::before,
+body.cd-console-v7 .cd-v7-rail button[data-console-tab].is-active::before {
+  content: none !important;
+  display: none !important;
+}
+
 /* Single sliding rail indicator injected by console-app.js */
 .cd-ed-rail-ind {
   position: absolute;

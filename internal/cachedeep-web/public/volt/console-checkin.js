@@ -240,6 +240,7 @@ export function mountCheckinStrip(
     msg: "",
     msgKind: "",
     needCaptcha: false,
+    history: null,
   };
   let countdownTimer = null;
 
@@ -248,6 +249,20 @@ export function mountCheckinStrip(
       clearInterval(countdownTimer);
       countdownTimer = null;
     }
+  };
+
+  const loadHistory = async () => {
+    try {
+      const res = await fetch(`${apiBase}/history?limit=20`, {
+        credentials: "include",
+        headers: { Accept: "application/json" },
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok) {
+        state.history = data.items || [];
+        paint();
+      }
+    } catch { /* ignore */ }
   };
 
   const submitClaim = async (extraPayload = {}) => {
@@ -277,6 +292,7 @@ export function mountCheckinStrip(
         });
         state.msgKind = "ok";
         await fetchCheckinStatus(apiBase).catch(() => {});
+        void loadHistory();
         onClaimed?.(data);
         return;
       }
@@ -424,14 +440,46 @@ export function mountCheckinStrip(
       }
     }
 
-    strip.appendChild(
-      el("div", { class: "cd-ck-history", style: "display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--ed-line,var(--line))" }, [
-        el("span", { class: "cd-subtle", style: "font-size:13px", text: tr("ledgerNote") }),
-        typeof onOpenLedger === "function"
-          ? el("button", { type: "button", class: "cd-c-btn cd-c-btn--ghost cd-c-btn--sm", text: tr("ledgerLink"), on: { click: () => onOpenLedger() } })
-          : null,
-      ])
-    );
+    const histBox = el("div", { class: "cd-ck-history" });
+    const rows = state.history || [];
+    if (!rows.length) {
+      histBox.appendChild(el("div", { class: "cd-empty", text: tr("emptyHist") }));
+    } else {
+      const thead = el("thead", {}, [
+        el("tr", {}, [
+          el("th", { text: tr("colDate") }),
+          el("th", { class: "is-num", text: tr("colStreak") }),
+          el("th", { class: "is-num", text: tr("colReward") }),
+          el("th", { text: tr("colStatus") }),
+        ]),
+      ]);
+      const tbody = el("tbody");
+      for (const r of rows) {
+        tbody.appendChild(
+          el("tr", {}, [
+            el("td", { class: "cd-mono-num", text: r.day_cst }),
+            el("td", { class: "is-num cd-mono-num", text: String(r.streak_day || r.cycle_day || 1) }),
+            el("td", { class: "is-num cd-mono-num", text: `+${Number(r.reward_deep || 0).toFixed(2)} Deep` }),
+            el("td", {}, [
+              el("span", {
+                class: `cd-ck-hist-state ${r.status === "credited" ? "is-ok" : r.status === "pending" ? "is-warn" : "is-down"}`,
+                text: r.status === "credited" ? tr("statusCredited") : r.status === "pending" ? tr("statusPending") : tr("statusFailed"),
+              }),
+            ]),
+          ])
+        );
+      }
+      histBox.appendChild(el("div", { class: "cd-table-wrap" }, [el("table", { class: "cd-c-table", style: "min-width:360px" }, [thead, tbody])]));
+    }
+    if (typeof onOpenLedger === "function") {
+      histBox.appendChild(
+        el("div", { style: "display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px" }, [
+          el("span", { class: "cd-subtle", style: "font-size:12.5px", text: tr("ledgerNote") }),
+          el("button", { type: "button", class: "cd-c-btn cd-c-btn--ghost cd-c-btn--sm", text: tr("ledgerLink"), on: { click: () => onOpenLedger() } }),
+        ])
+      );
+    }
+    strip.appendChild(histBox);
 
     container.replaceChildren(strip);
   };
@@ -456,6 +504,7 @@ export function mountCheckinStrip(
   };
 
   void refresh();
+  void loadHistory();
   return {
     refresh,
     destroy: () => {

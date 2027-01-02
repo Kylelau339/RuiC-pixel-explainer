@@ -121,8 +121,9 @@
 }
 
 .brand img {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: transparent;
+  border-color: var(--line-strong);
+  border-radius: 6px;
 }
 
 .avatar {

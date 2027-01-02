@@ -269,8 +269,9 @@ textarea {
   color: var(--ink);
 }
 .cd-preloader__mark svg {
-  width: 48px;
-  height: 24px;
+  width: auto;
+  height: 30px;
+  display: block;
 }
 .cd-preloader__foot {
   display: flex;
@@ -336,7 +337,7 @@ textarea {
 .cd-brand {
   display: inline-flex;
   align-items: center;
-  gap: 11px;
+  gap: 9px;
   font-family: var(--font-display);
   font-size: 16px;
   font-weight: 600;
@@ -346,9 +347,10 @@ textarea {
   flex-shrink: 0;
 }
 .cd-brand svg {
-  width: 34px;
-  height: 18px;
+  width: auto;
+  height: 22px;
   display: block;
+  flex-shrink: 0;
 }
 .cd-nav__right {
   display: flex;

@@ -342,16 +342,16 @@ function buildLayout({
   <meta property="og:title" content="${escapeHtml(title)}" />
   <meta property="og:description" content="${escapeHtml(description)}" />
   <meta property="og:url" content="${escapeHtml(canonical)}" />
-  <meta property="og:image" content="${escapeHtml(`${origin}/og.jpg?v=cd-b2`)}" />
+  <meta property="og:image" content="${escapeHtml(`${origin}/og.jpg?v=cd-b3`)}" />
   <meta property="og:locale" content="zh_Hant" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${escapeHtml(title)}" />
   <meta name="twitter:description" content="${escapeHtml(description)}" />
-  <meta name="twitter:image" content="${escapeHtml(`${origin}/og.jpg?v=cd-b2`)}" />${ldScript}
-  <link rel="icon" href="/favicon.svg?v=cd-b2" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=cd-b2" />
+  <meta name="twitter:image" content="${escapeHtml(`${origin}/og.jpg?v=cd-b3`)}" />${ldScript}
+  <link rel="icon" href="/favicon.svg?v=cd-b3" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=cd-b3" />
   <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-02" />
-  <link rel="stylesheet" href="/volt/cd-next.css?v=mobile-tap-02" />
+  <link rel="stylesheet" href="/volt/cd-next.css?v=cd-b3" />
   <link rel="stylesheet" href="/volt/community-public.css?v=${escapeHtml(assetVersion)}" />
   <script>
     try {
@@ -366,10 +366,7 @@ function buildLayout({
   <header class="cd-nav">
     <div class="cd-nav__inner">
       <a class="cd-brand" href="/" aria-label="CacheDeep">
-        <svg viewBox="0 0 40 20" fill="none" aria-hidden="true">
-          <path d="M4 16L10 4H19L17 8H12.5L10.5 12H15L13 16H4Z" fill="currentColor" />
-          <path d="M22 4H33L36 10L30 16H19L22 4ZM25.2 8L24.2 12H28.3L31 10L29.5 8H25.2Z" fill="var(--accent)" />
-        </svg>
+        <svg viewBox="0 0 48 36" fill="none" aria-hidden="true"><path d="M39.0 0H32.5L8.8 36H15.3Z" fill="var(--accent)" /><path d="M6.8 3.6L0 15.2L6.5 26.8H21.1L24.6 21.6H9.8L6.1 15.1L9.8 8.9H17.9V15.2L25.5 3.6Z" fill="currentColor" /><path d="M26.9 9.2L23.3 14.4H38.2L41.9 20.8L38.2 27.1H30.1V21.0L22.5 32.4H41.2L47.8 20.8L41.5 9.2Z" fill="currentColor" /></svg>
         <span>CacheDeep</span>
       </a>
       <div class="cd-nav__right">

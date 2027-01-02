@@ -34,7 +34,7 @@
     <!-- v7 Single Unified Stylesheet (replaces legacy console.css / od-console.css / site-announce.css / cd-next.css / console-v6.css) -->
     <link rel="stylesheet" href="/volt/fonts/fonts.css?v=v7-02" />
     <link rel="stylesheet" href="/volt/console-v7.css?v=first-use-01" />
-    <link rel="stylesheet" href="/volt/console-editorial.css?v=ed-03" />
+    <link rel="stylesheet" href="/volt/console-editorial.css?v=ed-04" />
     <link rel="stylesheet" href="/volt/console-community.css?v=cm-09" />
     <link rel="stylesheet" href="/volt/console-motion-shell.css?v=motion-shell-02" />
     <link rel="stylesheet" href="/volt/console-motion-controls.css?v=ctl-motion-01" />
@@ -44,7 +44,7 @@
     <link rel="stylesheet" href="/volt/console-usage.css?v=usg-v3-01" />
     <link rel="stylesheet" href="/volt/console-keys.css?v=keys-ed-01" />
     <link rel="stylesheet" href="/volt/console-billing.css?v=bil-ed-01" />
-    <link rel="stylesheet" href="/volt/console-auth.css?v=auth-ed-02" />
+    <link rel="stylesheet" href="/volt/console-auth.css?v=auth-ed-03" />
     <link rel="stylesheet" href="/volt/console-support.css?v=sup-ed-01" />
     <link rel="stylesheet" href="/volt/console-redesign-motion.css?v=rm-01" />
     <script>
@@ -60,7 +60,7 @@
     <script type="module" src="/volt/overlay.js?v=v7-19"></script>
     <script type="module" src="/volt/inbox-badge.js?v=no-lna-01"></script>
     <script type="module" src="/volt/copy-blocks.js?v=api141-02"></script>
-    <script type="module" src="/volt/console-app.js?v=ed-02"></script>
+    <script type="module" src="/volt/console-app.js?v=ed-03"></script>
     <script type="module" src="/volt/console-motion-controls.js?v=ctl-motion-02"></script>
     <script type="module" src="/volt/console-motion-usage.js?v=mu-04"></script>
   </head>
@@ -108,20 +108,34 @@
 
       <div id="authView" class="cd-auth">
         <div class="cd-auth_layout">
-          <aside class="cd-auth_promo" id="authPromo" aria-live="polite">
-            <div class="cd-auth_promo_mark" aria-hidden="true"></div>
-            <p class="cd-auth_promo_kicker" data-promo-kicker>永久政策</p>
-            <h2 class="cd-auth_promo_title" data-promo-title>快取命中永久 $0</h2>
-            <p class="cd-auth_promo_body" data-promo-body>DeepSeek 離峰為官方高峰價 0.25×、高峰為 0.5×，重複前綴快取命中輸入永久 $0 不計費。註冊免綁卡贈送 3 Deep 實測，餘額永久不過期。</p>
-            <div class="cd-auth_promo_dots" aria-hidden="true">
-              <span data-promo-dot class="is-active"></span>
-              <span data-promo-dot></span>
-              <span data-promo-dot></span>
-              <span data-promo-dot></span>
+          <aside class="cd-auth_promo" id="authPromo" data-ed-static="1">
+            <p class="cd-auth-ed-kicker">OpenAI 相容閘道</p>
+            <h2 class="cd-auth-ed-title">專為編碼與 Agent<br />打造的 API 閘道</h2>
+            <div class="cd-auth-ed-list">
+              <div class="cd-auth-ed-row">
+                <strong>快取命中永久 $0</strong>
+                <span>重複前綴輸入永久不計費，兩款公開模型皆適用</span>
+              </div>
+              <div class="cd-auth-ed-row">
+                <strong>DeepSeek 離峰 0.25×</strong>
+                <span>離峰 $0.075 / 命中 $0 / 輸出 $0.30（每 1M tokens）</span>
+              </div>
+              <div class="cd-auth-ed-row">
+                <strong>註冊贈 3 Deep · 餘額不過期</strong>
+                <span>免綁卡立即實測，支援 deepseek-v4.1-flash 與 kimi-k3.2-flash</span>
+              </div>
+            </div>
+            <div class="cd-auth-ed-ep">
+              <span id="authPromoEp">https://api.cachedeep.com/v1</span>
+              <button type="button" data-copy-btn data-copy-target="authPromoEp" title="複製 Base URL">複製</button>
             </div>
           </aside>
 
           <div class="cd-auth_stage">
+            <div class="cd-auth-ed-tabs" role="tablist" aria-label="登入或註冊">
+              <button type="button" class="cd-auth-ed-tab is-current" data-auth-goto="login">登入</button>
+              <button type="button" class="cd-auth-ed-tab" data-auth-goto="signup">註冊</button>
+            </div>
             <div class="cd-auth_panels">
               <!-- Login -->
               <form id="loginForm" class="cd-auth_panel is-active" data-auth-panel="login" autocomplete="on" method="post">
@@ -447,12 +461,12 @@
                 <div id="overviewInviteMount"></div>
               </section>
 
-              <!-- 2. Zero-Doc Quick Start (#quick) -->
+              <!-- 2. Quick Start (#quick) — 1:1 NB3 numbered 01/02/03 editorial list -->
               <section class="cd-panel" data-console-panel="quick" hidden>
                 <div class="cd-c-panel-head">
                   <div>
-                    <p class="cd-c-kicker" data-i18n="console.kicker.quick">接上 API</p>
                     <h2 data-i18n="console.quick">快速開始</h2>
+                    <p class="cd-subtle" style="margin:6px 0 0;font-size:14.5px">30 秒完成第一次 API 呼叫，快取命中永久 $0</p>
                   </div>
                   <div class="cd-seg" role="group" aria-label="選擇模型">
                     <button type="button" class="is-active" data-quick-model-opt="deepseek-v4.1-flash" aria-pressed="true">deepseek-v4.1-flash</button>
@@ -460,192 +474,131 @@
                   </div>
                 </div>
 
-                <section class="cd-first-use" id="firstUseGuide" aria-labelledby="firstUseTitle">
-                  <p class="cd-c-kicker" data-i18n="console.firstUse.kicker">第一次呼叫</p>
-                  <h3 id="firstUseTitle" data-i18n="console.firstUse.title">用贈送額度完成第一次呼叫</h3>
-                  <p class="cd-first-use_lead" id="firstUseLead">新帳號贈送的 <strong id="firstUseWelcome">3</strong> Deep 已入帳。這筆額度只會在 API 呼叫時扣除；完成註冊或建立金鑰都不會扣。</p>
-                  <ol class="cd-first-use_steps">
-                    <li>
-                      <strong data-i18n="console.firstUse.keyTitle">建立或顯示 API 金鑰</strong>
-                      <p data-i18n="console.firstUse.keyOnce">明文只顯示這一次。請立刻複製並保存。離開或重新整理後，控制台只顯示遮罩。</p>
-                      <div class="cd-copy-line">
+                <div class="cd-q-ed-list" id="firstUseGuide">
+                  <div class="cd-q-ed-step">
+                    <span class="cd-q-ed-num">01</span>
+                    <div class="cd-q-ed-body">
+                      <div class="cd-q-ed-head">
+                        <h3 id="firstUseTitle" data-i18n="console.firstUse.keyTitle">建立 API 金鑰</h3>
+                        <button type="button" class="cd-c-btn cd-c-btn--primary cd-c-btn--sm" id="firstUseCreateKey">+ 建立金鑰</button>
+                      </div>
+                      <p class="cd-subtle" id="firstUseLead" style="margin:0;font-size:13.5px">新帳號贈送 <strong id="firstUseWelcome">3</strong> Deep 已入帳；明文只顯示這一次，請立刻複製保存。建立金鑰不會扣額度。</p>
+                      <div class="cd-copy-line" style="max-width:560px">
                         <code id="firstUseKey">sk-YOUR_KEY</code>
                         <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="firstUseKey" data-i18n="common.copy">複製</button>
                       </div>
-                      <button type="button" class="cd-c-btn cd-c-btn--primary" id="firstUseCreateKey" data-i18n="console.firstUse.createKey">建立或顯示金鑰</button>
-                    </li>
-                    <li>
-                      <strong data-i18n="console.firstUse.curlTitle">複製這一條請求，在終端機執行</strong>
-                      <p data-i18n="console.firstUse.curlLead">控制台不會自動送出請求，也不會自動扣除贈送額度。請複製後自行執行。</p>
-                      <div class="cd-copy-block">
-                        <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="firstUseCurl" data-i18n="common.copy">複製</button>
-                        <pre class="cd-snippet" id="firstUseCurl"></pre>
+                    </div>
+                  </div>
+
+                  <div class="cd-q-ed-step">
+                    <span class="cd-q-ed-num">02</span>
+                    <div class="cd-q-ed-body">
+                      <div class="cd-q-ed-head">
+                        <h3>複製連線參數</h3>
                       </div>
-                      <p data-i18n="console.firstUse.models">Base URL 使用 https://api.cachedeep.com/v1。這條請求使用模型 deepseek-v4.1-flash。也可改用 kimi-k3.2-flash，同一組金鑰與 Base URL。</p>
-                      <p data-i18n="console.firstUse.clients">Cursor、Cline、OpenCode、dsh 使用 Base URL https://api.cachedeep.com/v1，不要加上 /chat/completions。WorkBuddy 需要完整 URL https://api.cachedeep.com/v1/chat/completions。</p>
-                    </li>
-                    <li>
-                      <strong data-i18n="console.firstUse.overviewTitle">到總覽查看第一次消耗</strong>
-                      <p data-i18n="console.firstUse.overviewLead">金鑰建立後，到總覽查看第一次呼叫與消耗。尚未呼叫前，消耗會維持 0。</p>
+                      <div class="cd-q-ed-kv">
+                        <div class="cd-q-ed-kvrow">
+                          <span class="cd-q-ed-kvlabel">Base URL</span>
+                          <code class="cd-mono-num" id="quickBase">https://api.cachedeep.com/v1</code>
+                          <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickBase" data-i18n="common.copy">複製</button>
+                        </div>
+                        <div class="cd-q-ed-kvrow">
+                          <span class="cd-q-ed-kvlabel">支援模型</span>
+                          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+                            <span class="cd-q-ed-mchip" id="quickModel">deepseek-v4.1-flash</span>
+                            <span class="cd-q-ed-mchip" id="quickModelKimi">kimi-k3.2-flash</span>
+                          </div>
+                          <span></span>
+                        </div>
+                      </div>
+                      <p class="cd-subtle" style="margin:0;font-size:12.5px">Cursor / Cline / OpenCode / dsh 請勿加 <code>/chat/completions</code>；WorkBuddy 需完整 URL。</p>
+                    </div>
+                  </div>
+
+                  <div class="cd-q-ed-step">
+                    <span class="cd-q-ed-num">03</span>
+                    <div class="cd-q-ed-body">
+                      <div class="cd-q-ed-head">
+                        <h3>貼入程式碼呼叫</h3>
+                      </div>
+                      <div class="cd-usg-tabs" role="tablist" aria-label="工具範例">
+                        <button type="button" role="tab" class="is-active" data-quick-snippet-tab="curl" aria-selected="true">cURL</button>
+                        <button type="button" role="tab" data-quick-snippet-tab="python" aria-selected="false">Python</button>
+                        <button type="button" role="tab" data-quick-snippet-tab="js" aria-selected="false">Node.js</button>
+                        <button type="button" role="tab" data-quick-snippet-tab="cursor" aria-selected="false">Cursor / Cline</button>
+                        <button type="button" role="tab" data-quick-snippet-tab="opencode" aria-selected="false">OpenCode</button>
+                        <button type="button" role="tab" data-quick-snippet-tab="dsh" aria-selected="false">dsh</button>
+                        <button type="button" role="tab" data-quick-snippet-tab="workbuddy" aria-selected="false">WorkBuddy</button>
+                      </div>
+
+                      <div data-quick-snippet-panel="curl">
+                        <div class="cd-copy-block">
+                          <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickSnippet" data-i18n="common.copy">複製</button>
+                          <pre class="cd-snippet" id="quickSnippet"></pre>
+                        </div>
+                      </div>
+                      <div data-quick-snippet-panel="python" hidden>
+                        <div class="cd-copy-block">
+                          <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickSnippetPython" data-i18n="common.copy">複製</button>
+                          <pre class="cd-snippet" id="quickSnippetPython"></pre>
+                        </div>
+                      </div>
+                      <div data-quick-snippet-panel="js" hidden>
+                        <div class="cd-copy-block">
+                          <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickSnippetJs" data-i18n="common.copy">複製</button>
+                          <pre class="cd-snippet" id="quickSnippetJs"></pre>
+                        </div>
+                      </div>
+                      <div data-quick-snippet-panel="cursor" hidden>
+                        <div class="cd-copy-block">
+                          <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickSnippetCursor" data-i18n="common.copy">複製</button>
+                          <pre class="cd-snippet" id="quickSnippetCursor"></pre>
+                        </div>
+                      </div>
+                      <div data-quick-snippet-panel="opencode" hidden>
+                        <p class="cd-subtle" style="font-size:13px;margin:0 0 8px">寫入 <code>~/.config/opencode/opencode.json</code>：</p>
+                        <div class="cd-copy-block">
+                          <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickOpencodeJson" data-i18n="common.copy">複製</button>
+                          <pre class="cd-snippet" id="quickOpencodeJson"></pre>
+                        </div>
+                      </div>
+                      <div data-quick-snippet-panel="dsh" hidden>
+                        <div class="cd-q-ed-kv">
+                          <div class="cd-q-ed-kvrow"><span class="cd-q-ed-kvlabel">Base URL</span><code class="cd-mono-num" id="quickBaseDsh">https://api.cachedeep.com/v1</code><button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickBaseDsh">複製</button></div>
+                          <div class="cd-q-ed-kvrow"><span class="cd-q-ed-kvlabel">Model</span><code class="cd-mono-num" id="quickModelDsh">deepseek-v4.1-flash</code><button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickModelDsh">複製</button></div>
+                          <div class="cd-q-ed-kvrow"><span class="cd-q-ed-kvlabel">Model</span><code class="cd-mono-num" id="quickModelDshKimi">kimi-k3.2-flash</code><button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickModelDshKimi">複製</button></div>
+                        </div>
+                      </div>
+                      <div data-quick-snippet-panel="workbuddy" hidden>
+                        <p class="cd-subtle" style="font-size:13px;margin:0 0 8px">寫入 <code>~/.codebuddy/models.json</code>（<code>url</code> 需含 <code>/chat/completions</code>）：</p>
+                        <div class="cd-copy-block">
+                          <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickWorkbuddyJson" data-i18n="common.copy">複製</button>
+                          <pre class="cd-snippet" id="quickWorkbuddyJson"></pre>
+                        </div>
+                      </div>
+
+                      <div class="cd-q-ed-tip">重複前綴命中永久 $0 — 相同前綴提示詞快取後，後續請求僅收生成費用，快取命中部分費用為 $0。</div>
                       <button type="button" class="cd-c-btn" id="firstUseOpenDash" data-i18n="console.firstUse.openDash" hidden>打開總覽</button>
-                    </li>
-                  </ol>
-                </section>
-
-                <div class="cd-onb-steps">
-                  <article class="cd-onb-card">
-                    <span class="cd-onb-num">步驟 1</span>
-                    <strong>建立並複製 API 金鑰</strong>
-                    <div class="cd-copy-line">
-                      <code id="quickLiveKey">sk-YOUR_KEY</code>
-                      <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickLiveKey">複製</button>
-                    </div>
-                    <button type="button" class="cd-c-btn cd-c-btn--primary" id="quickCreateKeyMain">一鍵建立並帶入下方範例</button>
-                  </article>
-                  <article class="cd-onb-card">
-                    <span class="cd-onb-num">步驟 2</span>
-                    <strong>複製閘道 Base URL</strong>
-                    <div class="cd-copy-line">
-                      <code id="quickBase">https://api.cachedeep.com/v1</code>
-                      <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickBase" data-i18n="common.copy">複製</button>
-                    </div>
-                    <span class="cd-subtle" style="font-size:14px">OpenCode / dsh / Cursor 勿加 <code>/chat/completions</code>；WorkBuddy 需完整 URL。</span>
-                  </article>
-                  <article class="cd-onb-card">
-                    <span class="cd-onb-num">步驟 3</span>
-                    <strong>複製公開模型 ID</strong>
-                    <div class="cd-copy-line">
-                      <code id="quickModel">deepseek-v4.1-flash</code>
-                      <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickModel">複製</button>
-                    </div>
-                    <div class="cd-copy-line">
-                      <code id="quickModelKimi">kimi-k3.2-flash</code>
-                      <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickModelKimi">複製</button>
-                    </div>
-                  </article>
-                </div>
-
-                <div class="cd-c-card">
-                  <div class="cd-usg-tabs" role="tablist" aria-label="工具範例">
-                    <button type="button" role="tab" class="is-active" data-quick-snippet-tab="curl" aria-selected="true">curl</button>
-                    <button type="button" role="tab" data-quick-snippet-tab="python" aria-selected="false">Python</button>
-                    <button type="button" role="tab" data-quick-snippet-tab="js" aria-selected="false">JS / TS</button>
-                    <button type="button" role="tab" data-quick-snippet-tab="cursor" aria-selected="false">Cursor / Cline / Continue</button>
-                    <button type="button" role="tab" data-quick-snippet-tab="opencode" aria-selected="false">OpenCode</button>
-                    <button type="button" role="tab" data-quick-snippet-tab="dsh" aria-selected="false">dsh</button>
-                    <button type="button" role="tab" data-quick-snippet-tab="workbuddy" aria-selected="false">WorkBuddy</button>
-                  </div>
-
-                  <div data-quick-snippet-panel="curl">
-                    <div class="cd-copy-block">
-                      <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickSnippet" data-i18n="common.copy">複製</button>
-                      <pre class="cd-snippet" id="quickSnippet"></pre>
                     </div>
                   </div>
-                  <div data-quick-snippet-panel="python" hidden>
-                    <div class="cd-copy-block">
-                      <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickSnippetPython" data-i18n="common.copy">複製</button>
-                      <pre class="cd-snippet" id="quickSnippetPython"></pre>
-                    </div>
-                  </div>
-                  <div data-quick-snippet-panel="js" hidden>
-                    <div class="cd-copy-block">
-                      <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickSnippetJs" data-i18n="common.copy">複製</button>
-                      <pre class="cd-snippet" id="quickSnippetJs"></pre>
-                    </div>
-                  </div>
-                  <div data-quick-snippet-panel="cursor" hidden>
-                    <div class="cd-copy-block">
-                      <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickSnippetCursor" data-i18n="common.copy">複製</button>
-                      <pre class="cd-snippet" id="quickSnippetCursor"></pre>
-                    </div>
-                  </div>
-                  <div data-quick-snippet-panel="opencode" hidden>
-                    <p class="cd-muted" style="font-size:14px;margin:0 0 8px">寫入 <code>~/.config/opencode/opencode.json</code>（<code>/models</code> 切換）：</p>
-                    <div class="cd-copy-block">
-                      <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickOpencodeJson" data-i18n="common.copy">複製</button>
-                      <pre class="cd-snippet" id="quickOpencodeJson"></pre>
-                    </div>
-                  </div>
-                  <div data-quick-snippet-panel="dsh" hidden>
-                    <p class="cd-muted" style="font-size:14px;margin:0 0 8px">Settings → Models → Custom model API（<code>openai-completions</code>）：</p>
-                    <div class="cd-copy-row">
-                      <span class="cd-copy-row_label">Base URL</span>
-                      <code class="cd-copy-row_val" id="quickBaseDsh">https://api.cachedeep.com/v1</code>
-                      <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickBaseDsh">複製</button>
-                    </div>
-                    <div class="cd-copy-row">
-                      <span class="cd-copy-row_label">Model</span>
-                      <code class="cd-copy-row_val" id="quickModelDsh">deepseek-v4.1-flash</code>
-                      <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickModelDsh">複製</button>
-                    </div>
-                    <div class="cd-copy-row">
-                      <span class="cd-copy-row_label">Model</span>
-                      <code class="cd-copy-row_val" id="quickModelDshKimi">kimi-k3.2-flash</code>
-                      <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickModelDshKimi">複製</button>
-                    </div>
-                  </div>
-                  <div data-quick-snippet-panel="workbuddy" hidden>
-                    <p class="cd-muted" style="font-size:14px;margin:0 0 8px">寫入 <code>~/.codebuddy/models.json</code>（注意 <code>url</code> 需含 <code>/chat/completions</code>）：</p>
-                    <div class="cd-copy-block">
-                      <button type="button" class="cd-copy-btn" data-copy-btn data-copy-target="quickWorkbuddyJson" data-i18n="common.copy">複製</button>
-                      <pre class="cd-snippet" id="quickWorkbuddyJson"></pre>
-                    </div>
-                  </div>
-                </div>
-
-                <div class="cd-matrix-grid">
-                  <div class="cd-c-card">
-                    <p class="cd-c-kicker">公開模型</p>
-                    <h3 style="margin-bottom:10px">支援與排除模型</h3>
-                    <div class="cd-table-wrap">
-                      <table class="cd-c-table" style="min-width:0">
-                        <thead>
-                          <tr>
-                            <th>模型 ID</th>
-                            <th>未命中</th>
-                            <th>命中</th>
-                            <th>輸出</th>
-                            <th>備註</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          <tr>
-                            <td><code class="cd-mono-num">deepseek-v4.1-flash</code></td>
-                            <td class="cd-mono-num">高峰 $0.15<br />離峰 $0.075</td>
-                            <td class="cd-mono-num">$0 <span class="cd-badge cd-badge--ok">永久 $0</span></td>
-                            <td class="cd-mono-num">高峰 $0.60<br />離峰 $0.30</td>
-                            <td>離峰 0.25×／高峰 0.5×（對照官方高峰） · 快取命中輸入永久 $0（0×）</td>
-                          </tr>
-                          <tr>
-                            <td><code class="cd-mono-num">kimi-k3.2-flash</code></td>
-                            <td class="cd-mono-num">$0.15</td>
-                            <td class="cd-mono-num">$0 <span class="cd-badge cd-badge--ok">命中 $0</span></td>
-                            <td class="cd-mono-num">$0.60</td>
-                            <td>232K/32K · 僅 <code>/v1/chat/completions</code> · 拒絕 <code>json_schema</code></td>
-                          </tr>
-                          <tr>
-                            <td><span class="cd-badge cd-badge--down">不支援</span></td>
-                            <td colspan="4" class="cd-subtle"><code>gpt-*</code>、<code>claude-*</code>、<code>gemini-*</code>、<code>deepseek-chat</code>、<code>deepseek-reasoner</code> 等皆回傳 <code>model_not_found</code>。</td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-
                 </div>
 
                 <!-- Hidden legacy anchors kept for console-app.js compatibility -->
-                <div id="quickChooser" hidden>
-                  <button type="button" id="quickPickNormal"></button>
-                  <button type="button" id="quickPickDsh"></button>
-                  <button type="button" id="quickPickOpencode"></button>
-                  <button type="button" id="quickPickWorkbuddy"></button>
+                <div hidden>
+                  <code id="quickLiveKey">sk-YOUR_KEY</code>
+                  <button type="button" id="quickCreateKeyMain"></button>
+                  <pre id="firstUseCurl"></pre>
+                  <div id="quickChooser">
+                    <button type="button" id="quickPickNormal"></button>
+                    <button type="button" id="quickPickDsh"></button>
+                    <button type="button" id="quickPickOpencode"></button>
+                    <button type="button" id="quickPickWorkbuddy"></button>
+                  </div>
+                  <div id="quickPathNormal"><button type="button" id="quickCreateKey"></button></div>
+                  <div id="quickPathDsh"><button type="button" id="quickCreateKeyDsh"></button></div>
+                  <div id="quickPathOpencode"><button type="button" id="quickCreateKeyOpencode"></button></div>
+                  <div id="quickPathWorkbuddy"><button type="button" id="quickCreateKeyWorkbuddy"></button></div>
                 </div>
-                <div id="quickPathNormal" hidden><button type="button" id="quickCreateKey"></button></div>
-                <div id="quickPathDsh" hidden><button type="button" id="quickCreateKeyDsh"></button></div>
-                <div id="quickPathOpencode" hidden><button type="button" id="quickCreateKeyOpencode"></button></div>
-                <div id="quickPathWorkbuddy" hidden><button type="button" id="quickCreateKeyWorkbuddy"></button></div>
               </section>
 
               <!-- 3. API Keys (#tokens) -->

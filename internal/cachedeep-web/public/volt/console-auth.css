@@ -65,13 +65,124 @@ body.cd-console-v7 .cd-auth_promo {
   display: flex;
   flex-direction: column;
   justify-content: center;
+  gap: 0;
   padding: clamp(32px, 5vw, 72px);
   border: 0;
   border-inline-end: 1px solid var(--ed-line);
   border-radius: 0;
   background: var(--ed-rail);
   box-shadow: none;
-  gap: 14px;
+}
+
+.cd-auth-ed-kicker {
+  font-family: var(--c-font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ed-accent);
+  margin: 0 0 14px;
+}
+
+.cd-auth-ed-title {
+  font-size: clamp(28px, 3vw, 40px);
+  font-weight: 700;
+  line-height: 1.22;
+  letter-spacing: -0.025em;
+  margin: 0 0 32px;
+  color: var(--ed-ink);
+}
+
+.cd-auth-ed-list {
+  display: grid;
+  gap: 0;
+  border-top: 1px solid var(--ed-line-strong);
+  margin-bottom: 24px;
+}
+
+.cd-auth-ed-row {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--ed-line);
+  display: grid;
+  gap: 4px;
+}
+
+.cd-auth-ed-row strong {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--ed-ink);
+}
+
+.cd-auth-ed-row span {
+  font-size: 13.5px;
+  color: var(--ed-ink-2);
+}
+
+.cd-auth-ed-ep {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--c-font-mono);
+  font-size: 13px;
+  color: var(--ed-ink-2);
+}
+
+.cd-auth-ed-ep button {
+  border: 0;
+  background: transparent;
+  color: var(--ed-ink-3);
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.cd-auth-ed-ep button:hover {
+  color: var(--ed-ink);
+  background: var(--ed-hover);
+}
+
+.cd-auth-ed-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(420px, 100%);
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--ed-line-strong);
+  margin: 0 0 24px;
+}
+
+body.cd-console-v7 .cd-auth_stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(32px, 4vw, 64px);
+}
+
+.cd-auth-ed-tab {
+  border: 0;
+  background: transparent;
+  padding: 10px 0 12px;
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 500;
+  color: var(--ed-ink-3);
+  cursor: pointer;
+  position: relative;
+  text-align: center;
+}
+
+.cd-auth-ed-tab.is-current {
+  color: var(--ed-ink);
+  font-weight: 650;
+}
+
+.cd-auth-ed-tab.is-current::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--ed-accent);
 }
 
 body.cd-console-v7 .cd-auth_promo_mark {

@@ -52,7 +52,7 @@ import { mountUsageWorkbench, mountSavingsProofCard, mountRecentCallsCard } from
 import {
   mountCheckinHeaderPill,
   mountCheckinStrip,
-} from "./console-checkin.js?v=acct-motion-01";
+} from "./console-checkin.js?v=ck-ed-01";
 import { mountSupportPanel } from "./console-support.js?v=sup-ed-01";
 import { mountCommunityPanel } from "./console-community.js?v=cm-11";
 import { mountKeysWorkbench } from "./console-keys.js?v=keys-v2-03";
@@ -82,7 +82,7 @@ import {
   sendAuthMail,
   startResendCountdown,
   otpCooldownSec,
-} from "./console-auth.js?v=v7-19";
+} from "./console-auth.js?v=auth-ed-03";
 import {
   bootAccountMotion,
   pulseFeedback,
@@ -278,7 +278,10 @@ function ensureV6ModulesMounted(user) {
         const elPct = document.getElementById("kpiSavedPct");
         const savedUsd = Number(data?.savings?.saved_vs_official_usd || 0);
         const pct = Number(data?.savings?.saved_vs_official_pct || 0);
-        if (elSaved) elSaved.textContent = `${(savedUsd / 0.1).toFixed(savedUsd > 0 && savedUsd < 0.1 ? 3 : 2)} Deep`;
+        if (elSaved) {
+          const dv = savedUsd / 0.1;
+          elSaved.textContent = `${dv.toLocaleString("en-US", { minimumFractionDigits: dv > 0 && dv < 0.01 ? 3 : 2, maximumFractionDigits: dv > 0 && dv < 0.01 ? 3 : 2 })} Deep`;
+        }
         if (elPct) elPct.textContent = pct > 0 ? `較官方 -${pct}%` : "對比 DeepSeek 官方";
       },
     });
@@ -1160,8 +1163,47 @@ function niceTicks(max, count = 3) {
 
 function pathFromPoints(pts, h, padBottom) {
   if (!pts.length) return { line: "", area: "" };
-  const line = pts.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
-  const area = `${line} L${pts[pts.length - 1].x.toFixed(1)},${(h - padBottom).toFixed(1)} L${pts[0].x.toFixed(1)},${(h - padBottom).toFixed(1)} Z`;
+  const base = h - padBottom;
+  if (pts.length === 1) {
+    const p = pts[0];
+    return { line: `M${p.x.toFixed(1)},${p.y.toFixed(1)}`, area: `M${p.x.toFixed(1)},${base.toFixed(1)} Z` };
+  }
+  const n = pts.length;
+  const xs = pts.map((p) => p.x);
+  const ys = pts.map((p) => p.y);
+  const ds = [];
+  const ms = new Array(n).fill(0);
+  for (let i = 0; i < n - 1; i++) {
+    ds.push((ys[i + 1] - ys[i]) / Math.max(1e-6, xs[i + 1] - xs[i]));
+  }
+  ms[0] = ds[0];
+  ms[n - 1] = ds[n - 2];
+  for (let i = 1; i < n - 1; i++) {
+    ms[i] = ds[i - 1] * ds[i] <= 0 ? 0 : (ds[i - 1] + ds[i]) / 2;
+  }
+  for (let i = 0; i < n - 1; i++) {
+    if (Math.abs(ds[i]) < 1e-6) {
+      ms[i] = 0;
+      ms[i + 1] = 0;
+    } else {
+      const a = ms[i] / ds[i];
+      const b = ms[i + 1] / ds[i];
+      const s = a * a + b * b;
+      if (s > 9) {
+        const t = 3 / Math.sqrt(s);
+        ms[i] = t * a * ds[i];
+        ms[i + 1] = t * b * ds[i];
+      }
+    }
+  }
+  let line = `M${xs[0].toFixed(1)},${ys[0].toFixed(1)}`;
+  for (let i = 0; i < n - 1; i++) {
+    const dx = (xs[i + 1] - xs[i]) / 3;
+    const cy1 = Math.min(base, ys[i] + ms[i] * dx);
+    const cy2 = Math.min(base, ys[i + 1] - ms[i + 1] * dx);
+    line += ` C${(xs[i] + dx).toFixed(1)},${cy1.toFixed(1)} ${(xs[i + 1] - dx).toFixed(1)},${cy2.toFixed(1)} ${xs[i + 1].toFixed(1)},${ys[i + 1].toFixed(1)}`;
+  }
+  const area = `${line} L${xs[n - 1].toFixed(1)},${base.toFixed(1)} L${xs[0].toFixed(1)},${base.toFixed(1)} Z`;
   return { line, area };
 }
 
@@ -1496,12 +1538,12 @@ function renderSpendChart(days, { animate = false, empty = false } = {}) {
     return;
   }
   mount.dataset.seriesSig = seriesSig;
-  const w = 360;
-  const h = 220;
-  const padL = 40;
-  const padR = 12;
-  const padT = 12;
-  const padB = 28;
+  const w = 760;
+  const h = 216;
+  const padL = 44;
+  const padR = 16;
+  const padT = 14;
+  const padB = 30;
   const plotW = w - padL - padR;
   const plotH = h - padT - padB;
   const maxSpend = Math.max(...days.map((d) => d.spend), 0);
@@ -1539,8 +1581,14 @@ function renderSpendChart(days, { animate = false, empty = false } = {}) {
   const total = days.reduce((s, d) => s + d.spend, 0);
   const trend = t("rt.spend.trend", { total: fmtMoney(total), max: fmtMoney(maxSpend) });
   mount.innerHTML = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${trend}">
+    <defs>
+      <linearGradient id="cdSpendGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.24" />
+        <stop offset="100%" stop-color="var(--accent)" stop-opacity="0" />
+      </linearGradient>
+    </defs>
     ${guides}
-    <path class="cd-chart_area" d="${area}"></path>
+    <path class="cd-chart_area" d="${area}" style="fill:url(#cdSpendGrad)"></path>
     <path class="cd-chart_path" pathLength="1" d="${line}"></path>
     ${xLabels}
     <g role="list" aria-label="${t("rt.spend.aria")}">${points}</g>

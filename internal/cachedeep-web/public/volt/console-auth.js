@@ -649,7 +649,7 @@ let promoPaused = false;
 
 export function startPromoRotation() {
   const root = document.getElementById("authPromo");
-  if (!root) return;
+  if (!root || root.hasAttribute("data-ed-static")) return;
   const paint = () => {
     const slides = promoSlides();
     const slide = slides[promoIndex % slides.length];

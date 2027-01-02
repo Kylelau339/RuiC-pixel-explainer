@@ -30,6 +30,9 @@ const COPY = {
     colStreak: "連續",
     colReward: "獎勵",
     colStatus: "狀態",
+    statusCredited: "已領取",
+    statusPending: "處理中",
+    statusFailed: "未成功",
     emptyHist: "尚無簽到紀錄。",
     disabled: "每日簽到目前暫停。",
     loadErr: "暫時無法讀取簽到狀態。",
@@ -56,6 +59,9 @@ const COPY = {
     colStreak: "连续",
     colReward: "奖励",
     colStatus: "状态",
+    statusCredited: "已领取",
+    statusPending: "处理中",
+    statusFailed: "未成功",
     emptyHist: "暂无签到记录。",
     disabled: "每日签到目前暂停。",
     loadErr: "暂时无法读取签到状态。",
@@ -82,6 +88,9 @@ const COPY = {
     colStreak: "Streak",
     colReward: "Reward",
     colStatus: "Status",
+    statusCredited: "Credited",
+    statusPending: "Pending",
+    statusFailed: "Failed",
     emptyHist: "No check-in history yet.",
     disabled: "Daily check-in is temporarily paused.",
     loadErr: "Could not load check-in status.",
@@ -445,12 +454,12 @@ export function mountCheckinStrip(
           tbody.appendChild(
             el("tr", {}, [
               el("td", { class: "cd-mono-num", text: r.day_cst }),
-              el("td", { class: "is-num", text: `D${r.cycle_day} (${r.streak_day}d)` }),
-              el("td", { class: "is-num", text: `+${Number(r.reward_deep || 0).toFixed(2)} Deep` }),
+              el("td", { class: "is-num cd-mono-num", text: String(r.streak_day || r.cycle_day || 1) }),
+              el("td", { class: "is-num cd-mono-num", text: `+${Number(r.reward_deep || 0).toFixed(2)} Deep` }),
               el("td", {}, [
                 el("span", {
-                  class: `cd-badge ${r.status === "credited" ? "cd-badge--ok" : r.status === "pending" ? "cd-badge--warn" : "cd-badge--down"}`,
-                  text: r.status,
+                  class: `cd-ck-hist-state ${r.status === "credited" ? "is-ok" : r.status === "pending" ? "is-warn" : "is-down"}`,
+                  text: r.status === "credited" ? tr("statusCredited") : r.status === "pending" ? tr("statusPending") : tr("statusFailed"),
                 }),
               ]),
             ])

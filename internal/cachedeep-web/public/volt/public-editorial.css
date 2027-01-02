@@ -803,3 +803,179 @@ html[data-cd-page="pricing"] footer.cd-outro .cd-wrap {
     display: none;
   }
 }
+
+/* ---------- Status (/status/) & Docs (/docs/) 1:1 NB3 Layout (pub-ed-03) ---------- */
+html[data-cd-page="status"] #cd-mesh,
+html[data-cd-page="status"] .cd-pointer-glow,
+html[data-cd-page="docs"] #cd-mesh,
+html[data-cd-page="docs"] .cd-pointer-glow,
+html[data-cd-page="changelog"] #cd-mesh,
+html[data-cd-page="changelog"] .cd-pointer-glow {
+  display: none;
+}
+
+body.cd-next mark {
+  background: var(--pe-ok-wash);
+  color: var(--pe-ok);
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+html[data-cd-page="docs"] .cd-section--subhero {
+  padding: 40px 0 24px;
+  border-bottom: 1px solid var(--pe-line);
+}
+
+html[data-cd-page="docs"] .cd-docs-nav,
+html[data-cd-page="docs"] .cd-docs-card {
+  border-radius: var(--pe-r);
+  border-color: var(--pe-line);
+  background: var(--pe-surface);
+  box-shadow: none;
+}
+
+html[data-cd-page="status"] .cd-section--subhero {
+  padding: 40px 0 20px;
+}
+
+html[data-cd-page="status"] .cd-status_banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 20px;
+  padding: 16px 20px;
+  border: 1px solid color-mix(in srgb, var(--pe-ok) 25%, transparent);
+  border-inline-start: 3px solid var(--pe-ok);
+  border-radius: var(--pe-r);
+  background: var(--pe-ok-wash);
+  box-shadow: none;
+}
+
+html[data-cd-page="status"] .cd-status_banner h1 {
+  font-size: 20px;
+  font-weight: 650;
+  color: var(--pe-ink);
+  margin: 0;
+}
+
+html[data-cd-page="status"] .cd-status_banner p {
+  font-size: 13px;
+  color: var(--pe-ok);
+  margin: 0;
+  font-family: "JetBrains Mono", monospace;
+}
+
+html[data-cd-page="status"] .cd-status-card {
+  border: 0;
+  border-top: 1px solid var(--pe-line);
+  border-bottom: 1px solid var(--pe-line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 22px 0;
+  margin-bottom: 0;
+}
+
+html[data-cd-page="status"] .cd-status-card + .cd-status-card {
+  border-top: 0;
+}
+
+html[data-cd-page="status"] .cd-uptime-bar {
+  gap: 3px;
+  height: 22px;
+}
+
+html[data-cd-page="status"] .cd-uptime-bar li {
+  border-radius: 999px;
+}
+
+html[data-cd-page="status"] .cd-status-overview {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--pe-line);
+}
+
+html[data-cd-page="status"] .cd-status-overview .cd-status-card {
+  border: 0;
+  padding: 8px 0;
+}
+
+/* ---------- Changelog (/changelog/) 1:1 NB3 Timeline (pub-ed-03) ---------- */
+html[data-cd-page="changelog"] .cd-cl-wrap {
+  max-width: 1120px;
+}
+
+html[data-cd-page="changelog"] .cd-cl-bar {
+  background: var(--pe-bg);
+  backdrop-filter: none;
+}
+
+html[data-cd-page="changelog"] .cd-cl-pill {
+  border-radius: 999px;
+  border-color: var(--pe-line-strong);
+  padding: 5px 14px;
+}
+
+html[data-cd-page="changelog"] .cd-cl-pill.is-on {
+  background: var(--pe-ink);
+  border-color: var(--pe-ink);
+  color: var(--pe-bg);
+}
+
+html[data-cd-page="changelog"] .cd-cl-search,
+html[data-cd-page="changelog"] .cd-cl-feed-btn {
+  border-radius: var(--pe-r);
+  background: var(--pe-surface);
+}
+
+html[data-cd-page="changelog"] .cd-cl-list {
+  gap: 0;
+}
+
+html[data-cd-page="changelog"] .cd-cl-card {
+  grid-template-columns: 160px minmax(0, 1fr);
+  gap: 8px 28px;
+  border: 0;
+  border-bottom: 1px solid var(--pe-line);
+  border-radius: 0;
+  background: transparent;
+  padding: 28px 0;
+}
+
+html[data-cd-page="changelog"] .cd-cl-card.is-pinned {
+  border-left: 0;
+}
+
+html[data-cd-page="changelog"] .cd-cl-meta {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+html[data-cd-page="changelog"] .cd-cl-cat {
+  border-radius: 999px;
+  font-size: 11px;
+  padding: 2px 10px;
+}
+
+html[data-cd-page="changelog"] .cd-cl-foot {
+  grid-column: 2;
+  border-top: 0;
+  padding-top: 6px;
+}
+
+html[data-cd-page="changelog"] .cd-cl-cta,
+html[data-cd-page="changelog"] .cd-cl-link-btn {
+  border-radius: var(--pe-r);
+}
+
+@media (max-width: 720px) {
+  html[data-cd-page="changelog"] .cd-cl-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html[data-cd-page="changelog"] .cd-cl-foot {
+    grid-column: 1;
+  }
+}

@@ -256,10 +256,10 @@ body.cd-console-v7 .cd-v7-page-title {
 }
 
 body.cd-console-v7 .cd-v7-main {
-  max-width: 1220px;
+  max-width: none;
   width: 100%;
   margin: 0;
-  padding: 28px 32px 48px;
+  padding: 24px clamp(24px, 3vw, 48px) 48px;
   min-width: 0;
 }
 
@@ -403,7 +403,21 @@ body.cd-console-v7 .cd-c-kicker {
   margin-bottom: 4px;
 }
 
-/* ---------- 2. Overview (#dash): Open 4-Col Hairline KPI Strip ---------- */
+/* ---------- 2. Overview (#dash): Full-Bleed 1:1 NB3 Layout ---------- */
+body.cd-console-v7 [data-console-panel="dash"] .cd-c-panel-head {
+  padding-bottom: 14px;
+  margin-bottom: 0;
+}
+
+body.cd-console-v7 [data-console-panel="dash"] .cd-lat-chip {
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--ed-line-strong);
+  border-radius: var(--ed-r);
+  background: transparent;
+  font-size: 12.5px;
+}
+
 body.cd-console-v7 .cd-c-kpis {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -413,11 +427,15 @@ body.cd-console-v7 .cd-c-kpis {
   margin: 0 0 24px;
 }
 
+body.cd-console-v7 [data-console-panel="dash"] .cd-c-kpis {
+  margin: 0;
+}
+
 body.cd-console-v7 .cd-c-kpi {
   display: grid;
   align-content: start;
   gap: 5px;
-  padding: 18px 20px;
+  padding: 18px 22px;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -454,7 +472,7 @@ body.cd-console-v7 .cd-c-kpi__label {
 
 body.cd-console-v7 .cd-c-kpi__val {
   font-family: var(--c-font-mono);
-  font-size: 28px;
+  font-size: clamp(24px, 1.9vw, 30px);
   font-weight: 650;
   letter-spacing: -0.025em;
   line-height: 1.15;
@@ -484,29 +502,213 @@ body.cd-console-v7 .cd-c-kpi__sub button {
 
 body.cd-console-v7 .cd-v7-grid-primary {
   display: grid;
-  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
   gap: 0;
   border-bottom: 1px solid var(--ed-line);
-  margin-bottom: 24px;
+  margin: 0;
 }
 
 body.cd-console-v7 .cd-v7-grid-primary > * {
-  border-top: 0;
-  border-bottom: 0;
-  padding: 20px 24px 22px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 22px 28px 24px 0;
   min-width: 0;
 }
 
 body.cd-console-v7 .cd-v7-grid-primary > * + * {
-  padding: 20px 0 22px 24px;
+  padding: 22px 0 24px 28px;
   border-inline-start: 1px solid var(--ed-line);
 }
 
+body.cd-console-v7 [data-console-panel="dash"] .cd-v7-chart-card {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 22px 28px 24px 0;
+}
+
+body.cd-console-v7 [data-console-panel="dash"] .cd-chart {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  margin: 0;
+}
+
+body.cd-console-v7 [data-console-panel="dash"] .cd-chart_svg svg {
+  width: 100%;
+  height: auto;
+  max-height: 290px;
+}
+
+/* Flatten Savings Proof inside primary right column (beats console-usage.css) */
+body.cd-console-v7 [data-console-panel="dash"] .cd-proof-v2 {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+body.cd-console-v7 [data-console-panel="dash"] .cd-proof-v2__head h3 {
+  font-size: 16px;
+  font-weight: 650;
+}
+
+body.cd-console-v7 [data-console-panel="dash"] .cd-proof-v2__big {
+  font-family: var(--c-font-mono);
+  font-size: clamp(24px, 1.8vw, 30px);
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+}
+
+body.cd-console-v7 [data-console-panel="dash"] .cd-proof-v2__free {
+  display: block;
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--ed-hit-wash);
+  color: var(--ed-ok);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+body.cd-console-v7 [data-console-panel="dash"] .cd-proof-v2__foot {
+  padding-top: 8px;
+  border-top: 1px solid var(--ed-line);
+}
+
+body.cd-console-v7 [data-console-panel="dash"] .cd-proof-v2 .cd-usg-btn--ghost {
+  color: var(--ed-accent);
+  font-weight: 600;
+  padding-inline: 0;
+}
+
+/* Secondary 44/56 split: Daily Check-in + Recent 5 Calls */
 body.cd-console-v7 .cd-v7-grid-secondary {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
-  gap: 24px;
-  margin-bottom: 20px;
+  grid-template-columns: minmax(0, 44fr) minmax(0, 56fr);
+  gap: 0;
+  border-bottom: 1px solid var(--ed-line);
+  margin: 0;
+}
+
+body.cd-console-v7 [data-console-panel="dash"] .cd-ck-strip {
+  display: grid;
+  gap: 14px;
+  padding: 22px 28px 24px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  corner-shape: round;
+}
+
+body.cd-console-v7 [data-console-panel="dash"] .cd-ck-streak {
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11.5px;
+}
+
+body.cd-console-v7 [data-console-panel="dash"] .cd-ck-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+body.cd-console-v7 [data-console-panel="dash"] .cd-ck-day {
+  padding: 9px 4px;
+  border: 1px solid var(--ed-line-strong);
+  border-radius: var(--ed-r);
+  background: var(--ed-field);
+  corner-shape: round;
+  box-shadow: none;
+}
+
+body.cd-console-v7 [data-console-panel="dash"] .cd-ck-day.is-today {
+  border-color: var(--ed-accent);
+  background: var(--ed-accent-soft);
+  box-shadow: none;
+}
+
+body.cd-console-v7 [data-console-panel="dash"] .cd-ck-day.is-today .cd-ck-day__val,
+body.cd-console-v7 [data-console-panel="dash"] .cd-ck-day.is-today .cd-ck-day__label {
+  color: var(--ed-accent);
+  font-weight: 600;
+}
+
+body.cd-console-v7 [data-console-panel="dash"] .cd-ck-history {
+  padding-top: 8px;
+  border-top: 1px solid var(--ed-line);
+}
+
+body.cd-console-v7 [data-console-panel="dash"] #dashRecentCallsMount > .cd-c-card {
+  height: 100%;
+  padding: 22px 0 24px 28px;
+  border: 0;
+  border-inline-start: 1px solid var(--ed-line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+body.cd-console-v7 [data-console-panel="dash"] #dashRecentCallsMount .cd-c-btn--ghost {
+  border-color: transparent;
+  color: var(--ed-accent);
+  font-weight: 600;
+  padding-inline: 0;
+}
+
+/* Bottom flat Invite Rewards footer strip (beats console-invite.css) */
+body.cd-console-v7 [data-console-panel="dash"] .cd-inv-ov {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 18px 0 4px;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+body.cd-console-v7 [data-console-panel="dash"] .cd-inv-ov__main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+body.cd-console-v7 [data-console-panel="dash"] .cd-inv-ov__metric {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+body.cd-console-v7 [data-console-panel="dash"] .cd-inv-ov__val {
+  font-family: var(--c-font-mono);
+  font-size: 16px;
+  font-weight: 650;
+}
+
+body.cd-console-v7 [data-console-panel="dash"] .cd-inv-ov__actions .cd-inv-btn--primary {
+  background: transparent;
+  border: 1px solid var(--ed-line-strong);
+  border-radius: var(--ed-r);
+  color: var(--ed-ink);
+  font-weight: 600;
 }
 
 body.cd-console-v7 .cd-c-table {
@@ -755,15 +957,35 @@ body.cd-console-v7 .cd-pay-modal_card {
     grid-template-columns: minmax(0, 1fr);
   }
   body.cd-console-v7 .cd-v7-grid-primary > *,
-  body.cd-console-v7 .cd-v7-grid-primary > * + * {
-    padding: 16px 0;
+  body.cd-console-v7 .cd-v7-grid-primary > * + *,
+  body.cd-console-v7 [data-console-panel="dash"] .cd-v7-chart-card,
+  body.cd-console-v7 [data-console-panel="dash"] .cd-ck-strip,
+  body.cd-console-v7 [data-console-panel="dash"] #dashRecentCallsMount > .cd-c-card {
+    padding: 18px 0;
     border-inline-start: 0;
     border-top: 1px solid var(--ed-line);
+  }
+  body.cd-console-v7 [data-console-panel="dash"] .cd-ck-days {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   body.cd-console-v7 .cd-onb-card,
   body.cd-console-v7 .cd-onb-card + .cd-onb-card {
     padding: 14px 0;
     border-inline-start: 0;
     border-top: 1px solid var(--ed-line);
+  }
+}
+
+@media (max-width: 640px) {
+  body.cd-console-v7 #checkinHeaderPill,
+  body.cd-console-v7 #consoleHitFreeBadge {
+    display: none;
+  }
+  body.cd-console-v7 .cd-v7-topbar {
+    gap: 8px;
+    padding: 0 12px;
+  }
+  body.cd-console-v7 .cd-v7-topbar_right {
+    gap: 6px;
   }
 }

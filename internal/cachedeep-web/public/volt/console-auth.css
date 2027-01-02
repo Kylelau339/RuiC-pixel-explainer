@@ -7,7 +7,7 @@ body.cd-console-v7.is-guest {
   background: var(--ed-bg);
 }
 
-body.cd-console-v7 .cd-v7-guestbar {
+body.cd-console-v7:not(.is-authed) .cd-v7-guestbar {
   position: sticky;
   top: 0;
   z-index: 30;
@@ -22,6 +22,10 @@ body.cd-console-v7 .cd-v7-guestbar {
   border-radius: 0;
   background: var(--ed-rail);
   box-shadow: none;
+}
+
+body.cd-console-v7.is-authed .cd-v7-guestbar {
+  display: none;
 }
 
 body.cd-console-v7 .cd-console_navlinks {
@@ -330,7 +334,7 @@ body.cd-console-v7 .cd-pass-strength_bars span {
 }
 
 @media (max-width: 860px) {
-  body.cd-console-v7 .cd-v7-guestbar {
+  body.cd-console-v7:not(.is-authed) .cd-v7-guestbar {
     padding: 0 16px;
   }
   body.cd-console-v7 .cd-console_navlinks {

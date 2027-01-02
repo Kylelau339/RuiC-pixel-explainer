@@ -136,7 +136,7 @@ export default async function (ctx) {
   const skips = cf.counts?.skipped || {};
   const skipRows = Object.entries(skips).filter(([, n]) => n > 0).map(([k, n]) => ({ reason: SKIP_LABEL[k] || k, count: n }));
 
-  return h("div", { class: "stack" },
+  ctx.show(h("div", { class: "stack" },
     !d.routing?.supported ? banner("warn", d.routing?.reason === "missing_token"
       ? "尚未建立 routing-proxy runtime/token（可能為唯讀模式 CD_ADMIN_WRITES=0），目前只能檢視健康狀態。"
       : "目前無法讀取 routing-proxy /internal/runtime，請確認閘道服務狀態。") : null,
@@ -199,5 +199,5 @@ export default async function (ctx) {
         h("div", { class: "meter-row" },
           h("div", { class: "row between sm-t" }, h("span", {}, POOL[k] || k), h("span", { class: "num" }, `${int(n)} · ${pct(n / (d.diskMix.total || 1))}`)),
           bar([[n / (d.diskMix.total || 1)]])))), { sub: `共 ${int(d.diskMix.total)} 次請求` }) : null,
-  );
+  ));
 }

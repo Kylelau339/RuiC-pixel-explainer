@@ -1,6 +1,8 @@
 /**
  * Last-resort cross-model failover (DeepSeek <-> Kimi) with per-family circuit breakers.
- * Runs only on /v1/chat/completions after per-model retries (including Eco -> 1214) fail.
+ * Runs only on /v1/chat/completions after the requested provider is exhausted:
+ * same-provider models and retries first (DeepSeek Eco then 1214, or Kimi retries),
+ * and only then the other provider. Mild or early errors do not switch providers.
  */
 import { kimiUnsupportedRequest, KIMI_CONTEXT_BUDGET, KIMI_MAX_OUTPUT, foldKimiKeys } from "./kimi.js";
 
@@ -64,6 +66,32 @@ export function canFallbackToDeepSeek(opts = {}) {
   if (!opts.enabled) return { ok: false, reason: "disabled" };
   if (opts.targetOpen) return { ok: false, reason: "target_open" };
   return { ok: true };
+}
+
+/**
+ * Cross-provider switch is allowed only after the requested provider is exhausted.
+ * Mild client errors, rate limits, and Cloudflare 520–524 timeouts stay on the
+ * requested provider. Callers must already have retried that provider.
+ *
+ * @param {{ status?: number, bodyText?: string, connectionError?: boolean, customerError?: boolean, noChannel?: boolean, accountUnusable?: boolean, retryableStatus?: boolean, cfTimeout?: boolean, transient5xx?: boolean }} input
+ */
+export function providerExhaustedForCrossFallback(input = {}) {
+  if (input.customerError) return false;
+  if (input.connectionError) return true;
+  const status = Number(input.status) || 0;
+  if (status >= 200 && status < 400) return false;
+  if (input.cfTimeout || (status >= 520 && status <= 524)) return false;
+  if (input.noChannel || input.accountUnusable || status === 402) return true;
+  if (input.retryableStatus || status === 502 || status === 503 || status === 504) return true;
+  if (status >= 500 && input.transient5xx) return true;
+  return false;
+}
+
+/** Same-provider attempts must have used the configured retry budget. */
+export function sameProviderRetriesExhausted(attempts, retries) {
+  const n = Math.max(0, Math.floor(Number(attempts) || 0));
+  const r = Math.max(0, Math.floor(Number(retries) || 0));
+  return n >= 1 + r;
 }
 
 function freshFamily() {

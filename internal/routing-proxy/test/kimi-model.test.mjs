@@ -300,7 +300,7 @@ test("Kimi output defaults to its limit and folds case-variant keys", async () =
   await call(KIMI, { Max_Output_Tokens: 90000 });
   assert.equal(seen[0].max_tokens, 32000);
   assert.equal(seen[0].Max_Output_Tokens, undefined);
-  await call(FLASH, { max_completion_tokens: 40, max_output_tokens: 900, messages: [{ role: "user", content: `Analyze, compare, and refactor this service. Write a detailed report and implement a complete solution.\n\`\`\`js\nexport function route(req) { return {"ok": true, "path": req}; }\n\`\`\`\nTraceback (most recent call last):\n  File "app.py", line 9, in <module>\n    raise RuntimeError("boom")\n${" context".repeat(700)}` }] });
+  await call(FLASH, { max_completion_tokens: 40, max_output_tokens: 900, messages: [{ role: "user", content: `Analyze, compare, and refactor this service. Write a detailed report and implement a complete solution.\n\`\`\`js\nexport function route(req) { return {"ok": true, "path": req}; }\n\`\`\`\nTraceback (most recent call last):\n  File "app.py", line 9, in <module>\n    raise RuntimeError("boom")\n${" context".repeat(1800)}` }] });
   assert.equal(seen[0].max_completion_tokens, 40);
   assert.equal(seen[0].model, FLASH);
   assert.equal(seen[0].max_tokens, undefined);

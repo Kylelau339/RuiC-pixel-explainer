@@ -3,9 +3,10 @@
  *
  * - Public model ids: deepseek-v4.1-flash (first) and kimi-k3.2-flash
  * - kimi-k3.2-flash → New API ability kimi-k3.2-flash (channel mapping to upstream)
- * - text_simple / vision → deepseek-v4.1-flash-eco (internal)
- * - text_full and long last-user turns → deepseek-v4.1-flash (channel maps to 1214)
+ * - text_simple / vision and ordinary text → deepseek-v4.1-flash-eco (internal)
+ * - only clearly hard text (score >= 90) or a very long last-user turn → deepseek-v4.1-flash (channel maps to 1214)
  * - Eco failure falls back to deepseek-v4.1-flash so the channel can serve 1214
+ * - DeepSeek ↔ Kimi is the last gateway, used only after the requested provider is exhausted
  * - Eco upstream calls raise a small max_tokens budget to 1024 so reasoning
  *   does not consume the whole reply
  * - Strips *-eco from GET /v1/models
@@ -50,7 +51,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { Readable } from "node:stream";
 import { decidePool, payloadForScore } from "./lib/score.js";
 import { foldKimiKeys, normalizeKimiRequest, kimiClientError, kimiUnsupportedRequest } from "./lib/kimi.js";
-import { canFallbackToDeepSeek, canFallbackToKimi, createCrossBreaker } from "./lib/cross-fallback.js";
+import { canFallbackToDeepSeek, canFallbackToKimi, createCrossBreaker, providerExhaustedForCrossFallback, sameProviderRetriesExhausted } from "./lib/cross-fallback.js";
 import { applyPayloadLastUserDebugPrefix } from "./lib/debug-prefix.js";
 import { recordRoute, snapshot, aggregateJsonlSince } from "./lib/counters.js";
 import {
@@ -2166,6 +2167,34 @@ async function handleChat(req, res) {
     }
     return { fail: false, label: "" };
   }
+  async function sameProviderExhausted(resObj) {
+    if (!resObj) return false;
+    if (!sameProviderRetriesExhausted(resObj.attempts, UPSTREAM_RETRIES)) return false;
+    if (resObj.error && !resObj.response) {
+      return providerExhaustedForCrossFallback({ connectionError: isConnectionError(resObj.error) });
+    }
+    const resp = resObj.response;
+    if (!resp) return false;
+    const st = resp.status;
+    let text = "";
+    try {
+      const buf = resObj.buffer != null ? resObj.buffer : Buffer.from(await resp.clone().arrayBuffer());
+      resObj.buffer = buf;
+      text = buf.toString("utf8").slice(0, 4000);
+    } catch {
+      /* ignore peek errors */
+    }
+    return providerExhaustedForCrossFallback({
+      status: st,
+      bodyText: text,
+      customerError: isCustomerQuotaInsufficient(st, text) || bodyLooksCustomerAuthFailure(text),
+      noChannel: bodyLooksNoAvailableChannel(text),
+      accountUnusable: isUpstreamAccountUnusable(st, text),
+      retryableStatus: isRetryableHttpStatus(st),
+      cfTimeout: isCfEdgeTimeoutStatus(st),
+      transient5xx: st >= 500 && bodyLooksTransientUpstream(text),
+    });
+  }
   pass.awaitingUpstream = passActive;
   try {
     fetched = await fetchUpstreamWithRetry(target, {
@@ -2195,7 +2224,10 @@ async function handleChat(req, res) {
         crossBreaker.recordSuccess(primaryFamily);
       } else {
         crossBreaker.recordFailure(primaryFamily, check.label);
-        if (primaryFamily === "deepseek") {
+        // Last gateway: switch providers only after this provider's models and retries are exhausted.
+        if (!(await sameProviderExhausted(fetched))) {
+          /* keep the requested provider's error */
+        } else if (primaryFamily === "deepseek") {
           const allow = canFallbackToKimi(next, {
             enabled: CROSS_MODEL_FALLBACK_ENABLED,
             passActive,

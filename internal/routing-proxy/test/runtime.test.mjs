@@ -72,7 +72,7 @@ const configure = async (cfg) => {
 
 test("without runtime config the public model contract is unchanged", async () => {
   const rt = await (await rtGet()).json();
-  assert.equal(rt.settings.T_simple, 75);
+  assert.equal(rt.settings.T_simple, 90);
   assert.equal((await fetch(`${base}/internal/runtime`)).status, 401);
   assert.deepEqual(rt.models, []);
   await chat("next-model");
@@ -113,7 +113,7 @@ test("runtime settings and published models apply without restart", async () => 
 
   fs.rmSync(file);
   const reset = await (await rtGet()).json();
-  assert.equal(reset.settings.T_simple, 75);
+  assert.equal(reset.settings.T_simple, 90);
   assert.deepEqual(reset.models, []);
 });
 

@@ -28,12 +28,13 @@ Only two public model IDs are exposed in `/v1/models`, docs, console, and status
 
 | Public ID | Internal Upstream Routing | Pricing Lock |
 | --- | --- | --- |
-| `deepseek-v4.1-flash` | `text_simple` / `vision` → `deepseek-v4.1-flash-eco`; complex (`score >= 75`) or long last-user turn (`>= 2000` est. tokens) → `deepseek-v4.1-flash` (mapped by channels to `deepseek-v4.1-flash-1214`) | Half official in both peak (`$0.15/$0.003/$0.60`) & off-peak (`$0.075/$0.0015/$0.30`) per 1M |
+| `deepseek-v4.1-flash` | ordinary text and `vision` → `deepseek-v4.1-flash-eco`; clearly hard (`score >= 90`) or very long last-user turn (`>= 8000` est. tokens) → `deepseek-v4.1-flash` (mapped by channels to `deepseek-v4.1-flash-1214`) | Half official in both peak (`$0.15/$0.003/$0.60`) & off-peak (`$0.075/$0.0015/$0.30`) per 1M |
 | `kimi-k3.2-flash` | `cd-kimi-<id>` clone channels → `kimi-k3.2-flash-eco` | Flat at DeepSeek peak; `/v1/chat/completions` only; max output 32,000; `json_schema` refused |
 
 Key routing invariants (PR #57):
 
-- Complexity scoring reads the **last user turn only** (`T_simple = 75`).
+- Complexity scoring reads the **last user turn only** (`T_simple = 90`). Ordinary DeepSeek text stays on Eco.
+- DeepSeek ↔ Kimi cross-fallback is the last gateway: retry the requested provider first, and switch only after that provider is exhausted.
 - `/v1/responses` scores `input`, `max_output_tokens`, and vision asks in `instructions`; `/v1/messages` counts `type: "image"` as vision.
 - Channels `1, 2, 4, 5, 6` map **only** `deepseek-v4.1-flash` → `deepseek-v4.1-flash-1214`. Eco is **not** rewritten to 1214.
 - On Eco upstream calls, a positive `max_tokens < 1024` is temporarily raised to `1024` (reasoning budget). On Eco failure, retry once as public Flash (1214) restoring the client's original `max_tokens`.

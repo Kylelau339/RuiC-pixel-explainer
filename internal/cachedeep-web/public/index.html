@@ -58,7 +58,7 @@
   <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
   <link rel="stylesheet" href="/volt/cd-next.css?v=mobile-tap-02" />
   <link rel="stylesheet" href="/volt/home-community.css?v=cm-pub-04" />
-  <link rel="stylesheet" href="/volt/public-editorial.css?v=pub-ed-01" />
+  <link rel="stylesheet" href="/volt/public-editorial.css?v=pub-ed-04" />
   <link rel="stylesheet" href="/volt/kimi-launch-popup.css?v=v7-09r" />
   <script>
     try {
@@ -163,43 +163,69 @@
     <div class="cd-cinema-stage" id="cdStageHeroModels">
       <div class="cd-stage-layer cd-stage-layer--hero">
         <section class="cd-section" id="top">
-          <div class="cd-wrap">
-            <div class="cd-hero-air">
-              <p class="cd-kicker cd-enter">
-                <span id="cdKickerText">OPENAI /V1 相容閘道</span>
-                <span class="cd-caret" aria-hidden="true"></span>
-              </p>
-              <h1 class="cd-h1 cd-enter cd-enter-d1" data-next-i18n="hero.h1" data-next-mode="html">
-                <strong><span class="cd-nw">專為編碼與 Agent 打造的 API 閘道，</span></strong><span class="cd-nw">快取命中永久 $0 免費。</span>
-              </h1>
-              <p class="cd-hero-spec cd-enter cd-enter-d2" data-next-i18n="hero.lead">
-                DeepSeek 離峰為官方高峰價 0.25×（離峰 $0.075 / $0 / $0.30），Kimi 232K 全日固定價。只換一行 Base URL（https://api.cachedeep.com/v1），無縫接入 Cursor、Cline、OpenCode 與 Claude Code。註冊免綁卡送 3 Deep，離峰純輸入最高可跑約 400 萬 tokens。
-              </p>
-              <div class="cd-hero-actions cd-enter cd-enter-d3">
-                <a class="cd-btn cd-btn--primary cd-btn--tilt" href="/console/?auth=signup">
-                  <span data-next-i18n="hero.ctaPrimary">免費領取 3 Deep 實測</span>
-                  <span class="cd-btn__arrow" aria-hidden="true">→</span>
-                </a>
-                <a class="cd-text-link cd-mono" style="font-size:12px;letter-spacing:.1em;text-transform:uppercase" href="#quickstart">
-                  <span data-next-i18n="hero.ctaSecondary">30 秒接入程式碼</span> ↓
-                </a>
+          <div class="cd-wrap cd-hm-hero-wrap">
+            <div class="cd-hm-hero-grid">
+              <div class="cd-hero-air cd-hm-hero-left">
+                <p class="cd-kicker cd-enter">
+                  <span id="cdKickerText">01 / 08 · OPENAI /V1 相容閘道</span>
+                  <span class="cd-caret" aria-hidden="true"></span>
+                </p>
+                <h1 class="cd-h1 cd-enter cd-enter-d1" data-next-i18n="hero.h1" data-next-mode="html">
+                  <strong><span class="cd-nw">專為編碼與 Agent 打造的</span><br /><span class="cd-nw">API 閘道，</span></strong><span class="cd-nw cd-hm-hit-hl">快取命中永久 $0</span>
+                </h1>
+                <p class="cd-hero-spec cd-enter cd-enter-d2" data-next-i18n="hero.lead">
+                  單一端點接入 deepseek-v4.1-flash 與 kimi-k3.2-flash；DeepSeek 離峰為官方高峰價 0.25×（$0.075 / $0 / $0.30），註冊免綁卡送 3 Deep，餘額永久不過期。
+                </p>
+                <div class="cd-hero-actions cd-enter cd-enter-d3">
+                  <a class="cd-btn cd-btn--primary cd-btn--tilt" href="/console/?auth=signup">
+                    <span data-next-i18n="hero.ctaPrimary">免費領取 3 Deep 實測</span>
+                    <span class="cd-btn__arrow" aria-hidden="true">→</span>
+                  </a>
+                  <a class="cd-btn cd-btn--ghost" href="/pricing/">
+                    <span>查看定價與模型</span>
+                  </a>
+                </div>
+                <div class="cd-hero-whisper cd-enter cd-enter-d3" aria-label="Live gateway status">
+                  <span>
+                    <span class="cd-status-dot" id="heroDsDot" data-state="none" aria-hidden="true"></span>
+                    deepseek-v4.1-flash <strong id="heroDsVal" data-next-i18n="hero.telLoading">讀取中…</strong>
+                  </span>
+                  <span>
+                    <span class="cd-status-dot" id="heroKmDot" data-state="none" aria-hidden="true"></span>
+                    kimi-k3.2-flash <strong id="heroKmVal" data-next-i18n="hero.telLoading">讀取中…</strong>
+                  </span>
+                  <a href="/status/" data-next-i18n="hero.telLink">查看近 90 日真實探測紀錄</a>
+                </div>
               </div>
-              <div class="cd-hero-facts cd-enter cd-enter-d3" aria-label="Key highlights">
-                <span><i aria-hidden="true"></i><span data-next-i18n="hero.fact1">離峰 $0.075 / $0（永久免費）/ $0.30（每 1M）</span></span>
-                <span><i aria-hidden="true"></i><span data-next-i18n="hero.fact2">支付寶 / Stripe / 微信支付儲值</span></span>
-                <span><i aria-hidden="true"></i><span data-next-i18n="hero.fact3">¥7.8 起小額試測、餘額永久不過期</span></span>
-              </div>
-              <div class="cd-hero-whisper cd-enter cd-enter-d3" aria-label="Live gateway status">
-                <span>
-                  <span class="cd-status-dot" id="heroDsDot" data-state="none" aria-hidden="true"></span>
-                  deepseek-v4.1-flash <strong id="heroDsVal" data-next-i18n="hero.telLoading">讀取中…</strong>
-                </span>
-                <span>
-                  <span class="cd-status-dot" id="heroKmDot" data-state="none" aria-hidden="true"></span>
-                  kimi-k3.2-flash <strong id="heroKmVal" data-next-i18n="hero.telLoading">讀取中…</strong>
-                </span>
-                <a href="/status/" data-next-i18n="hero.telLink">查看近 90 日真實探測紀錄</a>
-              </div>
+
+              <aside class="cd-hm-epcard cd-enter cd-enter-d2" aria-label="API 端點與模型總覽">
+                <div class="cd-hm-epcard__top">
+                  <span>ENDPOINT · <code>https://api.cachedeep.com/v1</code></span>
+                  <button class="cd-copy-mini" type="button" data-copy="https://api.cachedeep.com/v1" data-next-i18n="common.copy">複製</button>
+                </div>
+                <div class="cd-hm-epcard__row">
+                  <div class="cd-hm-epcard__model">
+                    <span class="cd-hm-dot" aria-hidden="true"></span>
+                    <strong>deepseek-v4.1-flash</strong>
+                  </div>
+                  <span class="cd-hm-epcard__price">離峰 0.25× 官方高峰 · $0.075 / $0 / $0.30</span>
+                </div>
+                <div class="cd-hm-epcard__row">
+                  <div class="cd-hm-epcard__model">
+                    <span class="cd-hm-dot" aria-hidden="true"></span>
+                    <strong>kimi-k3.2-flash</strong>
+                  </div>
+                  <span class="cd-hm-epcard__price">全日固定 232K 上下文 · $0.15 / $0 / $0.60</span>
+                </div>
+                <div class="cd-hm-epcard__foot">重複前綴快取命中輸入永久 $0 不計費 · 支付寶 / Stripe / 微信</div>
+              </aside>
+            </div>
+
+            <div class="cd-hm-proofstrip" aria-label="核心政策">
+              <div class="cd-hm-proof"><span>快取命中</span><strong>永久 $0</strong></div>
+              <div class="cd-hm-proof"><span>DeepSeek</span><strong>離峰 0.25×</strong></div>
+              <div class="cd-hm-proof"><span>註冊免綁卡</span><strong>贈 3 Deep</strong></div>
+              <div class="cd-hm-proof"><span>餘額</span><strong>永久不過期</strong></div>
             </div>
           </div>
         </section>
@@ -1108,7 +1134,7 @@ console.log(res.choices[0].message.content);</pre>
     </button>
     <div class="cd-clock" aria-live="polite">
       <span class="cd-clock__dot is-offpeak" id="cdClockDot" aria-hidden="true"></span>
-      <span id="cdClockTime">HKT --:--</span>
+      <span id="cdClockTime">UTC+8 --:--</span>
       <span class="cd-clock__mode" id="cdClockMode">離峰 · 0.25× 官方高峰</span>
     </div>
   </div>

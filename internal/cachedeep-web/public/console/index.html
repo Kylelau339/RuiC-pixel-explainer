@@ -43,7 +43,7 @@
     <link rel="stylesheet" href="/volt/console-invite.css?v=inv-ed-01" />
     <link rel="stylesheet" href="/volt/console-usage.css?v=usg-v3-01" />
     <link rel="stylesheet" href="/volt/console-keys.css?v=keys-ed-01" />
-    <link rel="stylesheet" href="/volt/console-billing.css?v=bil-ed-01" />
+    <link rel="stylesheet" href="/volt/console-billing.css?v=bil-ed-02" />
     <link rel="stylesheet" href="/volt/console-auth.css?v=auth-ed-03" />
     <link rel="stylesheet" href="/volt/console-support.css?v=sup-ed-01" />
     <link rel="stylesheet" href="/volt/console-redesign-motion.css?v=rm-01" />
@@ -60,7 +60,7 @@
     <script type="module" src="/volt/overlay.js?v=v7-19"></script>
     <script type="module" src="/volt/inbox-badge.js?v=no-lna-01"></script>
     <script type="module" src="/volt/copy-blocks.js?v=api141-02"></script>
-    <script type="module" src="/volt/console-app.js?v=ed-03"></script>
+    <script type="module" src="/volt/console-app.js?v=ed-04"></script>
     <script type="module" src="/volt/console-motion-controls.js?v=ctl-motion-02"></script>
     <script type="module" src="/volt/console-motion-usage.js?v=mu-04"></script>
   </head>
@@ -628,122 +628,105 @@
                 </figure>
               </section>
 
-              <!-- 5. Credits & Billing (#credits) -->
+              <!-- 5. Credits & Billing (#credits) — 1:1 NB3 Side-by-Side Split -->
               <section class="cd-panel cd-paywall" data-console-panel="credits" hidden>
-                <div class="cd-c-panel-head">
+                <div class="cd-c-panel-head" style="margin-bottom:14px">
                   <div>
-                    <p class="cd-c-kicker" data-i18n="console.kicker.credits">儲值</p>
-                    <h2 data-i18n="console.creditsTitle">餘額與儲值</h2>
+                    <h2 data-i18n="console.creditsTitle">儲值與日卡</h2>
+                    <p class="cd-bil-header-sub">
+                      <span>可用餘額 <strong id="creditsBalance">0.00 Deep</strong>（永久不過期）</span>
+                      <span>·</span>
+                      <span>累計花費 <strong id="creditsSpent">0.00 Deep</strong></span>
+                      <span>·</span>
+                      <span>DeepSeek 日卡僅適用 deepseek-v4.1-flash</span>
+                    </p>
                   </div>
-                </div>
-                <div class="cd-c-kpis" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-                  <article class="cd-c-kpi">
-                    <span class="cd-c-kpi__label" data-i18n="console.available">可用餘額</span>
-                    <strong class="cd-c-kpi__val" id="creditsBalance">0.00 Deep</strong>
-                  </article>
-                  <article class="cd-c-kpi">
-                    <span class="cd-c-kpi__label" data-i18n="console.meta.lifetime">累計花費</span>
-                    <strong class="cd-c-kpi__val" id="creditsSpent">0.00 Deep</strong>
-                  </article>
-                </div>
-                <p class="cd-muted cd-credits-welcome" id="welcomeDeepNote">新帳號贈送試用 3 Deep。首次累計儲值滿 50 Deep，即贈 10 Deep（每位帳戶一次）；試用與兌換碼不計入。</p>
-
-                <div class="cd-offer-choice" id="creditsOfferChoice">
-                  <h3 class="cd-offer-choice_title" id="creditsOfferChoiceTitle" data-i18n="console.credits.choiceTitle">先選一種儲值方式</h3>
-                  <p class="cd-offer-choice_lead" data-i18n="console.credits.choiceLead">Deep 包按用量扣額；日卡只適用 DeepSeek。購買日卡後須先入卡包，按下「啟用」才開始計時。</p>
-                  <div class="cd-offer-grid" role="group" aria-labelledby="creditsOfferChoiceTitle">
-                    <button type="button" class="cd-offer-card" id="creditsChoiceDeep" data-offer="deep" aria-pressed="false">
-                      <span class="cd-offer-card_kicker" data-i18n="console.credits.choiceDeepKicker">按用量</span>
-                      <strong data-i18n="console.credits.choiceDeepTitle">Deep 包</strong>
-                      <span class="cd-offer-card_sell" data-i18n="console.credits.choiceDeepSell">餘額入帳錢包，用多少扣多少。餘額永久不過期。</span>
-                      <em class="cd-offer-card_price" id="creditsChoiceDeepPrice">¥7.8 起</em>
-                    </button>
-                    <button type="button" class="cd-offer-card" id="creditsChoicePass" data-offer="pass" aria-pressed="false">
-                      <span class="cd-offer-card_kicker" data-i18n="console.credits.choicePassKicker">DeepSeek 日卡</span>
-                      <strong data-i18n="console.credits.choicePassTitle">日卡通行證</strong>
-                      <span class="cd-offer-card_sell" data-i18n="console.credits.choicePassSell">只適用 DeepSeek。購買後先入卡包，按下「啟用」才開始 24 小時。Kimi 仍以 Deep 計費。</span>
-                      <em class="cd-offer-card_price" id="creditsChoicePassPrice" data-i18n="console.credits.choicePassPrice">日卡</em>
-                    </button>
-                  </div>
-                </div>
-                <div class="cd-c-card cd-credits-section" id="creditsDeepFlow" hidden>
-                  <div class="cd-credits-flowhead">
-                    <div>
-                      <p class="cd-c-kicker" data-i18n="console.credits.choiceDeepKicker">按用量</p>
-                      <h3 data-i18n="console.credits.packTitle">選擇 Deep 包</h3>
-                    </div>
-                    <button type="button" class="cd-c-btn cd-c-btn--ghost cd-credits-rechoose" data-offer-reset data-i18n="console.credits.rechoose">改選儲值方式</button>
-                  </div>
-                  <p class="cd-muted cd-credits-flowlead" data-i18n="console.credits.deepLead">點選額度後即可付款。首次累計儲值滿 50 Deep，另贈 10 Deep。</p>
-
-                  <div id="payMethodStep">
-                    <p class="cd-credits-sublabel" data-i18n="console.credits.payTitle">選擇付款方式</p>
-                    <div class="cd-pay-rails" role="group" aria-label="付款方式">
-                      <button type="button" class="cd-pay-rail is-selected" id="payRailOpc" data-rail="opcpay" aria-pressed="true">
-                        <strong>支付寶 CNY（OPCPay）</strong>
-                        <span>10 Deep 起 · 即時入帳</span>
-                      </button>
-                      <button type="button" class="cd-pay-rail is-soon" id="payRailStripe" data-rail="stripe" disabled aria-disabled="true" title="即將推出">
-                        <strong>Card / 微信支付（Stripe）</strong>
-                        <span id="payRailStripeLabel">Coming soon</span>
-                      </button>
-                    </div>
-                    <p class="cd-subtle" id="stripeMinPackNote" hidden>Stripe 結帳已含通道費（價格已自動調整），支援 10–500 Deep 全檔位與 Invoice PDF。</p>
-                  </div>
-
-                  <p class="cd-muted" id="payPackSummary">已選支付寶。請選擇額度包。</p>
-                  <div class="cd-pack-grid" id="opcPackages" role="listbox" aria-label="Deep 包"></div>
-                  <div class="cd-credits-buybar">
-                    <p class="cd-credits-picked" id="payPickedLine">尚未選擇 Deep 包</p>
-                    <button class="cd-c-btn cd-c-btn--primary cd-credits-buy" type="button" id="payContinueBtn" disabled>請選擇 Deep 包</button>
-                    <span class="cd-subtle cd-credits-paynote">回跳本頁不代表已付；系統自動輪詢確認入帳。</span>
-                  </div>
-                  <p class="volt-muted cd-paywall_status" id="opcPayStatus" role="status" hidden></p>
                 </div>
 
-                <div class="cd-c-card cd-credits-section" id="passPanel" hidden>
-                  <div class="cd-credits-flowhead">
-                    <div>
-                      <p class="cd-c-kicker" data-i18n="console.credits.choicePassKicker">DeepSeek 日卡</p>
-                      <h3 data-i18n="console.pass.title">CacheDeep 通行證</h3>
-                    </div>
-                    <button type="button" class="cd-c-btn cd-c-btn--ghost cd-credits-rechoose" data-offer-reset data-i18n="console.credits.rechoose">改選儲值方式</button>
-                  </div>
-                  <p class="cd-pass-activate-note" data-i18n="console.pass.activateNote">購買完成後，日卡不會立即生效。卡片會先以未使用狀態存入卡包，須按下「啟用」後，才開始計算 24 小時。未使用的卡片不會過期。</p>
-                  <p class="volt-muted cd-credits-flowlead" data-i18n="console.pass.lead">日卡只適用 DeepSeek。Kimi 仍以 Deep 按量計費，不提供 Kimi 日卡。</p>
-                  <p class="volt-muted" id="passStatusLine">正在查詢通行證狀態…</p>
-                  <div class="cd-pass-grid" id="passPackages" role="listbox" aria-label="通行證套餐"></div>
-                  <div class="cd-credits-buybar">
-                    <p class="cd-credits-picked" id="passPickedLine">尚未選擇日卡</p>
-                    <button class="cd-c-btn cd-c-btn--primary cd-credits-buy" type="button" id="passBuyBtn" disabled data-i18n="console.pass.buy">購買通行證</button>
-                    <span class="cd-subtle cd-credits-paynote" data-i18n="console.pass.buyNote">付款完成後，卡片先存入卡包，尚未開始計時。請到卡包按下「啟用」，24 小時才會開始。</span>
-                  </div>
-                  <p class="volt-muted cd-paywall_status" id="passPayStatus" role="status" hidden></p>
-                  <section class="cd-pass-savings" id="passSavingsPanel" aria-live="polite" hidden></section>
-                  <section class="cd-pass-pocket" id="passPocket" aria-labelledby="passPocketTitle" hidden>
-                    <div class="cd-pass-pocket_head">
-                      <h4 id="passPocketTitle" data-i18n="console.pass.pocket">卡包</h4>
-                      <span class="cd-pass-pocket_counts" id="passPocketCounts"></span>
-                    </div>
-                    <p class="volt-muted" data-i18n="console.pass.pocketRule">未使用的卡片不會過期，並可申請退款。同一時間只會生效一張卡；卡片一經啟用，恕不退款。</p>
-                    <p class="volt-muted" id="passPocketNote" hidden></p>
-                    <ul class="cd-pass-pocket_list" id="passCards"></ul>
-                  </section>
-                  <p class="volt-muted" id="passEntitlementLine" hidden></p>
+                <section class="cd-pass-savings" id="passSavingsPanel" aria-live="polite" hidden></section>
+                <p class="cd-muted cd-credits-welcome" id="welcomeDeepNote" style="margin-bottom:14px">新帳號贈送試用 3 Deep。首次累計儲值滿 50 Deep，即贈 10 Deep（每位帳戶一次）；試用與兌換碼不計入。</p>
+
+                <!-- Legacy offer selector kept hidden so console-app.js listeners stay harmless -->
+                <div class="cd-offer-choice" id="creditsOfferChoice" hidden>
+                  <button type="button" id="creditsChoiceDeep" data-offer="deep" aria-pressed="true"></button>
+                  <button type="button" id="creditsChoicePass" data-offer="pass" aria-pressed="false"></button>
                 </div>
+
+                <div class="cd-bil-split">
+                  <div class="cd-c-card cd-credits-section" id="creditsDeepFlow">
+                    <div class="cd-credits-flowhead">
+                      <div>
+                        <h3 data-i18n="console.credits.packTitle">按量儲值 Deep（永久不過期）</h3>
+                      </div>
+                      <button type="button" class="cd-c-btn cd-c-btn--ghost cd-credits-rechoose" data-offer-reset>改選</button>
+                    </div>
+                    <p class="cd-subtle" id="payPackSummary" style="margin:0 0 8px;font-size:12.5px">點選額度後即可付款；首次累計儲值滿 50 Deep 另贈 10 Deep。</p>
+                    <div class="cd-pack-grid" id="opcPackages" role="listbox" aria-label="Deep 包"></div>
+
+                    <div id="payMethodStep">
+                      <div class="cd-pay-rails" role="group" aria-label="付款方式">
+                        <button type="button" class="cd-pay-rail is-selected" id="payRailOpc" data-rail="opcpay" aria-pressed="true">
+                          <strong>支付寶 OPCPay</strong>
+                          <span>10 Deep 起 · 即時入帳</span>
+                        </button>
+                        <button type="button" class="cd-pay-rail is-soon" id="payRailStripe" data-rail="stripe" disabled aria-disabled="true" title="即將推出">
+                          <strong>Stripe 國際卡（含手續費）</strong>
+                          <span id="payRailStripeLabel">Coming soon</span>
+                        </button>
+                      </div>
+                      <p class="cd-subtle" id="stripeMinPackNote" hidden>Stripe 結帳已含通道費（價格已自動調整），支援 10–500 Deep 全檔位與 Invoice PDF。</p>
+                    </div>
+
+                    <div class="cd-credits-buybar">
+                      <p class="cd-credits-picked" id="payPickedLine">尚未選擇 Deep 包</p>
+                      <button class="cd-c-btn cd-c-btn--primary cd-credits-buy" type="button" id="payContinueBtn" disabled>請選擇 Deep 包</button>
+                      <span class="cd-subtle cd-credits-paynote">回跳本頁不代表已付；系統自動輪詢確認入帳。</span>
+                    </div>
+                    <p class="volt-muted cd-paywall_status" id="opcPayStatus" role="status" hidden></p>
+                  </div>
+
+                  <div class="cd-c-card cd-credits-section" id="passPanel">
+                    <div class="cd-credits-flowhead">
+                      <div>
+                        <h3 data-i18n="console.pass.title">DeepSeek 24 小時日卡（啟用後計時）</h3>
+                      </div>
+                      <button type="button" class="cd-c-btn cd-c-btn--ghost cd-credits-rechoose" data-offer-reset>改選</button>
+                    </div>
+                    <p class="volt-muted" id="passStatusLine" style="font-size:12.5px;margin:0 0 8px">正在查詢通行證狀態…</p>
+                    <div class="cd-pass-grid" id="passPackages" role="listbox" aria-label="通行證套餐"></div>
+                    <div class="cd-credits-buybar">
+                      <p class="cd-credits-picked" id="passPickedLine">尚未選擇日卡</p>
+                      <button class="cd-c-btn cd-c-btn--primary cd-credits-buy" type="button" id="passBuyBtn" disabled data-i18n="console.pass.buy">購買通行證</button>
+                      <span class="cd-subtle cd-credits-paynote" data-i18n="console.pass.activateNote">購買完成後卡片先存入卡包，按下「啟用」才開始計算 24 小時；未啟用不會過期。兩款模型快取命中輸入永久 $0；Kimi 仍按 Deep 計費，不設日卡。</span>
+                    </div>
+                    <p class="volt-muted cd-paywall_status" id="passPayStatus" role="status" hidden></p>
+                    <p class="volt-muted" id="passEntitlementLine" hidden></p>
+                  </div>
+                </div>
+
+                <!-- Always-visible horizontal Redeem bar (1:1 NB3 bottom row) -->
+                <div class="cd-bil-redeem-bar">
+                  <span class="cd-bil-redeem-bar__label">有兌換碼？</span>
+                  <form id="redeemForm" class="cd-credits-inlineform" method="post">
+                    <input class="cd-c-input" id="redeemCode" placeholder="輸入兌換碼" autocomplete="off" />
+                    <button class="cd-c-btn" type="submit" id="redeemSubmitBtn" data-i18n="console.credits.redeemCta">兌換</button>
+                  </form>
+                  <p class="cd-paywall_redeem-status" id="redeemStatus" role="status" aria-live="polite" hidden></p>
+                </div>
+
+                <section class="cd-pass-pocket" id="passPocket" aria-labelledby="passPocketTitle" hidden>
+                  <div class="cd-pass-pocket_head">
+                    <h4 id="passPocketTitle" data-i18n="console.pass.pocket">卡包</h4>
+                    <span class="cd-pass-pocket_counts" id="passPocketCounts"></span>
+                  </div>
+                  <p class="volt-muted" data-i18n="console.pass.pocketRule">未使用的卡片不會過期，並可申請退款。同一時間只會生效一張卡；卡片一經啟用，恕不退款。</p>
+                  <p class="volt-muted" id="passPocketNote" hidden></p>
+                  <ul class="cd-pass-pocket_list" id="passCards"></ul>
+                </section>
 
                 <details class="cd-c-card cd-credits-section cd-credits-more" id="creditsMore">
-                  <summary data-i18n="console.credits.moreTitle">兌換碼與金鑰計費</summary>
+                  <summary>進階：金鑰計費方式</summary>
                   <div class="cd-credits-more_body">
-                    <div class="cd-credits-more_block">
-                      <h3 data-i18n="console.credits.redeemTitle">兌換碼</h3>
-                      <p class="cd-muted" data-i18n="console.credits.redeemLead">輸入兌換碼即可加值 Deep。</p>
-                      <form id="redeemForm" class="cd-credits-inlineform" method="post">
-                        <input class="cd-c-input" id="redeemCode" placeholder="輸入兌換碼" autocomplete="off" />
-                        <button class="cd-c-btn" type="submit" id="redeemSubmitBtn" data-i18n="console.credits.redeemCta">兌換</button>
-                      </form>
-                      <p class="cd-paywall_redeem-status" id="redeemStatus" role="status" aria-live="polite" hidden></p>
-                    </div>
                     <div class="cd-credits-more_block" id="passBillingBlock">
                       <h3 data-i18n="console.pass.billingTitle">金鑰計費方式</h3>
                       <p class="cd-muted" data-i18n="console.pass.billingLead">決定這枚金鑰先用通行證，或只用 Deep 餘額。</p>

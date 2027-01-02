@@ -979,3 +979,198 @@ html[data-cd-page="changelog"] .cd-cl-link-btn {
     grid-column: 1;
   }
 }
+
+/* ---------- Homepage (/) 1:1 NB3 Swiss-Editorial Bands (pub-ed-04) ---------- */
+html[data-cd-page="home"] #cdPreloader,
+html[data-cd-page="home"] #cd-mesh,
+html[data-cd-page="home"] .cd-pointer-glow {
+  display: none !important;
+}
+
+html[data-cd-page="home"] body.cd-next {
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--pe-ink) 3.5%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--pe-ink) 3.5%, transparent) 1px, transparent 1px);
+  background-size: 56px 56px;
+}
+
+/* Unpin heavy cinema scroll-jacking stages into crisp calm vertical bands */
+html[data-cd-page="home"] .cd-cinema-stage {
+  height: auto !important;
+  min-height: 0 !important;
+  overflow: visible !important;
+}
+
+html[data-cd-page="home"] .cd-stage-layer {
+  position: static !important;
+  inset: auto !important;
+  height: auto !important;
+  opacity: 1 !important;
+  transform: none !important;
+  visibility: visible !important;
+  pointer-events: auto !important;
+}
+
+html[data-cd-page="home"] .cd-nav__promo {
+  border: 0;
+  border-radius: 999px;
+  background: var(--pe-ok-wash);
+  color: var(--pe-ok);
+  padding: 4px 11px;
+  font-weight: 600;
+}
+
+html[data-cd-page="home"] #top {
+  padding: calc(var(--nav-h, 58px) + 32px) 0 44px;
+  min-height: 0;
+  border-bottom: 1px solid var(--pe-line);
+}
+
+html[data-cd-page="home"] .cd-hm-hero-wrap {
+  max-width: none;
+  width: 100%;
+  padding-inline: clamp(20px, 4vw, 64px);
+}
+
+html[data-cd-page="home"] .cd-hm-hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 56fr) minmax(300px, 44fr);
+  align-items: center;
+  gap: 28px clamp(28px, 4vw, 64px);
+  padding-bottom: 32px;
+}
+
+html[data-cd-page="home"] .cd-hm-hero-left {
+  max-width: 680px;
+  padding: 0;
+}
+
+html[data-cd-page="home"] .cd-hm-hit-hl {
+  color: var(--pe-ok);
+  font-weight: 700;
+}
+
+html[data-cd-page="home"] .cd-hm-epcard {
+  border: 1px solid color-mix(in srgb, var(--pe-accent) 42%, var(--pe-line-strong));
+  border-radius: var(--pe-r-lg);
+  background: var(--pe-surface);
+  overflow: hidden;
+}
+
+html[data-cd-page="home"] .cd-hm-epcard__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 18px;
+  border-bottom: 1px solid var(--pe-line);
+  font-family: "JetBrains Mono", monospace;
+  font-size: 12.5px;
+  color: var(--pe-ink-2);
+}
+
+html[data-cd-page="home"] .cd-hm-epcard__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--pe-line);
+}
+
+html[data-cd-page="home"] .cd-hm-epcard__model {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--pe-ink);
+}
+
+html[data-cd-page="home"] .cd-hm-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--pe-ok);
+  box-shadow: 0 0 0 3px var(--pe-ok-wash);
+}
+
+html[data-cd-page="home"] .cd-hm-epcard__price {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 12px;
+  color: var(--pe-ink-2);
+}
+
+html[data-cd-page="home"] .cd-hm-epcard__foot {
+  padding: 11px 18px;
+  background: var(--pe-ok-wash);
+  color: var(--pe-ok);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+html[data-cd-page="home"] .cd-hm-proofstrip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid var(--pe-line);
+  margin-inline: calc(clamp(20px, 4vw, 64px) * -1);
+}
+
+html[data-cd-page="home"] .cd-hm-proof {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 20px 16px;
+}
+
+html[data-cd-page="home"] .cd-hm-proof + .cd-hm-proof {
+  border-inline-start: 1px solid var(--pe-line);
+}
+
+html[data-cd-page="home"] .cd-hm-proof span {
+  font-size: 12.5px;
+  color: var(--pe-ink-3);
+}
+
+html[data-cd-page="home"] .cd-hm-proof strong {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--pe-ink);
+}
+
+html[data-cd-page="home"] .cd-drop-card,
+html[data-cd-page="home"] .cd-net-card,
+html[data-cd-page="home"] .cd-status-card {
+  border-radius: var(--pe-r-lg);
+  box-shadow: none;
+}
+
+html[data-cd-page="home"] footer.cd-outro {
+  min-height: 0;
+  padding: 52px 0 84px;
+  border-top: 1px solid var(--pe-line);
+  background: var(--pe-surface);
+}
+
+html[data-cd-page="home"] footer.cd-outro .cd-outro__core {
+  display: none;
+}
+
+@media (max-width: 980px) {
+  html[data-cd-page="home"] .cd-hm-hero-grid {
+    grid-template-columns: minmax(0, 1fr);
+    padding-bottom: 32px;
+  }
+  html[data-cd-page="home"] .cd-hm-proofstrip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  html[data-cd-page="home"] .cd-hm-proof:nth-child(odd) {
+    border-inline-start: 0;
+  }
+  html[data-cd-page="home"] .cd-hm-proof:nth-child(n + 3) {
+    border-top: 1px solid var(--pe-line);
+  }
+}

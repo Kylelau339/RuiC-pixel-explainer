@@ -273,3 +273,49 @@ tbody tr {
   .grid.g4 > *:nth-child(odd) { padding-inline-start: 0; border-inline-start: 0; }
   .grid.g4 > *:nth-child(n + 3) { border-top: 1px solid var(--line); }
 }
+
+/* ---------- Deep 1:1 NB3 Polish: Filters, Tables, Right Drawer (adm-ed-02) ---------- */
+.filters {
+  gap: 8px;
+  padding: 10px 0 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.filters select,
+.filters input[type="search"],
+.filters input[type="text"] {
+  border-radius: 999px;
+  border-color: var(--line-strong);
+  background: var(--panel);
+}
+
+.filters input[type="search"] {
+  border-radius: var(--radius);
+}
+
+.pill {
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.drawer,
+dialog.drawer {
+  background: var(--panel);
+  border-inline-start: 1px solid var(--line-strong);
+  box-shadow: -12px 0 36px rgb(0 0 0 / 0.32);
+}
+
+.quota-item {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.quota-item:last-child {
+  border-bottom: 0;
+}
+
+tbody tr:hover td {
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}

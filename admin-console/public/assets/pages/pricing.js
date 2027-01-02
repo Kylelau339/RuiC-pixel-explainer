@@ -90,8 +90,8 @@ export default async function (ctx) {
     const lock = owner ? false : "只有擁有者可以調整售價或贈送";
     formDialog(c.id ? "編輯活動" : "新增活動", [
       { k: "name", label: "活動名稱", value: c.name, required: true, span: 2, section: "基本資料" },
-      { k: "startsAt", label: "開始（HKT）", type: "datetime-local", value: toLocalInput(c.startsAt || new Date(now + 3600e3).toISOString()), required: true, section: "基本資料" },
-      { k: "endsAt", label: "結束（HKT）", type: "datetime-local", value: toLocalInput(c.endsAt || new Date(now + 3 * 864e5).toISOString()), required: true, section: "基本資料" },
+      { k: "startsAt", label: "開始（UTC+8）", type: "datetime-local", value: toLocalInput(c.startsAt || new Date(now + 3600e3).toISOString()), required: true, section: "基本資料" },
+      { k: "endsAt", label: "結束（UTC+8）", type: "datetime-local", value: toLocalInput(c.endsAt || new Date(now + 3 * 864e5).toISOString()), required: true, section: "基本資料" },
       { k: "peakRatio", label: "尖峰倍率", type: "number", min: 0.01, max: 2, value: e.peakRatio, placeholder: "不變", disabled: lock, section: "售價與贈送" },
       { k: "offPeakRatio", label: "離峰倍率", type: "number", min: 0.01, max: 2, value: e.offPeakRatio, placeholder: "不變", disabled: lock, section: "售價與贈送" },
       { k: "promoRatio", label: "優惠群組倍率", type: "number", min: 0.01, max: 2, value: e.promoRatio, placeholder: "不變", disabled: lock, section: "售價與贈送" },
@@ -109,12 +109,12 @@ export default async function (ctx) {
     preview: (v) => (v.peakRatio == null && v.offPeakRatio == null && v.promoRatio == null && !v.cacheHitFree ? null : costGrid({ peak: scale(F, v.peakRatio ?? peak0), offPeak: scale(F, v.offPeakRatio ?? off0) }, baseCost, { free: v.cacheHitFree ? v.cacheHitFree === "true" : free, extra: [v.promoRatio != null && ["優惠群組", scale(F, v.promoRatio)]] })), intro: c.status === "scheduled" ? banner("warn", "儲存後活動會改回草稿，需要重新排程才會生效。") : h("p", { class: "muted" }, "活動先儲存為草稿。排程後會在開始時自動套用，結束時恢復原有設定。") });
   };
   const effects = (e) => [e.peakRatio != null && `尖峰 ×${e.peakRatio}`, e.offPeakRatio != null && `離峰 ×${e.offPeakRatio}`, e.promoRatio != null && `優惠群組 ×${e.promoRatio}`, e.welcomeDeep != null && `新客戶贈送 ${e.welcomeDeep} Deep`, e.cacheHitFree != null && `快取免費${e.cacheHitFree ? "開啟" : "關閉"}`, (e.announcementZh || e.announcementEn) && "公告", e.showBadge && "徽章"].filter(Boolean).join(" · ") || "沒有設定效果";
-  const cmpSummary = (c, lead, now) => h("div", { class: "stack" }, h("p", {}, lead), kv([["期間", `${now ? "現在" : time(c.startsAt)} 至 ${time(c.endsAt)} HKT`], ["效果", effects(c.effects)]]));
+  const cmpSummary = (c, lead, now) => h("div", { class: "stack" }, h("p", {}, lead), kv([["期間", `${now ? "現在" : time(c.startsAt)} 至 ${time(c.endsAt)} UTC+8`], ["效果", effects(c.effects)]]));
 
   const promoForm = () => formDialog("新增優惠碼", [
     { k: "code", label: "優惠碼", required: true, hint: "會自動轉為大寫" }, { k: "name", label: "名稱" },
     { k: "deep", label: "每次 Deep", type: "number", min: 0.01, required: true, value: 5 }, { k: "maxUses", label: "使用次數上限", type: "number", min: 1, step: 1, required: true, value: 10 },
-    d.promoExpiry && { k: "expiresAt", label: "到期（HKT）", type: "datetime-local", hint: "留空為永久有效", span: 2 },
+    d.promoExpiry && { k: "expiresAt", label: "到期（UTC+8）", type: "datetime-local", hint: "留空為永久有效", span: 2 },
     { k: "note", label: "備註", span: 2 },
   ], (v, idempotencyKey) => save("/promos", "POST", { ...v, code: v.code.trim().toUpperCase(), idempotencyKey }, "優惠碼已建立"), {
     ok: "建立優惠碼",
@@ -123,13 +123,13 @@ export default async function (ctx) {
       const code = v.code.trim().toUpperCase();
       if (code.length < 2 || code.length > 64) throw new Error("優惠碼需為 2 到 64 個字元");
       if (v.expiresAt && Date.parse(v.expiresAt) <= Date.now()) throw new Error("到期時間必須晚於現在");
-      return { summary: [["優惠碼", code], ["名稱", v.name || "—"], ["每次 Deep", deep(v.deep)], ["使用次數上限", int(v.maxUses)], ["到期", v.expiresAt ? `${time(v.expiresAt)} HKT` : "永久有效"], v.note && ["備註", v.note]], note: `最多發出 ${deep(v.deep * v.maxUses)}。${capNote(v.deep * v.maxUses)}` };
+      return { summary: [["優惠碼", code], ["名稱", v.name || "—"], ["每次 Deep", deep(v.deep)], ["使用次數上限", int(v.maxUses)], ["到期", v.expiresAt ? `${time(v.expiresAt)} UTC+8` : "永久有效"], v.note && ["備註", v.note]], note: `最多發出 ${deep(v.deep * v.maxUses)}。${capNote(v.deep * v.maxUses)}` };
     },
   });
 
   const redForm = () => formDialog("產生兌換碼", [
     { k: "name", label: "名稱", required: true, value: "cd" }, { k: "deep", label: "每張 Deep", type: "number", min: 0.01, required: true, value: 10 },
-    { k: "count", label: "數量", type: "number", step: 1, min: 1, max: 100, value: 1, required: true }, { k: "expiresAt", label: "到期（HKT）", type: "datetime-local", hint: "留空為永久有效" },
+    { k: "count", label: "數量", type: "number", step: 1, min: 1, max: 100, value: 1, required: true }, { k: "expiresAt", label: "到期（UTC+8）", type: "datetime-local", hint: "留空為永久有效" },
   ], async (v, idempotencyKey) => {
     const r = await act("/redemptions", { body: { ...v, idempotencyKey } });
     ctx.reload();
@@ -139,7 +139,7 @@ export default async function (ctx) {
   }, {
     ok: "產生兌換碼",
     preview: (v) => `共發出 ${deep((v.deep || 0) * (v.count || 0))}（約 ${usd(((v.deep || 0) * (v.count || 0)) / 10)}）`,
-    review: (v) => ({ summary: [["名稱", v.name], ["每張 Deep", deep(v.deep)], ["數量", int(v.count)], ["到期", v.expiresAt ? `${time(v.expiresAt)} HKT` : "永久有效"]], note: `共發出 ${deep(v.deep * v.count)}。${capNote(v.deep * v.count)}` }),
+    review: (v) => ({ summary: [["名稱", v.name], ["每張 Deep", deep(v.deep)], ["數量", int(v.count)], ["到期", v.expiresAt ? `${time(v.expiresAt)} UTC+8` : "永久有效"]], note: `共發出 ${deep(v.deep * v.count)}。${capNote(v.deep * v.count)}` }),
   });
 
   const signupForm = (s = {}) => formDialog(s.code ? "編輯註冊邀請碼" : "新增註冊邀請碼", [
@@ -196,7 +196,7 @@ export default async function (ctx) {
           kpi("尖峰倍率", `×${peak}`, peak !== d.locked.peak ? `偏離既定值 ${d.locked.peak}` : "既定值", peak !== d.locked.peak ? "warnc" : ""),
           kpi("離峰倍率", `×${off}`, off !== d.locked.offPeak ? `偏離既定值 ${d.locked.offPeak}` : "既定值", off !== d.locked.offPeak ? "warnc" : ""),
           kpi("同步狀態", P.billing_hook?.last_error ? "失敗" : "正常", P.billing_hook?.last_error || `上次同步 ${ago(P.billing_hook?.last_sync)}`, P.billing_hook?.last_error ? "neg" : "pos")),
-        running ? banner("info", `進行中的活動：${running.name}（${effects(running.effects)}），${time(running.endsAt)} HKT 結束。 `, h("a", { href: "#/pricing?tab=campaigns" }, "查看活動")) : P.active_campaign ? banner("info", `進行中的活動：${P.active_campaign.name}`) : null,
+        running ? banner("info", `進行中的活動：${running.name}（${effects(running.effects)}），${time(running.endsAt)} UTC+8 結束。 `, h("a", { href: "#/pricing?tab=campaigns" }, "查看活動")) : P.active_campaign ? banner("info", `進行中的活動：${P.active_campaign.name}`) : null,
         h("div", { class: "grid g2" },
           card("DeepSeek V4.1 Flash", h("div", { class: "stack" },
             h("div", { class: "row" }, modelPill("published"), free ? pill("快取免費中", "ok") : null, pill(`成本 ${CH.flash.multiplier}×`)),
@@ -214,7 +214,7 @@ export default async function (ctx) {
             ["快取倍率（目前）", d.ratios[0]?.cacheRatio ?? "—"], ["公開文案", P.headline?.["zh-Hant"] || "—"],
           ]), { sub: "DeepSeek 售價只透過群組倍率調整", actions: btn("編輯文案", headlineForm, { sm: true, role: "owner", live: true }) }),
           card("尖峰時段", kv([
-            ...(P.schedule?.peak_windows_utc || []).map((w) => [w.days === "Mon-Fri" ? "週一至週五" : w.days, `${hk(w.start)}–${hk(w.end)} HKT`]),
+            ...(P.schedule?.peak_windows_utc || []).map((w) => [w.days === "Mon-Fri" ? "週一至週五" : w.days, `${hk(w.start)}–${hk(w.end)} UTC+8`]),
             ["全日離峰", "週末及中國內地公眾假期"],
           ]), { actions: h("a", { class: "btn sm", href: "#/pricing?tab=holidays" }, "假日") })),
         card("群組倍率", table([
@@ -250,7 +250,7 @@ export default async function (ctx) {
     campaigns: () => [
       card("活動", table([
         { t: "活動", f: (c) => [h("b", {}, c.name), sub(effects(c.effects)), c.error ? h("span", { class: "sub neg" }, c.error) : null, c.kept?.length ? sub("保留了活動期間手動修改的設定") : null] },
-        { t: "期間（HKT）", f: (c) => [time(c.startedAt || c.startsAt), sub(`至 ${time(c.endedAt || c.endsAt)}`)] },
+        { t: "期間（UTC+8）", f: (c) => [time(c.startedAt || c.startsAt), sub(`至 ${time(c.endedAt || c.endsAt)}`)] },
         { t: "狀態", f: (c) => pill(...(CMP[c.status] || [c.status, ""])) },
         { t: "", act: true, f: (c) => {
           const role = ["peakRatio", "offPeakRatio", "promoRatio", "cacheHitFree", "welcomeDeep"].some((k) => c.effects[k] != null) ? "owner" : "operator";

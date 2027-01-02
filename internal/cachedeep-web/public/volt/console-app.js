@@ -2718,31 +2718,19 @@ function syncCreditsOffer(opts = {}) {
   if (passChoice) passChoice.hidden = !passesEnabled;
   if (billingBlock) billingBlock.hidden = !passesEnabled;
   if (!passesEnabled && selectedOffer === "pass") selectedOffer = "deep";
-  // Keep the two offer cards on screen so Deep 包 and 日卡 can switch in place.
-  if (choice) choice.hidden = false;
-  const showDeep = selectedOffer === "deep";
-  const showPass = selectedOffer === "pass" && passesEnabled;
+  // 1:1 NB3 Billing: show Deep packs & Day Cards side-by-side simultaneously (zero hidden step gate).
+  if (choice) choice.hidden = true;
+  const showDeep = true;
+  const showPass = passesEnabled;
   const bindCard = document.getElementById("billingInviteBindCard");
   if (bindCard && !selectedOffer) bindCard.hidden = true;
-  document.querySelectorAll("[data-offer]").forEach((el) => {
-    const on = el.getAttribute("data-offer") === selectedOffer;
-    el.classList.toggle("is-selected", on);
-    el.setAttribute("aria-pressed", on ? "true" : "false");
-  });
-  if (animate && !creditsPrefersReducedMotion()) {
-    animateCreditsOfferPanels(showDeep, showPass);
-    return;
-  }
-  if (
-    creditsOfferAnimating &&
-    !animate &&
-    creditsOfferTargetDeep === showDeep &&
-    creditsOfferTargetPass === showPass
-  ) return;
   creditsOfferAnimating = false;
   creditsOfferMotion += 1;
   creditsOfferTargetDeep = showDeep;
   creditsOfferTargetPass = showPass;
+  if (deepFlow) deepFlow.hidden = false;
+  if (passPanel) passPanel.hidden = !showPass;
+  void animate;
   settleCreditsOfferPanel(deepFlow, showDeep);
   settleCreditsOfferPanel(passPanel, showPass);
 }

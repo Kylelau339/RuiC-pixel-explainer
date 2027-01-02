@@ -346,3 +346,128 @@ body.cd-console-v7 .cd-faq-list p {
     width: 100%;
   }
 }
+
+/* ---------- 1:1 NB3 Side-by-Side Split Billing Layout (bil-ed-02) ---------- */
+.cd-bil-header-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  font-size: 13.5px;
+  color: var(--ed-ink-2);
+  margin: 6px 0 0;
+}
+
+.cd-bil-header-sub strong {
+  font-family: var(--c-font-mono);
+  font-weight: 650;
+  color: var(--ed-ink);
+}
+
+.cd-bil-split {
+  display: grid;
+  grid-template-columns: minmax(0, 52fr) minmax(0, 48fr);
+  gap: 0;
+  border-top: 1px solid var(--ed-line);
+  border-bottom: 1px solid var(--ed-line);
+  margin-bottom: 0;
+}
+
+body.cd-console-v7 .cd-bil-split > #creditsDeepFlow {
+  border: 0;
+  border-inline-end: 1px solid var(--ed-line);
+  border-radius: 0;
+  background: transparent;
+  padding: 24px 32px 26px 0;
+  margin: 0;
+}
+
+body.cd-console-v7 .cd-bil-split > #passPanel {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 24px 0 26px 32px;
+  margin: 0;
+}
+
+body.cd-console-v7 .cd-bil-split .cd-credits-rechoose {
+  display: none;
+}
+
+body.cd-console-v7 .cd-bil-split .cd-pack-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+
+body.cd-console-v7 .cd-bil-split .cd-pack,
+body.cd-console-v7 .cd-bil-split .cd-pack-card {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 16px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  white-space: nowrap;
+}
+
+body.cd-console-v7 .cd-bil-split #payContinueBtn,
+body.cd-console-v7 .cd-bil-split #passBuyBtn,
+body.cd-console-v7 .cd-bil-split .cd-credits-buy {
+  width: 100%;
+  max-width: none;
+  justify-self: stretch;
+  min-height: 42px;
+  justify-content: center;
+}
+
+body.cd-console-v7 .cd-bil-split .cd-credits-buybar {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+body.cd-console-v7 .cd-bil-redeem-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--ed-line);
+  margin-bottom: 24px;
+}
+
+.cd-bil-redeem-bar__label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ed-ink);
+  white-space: nowrap;
+}
+
+body.cd-console-v7 .cd-bil-redeem-bar .cd-credits-inlineform {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  width: min(380px, 100%);
+  max-width: 100%;
+}
+
+@media (max-width: 1040px) {
+  .cd-bil-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  body.cd-console-v7 .cd-bil-split > #creditsDeepFlow {
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--ed-line);
+    padding: 22px 0;
+  }
+  body.cd-console-v7 .cd-bil-split > #passPanel {
+    padding: 22px 0;
+  }
+}

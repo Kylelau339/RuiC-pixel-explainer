@@ -118,7 +118,7 @@ export default async function (ctx) {
         ]) : empty(pay?.error ? `無法讀取付款服務狀態：${pay.error}` : "無法讀取付款服務狀態"), { actions: pay && pay.ok !== false ? btn("執行免費卡計費", () => confirmRun("執行免費卡計費", "立即執行一次免費卡計費？", () => act("/network/free-card-billing"), { done: "已執行", after: ctx.reload }), { sm: true, role: "owner", live: true }) : null })),
       card("探測延遲", chart(st.recent.map((r) => ({ ...r, label: time(r.at) })), [{ k: "ms", l: "探測耗時", c: "var(--c1)", type: "line" }], { x: (r) => hm(r.at), fmt: ms, axis: int, height: 160, label: "探測延遲" })),
       card("近期異常", table([
-        { t: "開始（HKT）", f: (i) => time(i.start) }, { t: "結束", f: (i) => time(i.end) },
+        { t: "開始（UTC+8）", f: (i) => time(i.start) }, { t: "結束", f: (i) => time(i.end) },
         { t: "狀態", f: (i) => pill(i.state === "down" ? "中斷" : "降級", i.state === "down" ? "bad" : "warn") },
         { t: "次數", r: true, f: (i) => i.samples }, { t: "原因", f: (i) => probeError(i.error) || (i.maxMs ? `回應緩慢，最長 ${dec(i.maxMs / 1000, 1)} 秒` : "—") },
       ], st.incidents, { emptyText: "近期沒有異常", onRow: (i) => go({ from: new Date(Date.parse(i.start) - 60e3).toISOString(), to: new Date(Date.parse(i.end) + 120e3).toISOString(), ...(i.state === "down" ? { type: 5 } : { sort: "slow" }) }) }), { flush: true, sub: "點選異常可查看該時段的日誌" }),

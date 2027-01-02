@@ -12,7 +12,7 @@ export const logsHref = (f) => `#/logs${qs(f)}`;
 export function logDrawer(l, channels = []) {
   dialog(`日誌 #${l.id}`, h("div", { class: "stack" },
     card("請求", kv([
-      ["時間", `${timeSec(l.at)} HKT`], ["類型", logPill(l.type)], ["客戶", customerLink(l.userId, l.username)], ["金鑰", l.token ? `${l.token}${l.tokenId ? `（#${l.tokenId}）` : ""}` : "—"],
+      ["時間", `${timeSec(l.at)} UTC+8`], ["類型", logPill(l.type)], ["客戶", customerLink(l.userId, l.username)], ["金鑰", l.token ? `${l.token}${l.tokenId ? `（#${l.tokenId}）` : ""}` : "—"],
       ["模型", mono(l.publicModel || l.model || "—")], ["上游模型", mono(l.ecoUse === "eco" ? "Eco 路由" : (l.upstreamModel || "—"))], ["路由", routePill(l.route)],
       l.ecoUse === "eco" && ["Eco 使用", "是"],
       l.ecoUse === "full" && ["Eco 使用", "否"],
@@ -74,8 +74,8 @@ export default async function (ctx) {
       select([["", "全部帳號"], ["customers", "只看客戶"]], f.scope, (v) => set({ scope: v }), { "aria-label": "帳號範圍" }),
       select([["", "最新優先"], ["slow", "最慢優先"]], f.sort, (v) => set({ sort: v }), { "aria-label": "排序" }),
       btn("進階篩選", () => formDialog("進階篩選", [
-        { k: "from", label: "開始時間（HKT）", type: "datetime-local", value: toLocalInput(f.from) },
-        { k: "to", label: "結束時間（HKT）", type: "datetime-local", value: toLocalInput(f.to) },
+        { k: "from", label: "開始時間（UTC+8）", type: "datetime-local", value: toLocalInput(f.from) },
+        { k: "to", label: "結束時間（UTC+8）", type: "datetime-local", value: toLocalInput(f.to) },
         { k: "min", label: "最短耗時（秒）", type: "number", min: 0, step: 1, value: f.min },
         { k: "max", label: "最長耗時（秒）", type: "number", min: 0, step: 1, value: f.max },
         { k: "flag", label: "異常", type: "select", value: f.flag, options: [["", "不限"], ["retried", "有重試"], ["stream", "串流中斷"]] },

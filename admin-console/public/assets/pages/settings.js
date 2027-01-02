@@ -55,7 +55,7 @@ function auditDrawer(a) {
   }
   const fields = Object.entries(input).filter(([k, v]) => !["idempotencyKey", "error"].includes(k) && v != null && v !== "");
   dialog(actionName(a.action), h("div", { class: "stack" },
-    kv([["時間", `${timeSec(a.at)} HKT`], ["操作人", a.operator], ["對象", target(a)], ["結果", pill(a.ok ? "成功" : "失敗", a.ok ? "ok" : "bad")], ["IP", a.ip || "—"], ["動作代碼", mono(a.action)]]),
+    kv([["時間", `${timeSec(a.at)} UTC+8`], ["操作人", a.operator], ["對象", target(a)], ["結果", pill(a.ok ? "成功" : "失敗", a.ok ? "ok" : "bad")], ["IP", a.ip || "—"], ["動作代碼", mono(a.action)]]),
     input.error ? banner("bad", input.error) : null,
     has ? card("變更內容", changes.length ? diffList(changes) : h("span", { class: "muted" }, "沒有偵測到欄位變更")) : null,
     fields.length ? card("送出的內容", kv(fields.map(([k, v]) => [h("span", { title: k }, fieldName(k)), h("span", { class: "wrap-any" }, val(v))]))) : null), { drawer: true });
@@ -135,11 +135,11 @@ export default async function (ctx) {
     return l.el;
   };
   const audit = () => list("/audit", [
-    { t: "時間（HKT）", cls: "nowrap", f: (a) => timeSec(a.at) }, { t: "操作人", f: (a) => a.operator }, { t: "動作", f: (a) => actionName(a.action) },
+    { t: "時間（UTC+8）", cls: "nowrap", f: (a) => timeSec(a.at) }, { t: "操作人", f: (a) => a.operator }, { t: "動作", f: (a) => actionName(a.action) },
     { t: "對象", f: target }, { t: "結果", f: (a) => pill(a.ok ? "成功" : "失敗", a.ok ? "ok" : "bad") }, { t: "IP", cls: "mono", hide: true, f: (a) => a.ip || "—" },
   ], auditDrawer, "搜尋操作人、動作代碼、對象");
   const newapi = () => list("/audit/newapi", [
-    { t: "時間（HKT）", cls: "nowrap", f: (a) => timeSec(a.at) }, { t: "使用者", f: (a) => a.username || "—" }, { t: "動作", f: (a) => [a.action || a.route || a.category, a.action && a.route ? sub(a.route) : null] },
+    { t: "時間（UTC+8）", cls: "nowrap", f: (a) => timeSec(a.at) }, { t: "使用者", f: (a) => a.username || "—" }, { t: "動作", f: (a) => [a.action || a.route || a.category, a.action && a.route ? sub(a.route) : null] },
     { t: "驗證方式", hide: true, f: (a) => ({ access_token: "存取權杖", session: "登入工作階段" }[a.auth] || a.auth || "—") }, { t: "結果", f: (a) => pill(a.ok ? "成功" : "失敗", a.ok ? "ok" : "bad") }, { t: "IP", cls: "mono", hide: true, f: (a) => a.ip || "—" },
   ], (a) => dialog(a.action || a.route || "New API 紀錄", kv([["時間", timeSec(a.at)], ["使用者", a.username], ["類別", a.category], ["路徑", mono(a.route)], ["IP", a.ip], ["內容", a.content || "—"]])), "搜尋使用者、動作、路徑");
 

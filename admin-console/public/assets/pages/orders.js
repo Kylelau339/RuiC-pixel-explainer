@@ -69,7 +69,7 @@ export function orderDrawer(o, { remote, after } = {}) {
   const cancellable = r && !r.debited && !(r.debits || []).some((x) => !["pending", "failed"].includes(x.state)) && !r.providerStatus && !["needs_review", "provider_pending"].includes(r.status);
   const dlg = dialog(o.label || "訂單", h("div", { class: "stack" },
     card("訂單資料", kv([
-      ["狀態", orderPill(o.status)], ["客戶", customerLink(o.userId, o.username)], ["電郵", o.email || "—"], ["時間", `${time(o.at)} HKT`],
+      ["狀態", orderPill(o.status)], ["客戶", customerLink(o.userId, o.username)], ["電郵", o.email || "—"], ["時間", `${time(o.at)} UTC+8`],
       ["類型", railName(o.kind)], ["管道", railName(o.rail)], ["Deep", deep(o.deep)], ["金額", gross(o)],
       o.grossUsd ? ["折合美元", usd(o.grossUsd)] : null, o.fee ? ["手續費", cash(o.currency, o.fee)] : null,
       ["訂單編號", copyable(o.id)],

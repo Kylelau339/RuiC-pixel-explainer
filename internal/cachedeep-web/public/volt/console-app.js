@@ -5,6 +5,8 @@
 import {
   ensurePaySession,
   claimWelcomeCredit,
+  fetchWelcomeOnboarding,
+  ackWelcomeOnboarding,
   fetchOpcPayProduct,
   packsFromProduct,
   startOpcPayPurchase,
@@ -43,7 +45,7 @@ import {
   bindInviteCode,
   fetchEmailPreferences,
   saveEmailPreferences,
-} from "./console-payments.js?v=v7-23";
+} from "./console-payments.js?v=fc-01";
 import {
   renderOverviewInviteCard,
   createInvitePageController,
@@ -200,6 +202,271 @@ let inviteBoundDismissed = false;
 /** @type {object | null} */
 let stripeFeeCfg = null;
 let lastRevealedQuickKey = "";
+/** @type {object|null} */
+let welcomeOnboarding = null;
+/** @type {{ enabled: boolean, immediate_deep: number, first_call_deep: number }|null} */
+let welcomeSplitCfg = null;
+let welcomeOnboardingInFlight = false;
+let welcomeOnboardingLoadedFor = "";
+
+function fcLang() {
+  const l = getLang();
+  return l === "en" ? "en" : l === "zh-Hans" ? "zh-Hans" : "zh-Hant";
+}
+
+function fcText(key, vars = {}) {
+  const lang = fcLang();
+  const dict = {
+    "zh-Hant": {
+      awaitKicker: "新手任務 · 還差一步",
+      awaitTitle: "已入帳 {imm} Deep · 完成首次 API 呼叫立即解鎖額外 {bonus} Deep",
+      awaitSubNoKey: "合計 {total} Deep 免費試用。只需建立 API 金鑰並完成第 1 次請求，系統將於約 15 秒內自動入帳。",
+      awaitSubHasKey: "您已建立 API 金鑰！用該金鑰完成第 1 次請求後，系統將於約 15 秒內自動發放額外 {bonus} Deep。",
+      pendingSub: "已偵測到您的首次呼叫，正在確認 {bonus} Deep 入帳中，請稍候。",
+      stepVerify: "驗證 Email",
+      stepKey: "建立 API 金鑰",
+      stepCall: "首次呼叫解鎖 +{bonus} Deep",
+      ctaQuick: "前往快速開始 →",
+      ctaKey: "建立金鑰",
+      quickKicker: "完成即送 +{bonus} Deep",
+      quickLead: "目前帳戶已入帳 {imm} Deep；完成第 3 步並發出第 1 次真實請求後，系統將自動發放額外 {bonus} Deep（合計 {total} Deep，無需手動領取）。",
+      unlockedKicker: "獎勵已入帳",
+      unlockedTitle: "首次 API 呼叫成功！已發放 {bonus} Deep 獎勵（合計 {total} Deep 已全數入帳）",
+      unlockedSub: "偵測到首次呼叫{model}，獎勵已直接加至帳戶餘額。",
+      unlockedToast: "首次 API 呼叫成功！額外 {bonus} Deep 已自動入帳（合計 {total} Deep）。",
+      ctaUsage: "查看數據看板",
+      ctaDismiss: "知道了",
+      registerToast: "註冊成功！{imm} Deep 已入帳，完成首次 API 呼叫立即再領 {bonus} Deep（合計 {total} Deep）。",
+      creditsNote: "新帳號註冊即贈 {imm} Deep，完成首次 API 呼叫再贈 {bonus} Deep（合計 {total} Deep）；首次累計儲值滿 50 Deep，另贈 10 Deep（每位帳戶一次）。",
+    },
+    "zh-Hans": {
+      awaitKicker: "新手任务 · 还差一步",
+      awaitTitle: "已入账 {imm} Deep · 完成首次 API 调用立即解锁额外 {bonus} Deep",
+      awaitSubNoKey: "合计 {total} Deep 免费试用。只需创建 API 密钥并完成第 1 次请求，系统将于约 15 秒内自动入账。",
+      awaitSubHasKey: "您已创建 API 密钥！用该密钥完成第 1 次请求后，系统将于约 15 秒内自动发放额外 {bonus} Deep。",
+      pendingSub: "已检测到您的首次调用，正在确认 {bonus} Deep 入账中，请稍候。",
+      stepVerify: "验证 Email",
+      stepKey: "创建 API 密钥",
+      stepCall: "首次调用解锁 +{bonus} Deep",
+      ctaQuick: "前往快速开始 →",
+      ctaKey: "创建密钥",
+      quickKicker: "完成即送 +{bonus} Deep",
+      quickLead: "当前账户已入账 {imm} Deep；完成第 3 步并发出第 1 次真实请求后，系统将自动发放额外 {bonus} Deep（合计 {total} Deep，无需手动领取）。",
+      unlockedKicker: "奖励已入账",
+      unlockedTitle: "首次 API 调用成功！已发放 {bonus} Deep 奖励（合计 {total} Deep 已全数入账）",
+      unlockedSub: "检测到首次调用{model}，奖励已直接加至账户余额。",
+      unlockedToast: "首次 API 调用成功！额外 {bonus} Deep 已自动入账（合计 {total} Deep）。",
+      ctaUsage: "查看数据看板",
+      ctaDismiss: "知道了",
+      registerToast: "注册成功！{imm} Deep 已入账，完成首次 API 调用立即再领 {bonus} Deep（合计 {total} Deep）。",
+      creditsNote: "新账号注册即赠 {imm} Deep，完成首次 API 调用再赠 {bonus} Deep（合计 {total} Deep）；首次累计充值满 50 Deep，另赠 10 Deep（每位账户一次）。",
+    },
+    en: {
+      awaitKicker: "Onboarding · One step left",
+      awaitTitle: "{imm} Deep credited · Make your first API call to unlock +{bonus} Deep",
+      awaitSubNoKey: "{total} Deep total free trial. Create an API key and send 1 request — the extra {bonus} Deep unlocks automatically within ~15s.",
+      awaitSubHasKey: "Your API key is ready! Send 1 request with it and the extra {bonus} Deep unlocks automatically within ~15s.",
+      pendingSub: "First call detected — confirming your +{bonus} Deep bonus now.",
+      stepVerify: "Verify email",
+      stepKey: "Create API key",
+      stepCall: "First call (+{bonus} Deep)",
+      ctaQuick: "Open Quick Start →",
+      ctaKey: "Create key",
+      quickKicker: "Bonus +{bonus} Deep",
+      quickLead: "{imm} Deep is already in your balance. Complete step 3 and send your first real request to unlock +{bonus} Deep automatically ({total} Deep total).",
+      unlockedKicker: "Bonus credited",
+      unlockedTitle: "First API call complete! +{bonus} Deep added ({total} Deep total)",
+      unlockedSub: "Detected your first call{model}. Your bonus is now in your balance.",
+      unlockedToast: "First API call detected! +{bonus} Deep has been credited ({total} Deep total).",
+      ctaUsage: "View Usage",
+      ctaDismiss: "Got it",
+      registerToast: "Registered! {imm} Deep credited. Make your first API call to unlock +{bonus} Deep ({total} Deep total).",
+      creditsNote: "New accounts receive {imm} Deep on signup plus +{bonus} Deep after the first API call ({total} Deep total). First cumulative top-up ≥ 50 Deep grants +10 Deep.",
+    },
+  };
+  let s = dict[lang][key] || dict["zh-Hant"][key] || key;
+  for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v ?? ""));
+  return s;
+}
+
+function renderFirstCallOnboarding(user) {
+  const dashEl = document.getElementById("firstCallBanner");
+  const quickEl = document.getElementById("firstCallQuickCard");
+  const ob = welcomeOnboarding;
+  const active = Boolean(ob && ob.enrolled);
+  if (!active) {
+    if (dashEl) dashEl.hidden = true;
+    if (quickEl) quickEl.hidden = true;
+    return;
+  }
+  const imm = ob.immediate_deep ?? 1;
+  const bonus = ob.bonus_deep ?? 2;
+  const total = ob.total_deep ?? Math.round((imm + bonus) * 100) / 100;
+  const vars = { imm, bonus, total };
+  const keys = (user?.keys || []).filter((k) => k.status === "active");
+  const hasKey = keys.length > 0 || Boolean(ob.has_key_hint);
+  const isCredited = ob.status === "credited";
+  const showUnlocked = isCredited && Boolean(ob.unread_notice);
+  const isPending = ob.status === "pending";
+
+  const paintNode = (el, mode) => {
+    if (!el) return;
+    if (isCredited && !showUnlocked) {
+      el.hidden = true;
+      el.classList.remove("is-unlocked");
+      el.innerHTML = "";
+      return;
+    }
+    el.hidden = false;
+    el.classList.toggle("is-unlocked", showUnlocked);
+    if (showUnlocked) {
+      const modelTxt = ob.first_call_model ? `（${escapeHtml(ob.first_call_model)}）` : "";
+      el.innerHTML = `
+        <div class="cd-fc-head">
+          <div>
+            <p class="cd-fc-kicker">${escapeHtml(fcText("unlockedKicker"))}</p>
+            <h3 class="cd-fc-title">${escapeHtml(fcText("unlockedTitle", vars))}</h3>
+            <p class="cd-fc-sub">${fcText("unlockedSub", { model: modelTxt })}</p>
+          </div>
+          <div class="cd-fc-actions">
+            ${mode === "dash" ? `<button type="button" class="cd-c-btn cd-c-btn--sm" data-fc-act="usage">${escapeHtml(fcText("ctaUsage"))}</button>` : ""}
+            <button type="button" class="cd-c-btn cd-c-btn--primary cd-c-btn--sm" data-fc-act="ack">${escapeHtml(fcText("ctaDismiss"))}</button>
+          </div>
+        </div>
+      `;
+      el.querySelector('[data-fc-act="usage"]')?.addEventListener("click", () => setTab("usage"));
+      el.querySelector('[data-fc-act="ack"]')?.addEventListener("click", async () => {
+        try {
+          const out = await ackWelcomeOnboarding();
+          if (out?.enrolled) welcomeOnboarding = out;
+          else if (welcomeOnboarding) welcomeOnboarding.unread_notice = false;
+        } catch {
+          if (welcomeOnboarding) welcomeOnboarding.unread_notice = false;
+        }
+        renderFirstCallOnboarding(user);
+      });
+      return;
+    }
+
+    const sub = isPending
+      ? fcText("pendingSub", vars)
+      : hasKey
+      ? fcText("awaitSubHasKey", vars)
+      : fcText("awaitSubNoKey", vars);
+    const step2Cls = hasKey ? "cd-fc-step is-done" : "cd-fc-step is-active";
+    const step3Cls = hasKey ? "cd-fc-step is-active" : "cd-fc-step";
+    const actionsHtml =
+      mode === "dash"
+        ? hasKey
+          ? `<button type="button" class="cd-c-btn cd-c-btn--primary cd-c-btn--sm" data-fc-act="quick">${escapeHtml(fcText("ctaQuick"))}</button>`
+          : `<button type="button" class="cd-c-btn cd-c-btn--primary cd-c-btn--sm" data-fc-act="key">${escapeHtml(fcText("ctaKey"))}</button>
+             <button type="button" class="cd-c-btn cd-c-btn--sm" data-fc-act="quick">${escapeHtml(fcText("ctaQuick"))}</button>`
+        : "";
+    el.innerHTML = `
+      <div class="cd-fc-head">
+        <div>
+          <p class="cd-fc-kicker">${escapeHtml(fcText(mode === "quick" ? "quickKicker" : "awaitKicker", vars))}</p>
+          <h3 class="cd-fc-title">${escapeHtml(fcText("awaitTitle", vars))}</h3>
+          <p class="cd-fc-sub">${escapeHtml(sub)}</p>
+        </div>
+        ${actionsHtml ? `<div class="cd-fc-actions">${actionsHtml}</div>` : ""}
+      </div>
+      <ol class="cd-fc-steps">
+        <li class="cd-fc-step is-done"><span class="cd-fc-dot">✓</span><span>${escapeHtml(fcText("stepVerify"))}</span></li>
+        <li class="${step2Cls}"><span class="cd-fc-dot">${hasKey ? "✓" : "2"}</span><span>${escapeHtml(fcText("stepKey"))}</span></li>
+        <li class="${step3Cls}"><span class="cd-fc-dot">3</span><span>${escapeHtml(fcText("stepCall", vars))}</span></li>
+      </ol>
+    `;
+    el.querySelector('[data-fc-act="quick"]')?.addEventListener("click", () => setTab("quick"));
+    el.querySelector('[data-fc-act="key"]')?.addEventListener("click", () => setTab("tokens"));
+  };
+
+  paintNode(dashEl, "dash");
+  paintNode(quickEl, "quick");
+
+  const lead = document.getElementById("firstUseLead");
+  if (lead) {
+    lead.textContent = isCredited
+      ? t("console.firstUse.lead", { welcome: total })
+      : fcText("quickLead", vars);
+  }
+  const welcomeEl = document.getElementById("firstUseWelcome");
+  if (welcomeEl) welcomeEl.textContent = String(isCredited ? total : imm);
+}
+
+function showFirstCallToast(msg) {
+  let el = document.getElementById("cdFirstCallToast");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "cdFirstCallToast";
+    el.className = "cd-fc-toast";
+    el.setAttribute("role", "status");
+    el.setAttribute("aria-live", "polite");
+    document.body.appendChild(el);
+  }
+  el.hidden = false;
+  el.innerHTML = `<span class="cd-fc-toast__dot" aria-hidden="true"></span><span class="cd-fc-toast__msg">${escapeHtml(msg)}</span><button type="button" class="cd-fc-toast__close" aria-label="關閉">×</button>`;
+  el.querySelector(".cd-fc-toast__close")?.addEventListener("click", () => {
+    el.hidden = true;
+  });
+  clearTimeout(showFirstCallToast._t);
+  showFirstCallToast._t = setTimeout(() => {
+    if (el) el.hidden = true;
+  }, 10000);
+}
+
+async function refreshWelcomeOnboarding({ force = false } = {}) {
+  if (!loadApiSession() || welcomeOnboardingInFlight) return welcomeOnboarding;
+  const uid = String(loadApiSession()?.userId || "");
+  if (!force && welcomeOnboarding && !welcomeOnboarding.enrolled && welcomeOnboardingLoadedFor === uid) {
+    return welcomeOnboarding;
+  }
+  if (!force && welcomeOnboarding?.enrolled && welcomeOnboarding.status === "credited" && !welcomeOnboarding.unread_notice) {
+    return welcomeOnboarding;
+  }
+  welcomeOnboardingInFlight = true;
+  const prevStatus = welcomeOnboarding?.status || "";
+  try {
+    const data = await fetchWelcomeOnboarding();
+    if (data && typeof data === "object") {
+      welcomeOnboarding = data;
+      welcomeOnboardingLoadedFor = uid;
+      const justUnlocked =
+        Boolean(data.unlocked_just_now) ||
+        (prevStatus && prevStatus !== "credited" && data.status === "credited");
+      if (justUnlocked) {
+        const imm = data.immediate_deep ?? 1;
+        const bonus = data.bonus_deep ?? 2;
+        const total = data.total_deep ?? Math.round((imm + bonus) * 100) / 100;
+        const toastMsg = fcText("unlockedToast", { imm, bonus, total });
+        flash(toastMsg, 9000);
+        showFirstCallToast(toastMsg);
+        try {
+          await refreshFromApi();
+        } catch {
+          /* ignore */
+        }
+      }
+      const user = userRecord(ensureSeed(load()));
+      if (user) {
+        renderFirstCallOnboarding(user);
+        renderActivation(user);
+        paintWelcomeNote();
+        if (justUnlocked) {
+          renderDash(user);
+          renderCredits(user, { hydrate: false });
+        }
+      }
+      const activeTab = normalizeTab((location.hash || "").replace("#", ""));
+      syncLiveRefresh(activeTab);
+    }
+  } catch {
+    /* keep previous state when pay session not yet bound */
+  } finally {
+    welcomeOnboardingInFlight = false;
+  }
+  return welcomeOnboarding;
+}
 
 function hashTabName(name) {
   return String(name || "")
@@ -236,6 +503,12 @@ function teardownV6Modules() {
   mountedForUserId = null;
   emailPrefsLoadedFor = null;
   lastRevealedQuickKey = "";
+  welcomeOnboarding = null;
+  welcomeOnboardingLoadedFor = "";
+  const fcDash = document.getElementById("firstCallBanner");
+  if (fcDash) fcDash.hidden = true;
+  const fcQuick = document.getElementById("firstCallQuickCard");
+  if (fcQuick) fcQuick.hidden = true;
   const badge = document.getElementById("supportUnreadBadge");
   if (badge) { badge.hidden = true; badge.textContent = "0"; }
 }
@@ -687,7 +960,10 @@ function stopLiveRefresh() {
 
 /** Auto-refresh balance + usage while on 總覽 / 數據看板 / 餘額. */
 function syncLiveRefresh(tab) {
-  const want = tab === "dash" || tab === "usage" || tab === "credits";
+  const awaitingFirstCall = Boolean(
+    welcomeOnboarding?.enrolled && welcomeOnboarding.status !== "credited"
+  );
+  const want = tab === "dash" || tab === "usage" || tab === "credits" || (tab === "quick" && awaitingFirstCall);
   if (!want || !loadApiSession()) {
     stopLiveRefresh();
     return;
@@ -701,6 +977,9 @@ function syncLiveRefresh(tab) {
       await refreshFromApi();
       // Live poll must NOT full-render (keys stagger / chart SVG / credits→withUser loop).
       paintLive();
+      if (welcomeOnboarding?.enrolled && welcomeOnboarding.status !== "credited") {
+        void refreshWelcomeOnboarding({ force: true });
+      }
     } catch {
       /* keep previous paint */
     }
@@ -1797,6 +2076,9 @@ function setTab(name, { animate = true } = {}) {
   if (tab === "community") {
     void communityCtrl?.openFromHash?.();
   }
+  if ((tab === "dash" || tab === "quick") && loadApiSession()) {
+    void refreshWelcomeOnboarding();
+  }
 }
 
 function ensureActivationCard() {
@@ -1835,6 +2117,10 @@ function ensureActivationCard() {
 function renderActivation(user) {
   const el = ensureActivationCard();
   if (!el) return;
+  if (welcomeOnboarding?.enrolled) {
+    el.hidden = true;
+    return;
+  }
   const keys = (user.keys || []).filter((k) => k.status === "active");
   const hasUsage = (user.lifetimeRequests || 0) > 0 || (user.todayCalls || 0) > 0;
   const need = !user.emailVerified || keys.length === 0 || !hasUsage;
@@ -1930,12 +2216,21 @@ function activeQuickKey(user) {
 }
 
 function renderFirstUse(user) {
+  const ob = welcomeOnboarding;
   const welcomeEl = document.getElementById("firstUseWelcome");
-  if (welcomeEl) welcomeEl.textContent = String(welcomeDeep);
   const lead = document.getElementById("firstUseLead");
-  if (lead) {
-    lead.textContent = t("console.firstUse.lead", { welcome: welcomeDeep });
+  if (ob?.enrolled && ob.status !== "credited") {
+    const imm = ob.immediate_deep ?? 1;
+    const bonus = ob.bonus_deep ?? 2;
+    const total = ob.total_deep ?? Math.round((imm + bonus) * 100) / 100;
+    if (welcomeEl) welcomeEl.textContent = String(imm);
+    if (lead) lead.textContent = fcText("quickLead", { imm, bonus, total });
+  } else {
+    const shownTotal = ob?.enrolled ? (ob.total_deep ?? welcomeDeep) : welcomeDeep;
+    if (welcomeEl) welcomeEl.textContent = String(shownTotal);
+    if (lead) lead.textContent = t("console.firstUse.lead", { welcome: shownTotal });
   }
+  renderFirstCallOnboarding(user);
   const sample = activeQuickKey(user);
   const revealed = Boolean(lastRevealedQuickKey && !lastRevealedQuickKey.includes("*"));
   const keyOut = document.getElementById("firstUseKey");
@@ -3962,16 +4257,32 @@ function paintOrdersBody(orders) {
 let welcomeDeep = 3;
 function paintWelcomeNote() {
   const note = document.getElementById("welcomeDeepNote");
-  if (note) note.textContent = t("console.credits.welcomeNote", { welcome: welcomeDeep });
+  if (!note) return;
+  if (welcomeOnboarding?.enrolled) {
+    const imm = welcomeOnboarding.immediate_deep ?? 1;
+    const bonus = welcomeOnboarding.bonus_deep ?? 2;
+    const total = welcomeOnboarding.total_deep ?? Math.round((imm + bonus) * 100) / 100;
+    note.textContent = fcText("creditsNote", { imm, bonus, total });
+    return;
+  }
+  note.textContent = t("console.credits.welcomeNote", { welcome: welcomeDeep });
 }
 document.addEventListener("cd:site-config", (ev) => {
   const n = Number(ev.detail?.welcome_deep);
   if (n > 0) welcomeDeep = n;
+  const sp = ev.detail?.welcome_split;
+  if (sp && typeof sp === "object") {
+    welcomeSplitCfg = {
+      enabled: Boolean(sp.enabled),
+      immediate_deep: Number(sp.immediate_deep) > 0 ? Number(sp.immediate_deep) : 1,
+      first_call_deep: Number(sp.first_call_deep) > 0 ? Number(sp.first_call_deep) : 2,
+    };
+  }
   paintWelcomeNote();
-  const lead = document.getElementById("firstUseLead");
-  if (lead) lead.textContent = t("console.firstUse.lead", { welcome: welcomeDeep });
-  const welcomeEl = document.getElementById("firstUseWelcome");
-  if (welcomeEl) welcomeEl.textContent = String(welcomeDeep);
+  const user = userRecord(ensureSeed(load()));
+  if (user && !document.getElementById("appView")?.hidden) {
+    renderFirstUse(user);
+  }
 });
 
 function renderCredits(user, { hydrate = true } = {}) {
@@ -4297,6 +4608,7 @@ function render() {
   if (verifyBanner) verifyBanner.hidden = true;
 
   ensureV6ModulesMounted(user);
+  renderFirstCallOnboarding(user);
   renderDash(user);
   renderQuick(user);
   keysCtrl?.update?.();
@@ -4304,6 +4616,7 @@ function render() {
   renderCredits(user, { hydrate: true });
   renderInvite(user);
   renderSettings(user);
+  if (loadApiSession()) void refreshWelcomeOnboarding();
 
   const hash = normalizeTab((location.hash || "").replace("#", ""));
   // Never re-trigger panel enter animation on routine paints.
@@ -4667,9 +4980,13 @@ function bind() {
       state.pendingVerify = null;
       save(state);
       const user = await refreshFromApi();
+  let splitAfterReg = null;
       try {
         await bindPaySession(user);
-        await claimWelcomeCredit();
+        const wc = await claimWelcomeCredit();
+        if (wc?.welcome_split?.enabled || wc?.welcome_split?.enrolled) {
+          splitAfterReg = wc.welcome_split;
+        }
       } catch {
         /* optional — register path already grants; this is idempotent retry */
       }
@@ -4679,9 +4996,18 @@ function bind() {
       } catch {
         /* ignore */
       }
+      await refreshWelcomeOnboarding({ force: true });
       render();
       setTab("quick");
-      flash(t("rt.flash.register.ok", { welcome: welcomeDeep }));
+      if (splitAfterReg || welcomeOnboarding?.enrolled) {
+        const sp = welcomeOnboarding?.enrolled ? welcomeOnboarding : splitAfterReg;
+        const imm = sp.immediate_deep ?? 1;
+        const bonus = sp.bonus_deep ?? 2;
+        const total = sp.total_deep ?? Math.round((imm + bonus) * 100) / 100;
+        flash(fcText("registerToast", { imm, bonus, total }), 9000);
+      } else {
+        flash(t("rt.flash.register.ok", { welcome: welcomeDeep }));
+      }
     } catch (err) {
       // Keep pending for retries — never clear on wrong OTP / network.
       savePendingRegister(pending);

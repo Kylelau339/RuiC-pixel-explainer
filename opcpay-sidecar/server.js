@@ -203,6 +203,15 @@ import {
   welcomeIdempotencyKey,
 } from "./lib/welcome.js";
 import {
+  readWelcomeSplitConfig,
+  enrollFirstCallBonus,
+  getOnboardingStatus,
+  ackOnboardingNotice,
+  processFirstCallBonusForUser,
+  getFirstCallBonusAdminSummary,
+  startFirstCallBonusWorker,
+} from "./lib/first-call-bonus.js";
+import {
   lookupSignupInvite,
   listSignupInvites,
   upsertSignupInvite,
@@ -2153,15 +2162,24 @@ async function handler(req, res) {
           }
         }
 
+        const splitCfg = readWelcomeSplitConfig();
+        const useSplit = Boolean(splitCfg.enabled && !signupInvite);
         let welcome = null;
         try {
           // Special invite replaces default welcome amount (e.g. 5 Deep for FEIYU6767).
+          // When welcome_split is enabled (without special invite), grant immediate_deep
+          // now and unlock first_call_deep automatically after the first real API call.
           welcome = await grantWelcomeForUsername(
             username,
             signupInvite
               ? {
                   deep: signupInvite.deep,
                   note: `signup:${signupInvite.code}`,
+                }
+              : useSplit
+              ? {
+                  deep: splitCfg.immediate_deep,
+                  note: "welcome_split:immediate",
                 }
               : {}
           );
@@ -2172,8 +2190,31 @@ async function handler(req, res) {
           };
         }
 
+        let welcomeSplitOut = null;
+        if (useSplit && welcome?.ok && welcome?.user_id) {
+          try {
+            const enrolled = enrollFirstCallBonus(welcome.user_id, {
+              immediateDeep: splitCfg.immediate_deep,
+              bonusDeep: splitCfg.first_call_deep,
+            });
+            if (enrolled.ok) {
+              welcomeSplitOut = {
+                enabled: true,
+                status: enrolled.row?.status || "awaiting_call",
+                immediate_deep: splitCfg.immediate_deep,
+                bonus_deep: splitCfg.first_call_deep,
+                total_deep: Math.round((splitCfg.immediate_deep + splitCfg.first_call_deep) * 100) / 100,
+              };
+            }
+          } catch (e) {
+            console.error(JSON.stringify({ level: "error", msg: "welcome_split_enroll_failed", error: String(e?.message || e).slice(0, 120) }));
+          }
+        }
+
         const grantedDeep = signupInvite
           ? signupInvite.deep
+          : useSplit
+          ? splitCfg.immediate_deep
           : welcomeDeepAmount();
         return send(req, res, 200, {
           success: true,
@@ -2181,6 +2222,7 @@ async function handler(req, res) {
           message: upstream.data?.message || "ok",
           data: upstream.data?.data ?? null,
           welcome_deep: grantedDeep,
+          welcome_split: welcomeSplitOut,
           signup_invite: signupInvite
             ? { code: signupInvite.code, deep: signupInvite.deep }
             : null,
@@ -2214,13 +2256,16 @@ async function handler(req, res) {
           });
         }
         const apiId = toNewApiUserId(userId) || String(userId).replace(/^cd_uid_/, "");
+        const splitCfg = readWelcomeSplitConfig();
         if (hasWelcomeGrant(apiId)) {
+          const onboarding = await getOnboardingStatus(apiId).catch(() => ({ enrolled: false }));
           return send(req, res, 200, {
             ok: true,
             already: true,
-            deep: welcomeDeepAmount(),
+            deep: onboarding?.enrolled ? onboarding.immediate_deep : welcomeDeepAmount(),
             user_id: Number(apiId) || apiId,
             idempotency_key: welcomeIdempotencyKey(apiId),
+            welcome_split: onboarding?.enrolled ? onboarding : null,
           });
         }
         const gate = await assertNewAccount(apiId);
@@ -2230,11 +2275,37 @@ async function handler(req, res) {
             welcome_deep: welcomeDeepAmount(),
           });
         }
-        const result = await grantWelcomeDeep(apiId);
+        const result = await grantWelcomeDeep(
+          apiId,
+          splitCfg.enabled
+            ? { deep: splitCfg.immediate_deep, note: "welcome_split:immediate" }
+            : {}
+        );
+        let welcomeSplitOut = null;
+        if (splitCfg.enabled && result.ok) {
+          try {
+            const enrolled = enrollFirstCallBonus(apiId, {
+              immediateDeep: splitCfg.immediate_deep,
+              bonusDeep: splitCfg.first_call_deep,
+            });
+            if (enrolled.ok) {
+              welcomeSplitOut = {
+                enabled: true,
+                status: enrolled.row?.status || "awaiting_call",
+                immediate_deep: splitCfg.immediate_deep,
+                bonus_deep: splitCfg.first_call_deep,
+                total_deep: Math.round((splitCfg.immediate_deep + splitCfg.first_call_deep) * 100) / 100,
+              };
+            }
+          } catch (e) {
+            console.error(JSON.stringify({ level: "error", msg: "welcome_split_enroll_retry_failed", error: String(e?.message || e).slice(0, 120) }));
+          }
+        }
         const status = result.ok ? 200 : 502;
         return send(req, res, status, {
           ...result,
-          welcome_deep: welcomeDeepAmount(),
+          welcome_deep: splitCfg.enabled ? splitCfg.immediate_deep : welcomeDeepAmount(),
+          welcome_split: welcomeSplitOut,
         });
       }
 
@@ -2948,6 +3019,7 @@ async function handler(req, res) {
             freeApi,
           },
           welcome_deep: cfg.welcome_deep ?? welcomeDeepAmount(),
+          welcome_split: cfg.welcome_split || { enabled: false, immediate_deep: 1, first_call_deep: 2 },
           updated_at: cfg.updated_at,
           billing_hook: {
             option_key: cfg.billing_hook.option_key,
@@ -2984,6 +3056,7 @@ async function handler(req, res) {
           announcement: next.announcement,
           promo: next.promo,
           welcome_deep: next.welcome_deep,
+          welcome_split: next.welcome_split,
           updated_at: next.updated_at,
           billing_sync: sync,
         });
@@ -4663,6 +4736,35 @@ async function handler(req, res) {
       return res.end(csv);
     }
 
+    // --- Customer First-Call Welcome Split Onboarding (/api/pay/welcome-onboarding*) ---
+    if (req.method === "GET" && pathname === "/welcome-onboarding") {
+      const session = requireSession(req, res);
+      if (!session) return;
+      const out = await getOnboardingStatus(session.userId);
+      return send(req, res, 200, { ok: true, ...out });
+    }
+    if (req.method === "POST" && pathname === "/welcome-onboarding/ack") {
+      const session = requireSession(req, res);
+      if (!session) return;
+      const out = ackOnboardingNotice(session.userId);
+      return send(req, res, out.ok === false ? 400 : 200, out);
+    }
+
+    // --- Admin First-Call Welcome Bonus (/admin/welcome-first-call*) ---
+    if (req.method === "GET" && pathname === "/admin/welcome-first-call") {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      return send(req, res, 200, getFirstCallBonusAdminSummary());
+    }
+    const wfcRetryMatch = pathname.match(/^\/admin\/welcome-first-call\/([^/]+)\/retry$/);
+    if (req.method === "POST" && wfcRetryMatch) {
+      const me = await requireAdminOrSend(req, res);
+      if (!me) return;
+      const uid = decodeURIComponent(wfcRetryMatch[1]);
+      const out = await processFirstCallBonusForUser(uid);
+      return send(req, res, out.ok === false ? 502 : 200, out);
+    }
+
     // --- Customer Daily Check-in (/api/pay/checkin/*) ---
     if (req.method === "GET" && pathname === "/checkin/status") {
       const session = requireSession(req, res);
@@ -4941,6 +5043,7 @@ server.listen(PORT, BIND, () => {
   reconcile();
   setInterval(reconcile, 30_000).unref?.();
   startStatusHistoryJob();
+  startFirstCallBonusWorker({ intervalMs: 15_000 });
   startPricingWindowSync();
   startCacheRatioRetry();
   // API-134: keep GroupRatio=0 inside free window; restore when it ends.

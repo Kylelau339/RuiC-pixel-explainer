@@ -650,6 +650,19 @@ export async function queryPassTransaction(opts) {
   });
 }
 
+/**
+ * Fetch logged-in user's split-welcome onboarding status.
+ * Server automatically detects a completed first real API call and credits +2 Deep once.
+ */
+export async function fetchWelcomeOnboarding() {
+  return payFetch("/welcome-onboarding", { method: "GET" });
+}
+
+/** Acknowledge (dismiss) the persistent in-app first-call unlock banner across devices. */
+export async function ackWelcomeOnboarding() {
+  return payFetch("/welcome-onboarding/ack", { method: "POST", body: "{}" });
+}
+
 export { formatDeep };
 
 export const paymentAdapters = {

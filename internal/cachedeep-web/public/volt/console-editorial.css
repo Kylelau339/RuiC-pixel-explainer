@@ -1242,3 +1242,199 @@ body.cd-console-v7 .cd-pay-modal_card {
     gap: 6px;
   }
 }
+
+/* ---------- First-Call Split Welcome Onboarding (logged-in only) ---------- */
+body.cd-console-v7 .cd-fc-banner,
+body.cd-console-v7 .cd-fc-quick {
+  background: var(--ed-elev);
+  border: 1px solid var(--ed-line-strong);
+  border-inline-start: 3px solid var(--ed-accent);
+  border-radius: 6px;
+  padding: 16px 20px;
+  margin-bottom: 18px;
+  display: grid;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+body.cd-console-v7 .cd-fc-banner[hidden],
+body.cd-console-v7 .cd-fc-quick[hidden] {
+  display: none;
+}
+
+body.cd-console-v7 .cd-fc-banner.is-unlocked,
+body.cd-console-v7 .cd-fc-quick.is-unlocked {
+  border-color: color-mix(in srgb, var(--ed-ok) 45%, var(--ed-line));
+  border-inline-start: 3px solid var(--ed-ok);
+  background: var(--ed-ok-soft);
+}
+
+body.cd-console-v7 .cd-fc-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+body.cd-console-v7 .cd-fc-kicker {
+  font-family: var(--c-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ed-accent);
+  margin: 0 0 4px;
+}
+
+body.cd-console-v7 .cd-fc-banner.is-unlocked .cd-fc-kicker,
+body.cd-console-v7 .cd-fc-quick.is-unlocked .cd-fc-kicker {
+  color: var(--ok);
+}
+
+body.cd-console-v7 .cd-fc-title {
+  font-size: 15.5px;
+  font-weight: 650;
+  line-height: 1.35;
+  color: var(--ed-ink);
+  margin: 0;
+}
+
+body.cd-console-v7 .cd-fc-sub {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ed-ink-2);
+  margin: 4px 0 0;
+}
+
+body.cd-console-v7 .cd-fc-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+body.cd-console-v7 .cd-fc-steps {
+  list-style: none;
+  padding: 10px 0 0;
+  margin: 0;
+  border-top: 1px solid var(--ed-line);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 16px;
+}
+
+body.cd-console-v7 .cd-fc-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ed-ink-2);
+  min-width: 0;
+}
+
+body.cd-console-v7 .cd-fc-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: 1px solid var(--ed-line-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--c-font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  flex-shrink: 0;
+  color: var(--ed-ink-2);
+}
+
+body.cd-console-v7 .cd-fc-step.is-done {
+  color: var(--ok);
+  font-weight: 500;
+}
+
+body.cd-console-v7 .cd-fc-step.is-done .cd-fc-dot {
+  background: var(--ok);
+  border-color: var(--ok);
+  color: #fff;
+}
+
+body.cd-console-v7 .cd-fc-step.is-active {
+  color: var(--ed-ink);
+  font-weight: 600;
+}
+
+body.cd-console-v7 .cd-fc-step.is-active .cd-fc-dot {
+  border-color: var(--ed-accent);
+  color: var(--ed-accent);
+}
+
+@media (max-width: 860px) {
+  body.cd-console-v7 .cd-fc-steps {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+}
+
+@media (max-width: 640px) {
+  body.cd-console-v7 .cd-fc-banner,
+  body.cd-console-v7 .cd-fc-quick {
+    padding: 14px 14px;
+  }
+  body.cd-console-v7 .cd-fc-actions {
+    width: 100%;
+  }
+}
+
+body.cd-console-v7 .cd-fc-toast {
+  position: fixed;
+  right: 20px;
+  bottom: 28px;
+  z-index: 9999;
+  max-width: min(420px, calc(100vw - 32px));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--ed-ok) 45%, var(--ed-line-strong));
+  border-inline-start: 3px solid var(--ed-ok);
+  background: var(--ed-elev);
+  color: var(--ed-ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.16);
+}
+
+body.cd-console-v7 .cd-fc-toast[hidden] {
+  display: none;
+}
+
+body.cd-console-v7 .cd-fc-toast__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--ok);
+  flex-shrink: 0;
+}
+
+body.cd-console-v7 .cd-fc-toast__msg {
+  flex: 1;
+  min-width: 0;
+}
+
+body.cd-console-v7 .cd-fc-toast__close {
+  border: 0;
+  background: transparent;
+  color: var(--ed-ink-2);
+  font-size: 18px;
+  line-height: 1;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+
+body.cd-console-v7 .cd-fc-toast__close:hover {
+  color: var(--ed-ink);
+}

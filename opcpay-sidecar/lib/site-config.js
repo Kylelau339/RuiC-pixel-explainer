@@ -33,8 +33,17 @@ export function defaultSiteConfig() {
       label: "命中完全不計費",
       label_en: "Cache hits free",
     },
-    /** New-account welcome trial Deep (locked product default 1.0). */
+    /** New-account welcome trial Deep (locked product default 1.0; live site keeps 3 for pre-login copy). */
     welcome_deep: 1,
+    /**
+     * Split welcome payout for newly registered accounts ONLY (never alters pre-login copy).
+     * When enabled: grant immediate_deep at signup, then first_call_deep upon first type=2 API call.
+     */
+    welcome_split: {
+      enabled: false,
+      immediate_deep: 1,
+      first_call_deep: 2,
+    },
     updated_at: null,
     billing_hook: {
       target: "new-api",
@@ -91,6 +100,22 @@ export function normalizeSiteConfig(raw) {
     Number.isFinite(welcomeRaw) && welcomeRaw > 0
       ? welcomeRaw
       : base.welcome_deep;
+  const splitRaw = raw?.welcome_split || {};
+  const immRaw = Number(splitRaw.immediate_deep);
+  const fcRaw = Number(splitRaw.first_call_deep);
+  const immediate_deep =
+    Number.isFinite(immRaw) && immRaw > 0 && immRaw <= 100
+      ? Math.round(immRaw * 100) / 100
+      : base.welcome_split.immediate_deep;
+  const first_call_deep =
+    Number.isFinite(fcRaw) && fcRaw > 0 && fcRaw <= 100
+      ? Math.round(fcRaw * 100) / 100
+      : base.welcome_split.first_call_deep;
+  const welcome_split = {
+    enabled: Boolean(splitRaw.enabled),
+    immediate_deep,
+    first_call_deep,
+  };
   return {
     announcement: {
       enabled: Boolean(ann.enabled),
@@ -105,6 +130,7 @@ export function normalizeSiteConfig(raw) {
       label_en: String(promo.label_en || base.promo.label_en),
     },
     welcome_deep,
+    welcome_split,
     updated_at: raw?.updated_at || null,
     billing_hook: {
       ...base.billing_hook,
@@ -153,6 +179,23 @@ export function mergeSiteConfig(partial) {
   if (partial.welcome_deep != null && partial.welcome_deep !== "") {
     const n = Number(partial.welcome_deep);
     if (Number.isFinite(n) && n > 0) next.welcome_deep = n;
+  }
+  if (partial.welcome_split && typeof partial.welcome_split === "object") {
+    const s = partial.welcome_split;
+    const prev = cur.welcome_split || base.welcome_split || { enabled: false, immediate_deep: 1, first_call_deep: 2 };
+    const nextSplit = { ...prev };
+    if ("enabled" in s) nextSplit.enabled = Boolean(s.enabled);
+    if (s.immediate_deep != null && s.immediate_deep !== "") {
+      const n = Number(s.immediate_deep);
+      if (Number.isFinite(n) && n > 0 && n <= 100) nextSplit.immediate_deep = Math.round(n * 100) / 100;
+    }
+    if (s.first_call_deep != null && s.first_call_deep !== "") {
+      const n = Number(s.first_call_deep);
+      if (Number.isFinite(n) && n > 0 && n <= 100) nextSplit.first_call_deep = Math.round(n * 100) / 100;
+    }
+    if (nextSplit.immediate_deep + nextSplit.first_call_deep <= 100) {
+      next.welcome_split = nextSplit;
+    }
   }
   return writeSiteConfig(next);
 }

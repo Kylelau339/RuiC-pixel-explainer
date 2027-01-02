@@ -96,6 +96,24 @@ CREATE TABLE IF NOT EXISTS settings (
   value_json TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS welcome_first_call_grants (
+  newapi_user_id      INTEGER PRIMARY KEY,
+  immediate_deep      REAL    NOT NULL,
+  bonus_deep          REAL    NOT NULL,
+  status              TEXT    NOT NULL CHECK (status IN ('awaiting_call', 'pending', 'credited', 'failed_retryable', 'cancelled')),
+  first_call_log_id   INTEGER,
+  first_call_model    TEXT,
+  first_call_at       TEXT,
+  bonus_ref_key       TEXT    NOT NULL UNIQUE,
+  bonus_credited_at   TEXT,
+  in_app_seen_at      TEXT,
+  last_error          TEXT,
+  attempts            INTEGER NOT NULL DEFAULT 0,
+  registered_at       TEXT    NOT NULL,
+  updated_at          TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_wfc_status ON welcome_first_call_grants(status, updated_at);
 `;
 
 function initDb(db) {

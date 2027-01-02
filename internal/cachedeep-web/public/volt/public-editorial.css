@@ -324,3 +324,482 @@ html[data-cd-page="docs"] blockquote {
   .cd-util-nav { padding: 0 16px; }
   .cd-util-nav__links { display: none; }
 }
+
+/* ---------- Pricing (/pricing/) 1:1 NB3 Swiss-Editorial Layout (pub-ed-02) ---------- */
+html[data-cd-page="pricing"] body.cd-next {
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--pe-ink) 3.5%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--pe-ink) 3.5%, transparent) 1px, transparent 1px);
+  background-size: 56px 56px;
+}
+
+html[data-cd-page="pricing"] #cd-mesh {
+  opacity: 0.22;
+}
+
+html[data-cd-page="pricing"] .cd-pointer-glow {
+  display: none;
+}
+
+html[data-cd-page="pricing"] .cd-nav__promo {
+  border: 0;
+  border-radius: 999px;
+  background: var(--pe-ok-wash);
+  color: var(--pe-ok);
+  padding: 4px 11px;
+  font-weight: 600;
+}
+
+html[data-cd-page="pricing"] .cd-nav__link[aria-current="page"] {
+  color: var(--pe-accent);
+  position: relative;
+}
+
+html[data-cd-page="pricing"] .cd-nav__link[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -6px;
+  height: 2px;
+  background: var(--pe-accent);
+}
+
+html[data-cd-page="pricing"] .cd-pr-wrap,
+html[data-cd-page="pricing"] .cd-pr-hero__inner {
+  max-width: none;
+  width: 100%;
+  padding-inline: clamp(20px, 3vw, 48px);
+}
+
+html[data-cd-page="pricing"] .cd-pr-hero {
+  padding: 36px 0 28px;
+  border-bottom: 1px solid var(--pe-line);
+}
+
+html[data-cd-page="pricing"] .cd-pr-hero__inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px 32px;
+}
+
+html[data-cd-page="pricing"] .cd-pr-hero__copy {
+  max-width: 780px;
+}
+
+html[data-cd-page="pricing"] .cd-pr-hero .cd-h1 {
+  margin-top: 8px;
+  font-size: clamp(1.9rem, 3.2vw, 2.75rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+
+html[data-cd-page="pricing"] .cd-pr-hero .cd-lead {
+  margin-top: 10px;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--pe-ink-2);
+}
+
+html[data-cd-page="pricing"] .cd-pr-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+html[data-cd-page="pricing"] .cd-pr-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--pe-line-strong);
+  border-radius: var(--pe-r);
+  background: var(--pe-surface);
+  font-family: "JetBrains Mono", monospace;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--pe-ink);
+  white-space: nowrap;
+}
+
+html[data-cd-page="pricing"] .cd-pr-chip--ok {
+  border-color: color-mix(in srgb, var(--pe-ok) 30%, transparent);
+  background: var(--pe-ok-wash);
+  color: var(--pe-ok);
+  font-weight: 600;
+}
+
+/* Primary 62 / 38 hairline split */
+html[data-cd-page="pricing"] .cd-pr-main {
+  padding: 0;
+  border-bottom: 1px solid var(--pe-line);
+}
+
+html[data-cd-page="pricing"] .cd-pricing-layout {
+  grid-template-columns: minmax(0, 62fr) minmax(300px, 38fr);
+  gap: 0;
+  align-items: stretch;
+}
+
+html[data-cd-page="pricing"] .cd-pr-tables {
+  padding: 28px 32px 32px 0;
+  border-inline-end: 1px solid var(--pe-line);
+}
+
+html[data-cd-page="pricing"] .cd-pr-model-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+html[data-cd-page="pricing"] .cd-pr-model-head--next {
+  margin-top: 32px;
+}
+
+html[data-cd-page="pricing"] .cd-pr-model-head h2 {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--pe-ink);
+  margin: 0;
+}
+
+html[data-cd-page="pricing"] .cd-pr-mico {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+html[data-cd-page="pricing"] .cd-pr-mico--ds { background: #3b5998; }
+html[data-cd-page="pricing"] .cd-pr-mico--kimi { background: #1e2022; }
+
+html[data-cd-page="pricing"] .cd-pr-mtag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--pe-line-strong);
+  border-radius: 4px;
+  background: var(--pe-surface);
+  font-size: 11.5px;
+  color: var(--pe-ink-2);
+}
+
+html[data-cd-page="pricing"] .cd-table-wrap {
+  border: 1px solid var(--pe-line);
+  border-radius: var(--pe-r);
+  background: var(--pe-elev);
+}
+
+html[data-cd-page="pricing"] .cd-table thead th {
+  background: var(--pe-surface);
+  white-space: normal;
+  vertical-align: bottom;
+  font-size: 11px;
+  line-height: 1.35;
+  padding: 12px;
+}
+
+html[data-cd-page="pricing"] .cd-table .cd-save-tag {
+  display: block;
+  width: fit-content;
+  margin: 4px 0 0;
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 10px;
+}
+
+html[data-cd-page="pricing"] .cd-table tr.cd-pr-hit-row th,
+html[data-cd-page="pricing"] .cd-table tr.cd-pr-hit-row td {
+  background: var(--pe-ok-wash);
+}
+
+html[data-cd-page="pricing"] .cd-table td.is-hit-cell {
+  color: var(--pe-ok);
+  font-weight: 700;
+}
+
+html[data-cd-page="pricing"] .cd-table td.is-hit-cell .cd-free-tag {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  margin-left: 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--pe-ok);
+}
+
+html[data-cd-page="pricing"] .cd-table--kimi td.cd-pr-desc {
+  font-family: "Noto Sans TC", system-ui, sans-serif;
+  font-size: 13px;
+  color: var(--pe-ink-2);
+}
+
+html[data-cd-page="pricing"] .cd-table-note {
+  margin-top: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 12.5px;
+  color: var(--pe-ink-3);
+}
+
+/* Open hairline interactive calculator */
+html[data-cd-page="pricing"] .cd-calc {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 28px 0 32px 32px;
+  gap: 18px;
+}
+
+html[data-cd-page="pricing"] .cd-joined-tabs {
+  border: 1px solid var(--pe-line-strong);
+  border-radius: var(--pe-r);
+  background: var(--pe-surface);
+  overflow: hidden;
+  padding: 2px;
+  gap: 2px;
+}
+
+html[data-cd-page="pricing"] .cd-joined-tab {
+  border: 0;
+  border-radius: 4px;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 12px;
+  background: transparent;
+  color: var(--pe-ink-2);
+  padding: 8px 10px;
+}
+
+html[data-cd-page="pricing"] .cd-joined-tab.is-active {
+  background: var(--pe-ink);
+  color: var(--pe-bg);
+  font-weight: 600;
+}
+
+html[data-cd-page="pricing"] .cd-calc input[type="range"] {
+  height: 2px;
+  background: var(--pe-accent);
+  border-radius: 999px;
+}
+
+html[data-cd-page="pricing"] .cd-calc input[type="range"]::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--pe-surface);
+  border: 2px solid var(--pe-accent);
+}
+
+html[data-cd-page="pricing"] .cd-calc input[type="range"]::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--pe-surface);
+  border: 2px solid var(--pe-accent);
+}
+
+html[data-cd-page="pricing"] .cd-calc__result {
+  border-top: 1px solid var(--pe-line);
+  padding-top: 16px;
+}
+
+html[data-cd-page="pricing"] .cd-calc__big {
+  font-family: "JetBrains Mono", monospace;
+  font-size: clamp(1.7rem, 2.4vw, 2.15rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-cd-page="pricing"] .cd-calc__compare {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--pe-ok) 30%, transparent);
+  border-radius: var(--pe-r);
+  background: var(--pe-ok-wash);
+  color: var(--pe-ok);
+  font-size: 13.5px;
+  font-weight: 700;
+  text-align: center;
+}
+
+/* Full-width 6-cell Deep Packs strip */
+html[data-cd-page="pricing"] .cd-pr-packs {
+  padding: 0;
+  border-bottom: 1px solid var(--pe-line);
+}
+
+html[data-cd-page="pricing"] .cd-pr-packs-strip {
+  display: grid;
+  grid-template-columns: minmax(190px, 1.15fr) minmax(0, 5fr);
+  align-items: stretch;
+  border-bottom: 1px solid var(--pe-line);
+}
+
+html[data-cd-page="pricing"] .cd-pr-packs-head {
+  display: flex;
+  align-items: center;
+  padding: 24px 24px 24px 0;
+  border-inline-end: 1px solid var(--pe-line);
+}
+
+html[data-cd-page="pricing"] .cd-pr-packs-head .cd-h2 {
+  font-size: clamp(1.15rem, 1.6vw, 1.4rem);
+  font-weight: 650;
+  line-height: 1.35;
+  margin: 0;
+}
+
+html[data-cd-page="pricing"] .cd-pack-grid {
+  border: 0;
+  background: transparent;
+}
+
+html[data-cd-page="pricing"] .cd-pack-item {
+  padding: 24px 18px;
+  border-right: 1px solid var(--pe-line);
+  gap: 4px;
+  justify-content: center;
+}
+
+html[data-cd-page="pricing"] .cd-pack-item:last-child {
+  border-right: 0;
+}
+
+html[data-cd-page="pricing"] .cd-pack-item--rec {
+  background: var(--pe-accent-soft);
+  box-shadow: inset 0 -2px 0 0 var(--pe-accent);
+}
+
+html[data-cd-page="pricing"] .cd-pack-badge {
+  position: static;
+  width: fit-content;
+  margin-bottom: 4px;
+  border-radius: 4px;
+  border-color: color-mix(in srgb, var(--pe-accent) 35%, transparent);
+  background: var(--pe-surface);
+  color: var(--pe-accent);
+  font-weight: 600;
+}
+
+html[data-cd-page="pricing"] .cd-pack-item__deep {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+html[data-cd-page="pricing"] .cd-pack-item__cny {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--pe-ink);
+}
+
+html[data-cd-page="pricing"] .cd-pr-packs-note {
+  margin: 0;
+  padding: 14px 0 18px;
+}
+
+/* Compact footer CTA action strip */
+html[data-cd-page="pricing"] .cd-pr-connect {
+  padding: 22px 0;
+  border-bottom: 1px solid var(--pe-line);
+}
+
+html[data-cd-page="pricing"] .cd-pr-connect__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 24px;
+}
+
+html[data-cd-page="pricing"] .cd-pr-endpoint {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+}
+
+html[data-cd-page="pricing"] .cd-pr-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--pe-ok);
+  flex: 0 0 auto;
+}
+
+html[data-cd-page="pricing"] .cd-pr-endpoint__label {
+  color: var(--pe-ink-3);
+}
+
+html[data-cd-page="pricing"] footer.cd-outro {
+  min-height: 0;
+  padding: 28px 0 76px;
+  border-top: 0;
+  background: transparent;
+}
+
+html[data-cd-page="pricing"] footer.cd-outro .cd-outro__core {
+  display: none;
+}
+
+html[data-cd-page="pricing"] footer.cd-outro .cd-wrap {
+  max-width: none;
+  width: 100%;
+  padding-inline: clamp(20px, 3vw, 48px);
+}
+
+@media (max-width: 1080px) {
+  html[data-cd-page="pricing"] .cd-pricing-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html[data-cd-page="pricing"] .cd-pr-tables {
+    padding: 24px 0;
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--pe-line);
+  }
+  html[data-cd-page="pricing"] .cd-calc {
+    padding: 24px 0;
+  }
+  html[data-cd-page="pricing"] .cd-pr-packs-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html[data-cd-page="pricing"] .cd-pr-packs-head {
+    padding: 20px 0;
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--pe-line);
+  }
+}
+
+@media (max-width: 760px) {
+  html[data-cd-page="pricing"] .cd-pack-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  html[data-cd-page="pricing"] .cd-pack-item {
+    border-right: 0;
+    border-bottom: 1px solid var(--pe-line);
+  }
+  html[data-cd-page="pricing"] .cd-pack-item:nth-child(odd) {
+    border-right: 1px solid var(--pe-line);
+  }
+  html[data-cd-page="pricing"] .cd-pr-endpoint__label {
+    display: none;
+  }
+}

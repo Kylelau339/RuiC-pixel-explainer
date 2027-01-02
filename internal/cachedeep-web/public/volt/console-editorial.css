@@ -166,7 +166,8 @@ body.cd-console-v7 .cd-v7-rail button[data-console-tab] {
   position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
+  gap: 9px;
   min-height: 36px;
   padding: 0 10px 0 12px;
   border: 0;
@@ -180,6 +181,21 @@ body.cd-console-v7 .cd-v7-rail button[data-console-tab] {
   transition-property: background-color, color, scale;
   transition-duration: 140ms, 140ms, 150ms;
   transition-timing-function: var(--ed-ctl-ease);
+}
+
+.cd-ed-nav-ico {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+  opacity: 0.8;
+}
+
+body.cd-console-v7 .cd-v7-rail button[data-console-tab].is-active .cd-ed-nav-ico {
+  opacity: 1;
+}
+
+body.cd-console-v7 .cd-v7-rail button[data-console-tab] #supportUnreadBadge {
+  margin-inline-start: auto;
 }
 
 body.cd-console-v7 .cd-v7-rail button[data-console-tab]:not(:disabled):active {
@@ -253,6 +269,57 @@ body.cd-console-v7 .cd-v7-page-title {
   font-size: 14.5px;
   font-weight: 600;
   letter-spacing: -0.01em;
+}
+
+/* Soft borderless topbar pills & clean inline language divider matching NB3 mockup */
+body.cd-console-v7 .cd-v7-topbar #consoleHitFreeBadge {
+  border: 0;
+  background: var(--ed-hit-wash);
+  color: var(--ed-ok);
+  padding: 4px 11px;
+  font-weight: 600;
+}
+
+body.cd-console-v7 .cd-v7-topbar .cd-ck-pill {
+  border: 0;
+  background: var(--ed-accent-soft);
+  color: var(--ed-accent);
+  padding: 4px 11px;
+  font-weight: 600;
+  border-radius: 999px;
+}
+
+body.cd-console-v7 .cd-v7-topbar .cd-ck-pill.is-done {
+  background: var(--ed-hover);
+  color: var(--ed-ink-2);
+}
+
+body.cd-console-v7 .cd-v7-topbar .cd-lang-switch {
+  border: 0;
+  background: transparent;
+  gap: 2px;
+  padding: 0;
+}
+
+body.cd-console-v7 .cd-v7-topbar .cd-lang-switch button {
+  background: transparent;
+  border: 0;
+  color: var(--ed-ink-3);
+  padding: 2px 6px;
+  min-height: 26px;
+  font-weight: 500;
+}
+
+body.cd-console-v7 .cd-v7-topbar .cd-lang-switch button + button {
+  border-inline-start: 1px solid var(--ed-line);
+  border-radius: 0;
+}
+
+body.cd-console-v7 .cd-v7-topbar .cd-lang-switch button.is-active,
+body.cd-console-v7 .cd-v7-topbar .cd-lang-switch button[aria-pressed="true"] {
+  background: transparent;
+  color: var(--ed-ink);
+  font-weight: 700;
 }
 
 body.cd-console-v7 .cd-v7-main {
@@ -612,6 +679,23 @@ body.cd-console-v7 [data-console-panel="dash"] .cd-ck-strip {
   background: transparent;
   box-shadow: none;
   corner-shape: round;
+}
+
+body.cd-console-v7 [data-console-panel="dash"] .cd-ck-top {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+body.cd-console-v7 [data-console-panel="dash"] .cd-ck-meta {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+body.cd-console-v7 [data-console-panel="dash"] .cd-ck-actions {
+  flex: 0 0 auto;
 }
 
 body.cd-console-v7 [data-console-panel="dash"] .cd-ck-streak {
@@ -980,6 +1064,9 @@ body.cd-console-v7 .cd-pay-modal_card {
   body.cd-console-v7 #checkinHeaderPill,
   body.cd-console-v7 #consoleHitFreeBadge {
     display: none;
+  }
+  body.cd-console-v7 [data-console-panel="dash"] .cd-ck-top {
+    flex-wrap: wrap;
   }
   body.cd-console-v7 .cd-v7-topbar {
     gap: 8px;

@@ -69,6 +69,7 @@ const COPY = {
     colModel: "模型",
     colKey: "API 金鑰",
     colWhen: "時間",
+    colInHit: "輸入 / 命中",
     colReqs: "呼叫",
     colBillTok: "未命中 / 輸出",
     colHitFree: "命中免費 ($0)",
@@ -172,6 +173,7 @@ const COPY = {
     colModel: "模型",
     colKey: "API 密钥",
     colWhen: "时间",
+    colInHit: "输入 / 命中",
     colReqs: "调用",
     colBillTok: "未命中 / 输出",
     colHitFree: "命中免费 ($0)",
@@ -275,6 +277,7 @@ const COPY = {
     colModel: "Model",
     colKey: "API key",
     colWhen: "Time",
+    colInHit: "In / Hit",
     colReqs: "Calls",
     colBillTok: "Miss / Output",
     colHitFree: "Free hits ($0)",
@@ -627,6 +630,8 @@ export function mountRecentCallsCard(container, { limit = 5, apiBase = "/api/pay
     const thead = el("thead", {}, [
       el("tr", {}, [
         el("th", { text: tr("colModel") }),
+        el("th", { text: tr("colWhen") }),
+        el("th", { class: "is-num", text: tr("colInHit") }),
         el("th", { class: "is-num", text: tr("colTotal") }),
         el("th", { class: "is-num", text: tr("colLat") }),
       ]),
@@ -634,15 +639,27 @@ export function mountRecentCallsCard(container, { limit = 5, apiBase = "/api/pay
     const tbody = el("tbody");
     for (const r of items.slice(0, limit)) {
       const tShort = (() => {
-        try { return new Date(r.at || r.when).toLocaleTimeString(getLang(), { hour: "2-digit", minute: "2-digit", hour12: false }); } catch { return ""; }
+        try {
+          const d = new Date(r.at || r.when);
+          const pad = (n) => String(n).padStart(2, "0");
+          return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        } catch {
+          return "";
+        }
       })();
+      const missTok = Math.max(0, Number(r.miss_tokens || 0));
+      const hitTok = Math.max(0, Number(r.hit_tokens || 0));
+      const totalIn = missTok + hitTok;
+      const hitPct = totalIn > 0 ? Math.round((hitTok / totalIn) * 100) : 0;
+      const inHitText = totalIn > 0 ? `${fmtTokCompact(totalIn)} / ${hitPct}%` : "—";
       tbody.appendChild(
         el("tr", {}, [
           el("td", {}, [
-            el("div", { class: "cd-mono-num", style: "font-size:13.5px", text: r.model || "—" }),
-            el("div", { class: "cd-subtle cd-mono-num", style: "font-size:12px", text: `${tShort}${r.hit_tokens > 0 ? ` · ${fmtTokCompact(r.hit_tokens)} hit $0` : ""}` }),
+            el("div", { class: "cd-mono-num", style: "font-size:13px", text: r.model || "—" }),
           ]),
-          el("td", { class: "is-num", text: fmtUnit(r.total_usd, "deep") }),
+          el("td", { class: "cd-subtle cd-mono-num", style: "font-size:12.5px;white-space:nowrap", text: tShort || "—" }),
+          el("td", { class: "is-num cd-mono-num", style: "font-size:12.5px;white-space:nowrap", text: inHitText }),
+          el("td", { class: "is-num cd-mono-num", style: "font-size:13px;white-space:nowrap", text: fmtUnit(r.total_usd, "deep") }),
           latencyCell(r),
         ])
       );

@@ -42,7 +42,7 @@
 
   <link rel="stylesheet" href="/volt/site-announce.css?v=api99-revert-01" />
   <link rel="stylesheet" href="/volt/cd-next.css?v=mobile-tap-02" />
-  <link rel="stylesheet" href="/volt/public-editorial.css?v=pub-ed-01" />
+  <link rel="stylesheet" href="/volt/public-editorial.css?v=pub-ed-02" />
   <link rel="stylesheet" href="/volt/kimi-launch-popup.css?v=v7-09r" />
   <script>
     try {
@@ -127,28 +127,39 @@
   </div>
 
   <main id="main">
-    <section class="cd-section cd-section--subhero">
-      <div class="cd-wrap">
-        <p class="cd-kicker" data-next-i18n="pricing.hero.kicker">PRICING &amp; DEEP PACKS</p>
-        <h1 class="cd-h1" style="margin-top:18px" data-next-i18n="pricing.hero.h1" data-next-mode="html">離峰 0.25× 官方高峰，<strong>快取命中永久 $0。</strong></h1>
-        <p class="cd-lead" style="margin-top:18px" data-next-i18n="pricing.hero.lead">兩款公開模型全項單價透明攤開：deepseek-v4.1-flash 離峰為官方高峰價 0.25×、高峰為 0.5×，快取命中輸入永久免費不計費。隨用隨扣、無月費與自動續費。</p>
+    <section class="cd-section cd-section--subhero cd-pr-hero">
+      <div class="cd-wrap cd-pr-hero__inner">
+        <div class="cd-pr-hero__copy">
+          <p class="cd-kicker" data-next-i18n="pricing.hero.kicker">PRICING &amp; DEEP PACKS</p>
+          <h1 class="cd-h1" data-next-i18n="pricing.hero.h1" data-next-mode="html">離峰 0.25× 官方高峰，<strong>快取命中永久 $0。</strong></h1>
+          <p class="cd-lead" data-next-i18n="pricing.hero.lead">兩款公開模型全項單價透明攤開：deepseek-v4.1-flash 離峰為官方高峰價 0.25×、高峰為 0.5×，快取命中輸入永久免費不計費。隨用隨扣、無月費與自動續費。</p>
+        </div>
+        <div class="cd-pr-chips" aria-label="核心優勢">
+          <span class="cd-pr-chip">DeepSeek 離峰 0.25×</span>
+          <span class="cd-pr-chip cd-pr-chip--ok">快取命中永久 $0</span>
+          <span class="cd-pr-chip">支付寶 / Stripe / 微信</span>
+        </div>
       </div>
     </section>
 
-    <section class="cd-section" id="compare">
-      <div class="cd-wrap">
+    <section class="cd-section cd-pr-main" id="compare">
+      <div class="cd-wrap cd-pr-wrap">
         <div class="cd-pricing-layout">
-          <div>
-            <h2 class="cd-mono" style="font-size:13px;letter-spacing:.1em;color:var(--accent);margin-bottom:14px">deepseek-v4.1-flash</h2>
+          <div class="cd-pr-tables">
+            <div class="cd-pr-model-head">
+              <span class="cd-pr-mico cd-pr-mico--ds" aria-hidden="true">D</span>
+              <h2 class="cd-mono">deepseek-v4.1-flash</h2>
+              <span class="cd-pr-mtag">離峰 0.25× · 高峰 0.5× 對照官方高峰</span>
+            </div>
             <div class="cd-table-wrap">
               <table class="cd-table">
                 <thead>
                   <tr>
                     <th scope="col" data-next-i18n="price.colItem">計費項目（每 1M tokens）</th>
                     <th scope="col" data-next-i18n="price.colOffOfficial">官方離峰</th>
-                    <th scope="col" data-win-col="off_peak"><span data-next-i18n="price.colOffOurs">CacheDeep 離峰</span> <span class="cd-save-tag" data-next-i18n="price.save25">0.25×（對照官方高峰）</span></th>
+                    <th scope="col" data-win-col="off_peak"><span data-next-i18n="price.colOffOurs">CacheDeep 離峰</span><span class="cd-save-tag" data-next-i18n="price.save25">0.25×（對照官方高峰）</span></th>
                     <th scope="col" data-next-i18n="price.colPeakOfficial">官方高峰</th>
-                    <th scope="col" data-win-col="peak"><span data-next-i18n="price.colPeakOurs">CacheDeep 高峰</span> <span class="cd-save-tag" data-next-i18n="price.save50">0.5×（對照官方高峰）</span></th>
+                    <th scope="col" data-win-col="peak"><span data-next-i18n="price.colPeakOurs">CacheDeep 高峰</span><span class="cd-save-tag" data-next-i18n="price.save50">0.5×（對照官方高峰）</span></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -159,12 +170,12 @@
                     <td class="is-muted" data-cd-price="peak.miss">$0.30</td>
                     <td class="is-ours" data-cd-price="ours.peak.miss">$0.15</td>
                   </tr>
-                  <tr>
+                  <tr class="cd-pr-hit-row">
                     <th scope="row" data-next-i18n="price.rowHit">輸入 · 快取命中</th>
                     <td class="is-muted" data-cd-price="official.offpeak.hit">$0.003</td>
-                    <td class="is-ours"><span data-cd-price="ours.offpeak.hit">$0</span> <span class="cd-free-tag" data-next-i18n="price.hitFreeTag">0× · 永久免費</span></td>
+                    <td class="is-ours is-hit-cell"><span data-cd-price="ours.offpeak.hit">$0</span> <span class="cd-free-tag" data-next-i18n="price.hitFreeTag">0× · 永久免費</span></td>
                     <td class="is-muted" data-cd-price="peak.hit">$0.006</td>
-                    <td class="is-ours"><span data-cd-price="ours.peak.hit">$0</span> <span class="cd-free-tag" data-next-i18n="price.hitFreeTag">0× · 永久免費</span></td>
+                    <td class="is-ours is-hit-cell"><span data-cd-price="ours.peak.hit">$0</span> <span class="cd-free-tag" data-next-i18n="price.hitFreeTag">0× · 永久免費</span></td>
                   </tr>
                   <tr>
                     <th scope="row" data-next-i18n="price.rowOut">輸出</th>
@@ -178,27 +189,35 @@
             </div>
             <p class="cd-table-note" data-next-i18n="price.dsNote" data-next-mode="html">高峰時段（UTC）：週一至週五 01:00–04:00、06:00–10:00（北京時間 UTC+8 09:00–12:00、14:00–18:00）；週末與中國內地法定假日全日離峰。快取命中輸入永久 $0 不計費。詳見 <a href="/docs/#cache">快取與價目說明</a>。</p>
 
-            <h2 id="kimi-pricing" class="cd-mono" style="font-size:13px;letter-spacing:.1em;color:var(--accent);margin:40px 0 14px">kimi-k3.2-flash</h2>
+            <div class="cd-pr-model-head cd-pr-model-head--next" id="kimi-pricing">
+              <span class="cd-pr-mico cd-pr-mico--kimi" aria-hidden="true">K</span>
+              <h2 class="cd-mono">kimi-k3.2-flash</h2>
+              <span class="cd-pr-mtag">全日固定單價 · 232K 上下文</span>
+            </div>
             <div class="cd-table-wrap">
-              <table class="cd-table">
+              <table class="cd-table cd-table--kimi">
                 <thead>
                   <tr>
                     <th scope="col" data-next-i18n="price.colItem">計費項目（每 1M tokens）</th>
                     <th scope="col" data-next-i18n="price.colKimi">全日固定價格</th>
+                    <th scope="col">說明</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
                     <th scope="row" data-next-i18n="price.rowMiss">輸入 · 未命中</th>
                     <td class="is-ours" data-cd-price="kimi.miss">$0.15</td>
+                    <td class="cd-pr-desc">常規未命中請求</td>
                   </tr>
-                  <tr>
+                  <tr class="cd-pr-hit-row">
                     <th scope="row" data-next-i18n="price.rowHit">輸入 · 快取命中</th>
-                    <td class="is-ours"><span data-cd-price="kimi.hit">$0</span> <span class="cd-free-tag" data-next-i18n="price.hitFreeTag">0× · 永久免費</span></td>
+                    <td class="is-ours is-hit-cell"><span data-cd-price="kimi.hit">$0</span> <span class="cd-free-tag" data-next-i18n="price.hitFreeTag">0× · 永久免費</span></td>
+                    <td class="cd-pr-desc">命中快取區段永久免費</td>
                   </tr>
                   <tr>
                     <th scope="row" data-next-i18n="price.rowOut">輸出</th>
                     <td class="is-ours" data-cd-price="kimi.out">$0.60</td>
+                    <td class="cd-pr-desc">輸出 token 生成費用（上限 32K）</td>
                   </tr>
                 </tbody>
               </table>
@@ -248,39 +267,36 @@
       </div>
     </section>
 
-    <section class="cd-section" id="packs">
-      <div class="cd-wrap">
-        <div class="cd-sec-meta">
-          <span data-next-i18n="pricing.packs.meta">儲值方案 / Deep Packs</span>
-          <span class="cd-sec-meta__idx">02 / 03</span>
+    <section class="cd-section cd-pr-packs" id="packs">
+      <div class="cd-wrap cd-pr-wrap">
+        <div class="cd-pr-packs-strip">
+          <div class="cd-pr-packs-head">
+            <h2 class="cd-h2" data-next-i18n="pricing.packs.h2" data-next-mode="html">用 Deep 儲值，<strong>隨用隨扣不過期。</strong></h2>
+          </div>
+          <div class="cd-pack-grid">
+            <div class="cd-pack-item"><div class="cd-pack-item__deep">10<span>Deep</span></div><div class="cd-pack-item__cny">¥7.8</div><div class="cd-pack-item__sub" data-next-i18n="price.packOnlyAlipay">支付寶 / Stripe · 入門小額</div></div>
+            <div class="cd-pack-item"><div class="cd-pack-item__deep">30<span>Deep</span></div><div class="cd-pack-item__cny">¥20</div><div class="cd-pack-item__sub" data-next-i18n="price.pack30Sub">支付寶 / Stripe · 靈活起步</div></div>
+            <div class="cd-pack-item cd-pack-item--rec" data-pack="pack_50"><span class="cd-pack-badge" data-next-i18n="price.pack50Badge">推薦首充 · +10 Deep</span><div class="cd-pack-item__deep">50<span>Deep</span></div><div class="cd-pack-item__cny">¥33.5</div><div class="cd-pack-item__sub" data-next-i18n="price.pack50Sub">支付寶 / Stripe · 首充達標加贈</div></div>
+            <div class="cd-pack-item"><div class="cd-pack-item__deep">100<span>Deep</span></div><div class="cd-pack-item__cny">¥66</div><div class="cd-pack-item__sub" data-next-i18n="price.pack100Sub">支付寶 / Stripe · 日常主力</div></div>
+            <div class="cd-pack-item"><div class="cd-pack-item__deep">500<span>Deep</span></div><div class="cd-pack-item__cny">¥330</div><div class="cd-pack-item__sub" data-next-i18n="price.pack500Sub">支付寶 / Stripe · 專案儲備</div></div>
+          </div>
         </div>
-        <h2 class="cd-h2" style="margin-bottom:28px" data-next-i18n="pricing.packs.h2" data-next-mode="html">用 Deep 儲值，<strong>隨用隨扣不過期。</strong></h2>
-        <div class="cd-pack-grid">
-          <div class="cd-pack-item"><div class="cd-pack-item__deep">10<span>Deep</span></div><div class="cd-pack-item__cny">¥7.8</div><div class="cd-pack-item__sub" data-next-i18n="price.packOnlyAlipay">支付寶 / Stripe · 入門小額</div></div>
-          <div class="cd-pack-item"><div class="cd-pack-item__deep">30<span>Deep</span></div><div class="cd-pack-item__cny">¥20</div><div class="cd-pack-item__sub" data-next-i18n="price.pack30Sub">支付寶 / Stripe · 靈活起步</div></div>
-          <div class="cd-pack-item cd-pack-item--rec" data-pack="pack_50"><span class="cd-pack-badge" data-next-i18n="price.pack50Badge">推薦首充 · +10 Deep</span><div class="cd-pack-item__deep">50<span>Deep</span></div><div class="cd-pack-item__cny">¥33.5</div><div class="cd-pack-item__sub" data-next-i18n="price.pack50Sub">支付寶 / Stripe · 首充達標加贈</div></div>
-          <div class="cd-pack-item"><div class="cd-pack-item__deep">100<span>Deep</span></div><div class="cd-pack-item__cny">¥66</div><div class="cd-pack-item__sub" data-next-i18n="price.pack100Sub">支付寶 / Stripe · 日常主力</div></div>
-          <div class="cd-pack-item"><div class="cd-pack-item__deep">500<span>Deep</span></div><div class="cd-pack-item__cny">¥330</div><div class="cd-pack-item__sub" data-next-i18n="price.pack500Sub">支付寶 / Stripe · 專案儲備</div></div>
-        </div>
-        <p class="cd-table-note" data-next-i18n="price.packsNote" data-next-mode="html">1 Deep = $0.10 帳本額度（固定顯示 0.67 CNY = 1 Deep），隨用隨扣、餘額不過期。10–500 Deep 全檔位皆支援支付寶（OPCPay）與 Stripe Checkout（Stripe 顯示價已含通道費，支援國際信用卡與微信支付）。累計首次儲值滿 50 Deep 加贈 10 Deep；新帳號免費贈送 <span data-cd-welcome-deep>3</span> Deep。</p>
+        <p class="cd-table-note cd-pr-packs-note" data-next-i18n="price.packsNote" data-next-mode="html">1 Deep = $0.10 帳本額度（固定顯示 0.67 CNY = 1 Deep），隨用隨扣、餘額不過期。10–500 Deep 全檔位皆支援支付寶（OPCPay）與 Stripe Checkout（Stripe 顯示價已含通道費，支援國際信用卡與微信支付）。累計首次儲值滿 50 Deep 加贈 10 Deep；新帳號免費贈送 <span data-cd-welcome-deep>3</span> Deep。</p>
         <p class="cd-table-note" hidden data-feature-pending="daily-checkin" data-next-i18n="price.checkinPending">控制台另支援每日簽到領取非提現獎勵額度。</p>
       </div>
     </section>
 
-    <section class="cd-section" id="connect">
-      <div class="cd-wrap">
-        <div class="cd-sec-meta">
-          <span data-next-i18n="pricing.connect.meta">立即接入 / Connect</span>
-          <span class="cd-sec-meta__idx">03 / 03</span>
-        </div>
-        <h2 class="cd-h2" style="margin-bottom:24px" data-next-i18n="pricing.connect.h2" data-next-mode="html">更換 Base URL，<strong>幾行程式立即省費。</strong></h2>
-        <div class="cd-endpoint-box" style="max-width:520px;margin-bottom:24px">
+    <section class="cd-section cd-pr-connect" id="connect">
+      <div class="cd-wrap cd-pr-wrap cd-pr-connect__bar">
+        <div class="cd-endpoint-box cd-pr-endpoint">
+          <span class="cd-pr-dot" aria-hidden="true"></span>
           <code>https://api.cachedeep.com/v1</code>
+          <span class="cd-pr-endpoint__label">· OpenAI 相容閘道</span>
           <button class="cd-copy-mini" type="button" data-copy="https://api.cachedeep.com/v1" data-next-i18n="common.copy">複製</button>
         </div>
         <div class="cd-hero-actions">
-          <a class="cd-btn cd-btn--primary" href="/console/?auth=signup"><span data-next-i18n="hero.ctaPrimary">免費領取 3 Deep 實測</span><span class="cd-btn__arrow" aria-hidden="true">→</span></a>
           <a class="cd-btn cd-btn--ghost" href="/status/"><span data-next-i18n="foot.status">即時狀態</span><span class="cd-btn__arrow" aria-hidden="true">→</span></a>
+          <a class="cd-btn cd-btn--primary" href="/console/?auth=signup"><span data-next-i18n="hero.ctaPrimary">免費領取 3 Deep 實測</span><span class="cd-btn__arrow" aria-hidden="true">→</span></a>
         </div>
       </div>
     </section>
@@ -314,7 +330,7 @@
     </button>
     <div class="cd-clock" aria-live="polite">
       <span class="cd-clock__dot is-offpeak" id="cdClockDot" aria-hidden="true"></span>
-      <span id="cdClockTime">HKT --:--</span>
+      <span id="cdClockTime">UTC+8 --:--</span>
       <span class="cd-clock__mode" id="cdClockMode">離峰 · 0.25× 官方高峰</span>
     </div>
   </div>

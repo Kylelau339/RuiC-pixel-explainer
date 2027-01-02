@@ -48,7 +48,7 @@ import {
   renderOverviewInviteCard,
   createInvitePageController,
 } from "./console-invite.js?v=inv-v2-02";
-import { mountUsageWorkbench, mountSavingsProofCard, mountRecentCallsCard } from "./console-usage.js?v=usg-v3-01";
+import { mountUsageWorkbench, mountSavingsProofCard, mountRecentCallsCard } from "./console-usage.js?v=usg-v3-02";
 import {
   mountCheckinHeaderPill,
   mountCheckinStrip,

@@ -32,7 +32,7 @@ let ui = null;
 let current = null;
 let seq = 0;
 
-const brand = () => h("div", { class: "brand" }, h("img", { src: "/admin/assets/mark.svg", alt: "" }), h("div", {}, "CacheDeep", h("small", {}, "營運台")));
+const brand = () => h("div", { class: "brand" }, h("img", { src: "/admin/assets/mark.svg?v=cd-b3", alt: "CacheDeep" }), h("div", {}, "CacheDeep", h("small", {}, "營運台")));
 
 function parseHash() {
   const raw = location.hash.replace(/^#\/?/, "");

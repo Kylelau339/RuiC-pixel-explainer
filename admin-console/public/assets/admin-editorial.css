@@ -124,6 +124,11 @@
   background: transparent;
   border-color: var(--line-strong);
   border-radius: 6px;
+  padding: 0;
+}
+
+.login-art .brand img {
+  border-color: rgba(242, 242, 239, 0.18);
 }
 
 .avatar {

@@ -38,6 +38,8 @@ const COPY = {
     loadErr: "暫時無法讀取簽到狀態。",
     errNoActivity: "新帳號需註冊滿 24 小時，或完成至少 1 次 API 呼叫／儲值後即可簽到。",
     errGeneric: "簽到失敗，請稍後再試。",
+    ledgerNote: "簽到獎勵已統一併入餘額紀錄。",
+    ledgerLink: "前往查看 →",
   },
   "zh-Hans": {
     pillUnclaimed: "今日签到",
@@ -67,6 +69,8 @@ const COPY = {
     loadErr: "暂时无法读取签到状态。",
     errNoActivity: "新账号需注册满 24 小时，或完成至少 1 次 API 调用／充值后即可签到。",
     errGeneric: "签到失败，请稍后再试。",
+    ledgerNote: "签到奖励已统一并入余额记录。",
+    ledgerLink: "前往查看 →",
   },
   en: {
     pillUnclaimed: "Check in",
@@ -96,6 +100,8 @@ const COPY = {
     loadErr: "Could not load check-in status.",
     errNoActivity: "New accounts need 24h account age or at least 1 API call / top-up to check in.",
     errGeneric: "Check-in failed. Please try again later.",
+    ledgerNote: "Check-in rewards are listed together in your balance records.",
+    ledgerLink: "View records →",
   },
 };
 
@@ -224,7 +230,7 @@ export function mountCheckinHeaderPill(container, { onOpen, apiBase = "/api/pay/
  */
 export function mountCheckinStrip(
   container,
-  { apiBase = "/api/pay/checkin", onClaimed, mountCaptcha, onGoSettings } = {}
+  { apiBase = "/api/pay/checkin", onClaimed, onOpenLedger, mountCaptcha, onGoSettings } = {}
 ) {
   if (!container) return { refresh: async () => {} };
   const state = {
@@ -234,8 +240,6 @@ export function mountCheckinStrip(
     msg: "",
     msgKind: "",
     needCaptcha: false,
-    showHistory: true,
-    history: null,
   };
   let countdownTimer = null;
 
@@ -244,20 +248,6 @@ export function mountCheckinStrip(
       clearInterval(countdownTimer);
       countdownTimer = null;
     }
-  };
-
-  const loadHistory = async () => {
-    try {
-      const res = await fetch(`${apiBase}/history?limit=20`, {
-        credentials: "include",
-        headers: { Accept: "application/json" },
-      });
-      const data = await res.json().catch(() => null);
-      if (res.ok && data?.ok) {
-        state.history = data.items || [];
-        paint();
-      }
-    } catch { /* ignore */ }
   };
 
   const submitClaim = async (extraPayload = {}) => {
@@ -287,7 +277,6 @@ export function mountCheckinStrip(
         });
         state.msgKind = "ok";
         await fetchCheckinStatus(apiBase).catch(() => {});
-        if (state.showHistory) void loadHistory();
         onClaimed?.(data);
         return;
       }
@@ -435,40 +424,14 @@ export function mountCheckinStrip(
       }
     }
 
-    if (state.showHistory) {
-      const histBox = el("div", { class: "cd-ck-history" });
-      const rows = state.history || [];
-      if (!rows.length) {
-        histBox.appendChild(el("div", { class: "cd-empty", text: tr("emptyHist") }));
-      } else {
-        const thead = el("thead", {}, [
-          el("tr", {}, [
-            el("th", { text: tr("colDate") }),
-            el("th", { class: "is-num", text: tr("colStreak") }),
-            el("th", { class: "is-num", text: tr("colReward") }),
-            el("th", { text: tr("colStatus") }),
-          ]),
-        ]);
-        const tbody = el("tbody");
-        for (const r of rows) {
-          tbody.appendChild(
-            el("tr", {}, [
-              el("td", { class: "cd-mono-num", text: r.day_cst }),
-              el("td", { class: "is-num cd-mono-num", text: String(r.streak_day || r.cycle_day || 1) }),
-              el("td", { class: "is-num cd-mono-num", text: `+${Number(r.reward_deep || 0).toFixed(2)} Deep` }),
-              el("td", {}, [
-                el("span", {
-                  class: `cd-ck-hist-state ${r.status === "credited" ? "is-ok" : r.status === "pending" ? "is-warn" : "is-down"}`,
-                  text: r.status === "credited" ? tr("statusCredited") : r.status === "pending" ? tr("statusPending") : tr("statusFailed"),
-                }),
-              ]),
-            ])
-          );
-        }
-        histBox.appendChild(el("div", { class: "cd-table-wrap" }, [el("table", { class: "cd-c-table", style: "min-width:360px" }, [thead, tbody])]));
-      }
-      strip.appendChild(histBox);
-    }
+    strip.appendChild(
+      el("div", { class: "cd-ck-history", style: "display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--ed-line,var(--line))" }, [
+        el("span", { class: "cd-subtle", style: "font-size:13px", text: tr("ledgerNote") }),
+        typeof onOpenLedger === "function"
+          ? el("button", { type: "button", class: "cd-c-btn cd-c-btn--ghost cd-c-btn--sm", text: tr("ledgerLink"), on: { click: () => onOpenLedger() } })
+          : null,
+      ])
+    );
 
     container.replaceChildren(strip);
   };
@@ -493,7 +456,6 @@ export function mountCheckinStrip(
   };
 
   void refresh();
-  void loadHistory();
   return {
     refresh,
     destroy: () => {

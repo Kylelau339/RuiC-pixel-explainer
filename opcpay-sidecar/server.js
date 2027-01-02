@@ -77,6 +77,7 @@ import {
   claimCheckin,
   getCheckinHistory,
   getCheckinStats,
+  listBonusLedgerOrdersForUser,
 } from "./lib/checkin.js";
 import { getEmailDb } from "./lib/email-db.js";
 import { createEmailEngine } from "./lib/email-worker.js";
@@ -3999,18 +4000,24 @@ async function handler(req, res) {
       });
     }
 
-    // --- Console order history (session; includes redeem / OPCPay / Stripe) ---
+    // --- Console order history (session; includes redeem / OPCPay / Stripe + bonus ledger) ---
     if (req.method === "GET" && pathname === "/orders") {
       const session = requireSession(req, res);
       if (!session) return;
       const refunds = readRefunds();
-      const orders = ordersForUser(session.userId)
+      const paidOrders = ordersForUser(session.userId)
         .filter((o) => o.product !== "pass")
         .map((o) => toConsoleOrder(fullyRefunded(o, refunds) ? { ...o, status: "refunded" } : o))
-        .filter(Boolean)
-        .sort((a, b) =>
-          String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
-        );
+        .filter(Boolean);
+      let bonusOrders = [];
+      try {
+        bonusOrders = listBonusLedgerOrdersForUser(session.userId, { limit: 100 });
+      } catch (e) {
+        console.error(JSON.stringify({ level: "error", msg: "orders_bonus_merge_failed", error: String(e?.message || e).slice(0, 120) }));
+      }
+      const orders = [...paidOrders, ...bonusOrders].sort((a, b) =>
+        String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
+      );
       return send(req, res, 200, {
         ok: true,
         user_id: session.userId,

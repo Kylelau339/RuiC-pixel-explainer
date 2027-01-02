@@ -45,7 +45,7 @@ import {
   bindInviteCode,
   fetchEmailPreferences,
   saveEmailPreferences,
-} from "./console-payments.js?v=fc-01";
+} from "./console-payments.js?v=fc-03";
 import {
   renderOverviewInviteCard,
   createInvitePageController,
@@ -54,7 +54,7 @@ import { mountUsageWorkbench, mountSavingsProofCard, mountRecentCallsCard } from
 import {
   mountCheckinHeaderPill,
   mountCheckinStrip,
-} from "./console-checkin.js?v=ck-ed-01";
+} from "./console-checkin.js?v=fc-03";
 import { mountSupportPanel } from "./console-support.js?v=sup-ed-01";
 import { mountCommunityPanel } from "./console-community.js?v=cm-11";
 import { mountKeysWorkbench } from "./console-keys.js?v=keys-v2-03";
@@ -530,9 +530,20 @@ function ensureV6ModulesMounted(user) {
     checkinStripCtrl = mountCheckinStrip(stripEl, {
       mountCaptcha: mountTurnstile,
       onGoSettings: () => setTab("settings"),
+      onOpenLedger: () => {
+        setTab("credits");
+        setTimeout(() => {
+          document.getElementById("creditsOrdersHeading")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 80);
+      },
       onClaimed: async () => {
         try {
           await refreshFromApi();
+          const curUser = userRecord(ensureSeed(load()));
+          if (curUser) {
+            await mergeOrdersFromSidecar(curUser);
+            paintOrdersBody(curUser.orders);
+          }
           paintLive();
         } catch {
           /* ignore */
@@ -4241,10 +4252,13 @@ function paintOrdersBody(orders) {
       invUrl ? `<a class="cd-badge" href="${escapeHtml(invUrl)}" target="_blank" rel="noopener noreferrer">Invoice PDF</a>` : "",
       recUrl ? `<a class="cd-badge" href="${escapeHtml(recUrl)}" target="_blank" rel="noopener noreferrer">Receipt</a>` : "",
     ].filter(Boolean).join(" ") || "—";
-    const isBonus = ["checkin_bonus", "comeback_30d", "winback_30d", "community_points"].includes(o.method);
+    const isBonus = ["checkin_bonus", "first_call_bonus", "comeback_30d", "winback_30d", "community_points"].includes(o.method);
     const statusCls = isBonus ? "cd-badge cd-badge--accent" : `cd-status cd-status--${escapeHtml(st)}`;
+    const noteSub = isBonus && o.note
+      ? `<div class="cd-subtle" style="font-size:12px;margin-top:2px">${escapeHtml(String(o.note))}</div>`
+      : "";
     tr.innerHTML = `
-      <td><code class="cd-mono-num">${escapeHtml(String(orderId))}</code></td>
+      <td><code class="cd-mono-num">${escapeHtml(String(orderId))}</code>${noteSub}</td>
       <td>${escapeHtml(methodLabel(o.method))}</td>
       <td class="cd-mono-num">${fmtMoney(o.amountUsd)}${grossText}</td>
       <td><span class="${statusCls}">${escapeHtml(orderStatusLabel(st, o.method))}</span></td>
@@ -4325,6 +4339,7 @@ function methodLabel(m) {
     invitee_first_topup: t("rt.order.inviteeBonus"),
     invite_reward: t("rt.order.inviteReward"),
     checkin_bonus: "簽到獎勵",
+    first_call_bonus: "首呼獎勵",
     comeback_30d: "回歸禮遇",
     winback_30d: "回歸禮遇",
     community_points: "社群積分",

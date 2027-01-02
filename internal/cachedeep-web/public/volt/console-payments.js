@@ -554,8 +554,8 @@ export async function saveEmailPreferences(prefs) {
  * @param {string} status
  */
 export function orderStatusLabel(status, method) {
-  if (["checkin_bonus", "comeback_30d", "winback_30d", "community_points"].includes(method)) {
-    return "贈送 · 不可提現";
+  if (["checkin_bonus", "first_call_bonus", "comeback_30d", "winback_30d", "community_points"].includes(method)) {
+    return status === "pending" ? t("pay.status.confirming") : "贈送 · 不可提現";
   }
   if (["redeem", "admin_credit", "first_topup_bonus", "invitee_first_topup", "invite_reward"].includes(method) && (status === "paid" || !status)) return t("pay.status.credited");
   const map = {

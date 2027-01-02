@@ -26,6 +26,7 @@ const {
   getCheckinHistory,
   getCheckinStats,
   grantBonusDeep,
+  listBonusLedgerOrdersForUser,
 } = await import("./checkin.js");
 const { paidCumulativeDeep } = await import("./store.js");
 
@@ -284,6 +285,14 @@ try {
   assert.equal(hist.ok, true);
   assert.equal(hist.withdrawable, false);
   assert.ok(hist.bonus_ledger.some((b) => b.source === "comeback_30d" && b.deep === 2));
+
+  // Unified orders ledger projection includes checkin & bonus rows without exposing numeric user_id
+  const unified1 = listBonusLedgerOrdersForUser("cd_uid_1", { db });
+  assert.ok(unified1.some((o) => o.method === "checkin_bonus" && /^checkin-\d{4}-\d{2}-\d{2}$/.test(o.id) && o.withdrawable === false));
+  assert.ok(unified1.some((o) => o.method === "winback_30d" || o.method === "comeback_30d"));
+  assert.ok(unified1.every((o) => !String(o.id).includes(":1:")));
+  const unified3 = listBonusLedgerOrdersForUser(3, { db });
+  assert.ok(unified3.some((o) => o.method === "community_points" && o.status === "pending" && o.deep === 1 && o.amountUsd === 0.1));
 
   console.log("checkin.test ok");
 } finally {

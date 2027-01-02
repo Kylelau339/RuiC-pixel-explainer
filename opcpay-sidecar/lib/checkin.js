@@ -418,6 +418,64 @@ export async function grantBonusDeep({
   };
 }
 
+const BONUS_SOURCE_TO_METHOD = Object.freeze({
+  checkin: "checkin_bonus",
+  first_call_welcome: "first_call_bonus",
+  winback_30d: "winback_30d",
+  comeback_30d: "comeback_30d",
+  community_redeem: "community_points",
+  community_points: "community_points",
+});
+
+function formatPublicBonusId(row) {
+  const src = String(row.source || "").toLowerCase();
+  const ref = String(row.ref_key || "");
+  if (src === "checkin") {
+    const m = ref.match(/(\d{4}-\d{2}-\d{2})$/);
+    if (m) return `checkin-${m[1]}`;
+  }
+  if (src === "first_call_welcome") return "first-call-bonus";
+  if (src === "winback_30d") return `winback-${row.id}`;
+  if (src === "comeback_30d") return `comeback-${row.id}`;
+  if (src === "community_redeem" || src === "community_points") return `community-${row.id}`;
+  return `bonus-${row.id}`;
+}
+
+/**
+ * Read non-withdrawable bonus credit ledger rows formatted as console `/orders` rows
+ * so check-in and first-call rewards appear cleanly inside ONE unified Balance/Orders table.
+ * Does NOT touch `orders.json`, revenue stats, or invite qualification.
+ */
+export function listBonusLedgerOrdersForUser(userId, opts = {}) {
+  const apiId = Number(toNewApiUserId(userId));
+  if (!(apiId > 0)) return [];
+  const limit = Math.min(200, Math.max(1, Number(opts.limit) || 100));
+  const db = dbOf(opts);
+  const rows = db
+    .prepare(`
+      SELECT id, source, ref_key, deep, status, note, created_at, credited_at
+      FROM bonus_credit_ledger
+      WHERE newapi_user_id = ? AND status IN ('credited', 'pending')
+      ORDER BY COALESCE(credited_at, created_at) DESC, id DESC
+      LIMIT ?
+    `)
+    .all(apiId, limit);
+  return rows.map((r) => {
+    const deep = roundDeep(r.deep);
+    return {
+      id: formatPublicBonusId(r),
+      idempotencyKey: `bonus:${r.id}`,
+      method: BONUS_SOURCE_TO_METHOD[String(r.source || "").toLowerCase()] || "checkin_bonus",
+      amountUsd: Math.round(deep * 0.1 * 10000) / 10000,
+      deep,
+      status: r.status === "credited" ? "paid" : "pending",
+      note: String(r.note || ""),
+      withdrawable: false,
+      createdAt: r.credited_at || r.created_at,
+    };
+  });
+}
+
 /**
  * Evaluate non-mutating eligibility for status display.
  */
